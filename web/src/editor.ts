@@ -506,7 +506,8 @@ export class Editor {
   private future: UndoStep[] = [];
   /** the other candidates' undo steps, by letter (this session, the open patch's candidates only) */
   private stacks = new Map<string, { history: UndoStep[]; future: UndoStep[] }>();
-  private parameterDisplays: { id: number; update: (values: Record<string, number> | null) => void; el?: HTMLElement }[] = [];
+  /** the rows' live displays; `update` says whether the row's `jack` (the thumb, selector or switch cables end on) moved */
+  private parameterDisplays: { id: number; update: (values: Record<string, number> | null) => boolean; jack?: HTMLElement; el?: HTMLElement }[] = [];
   /** the patch's devices (pages.ts) and the page Main's knobs K1..K4 edit: the dock's DEVICE / PAGE pickers or a click on a
    * row choose it, the FM-1 too with Live on */
   devices: Device[] = [];
@@ -524,9 +525,15 @@ export class Editor {
   /** Display only: never write telemetry into the patch, undo history, or parameter callbacks. */
   showParameterValues(values: ParameterValues | null): void {
     if (values && (this.drag || this.armed)) return; // Keep drop targets still while patching.
-    const byId = new Map(values?.map((m) => [m.id, m.params]));
-    for (const display of this.parameterDisplays) display.update(byId.get(display.id) ?? null);
-    this.positionCables();
+    this.showDisplays(new Map(values?.map((m) => [m.id, m.params])));
+  }
+
+  /** the rows of module `id` (every module's when omitted) show `values` (their base values where it has none); the cables
+   *  and the dials' lines at a jack that moved follow, every other cable keeps its path */
+  private showDisplays(values: Map<number, Record<string, number>>, id?: number): void {
+    const moved = new Set<HTMLElement>();
+    for (const d of this.parameterDisplays) if ((id === undefined || d.id === id) && d.update(values.get(d.id) ?? null) && d.jack) moved.add(d.jack);
+    if (moved.size) this.jacksMoved(moved);
   }
 
   /**
@@ -550,8 +557,9 @@ export class Editor {
       if (this.drawerViews.size && this.narrowCanvas() !== this.fxNarrow) this.rebuild();   // (the tab or the plug and its strip)
     }).observe(canvas);
     if (dock) {
-      // the docked jacks stay put while the canvas scrolls under them: their cables follow, once a frame (positionViewCables)
-      canvas.addEventListener('scroll', () => this.viewMoved(), { passive: true });
+      // the docked jacks stay put while the canvas scrolls under them: their cables follow, once a frame (positionViewCables);
+      // the scroll a zoom step makes itself finds them placed already
+      canvas.addEventListener('scroll', () => { if (this.viewKey() !== this.viewPlaced) this.viewMoved(); }, { passive: true });
       dock.addEventListener('scroll', () => this.viewMoved(), { passive: true, capture: true });
       new ResizeObserver(() => this.positionCables()).observe(dock);
     }
@@ -2779,10 +2787,14 @@ export class Editor {
       this.sliderPorts.push({ m, pd, jack: thumb.jack, ticks: thumb.setKnobTicks });
       input.addEventListener('input', () => this.positionCables());
     }
-    this.parameterDisplays.push({ id: m.id, update: (values) => {
+    // where the row's jack stands (a slider's thumb, a selector's choice, a switch's state): a live value that moves it
+    // reports so, and only the cables at it follow (showDisplays)
+    const jackAt = (v: number): string => (pd.toggle ? String(input.checked) : choice ? String(Math.round(v) - off) : input.value);
+    let jackWas = jackAt(m.params[pd.name]);
+    this.parameterDisplays.push({ id: m.id, jack: thumb?.jack ?? sel?.jack ?? pickJack ?? undefined, update: (values) => {
       const base = m.params[pd.name];
       const v = values?.[pd.name] ?? base;
-      if (!Number.isFinite(v)) return;
+      if (!Number.isFinite(v)) return false;
       const automated = Math.abs(v - base) > 1e-6;
       const text = fmt(v, values ?? m.params);
       if (!editing) {
@@ -2794,10 +2806,14 @@ export class Editor {
         sel?.update(Math.round(v) - off, Math.round(base) - off);
         input.title = automated ? `Live: ${text}. Base: ${fmt(base)}. ${gesture || 'Drag to edit the base value.'}` : gesture;
       }
-      if (editing) return; // the edit shows its own value (oninput); a report taken before the last move would set it back
+      if (editing) return false; // the edit shows its own value (oninput); a report taken before the last move would set it back
       show(v, values ?? m.params);
       input.setAttribute('aria-valuetext', text);
       row.classList.toggle('automated', automated);
+      const at = jackAt(v);
+      if (at === jackWas) return false;
+      jackWas = at;
+      return true;
     } });
     row.append(name, choice ? sel!.element : pd.toggle ? document.createElement('span') : val);
     // the ⋮ menu: modulation (a parameter that takes it), Mutate's lock, MIDI learn (#1067) and Rename… for a card row
@@ -2830,12 +2846,13 @@ export class Editor {
       const line = document.createElement('label');
       line.className = 'toggle-line';
       const sw = document.createElement('span');
-      sw.className = 'tog-switch';
+      sw.className = pickJack ? 'tog-switch jacked' : 'tog-switch';
       sw.append(input, ...(pickJack ? [pickJack] : []));
       line.append(sw, val);
       row.append(line);
     } else if (!choice) row.append(thumb?.element ?? plain?.element ?? input);
-    if (plain) this.parameterDisplays.push({ id: m.id, update: () => { if (!editing) plain.update(); } });
+    if (thumb || plain) row.classList.add('slider');
+    if (plain) this.parameterDisplays.push({ id: m.id, update: () => { if (!editing) plain.update(); return false; } });
     if (pickBox) row.append(pickBox, ...rowTools);
     // a parameter with no effect in the module's current setting is dimmed and takes no direct edits (relevance.ts);
     // cables still reach its jack
@@ -3048,16 +3065,21 @@ export class Editor {
   /** `live`: the zoom slider's source moved it, not the user */
   onZoom: (z: number, live: boolean) => void = () => {};
 
-  setZoom(z: number, live = false): void {
+  /** the zoom `z`; `cam`: the camera at the zoom it comes to (by default the view keeps its top left), so a zoom step lays
+   *  the canvas out once */
+  setZoom(z: number, live = false, cam?: (z: number) => Pt): void {
     // the user's zoom is in whole percent; a source's (live) is not rounded, so a small wobble stays smooth
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, live ? z : Math.round(z * 100) / 100));
-    if (live && next === this.zoom) return;
+    if (live && next === this.zoom) {
+      if (cam) this.sizeCanvas(cam(next));
+      return;
+    }
     this.zoom = next;
     if (!live) {
       this.userZoom = next;
       this.queueView();
     }
-    this.sizeCanvas();
+    this.sizeCanvas(cam ? cam(next) : this.camera);
     // the cables are drawn in world coordinates and scale with the world: only those drawn against the window follow,
     // unless a drawer under its card (as wide as the view) changed with the zoom
     if (this.layoutDrawers()) this.positionCables();
@@ -3364,8 +3386,7 @@ export class Editor {
     const t0 = performance.now(), MS = 420, reduce = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const step = (now: number): void => {
       const t = reduce ? 1 : Math.min(1, (now - t0) / MS), e = 1 - (1 - t) ** 3;
-      this.setZoom(z0 * Math.pow(z / z0, e), t < 1);
-      this.sizeCanvas({ x: c0.x + (x - c0.x) * e - c.clientWidth / 2 / this.zoom, y: c0.y + (y - c0.y) * e - c.clientHeight / 2 / this.zoom });
+      this.setZoom(z0 * Math.pow(z / z0, e), t < 1, (zn) => ({ x: c0.x + (x - c0.x) * e - c.clientWidth / 2 / zn, y: c0.y + (y - c0.y) * e - c.clientHeight / 2 / zn }));
       if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -3480,10 +3501,9 @@ export class Editor {
     const cam = this.camera, was = this.zoom;
     const next = lodFor(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)), this.lod);
     const anchor = next !== this.lod || next === LOD_NAMES ? this.anchorAt(client) : null;
-    this.setZoom(z, live);
-    if (this.zoom === was) return;
     // the space is laid out round the new view, so the point holds even at the cards' top left (no scroll 0 to stop at)
-    this.sizeCanvas(zoomCamera(cam, p, was, this.zoom));
+    this.setZoom(z, live, (zn) => zoomCamera(cam, p, was, zn));
+    if (this.zoom === was) return;
     const box = anchor && this.keyRect(anchor.key);
     if (!anchor || !box) return;
     const { dx, dy } = anchorShift(anchor.at, box, client);
@@ -3589,9 +3609,8 @@ export class Editor {
   private fitTo(b: Rect): void {
     const c = this.canvas;
     // (the user's zoom is in whole percent: rounded down, so a wide patch still fits)
-    this.setZoom(Math.floor(Math.min(1.5, c.clientWidth / b.w, c.clientHeight / b.h) * 100) / 100);
-    const z = this.zoom;
-    this.sizeCanvas({ x: b.x + b.w / 2 - c.clientWidth / z / 2, y: b.y + b.h / 2 - c.clientHeight / z / 2 });
+    this.setZoom(Math.floor(Math.min(1.5, c.clientWidth / b.w, c.clientHeight / b.h) * 100) / 100, false,
+      (z) => ({ x: b.x + b.w / 2 - c.clientWidth / z / 2, y: b.y + b.h / 2 - c.clientHeight / z / 2 }));
     this.drawFarSoon();
   }
 
@@ -3740,8 +3759,8 @@ export class Editor {
     cancelAnimationFrame(this.easing);
     const end = (): void => {
       const { cam } = at(1);
-      if (z1 !== this.zoom) this.setZoom(z1);
-      this.sizeCanvas(cam);
+      if (z1 !== this.zoom) this.setZoom(z1, false, () => cam);
+      else this.sizeCanvas(cam);
       this.queueView();
     };
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return end();
@@ -3750,8 +3769,7 @@ export class Editor {
       const t = Math.min(1, (now - t0) / MS);
       if (t >= 1) return end();
       const { z, cam } = at(1 - (1 - t) ** 3);
-      this.setZoom(z, true);
-      this.sizeCanvas(cam);
+      this.setZoom(z, true, () => cam);
       this.easing = requestAnimationFrame(frame);
     };
     this.easing = requestAnimationFrame(frame);
@@ -6286,7 +6304,11 @@ export class Editor {
     const effects = effectsOf(this.patch, d);
     const v: DrawerView = { d, label: owner ? owner.label : 'Output', side: owner ? 'r' : 'l', host, taps, plug: null, lip: null, drawer: null, ends: [], layer: null, geom: '' };
     this.drawerViews.set(d.id, v);
-    for (const t of taps) t.classList.add('plugged');
+    // (its port's label too, in the drawer's colour)
+    for (const t of taps) {
+      t.classList.add('plugged');
+      if (t.parentElement?.classList.contains('port')) t.parentElement.classList.add('plugged');
+    }
     if (d.open) this.drawerEl(v, effects, perVoice);
     else {
       this.plugEl(v, effects.length);
@@ -7454,6 +7476,7 @@ export class Editor {
     const line = ctx.line;
     if (!line) return null;
     line.hidden = !spot;
+    line.parentElement?.classList.toggle('lining', !!spot);   // (the drop line hides the + page break and × buttons)
     if (!spot) return null;
     const br = ctx.body.getBoundingClientRect();
     const k = br.width / (ctx.body.offsetWidth || 1) || 1;
@@ -8860,6 +8883,7 @@ export class Editor {
   }
 
   private positionCables(): void {
+    this.viewPlaced = this.viewKey();
     this.positionSideCables();
     this.positionBindings();
     this.positionTraces();
@@ -8869,6 +8893,9 @@ export class Editor {
 
   /** a scroll's or zoom's update of the cables, due at the next frame */
   private viewFrame = 0;
+  /** the canvas view (viewKey) the cables at docked jacks were last placed for */
+  private viewPlaced = '';
+  private viewKey(): string { return `${this.canvas.scrollLeft} ${this.canvas.scrollTop} ${this.zoom}`; }
 
   /** the view scrolled (the canvas or the dock): its cables follow once per frame (positionViewCables) */
   private viewMoved(): void {
@@ -8883,16 +8910,35 @@ export class Editor {
    * The view scrolled or zoomed: a cable between two cards is drawn in world coordinates and moves with the world, so only
    * what is drawn against the window follows (the docked jacks stay put while the world moves under them): the cables at a
    * docked jack with their copies over the dock and their glow, the sidebar sliders' cables and the dials' lines. Every
-   * other cable keeps its path, unless a docked one moved past it in a ribbon (dockRibbonRoutes).
+   * other cable keeps its path, unless a docked one moved past it in a ribbon (movedRibbonRoutes).
    */
   private positionViewCables(): void {
+    this.viewPlaced = this.viewKey();
     this.positionSideCables();
     this.positionBindings();
     const docked = (e: { from: HTMLElement; to: HTMLElement }): boolean => this.inDock(e.from) || this.inDock(e.to);
     if (!this.cablePaths.some(docked)) return;
-    const { routes, moved } = this.dockRibbonRoutes();
+    const { routes, moved } = this.movedRibbonRoutes((el) => this.inDock(el), this.ribbonState?.docked ?? []);
     this.placeCables(this.cablePaths.filter((e) => docked(e) || moved.get(e.from)?.has(e.to)), routes);
     if (this.glowing.some(docked)) this.glow(this.glowing);
+  }
+
+  /**
+   * Live values moved these jacks (a slider's thumb, a selector's choice, a switch's thumb): the cables that end on one
+   * follow, with their copies and glow, and the dials' lines when one is a focused row's. Every other cable keeps its path,
+   * unless one of these moved past it in a ribbon (movedRibbonRoutes; one in no ribbon moves no other).
+   */
+  private jacksMoved(jacks: Set<HTMLElement>): void {
+    const at = (e: { from: HTMLElement; to: HTMLElement }): boolean => jacks.has(e.from) || jacks.has(e.to);
+    if (this.cablePaths.some(at)) {
+      const st = this.ribbonState;
+      const ends = st ? st.entries.flatMap((e, i) => (at(e) && st.drawn[i] ? [i] : [])) : [];
+      const { routes, moved } = this.movedRibbonRoutes((el) => jacks.has(el), ends);
+      this.placeCables(this.cablePaths.filter((e) => at(e) || moved.get(e.from)?.has(e.to)), routes);
+      if (this.glowing.some(at)) this.glow(this.glowing);
+    }
+    const rows = this.focusRows();
+    if ([...jacks].some((j) => rows.some((r) => j.dataset.mod === String(r.module) && j.dataset.param === r.param))) this.positionBindings();
   }
 
   /** set these cables' paths (and their copies over the dock) along their ribbon routes, gutter routes or curves */
@@ -9001,23 +9047,24 @@ export class Editor {
   }
 
   /**
-   * The ribbon routes after a scroll or zoom, without measuring the canvas again: the frames and the ends on cards stay
-   * where the last ribbonRoutes measured them (world coordinates), the docked ends are measured anew. `moved`: the other
-   * cables whose routes that changed (a docked cable taking another slot in a shared ribbon), by drawn ends.
+   * The ribbon routes after some cable ends moved, without measuring the canvas again: the frames and the other ends stay
+   * where the last ribbonRoutes measured them (world coordinates), the ends `moves` picks on the cables `ends` (indices in
+   * ribbonState) are measured anew. `moved`: the other cables whose routes that changed (one of these taking another slot
+   * in a shared ribbon), by drawn ends.
    */
-  private dockRibbonRoutes(): { routes: Map<HTMLElement, Map<HTMLElement, Pt[]>>; moved: Map<HTMLElement, Set<HTMLElement>> } {
+  private movedRibbonRoutes(moves: (el: HTMLElement) => boolean, ends: number[]): { routes: Map<HTMLElement, Map<HTMLElement, Pt[]>>; moved: Map<HTMLElement, Set<HTMLElement>> } {
     const routes = new Map<HTMLElement, Map<HTMLElement, Pt[]>>(), moved = new Map<HTMLElement, Set<HTMLElement>>();
     const st = this.ribbonState;
-    if (!st?.docked.length) return { routes, moved };
-    for (const i of st.docked) {
+    if (!st || !ends.length) return { routes, moved };
+    for (const i of ends) {
       const { from, to } = st.entries[i], c = st.cables[i];
-      if (this.inDock(from)) c.from.pt = this.center(from);
-      if (this.inDock(to)) c.to.pt = this.center(to);
+      if (moves(from)) c.from.pt = this.center(from);
+      if (moves(to)) c.to.pt = this.center(to);
     }
     const next = ribbons(st.frames, st.cables, (a, b, da, db) => this.curvePts(a, b, da, db)).routes;
-    const docked = new Set(st.docked);
+    const own = new Set(ends);
     st.entries.forEach(({ from, to }, i) => {
-      if (docked.has(i)) return;
+      if (own.has(i)) return;
       const pts = next.get(i);
       const d = pts ? pathOf(pts) : '';
       if (d === st.drawn[i]) return;
@@ -9360,7 +9407,7 @@ export class Editor {
   tempoChanged(modeChanged: boolean): void {
     if (modeChanged) return this.rebuild();
     const main = this.patch.modules.find((x) => x.type === 'fm1');
-    if (main) for (const d of this.parameterDisplays) if (d.id === main.id) d.update(null);
+    if (main) this.showDisplays(new Map(), main.id);
     this.syncDials();
   }
 
@@ -9388,7 +9435,7 @@ export class Editor {
     this.mirror(id, name, v);
     this.chipsSoon();
     this.syncDials();
-    for (const d of this.parameterDisplays) if (d.id === id) d.update(null);
+    this.showDisplays(new Map(), id);
     this.relock(id);
   }
 
@@ -9403,7 +9450,7 @@ export class Editor {
       if (m.params[t.param] === w) continue;
       m.params[t.param] = w;
       this.ev.onParam(m.id, t.param, w);
-      for (const d of this.parameterDisplays) if (d.id === m.id) d.update(null);
+      this.showDisplays(new Map(), m.id);
       this.relock(m.id);
     }
   }

@@ -97,10 +97,11 @@ describe('a zoom across a level keeps the card under the pointer (D-1449)', () =
       ? { left: 110, top: 50, width: 240, height: 440, right: 350, bottom: 490, x: 110, y: 50, toJSON() {} }
       : { left: 100, top: 100, width: 200, height: 400, right: 300, bottom: 500, x: 100, y: 100, toJSON() {} }) as DOMRect);
     Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => card.querySelector('.mbody') ?? card });
-    const ed = editor as unknown as { cam: { x: number; y: number }; setZoom: (z: number, live?: boolean) => void };
+    type SetZoom = Editor['setZoom'];
+    const ed = editor as unknown as { cam: { x: number; y: number }; setZoom: SetZoom };
     const cam0 = { ...ed.cam };
     const setZoom = ed.setZoom.bind(editor);
-    ed.setZoom = (z: number, live?: boolean): void => { setZoom(z, live); after = true; };
+    ed.setZoom = (...a: Parameters<SetZoom>): void => { setZoom(...a); after = true; };
     editor.zoomAround(0.3, false, at);
     // where a plain zoom round the pointer puts the camera, then 20 px right and 40 px up on screen, at 30 %
     const plain = zoomCamera(cam0, at, 0.5, 0.3);

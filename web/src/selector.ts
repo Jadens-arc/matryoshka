@@ -24,6 +24,15 @@ const fit = new ResizeObserver((entries) => {
 });
 const checks = new WeakMap<Element, () => void>();
 
+/** the riders to move, each a read (its width and its row's) giving the write: a values report moves many selectors, so
+ *  every read comes first and the page is laid out once, not once per selector */
+const riders = new Map<HTMLElement, () => () => void>();
+function placeRiders(): void {
+  const moves = [...riders.values()].map((read) => read());
+  riders.clear();
+  for (const move of moves) move();
+}
+
 export function selector(o: {
   label: string;
   names: string[];
@@ -102,7 +111,14 @@ export function selector(o: {
     });
     jack.style.left = `calc(${pos(l)} - 7px)`;
     rider.textContent = names[l] ?? '';
-    rider.style.left = `${place(l, rider.offsetWidth)}px`;
+    // (shown only when the names do not all fit: placed with every other rider once the changes under way are done)
+    if (el.classList.contains('many')) {
+      if (!riders.size) queueMicrotask(placeRiders);
+      riders.set(rider, () => {
+        const x = place(l, rider.offsetWidth);
+        return () => { rider.style.left = `${x}px`; };
+      });
+    }
     baseMark.hidden = l === b;
     baseMark.style.left = pos(b);
     el.setAttribute('aria-valuenow', String(b));

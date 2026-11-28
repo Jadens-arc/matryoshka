@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 @import './tokens.css';
 * { box-sizing: border-box; }
+/* :has() only in a rule's subject (its last compound), never before a combinator: with one there, Chrome restyles every
+   element on the page after any change to the page, a value's text too (40 ms each on an expanded XL patch, every frame
+   while it plays). Such a rule is a class set by the code, or the :has() on the element the rule styles */
 /* menus and popovers (popover.ts, D-1423): in the top layer, placed by what opens them; a closed one never shows, whatever
    display its own rules give it */
 [popover] { inset: auto; margin: 0; color: inherit; }
@@ -322,7 +325,7 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
   --snap-head: 600 13px/1 'Barlow Condensed', 'Barlow Semi Condensed', system-ui, sans-serif; --snap-body: 'Barlow', system-ui, sans-serif;
   position: fixed; right: 0; top: 0; bottom: 0; z-index: 8; width: var(--snap-side-w, 300px); display: flex; flex-direction: column;
   overflow: hidden; border-left: 1px solid var(--line); background: var(--panel); box-shadow: 0 0 8px var(--shadow); color: var(--ink); }
-body:has(.snap-column:not([hidden])) .workspace { margin-right: var(--snap-col-w, 0px); }
+.workspace:has(.snap-column:not([hidden])) { margin-right: var(--snap-col-w, 0px); }
 .snap-column[hidden] { display: none; }
 /* it has the focus (↑ ↓ go through the candidates): a teal edge, and a teal ring where the browser shows a focus ring */
 .snap-column:focus { outline: none; }
@@ -530,7 +533,7 @@ body:has(.snap-column:not([hidden])) .workspace { margin-right: var(--snap-col-w
 body.patch-dragging, body.patch-dragging * { cursor: grabbing !important; }
 /* the Library's copy of the square: a card at the bottom right while Library shows, so its rows can be dragged onto it */
 .palette.lib-dock { position: fixed; right: 16px; bottom: 16px; z-index: 7; width: 280px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px var(--shadow); }
-body:has(.palette.lib-dock:not([hidden])) #tab-library { padding-right: 312px; }
+#tab-library:has(> .palette.lib-dock:not([hidden])) { padding-right: 312px; }
 .palette.lib-dock[hidden] { display: none; }
 /* the folded rail: a dot per position */
 .pal-rail { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 6px 0 0; border-top: 1px solid var(--line); }
@@ -1359,7 +1362,7 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .fx-jack > .dot { margin: 0; }
 /* the instrument's jacks the tab takes: plugged, in the drawer's colour */
 .module .dot.plugged { color: var(--fx); background: var(--fx); box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--fx) 30%, var(--panel)); }
-.module .port:has(> .dot.plugged) > span { color: var(--fx); }
+.module .port.plugged > span { color: var(--fx); }
 /* an effect's chain jacks in a drawer: the drawer wires them */
 .fx-card .dot.chain { color: var(--fx); background: var(--fx); cursor: not-allowed; }
 .fx-drawer { padding: 40px var(--fx-tail, 58px) 14px var(--fx-lead, 62px); display: flex; transition: clip-path .2s ease-out, transform .2s ease-out;
@@ -1488,7 +1491,7 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
    (its left edge is --at-top of the way along the bar less the 14 px thumb); below 90 % the value stays at the right.
    It spans both columns, so the whole bar is its containing block (an absolute grid item's is its grid area) */
 .param.bar.top > output { grid-area: 1 / 1 / 2 / 3; position: absolute; top: 0; right: calc((1 - var(--at-top)) * (100% - 14px) + 17px); padding-right: 0; line-height: 18px; }
-.module .param.bar:has(> .slider-jack) > span:first-child:not(.rename) { pointer-events: none; }
+.module .param.bar.slider > span:first-child:not(.rename) { pointer-events: none; }
 .param.bar > output { grid-area: 1 / 2; padding-right: 6px; font-size: 11.5px; color: var(--ink); pointer-events: none; }
 .param.bar > output:empty { display: none; }
 .param.bar .unit { margin-left: 2px; font-size: 9.5px; color: var(--muted); }
@@ -1512,14 +1515,16 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .param.bar .slider-made { top: 0; height: 100%; border-radius: 0; }
 .param.bar .slider-knob { top: auto; bottom: -3px; height: 4px; width: 6px; left: calc(var(--at) * (100% - var(--jack-size)) + var(--jack-size) / 2 - 3px); }
 /* the routing menu (⋮): always shown, in its own slot right of the bar, so it never covers the thumb. Every bar of a card
-   (or a dock column) that has one keeps the slot, so the bars stay the same width */
-:is(.erows, .dock-body, .arp-rows):has(.parameter-routing) .param.bar { margin-right: 14px; }
+   (or a dock column) that has one keeps the slot, so the bars stay the same width (the margin comes after the choice
+   bars' margin: 0, which it overrides) */
+:is(.erows, .dock-body, .arp-rows):has(.parameter-routing) { --routing-slot: 14px; }
 .param.bar > .parameter-routing { position: absolute; right: -14px; top: 0; width: 12px; height: 18px; z-index: 5; }
 .param.bar > .parameter-routing summary { display: flex; align-items: center; justify-content: center; height: 18px; padding: 0; border: 0; border-radius: 4px;
   font-size: 13px; line-height: 1; color: var(--muted); background: transparent; }
 .param.bar > .parameter-routing summary:hover, .param.bar > .parameter-routing[open] summary { color: var(--secondary); background: color-mix(in srgb, var(--secondary) 14%, transparent); }
 /* a choice or a switch: its jack at the bar's left end, the picker or switch at the right */
 .param.bar.choice, .param.bar.toggle { margin: 0; padding: 0; box-shadow: none; grid-template-columns: minmax(0, 1fr) auto; }
+:is(.erows, .dock-body, .arp-rows) .param.bar { margin-right: var(--routing-slot, 0px); }
 .param.bar.choice > :first-child, .param.bar.toggle > :first-child { grid-area: 1 / 1; }
 .param.bar > span:nth-child(2):empty { display: none; }
 .param.bar > .picker { grid-area: 1 / 2; border: 0; border-radius: 0; height: 18px; background: transparent; }
@@ -1533,8 +1538,8 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .param.bar > .toggle-line input:checked::before { left: 14px; background: var(--secondary); }
 /* a patchable switch: its thumb is its jack, sliding with the live state */
 .tog-switch { position: relative; display: inline-flex; align-items: center; }
-.param.bar > .toggle-line .tog-switch:has(.tog-jack) input { width: 30px; height: 10px; }
-.param.bar > .toggle-line .tog-switch:has(.tog-jack) input::before { display: none; }
+.param.bar > .toggle-line .tog-switch.jacked input { width: 30px; height: 10px; }
+.param.bar > .toggle-line .tog-switch.jacked input::before { display: none; }
 .tog-switch .tog-jack { position: absolute; top: 50%; left: -2px; transform: translateY(-50%); width: 14px; height: 14px; border-width: 2.5px;
   box-shadow: 0 0 0 1.5px var(--bar); cursor: pointer; transition: left .12s; }
 .tog-switch input:checked + .tog-jack { left: 18px; }
@@ -1884,7 +1889,6 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .arr-pghandle { display: grid; place-items: center; border-right: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); border-radius: 5px 0 0 0;
   font-size: 11px; line-height: 1; color: var(--muted); cursor: grab; touch-action: none; pointer-events: auto; user-select: none; }
 .arr-pghandle:hover { color: var(--accent); }
-.arr-ov:has(.arr-pghandle:hover) .arr-pgbox { border-color: color-mix(in srgb, var(--muted) 30%, transparent); }
 .arr-zone { display: flex; align-items: center; justify-content: center; pointer-events: auto; }
 .arr-zone .arr-zbtn { display: none; height: 15px; padding: 0 6px; font-size: 9px; line-height: 1; border-style: dashed; color: var(--secondary); background: var(--panel); }
 .arr-zone:hover .arr-zbtn { display: block; }
@@ -1893,7 +1897,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .arr-brk .arr-brkx { position: relative; height: 14px; margin-right: 6px; padding: 0 5px; font-size: 9px; line-height: 1; border-style: dashed; color: var(--secondary); background: var(--panel); pointer-events: auto; }
 .arr-brk .arr-brkx:hover { color: var(--danger); border-color: var(--danger); }
 .arr-line { height: 3px; border-radius: 2px; background: var(--accent); box-shadow: none !important; z-index: 2; }
-.arr-ov:has(.arr-line:not([hidden])) :is(.arr-zone, .arr-brk) { visibility: hidden; }
+.arr-ov.lining :is(.arr-zone, .arr-brk) { visibility: hidden; }
 .pickbox.pickall { pointer-events: auto; cursor: pointer; padding: 0; margin-right: 5px; vertical-align: -1px; display: inline-block; }
 .pickbox.some { border-color: var(--accent); color: var(--accent); }
 

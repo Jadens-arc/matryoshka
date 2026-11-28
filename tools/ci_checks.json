@@ -183,7 +183,7 @@
     {"name": "Supply setup", "paths": ["firmware/hal/fm1_power.h"], "host": ["power"], "web": []},
     {"name": "Key and LED scan: a column read only once its latch settled, also after a late split pulse end (#803)", "paths": ["firmware/hal/fm1_input.h", "firmware/hal/fm1_timer.h"], "host": ["input"], "web": []},
     {"name": "Build and dependencies", "paths": ["tools/build.py", "tools/get_toolchain.sh", "firmware/app.ld", "firmware/src/modular.c", "firmware/test/host_ui.h", "web/package.json", "web/package-lock.json", "web/vite.config.ts", "web/tsconfig*.json"], "host": ["installer"], "web": ["web/src/version.test.ts", "web/src/engine-start.test.ts", "web/src/flasher.test.ts"]},
-    {"name": "UI entry and CSS", "paths": ["web/src/main.ts", "web/src/*.css", "web/index.html"], "host": [], "web": ["web/src/startup.test.ts", "web/src/commands.test.ts", "web/src/editor-focus.test.ts", "web/src/editor-origins.test.ts"]},
+    {"name": "UI entry and CSS", "paths": ["web/src/main.ts", "web/src/*.css", "web/index.html"], "host": [], "web": ["web/src/startup.test.ts", "web/src/commands.test.ts", "web/src/editor-focus.test.ts", "web/src/editor-origins.test.ts", "web/src/style-has.test.ts"]},
     {"name": "Share API", "paths": ["web/functions/**"], "host": [], "web": ["web/src/share-store.test.ts"]},
     {"name": "Host test golden", "paths": ["tools/golden.sh", "firmware/test/host_test.c", "firmware/test/proto_test.c", "firmware/test/idle_test.c"], "host": ["golden"], "web": []},
     {"name": "Host test aot", "paths": ["tools/aot_test.sh", "firmware/test/aot_test.c"], "host": ["aot"], "web": []},

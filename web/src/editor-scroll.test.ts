@@ -56,7 +56,8 @@ describe('a scroll or zoom moves only the cables at docked jacks', () => {
     expect(paths.filter(docked).length).toBeGreaterThan(0);
     expect(paths.filter((p) => !docked(p)).length).toBeGreaterThan(0);
     const canvas = document.getElementById('canvas')!;
-    for (let i = 0; i < 3; i++) canvas.dispatchEvent(new Event('scroll'));
+    // (each event a real move: a scroll event at the view the cables were placed for moves nothing)
+    for (let i = 0; i < 3; i++) { canvas.scrollLeft = 40 * (i + 1); canvas.dispatchEvent(new Event('scroll')); }
     expect(touched.size).toBe(0);
     flush();
     expect(new Set(touched.keys())).toEqual(new Set(paths.filter(docked)));
