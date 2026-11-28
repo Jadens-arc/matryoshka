@@ -3,7 +3,7 @@
 // cables and drawers) with other card values, tempo or patterns, each differing device then taking a preset of its values
 // (one this browser or the FM-1 has, else a new one). Add to palette (palette.ts) points a palette entry at an FM-1 slot
 // with it; a candidate's Save… (candidate-save.ts) stores those presets instead of a new patch.
-import { assemblyById, bypassAssembly, drawers, effectsOf, moveAssembly, ownerOf, parentOf, type AssemblyInst } from './assembly';
+import { assemblyById, bypassAssembly, deleteAssembly, drawers, effectsOf, moveAssembly, ownerOf, parentOf, type AssemblyInst } from './assembly';
 import { parseBinary, type BinPatch } from './bin-parse';
 import { removeEffect } from './fx-drawer';
 import { deviceName } from './bank';
@@ -236,10 +236,11 @@ function takePlaces(to: Patch, from: Patch): void {
 }
 
 /** `slot` with the effects of its FX drawers that `sound`'s lack taken out, when its drawers hold every effect the
- *  sound's do, in the same order, and more; `off` lists those effects (their ids in `slot`, their names). Null otherwise,
- *  or when the sound lacks none */
+ *  sound's do, in the same order, and more; a drawer the sound has none of goes too (a Verona Drum 1 against one with a
+ *  drawer holding a Drive). `off` lists those effects (their ids in `slot`, their names). Null otherwise, or when the
+ *  sound lacks none */
 export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: number; name: string }[] } | null {
-  const narrowed = structuredClone(slot), off: { id: number; name: string }[] = [];
+  const narrowed = structuredClone(slot), off: { id: number; name: string }[] = [], gone: number[] = [];
   const ownerKey = (p: Patch, d: AssemblyInst): string => {
     const o = ownerOf(p, d);
     return o === 'output' ? 'output' : `a${structureOf(p, o)}`;
@@ -247,9 +248,9 @@ export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: 
   const left = drawers(sound).map((d) => ({ key: ownerKey(sound, d), d }));
   for (const d of drawers(narrowed)) {
     const k = left.findIndex((x) => x.key === ownerKey(narrowed, d));
-    if (k < 0) return null;
-    const want = effectsOf(sound, left[k].d).map((e) => structureOf(sound, e));
-    left.splice(k, 1);
+    const want = k < 0 ? [] : effectsOf(sound, left[k].d).map((e) => structureOf(sound, e));
+    if (k < 0) gone.push(d.id);
+    else left.splice(k, 1);
     // (the sound's effects, in their order, within the slot's: the first that fits each)
     let at = 0;
     for (const e of effectsOf(narrowed, d)) {
@@ -260,7 +261,17 @@ export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: 
   }
   if (left.length || !off.length) return null;
   for (const e of off) removeEffect(narrowed, e.id);
+  for (const id of gone) deleteAssembly(narrowed, id);
   return { patch: narrowed, off };
+}
+
+/** a copy of `p` with its cables in one order (by the modules' places in the list, then the ports): the binary lists them
+ *  as the patch does, and the order changes nothing the FM-1 plays (an input with several sources adds them, in integers,
+ *  engine.c), but an effect taken out and put back leaves them in another */
+function cablesInOrder(p: Patch): Patch {
+  const at = new Map(p.modules.map((m, i) => [m.id, i]));
+  const key = (c: Patch['cables'][number]): string => [at.get(c.to.module) ?? -1, c.to.port, at.get(c.from.module) ?? -1, c.from.port, c.side ?? ''].map((v) => String(v).padStart(6, '0')).join('|');
+  return { ...p, cables: [...p.cables].sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0)) };
 }
 
 /**
@@ -269,14 +280,16 @@ export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: 
  * the sound lacks switched off, and `off` naming those. A switched-off effect passes its input through sample for sample
  * in both engines (engine.c m_bypass; renders of Verona Drum 1 and Hera 6 with and without switched-off effects agree bit
  * for bit), so it plays as the sound does, and a preset (FXD1) holds those switches. Proven, not assumed: the slot with
- * those effects taken out (narrowTo) and the sound's values (asSlot) must encode to the sound's bytes. Null otherwise, or
- * when the sound lacks none (then it is the slot's structure or not that patch at all).
+ * those effects taken out (narrowTo) and the sound's values (asSlot) must encode to the sound's bytes, the cables' order
+ * aside (cablesInOrder). Null otherwise, or when the sound lacks none (then it is the slot's structure or not that patch
+ * at all). The other way round (`slot` a sound with more effects than the slot `sound`): the slot widened with them,
+ * switched off, which plays as the slot does (Consolidate's widening, #1406).
  */
 export function withSlotEffects(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array): { patch: Patch; off: string[] } | null {
   const narrow = narrowTo(sound, slot);
   const as = narrow && asSlot(narrow.patch, sound);
   try {
-    if (!narrow || !as || !sameBytes(encode(as), encode(sound))) return null;
+    if (!narrow || !as || !sameBytes(encode(cablesInOrder(as)), encode(cablesInOrder(sound)))) return null;
   } catch {
     return null;
   }
@@ -297,6 +310,19 @@ export function withSlotEffects(sound: Patch, slot: Patch, encode: (p: Patch) =>
     if (a) setEffectEnabled(out, a, false);
   }
   return { patch: out, off: off.map((e) => e.name) };
+}
+
+/** the instrument of `slot` whose FX drawer, holding effects already, `wide` (`slot` widened with more, withSlotEffects)
+ *  gives more: its presets with their drawer (FXD1) are kept under the effects it holds now, so they would no longer
+ *  fit it (a drawer it gains holds no presets yet). Its label, or null */
+export function addsToDrawer(slot: Patch, wide: Patch): string | null {
+  for (const d of drawers(slot)) {
+    const o = ownerOf(slot, d), n = effectsOf(slot, d).length;
+    if (o === 'output' || !n) continue;
+    const w = drawers(wide).find((x) => { const wo = ownerOf(wide, x); return wo !== 'output' && structureOf(wide, wo) === structureOf(slot, o); });
+    if (w && effectsOf(wide, w).length > n) return o.label || o.name;
+  }
+  return null;
 }
 
 /** two patch binaries hold the same modules and cables (bin-parse.ts): what no device preset changes */

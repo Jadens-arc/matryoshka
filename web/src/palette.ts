@@ -20,9 +20,9 @@ import { binLength, deviceName, knownCopy, readFm1Bin, readFm1Slot, type Candida
 import { readLabel } from './patch-reader';
 import { deletePreset as dropUserPreset, rememberedPreset, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
 import type { Patch } from './patch';
-import { layout } from './patchbin';
+import { deviceBudget, layout } from './patchbin';
 import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
-import { applyEntry, asSlot, binCore, binStructure, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, withSlotEffects, type PresetFit } from './preset-fit';
+import { addsToDrawer, applyEntry, asSlot, binCore, binStructure, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, withSlotEffects, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import type { ConsolidateStep } from './consolidate-view';
@@ -36,6 +36,9 @@ export const PALETTE_COPIES = 'matryoshka.palette-copies';
 /** where it keeps what Send to FM-1 left there: the saved palette's id and name, and each position's hash as it left
  *  them (0 empty) */
 export const PALETTE_FROM = 'matryoshka.palette-from';
+/** where it keeps the slots Consolidate widened (WidenRecord), so a FACTORY RESET that puts a narrow patch back is noticed
+ *  when the FM-1 connects (owner 2026-11-28, #1406 E3) */
+export const PALETTE_WIDENED = 'matryoshka.palette-widened';
 /** the user presets the entry of `patch` names, as this browser keeps them, each under the name the entry gives it: the
  *  ones the FM-1 needs to be sent (a factory preset is on it already; a name this browser has no preset of has nothing
  *  to send, and the device plays the slot's own values on the FM-1). `extra`: a saved sound's own presets, looked up
@@ -136,6 +139,25 @@ function loadFrom(storage: Pick<Storage, 'getItem'> | null): SentFrom | null {
   }
 }
 
+/** a slot Consolidate widened (#1406): its number and name, its binary before (narrow) and after (wide), base64, and the
+ *  effects it added */
+interface WidenRecord { slot: number; name: string; narrow: string; wide: string; adds: string[] }
+const toB64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));
+const fromB64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+function loadWidened(storage: Pick<Storage, 'getItem'> | null): WidenRecord[] {
+  try {
+    const raw: unknown = JSON.parse(storage?.getItem(PALETTE_WIDENED) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((r: Partial<WidenRecord>) => typeof r?.slot === 'number' && typeof r.name === 'string' && typeof r.narrow === 'string' && typeof r.wide === 'string' && Array.isArray(r.adds)) : [];
+  } catch {
+    return [];
+  }
+}
+/** "a Drive", "a Drive and a Chorus" */
+const effectsSaid = (names: readonly string[]): string => {
+  const xs = names.map((n) => `${/^[aeiou]/i.test(n) ? 'an' : 'a'} ${n}`);
+  return xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+};
+
 /** each position's hash in a palette read, 0 empty */
 const hashesOf = (now: PaletteNow): number[] => now.positions.map((p) => (p.state ? p.hash : 0));
 const sameHashes = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -224,8 +246,13 @@ export const PALETTE_FULL = 'Palette full: drag onto a chip to replace';
 
 /** a change Consolidate offers (planConsolidate): the step its confirmation lists, and what doing it needs: the sound the
  *  entry plays afterwards (its slot's patch with the entry applied; with Fold anyway, with the base's settings), the
- *  presets only the FM-1 had, the entry as it was, and the extra slot's binary as read (Undo stores it again) */
-export interface ConsolidateItem { step: ConsolidateStep; sound: Patch; extra: Preset[]; was: PaletteEntry; bin: Uint8Array }
+ *  presets only the FM-1 had (and those earlier steps make), the entry as it was, the extra slot's binary as read (Undo
+ *  stores it again), and with widening the base slot's binary widened and as read */
+export interface ConsolidateItem { step: ConsolidateStep; sound: Patch; extra: Preset[]; was: PaletteEntry; bin: Uint8Array; widen?: { bin: Uint8Array; was: Uint8Array; adds: string[] } }
+
+/** a sound reached from a slot with device presets (presetFit) as presetPlace finds it: the slot, its name, the patch it
+ *  holds as compared, the presets known, and the effects of its FX drawers the sound lacks, switched off */
+type Placed = PresetFit & { slot: number; label: string; held: Patch; known: Preset[]; off?: string[] };
 
 export class Palette {
   /** the palette as last read (from the FM-1, or kept in this browser); null never read */
@@ -514,7 +541,7 @@ export class Palette {
    * (slotStructure), so a later add reads only the slots that may match. Nothing is written. `extra`: a saved sound's own
    * presets (presetFit)
    */
-  private async presetPlace(sound: Patch, name: string, bank: SlotInfo[], extra: readonly Preset[] = []): Promise<PresetFit & { slot: number; label: string; held: Patch; known: Preset[]; off?: string[] } | { why: string }> {
+  private async presetPlace(sound: Patch, name: string, bank: SlotInfo[], extra: readonly Preset[] = []): Promise<Placed | { why: string }> {
     const d = this.ports.device;
     if (!d.readsSlots) return { why: 'this FM-1 cannot send its slots back to compare' };
     const encode = (p: Patch): Uint8Array => d.encodeFor(p);
@@ -633,7 +660,7 @@ export class Palette {
    *  Mine: the entry opens here as the FM-1 plays it). Its line and how many presets it sent or updated when added; a
    *  preset the FM-1 cannot take makes it take back what it sent and return why the sound needs a patch; any other
    *  failure throws (each write's undo is on `undo`) */
-  private async addOnSlot(pos: number, name: string, fit: PresetFit & { slot: number; label: string; held: Patch; known: Preset[]; off?: string[] }, undo: (() => Promise<unknown>)[]): Promise<{ line: string; sent: number } | string> {
+  private async addOnSlot(pos: number, name: string, fit: Placed, undo: (() => Promise<unknown>)[]): Promise<{ line: string; sent: number } | string> {
     const send = fit.picks.filter((p) => p.from === 'browser' || p.from === 'sound' || p.from === 'new').map((p) => ({ name: p.preset.name, preset: p.preset }));
     const mark = undo.length;
     const presets = await this.sendPresets(send, undo);
@@ -945,7 +972,7 @@ export class Palette {
     const used = (await d.readBank()).filter((s) => s.used);
     const bins = new Map<number, Uint8Array | null>();
     const list: { on?: DevicePresetEntry[] } = {};
-    const items: ConsolidateItem[] = [], skipped: string[] = [];
+    const items: ConsolidateItem[] = [], skipped: string[] = [], planned: Preset[] = [];
     for (let pos = 0; pos < PALETTE_SIZE; pos++) {
       const p = now.positions[pos], e = this.entries[pos];
       const x = p.state === 1 && e ? used.find((s) => s.slot === p.slot) : undefined;
@@ -972,8 +999,10 @@ export class Palette {
         skipped.push(`${pos + 1} · ${x.name} (its slot could not be read back)`);
         continue;
       }
-      const played = await this.played(read.patch, e, d.hasPresets ? list : null), extra = played.extra;
-      let sound = played.patch, adopts: string[] | undefined;
+      // (#1408: the presets the steps before it make, ticked as offered, are known too, so its row names the preset its
+      // fold takes: one of the same values made a step earlier rather than a new one)
+      const played = await this.played(read.patch, e, d.hasPresets ? list : null), extra = [...played.extra, ...planned];
+      let sound = played.patch, adopts: string[] | undefined, widen: ConsolidateItem['widen'];
       let fit = await this.presetPlace(sound, x.name, [base], extra);
       if ('why' in fit) {
         // (Fold anyway, owner 2026-11-28 "fold anyway (b)": the base slot's patch with the sound's device presets, so with
@@ -992,14 +1021,21 @@ export class Palette {
         }
         const changes = adopted ? unheldChanges(sound, adopted) : [];
         const again = adopted && changes.length ? await this.presetPlace(adopted, x.name, [base], extra) : null;
-        if (!adopted || !again || 'why' in again) {
-          skipped.push(`${pos + 1} · ${x.name} (${fit.why})`);
-          continue;
+        if (adopted && again && !('why' in again)) [sound, fit, adopts] = [adopted, again, changes];
+        else {
+          // (widening, owner 2026-11-28 #1406: a base its FX drawers hold fewer effects than the sound's, widened with them)
+          const w = there && binStructure(there) !== key ? await this.widening(sound, x.name, base, bins, extra) : null;
+          if (!w || 'why' in w) {
+            skipped.push(`${pos + 1} · ${x.name} (${fit.why}${w ? `; widening slot ${base.slot + 1} · ${base.name} instead: ${w.why}` : ''})`);
+            continue;
+          }
+          [fit, widen] = [w.fit, { bin: w.bin, was: w.was, adds: w.adds }];
         }
-        [sound, fit, adopts] = [adopted, again, changes];
       }
-      const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(adopts ? { adopts } : {}), ...(fit.off ? { off: fit.off } : {}) };
-      items.push({ step, sound, extra, was: e, bin });
+      const widened = widen && `it adds ${effectsSaid(widen.adds)}, switched off, to slot ${base.slot + 1} · ${base.name}; every sound on the slot plays the same; the slot no longer gets factory updates`;
+      const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(adopts ? { adopts } : {}), ...(fit.off ? { off: fit.off } : {}), ...(widened ? { widen: widened } : {}) };
+      items.push({ step, sound, extra, was: e, bin, ...(widen ? { widen } : {}) });
+      if (!adopts && !widen) planned.push(...fit.picks.filter((k) => k.from === 'new').map((k) => k.preset));
     }
     const bases = new Set(items.map((i) => i.step.to.slot));
     const kept = items.filter((i) => !bases.has(i.step.from.slot));
@@ -1013,12 +1049,105 @@ export class Palette {
   }
 
   /**
-   * Do the Consolidate steps `items` (planConsolidate's, the ones ticked), in order: each sound reaches its base again
-   * (presetPlace on that slot alone, as it is now) and its position points there with its presets (addOnSlot: the presets
-   * the FM-1 lacks sent first). A step that no longer fits, or fails, stops the rest; the steps done stay. Then each extra
-   * slot is erased when, read again, no position points at it, the editor's bank list has no patch of its name and it
-   * still holds what was read. Its line, and its Undo while anything was done: the erased slots stored again from the
-   * binaries read, each entry put back, the presets sent taken back.
+   * Widening (owner 2026-11-28, #1406: "1.31, as an opt-in Consolidate choice"; "Accept, as long as the choice says so"):
+   * base slot `base`'s patch with the effects `sound`'s FX drawers hold and it lacks, each switched off, as the sound holds
+   * them (their structures and order: withSlotEffects the other way round, which proves it plays as the slot does), its
+   * binary and the binary it replaces, and the fit of `sound` on it. Null when the sound holds no effect more; a reason
+   * when it cannot be done: the slot's binary does not come back byte for byte from its read (its stored pattern links
+   * could be lost), an effect would go into a drawer that holds effects already (its presets with their drawer would no
+   * longer fit), it would not fit the FM-1's memory, or the sound does not reach it by presets. Nothing is written.
+   */
+  private async widening(sound: Patch, name: string, base: SlotInfo, bins: Map<number, Uint8Array | null>, extra: readonly Preset[]): Promise<{ fit: Placed; bin: Uint8Array; was: Uint8Array; adds: string[] } | { why: string } | null> {
+    const d = this.ports.device, encode = (p: Patch): Uint8Array => d.encodeFor(p);
+    const was = await this.readSlot(base, bins), held = was && (await readFm1Bin(d, was, base.name));
+    if (!was || !held) return null;
+    const w = withSlotEffects(held.patch, sound, encode);
+    if (!w) return null;
+    let same = false, bin: Uint8Array;
+    try {
+      same = sameBytes(encode(held.patch), was);
+      bin = encode(w.patch);
+    } catch (e) {
+      return { why: (e as Error).message };
+    }
+    if (!same) return { why: 'its binary does not come back as stored, so its stored patterns could be lost' };
+    const into = addsToDrawer(held.patch, w.patch);
+    if (into) return { why: `${into}'s FX drawer holds effects already, and its presets with them would no longer fit` };
+    const budget = deviceBudget(w.patch);
+    if (!budget.fits) return { why: `with ${effectsSaid(w.off)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
+    const onFm1 = await fm1Presets(sound, d);
+    const fit = presetFit(sound, w.patch, name, encode, onFm1, extra);
+    if ('why' in fit) return fit;
+    return { fit: { ...fit, slot: base.slot, label: base.name, held: w.patch, known: [...onFm1, ...extra] }, bin, was, adds: w.off };
+  }
+
+  /** the slots this browser widened (PALETTE_WIDENED), kept or dropped */
+  private widened(update?: (list: WidenRecord[]) => WidenRecord[]): WidenRecord[] {
+    const list = loadWidened(this.storage);
+    if (!update) return list;
+    const next = update(list);
+    try {
+      this.storage?.setItem(PALETTE_WIDENED, JSON.stringify(next));
+    } catch {
+      /* storage full or blocked: a FACTORY RESET is not noticed */
+    }
+    return next;
+  }
+
+  /**
+   * A slot this browser widened (Consolidate, #1406) that holds its narrow patch again, byte for byte, while a palette
+   * entry still points at it: a FACTORY RESET puts the factory patch back, and the entry's preset with the added effects
+   * no longer fits it (owner 2026-11-28, E3: "The editor notices on connect and offers to widen again"). The offer's text
+   * and what doing it does (the slot widened again, as before; its line), or null. A record whose slot holds neither its
+   * narrow nor its wide patch is dropped. Nothing is written here.
+   */
+  async widenAgain(): Promise<{ text: string; run: () => Promise<string> } | null> {
+    const d = this.ports.device;
+    const records = this.widened();
+    if (!records.length || !this.linked || !d.readsSlots || !this.now) return null;
+    const bank = await d.readBank();
+    const drop: number[] = [];
+    let offer: { r: WidenRecord; uses: number[] } | null = null;
+    for (const r of records) {
+      const s = bank.find((x) => x.slot === r.slot && x.used && x.name === r.name);
+      const narrow = fromB64(r.narrow), wide = fromB64(r.wide);
+      if (s?.length === wide.length) continue;
+      const now = s?.length === narrow.length ? await d.readSlotBin(r.slot).catch(() => null) : null;
+      if (!now || !sameBytes(now, narrow)) {
+        drop.push(r.slot);
+        continue;
+      }
+      const uses = this.now.positions.flatMap((p, i) => (p.state && p.slot === r.slot ? [i + 1] : []));
+      if (uses.length && !offer) offer = { r, uses };
+    }
+    if (drop.length) this.widened((list) => list.filter((x) => !drop.includes(x.slot)));
+    if (!offer) return null;
+    const { r, uses } = offer, label = `slot ${r.slot + 1} · ${r.name}`;
+    return {
+      text: `${label[0].toUpperCase()}${label.slice(1)} holds its patch from before Consolidate widened it (after a FACTORY RESET?), so palette ${uses.join(', ')} plays without ${uses.length > 1 ? 'their' : 'its'} ${r.adds.join(', ')}. Widen it again: it adds ${effectsSaid(r.adds)}, switched off; every sound on the slot plays the same; the slot no longer gets factory updates`,
+      run: async () => {
+        try {
+          const now = await d.readSlotBin(r.slot);
+          if (!now || !sameBytes(now, fromB64(r.narrow))) return `${label} changed since: nothing written`;
+          await d.uploadSlotBin(r.slot, r.name, fromB64(r.wide));
+          this.structures.delete(r.slot);
+          this.ports.banked?.();
+          return `${label} widened again: ${effectsSaid(r.adds)} added, switched off`;
+        } catch (e) {
+          return `Widening ${label} again failed: ${(e as Error).message}`;
+        }
+      },
+    };
+  }
+
+  /**
+   * Do the Consolidate steps `items` (planConsolidate's, the ones ticked), in order: a widening step writes its base slot
+   * first (when it still holds what was read), then each sound reaches its base again (presetPlace on that slot alone, as
+   * it is now) and its position points there with its presets (addOnSlot: the presets the FM-1 lacks sent first). A step
+   * that no longer fits, or fails, stops the rest, its own writes taken back; the steps done stay. Then each extra slot is
+   * erased when, read again, no position points at it, the editor's bank list has no patch of its name and it still holds
+   * what was read. Its line, and its Undo while anything was done: the erased slots stored again from the binaries read,
+   * each entry put back, the presets sent taken back, each widened slot stored again as it was.
    */
   async consolidate(items: readonly ConsolidateItem[]): Promise<{ line: string; undo: (() => Promise<string>) | null }> {
     const why = this.blocked();
@@ -1030,10 +1159,30 @@ export class Palette {
       const { step } = item, undo: (() => Promise<unknown>)[] = [];
       const at = `${step.pos + 1} · ${step.from.name}`;
       try {
-        const base = (await d.readBank()).find((s) => s.slot === step.to.slot && s.used && s.name === step.to.name);
-        const fit = base ? await this.presetPlace(item.sound, step.from.name, [base], item.extra) : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
+        let base = (await d.readBank()).find((s) => s.slot === step.to.slot && s.used && s.name === step.to.name);
+        let fit: Placed | { why: string } | null = base ? null : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
+        // (widening, #1406: the base slot written first, as planned; Undo stores its binary as read again)
+        const widen = item.widen;
+        if (base && widen) {
+          const now = await d.readSlotBin(base.slot);
+          if (now && sameBytes(now, widen.was)) {
+            const slot = base.slot, label = base.name;
+            await d.uploadSlotBin(slot, label, widen.bin);
+            this.structures.delete(slot);
+            this.widened((list) => [...list.filter((x) => x.slot !== slot), { slot, name: label, narrow: toB64(widen.was), wide: toB64(widen.bin), adds: widen.adds }]);
+            undo.push(async () => {
+              await d.uploadSlotBin(slot, label, widen.was);
+              this.structures.delete(slot);
+              this.widened((list) => list.filter((x) => x.slot !== slot));
+            });
+            this.ports.banked?.();
+            base = (await d.readBank()).find((s) => s.slot === slot && s.used && s.name === label);
+          } else if (!now || !sameBytes(now, widen.bin)) fit = { why: `slot ${base.slot + 1} · ${base.name} changed since it was read` };
+        }
+        if (!fit) fit = base ? await this.presetPlace(item.sound, step.from.name, [base], item.extra) : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
         const r = 'why' in fit ? fit.why : await this.addOnSlot(step.pos, step.from.name, fit, undo);
         if (typeof r === 'string') {
+          for (const back of undo.reverse()) await back().catch(() => undefined);
           stop = `${at} was left as it is: ${r}`;
           break;
         }

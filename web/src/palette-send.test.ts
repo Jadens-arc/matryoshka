@@ -12,12 +12,13 @@ import { addUserPreset, applyPreset, currentValues, presetsOf, replaceUserPreset
 import { DEFS } from './modules';
 import { connect, newPatch, validatePatch, type Patch } from './patch';
 import { Palette, PALETTE_FROM, type PalettePorts } from './palette';
-import { applyEntry, entryOf, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchPattern, takeTempoAndPatterns, unheldChanges } from './preset-fit';
+import { applyEntry, entryOf, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchPattern, takeTempoAndPatterns, unheldChanges, withSlotEffects } from './preset-fit';
 import { FM1_PRESETS } from './presets';
 import { CMD, FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS, type PaletteEntry } from './protocol';
 import { readPaletteFile, type PaletteSound } from './saved-palettes';
 import { rowOrder, structureOf } from './structure';
-import { setRows } from './fx-preset';
+import { setEffectEnabled, setRows } from './fx-preset';
+import { addDrawer, catalogEffectDef, EFFECT_CATALOG, insertEffect } from './fx-drawer';
 import { PaletteFm1 } from './test-palette-fm1';
 
 const mem = new Map<string, string>();
@@ -445,25 +446,27 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     return { ...r, list };
   }
 
-  it('Consolidate, each stored whole as 1.30.0 sent it: folds the switched effects and a sound lacking an effect its base has, offers Fold anyway only for settings no preset holds, and says why each other one stays', async () => {
+  it('Consolidate, each stored whole as 1.30.0 sent it: folds the switched effects and a sound lacking an effect its base has, offers Fold anyway for settings no preset holds and Widen for effects its base lacks, and says why each other one stays', async () => {
     const { fm1, link, palette, list } = await stored();
     const plan = await palette.planConsolidate();
     if (typeof plan === 'string') throw new Error(plan);
-    expect(plan.items.map(({ step }) => [step.pos + 1, step.to.name, step.presets, step.adopts, step.off])).toEqual([
-      [1, 'HERA 6', ['HERA 6 DL'], undefined, undefined], [2, 'ORACLE V', [], undefined, undefined], [3, 'BRIEFCASE 3', ['BRIEFCASE 3 B'], undefined, undefined],
-      [5, 'HERA 6', ['PADDING'], ['FX button unassigned → gate', 'Output level 1.00 → 0.39'], undefined],
-      [6, 'HERA 6', ['GAUZE'], undefined, ['Drive']],
-      [8, 'ALGO FOUR', ['STUB'], ['Harmonizer on → off'], undefined],
+    expect(plan.items.map(({ step }) => [step.pos + 1, step.to.name, step.presets, step.adopts, step.off, step.widen])).toEqual([
+      [1, 'HERA 6', ['HERA 6 DL'], undefined, undefined, undefined], [2, 'ORACLE V', [], undefined, undefined, undefined], [3, 'BRIEFCASE 3', ['BRIEFCASE 3 B'], undefined, undefined, undefined],
+      [5, 'HERA 6', ['PADDING'], ['FX button unassigned → gate', 'Output level 1.00 → 0.39'], undefined, undefined],
+      // (#1408: Gauze, its Drive off, has the values of the preset step 1 makes, and its row names that one)
+      [6, 'HERA 6', ['HERA 6 DL'], undefined, ['Drive'], undefined],
+      [7, 'VERONA DRUM 1', ['WORKHORSE'], undefined, undefined, 'it adds a Drive, switched off, to slot 20 · VERONA DRUM 1; every sound on the slot plays the same; the slot no longer gets factory updates'],
+      [8, 'ALGO FOUR', ['STUB'], ['Harmonizer on → off'], undefined, undefined],
     ]);
     expect(plan.skipped).toEqual([
       '4 · MONOLITH D MV (its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb: a preset cannot add or move an effect)',
-      '7 · WORKHORSE (its FX drawer holds Drive and slot 20 · VERONA DRUM 1 has none: a preset cannot add or move an effect)',
     ]);
-    // (as the confirmation leaves them: the Fold anyway rows unticked)
-    const r = await palette.consolidate(plan.items.filter((i) => !i.step.adopts));
+    // (as the confirmation leaves them: the Fold anyway and Widen rows unticked)
+    const r = await palette.consolidate(plan.items.filter((i) => !i.step.adopts && !i.step.widen));
     await fm1.quiet();
     expect(r.line).toBe('Consolidated 1 onto slot 4 · HERA 6, 2 onto slot 2 · ORACLE V, 3 onto slot 10 · BRIEFCASE 3, 6 onto slot 4 · HERA 6; slots 22, 23, 24, 27 freed');
     expect(fm1.entries.map((e) => e?.slot)).toEqual([3, 1, 9, 24, 25, 3, 27, 28]);
+    expect(fm1.entries[5]?.devices.map((v) => v.name)).toEqual(['HERA 6 DL']);
     // (Gauze plays its own sound: Hera 6 with its entry has the Drive off, and without the Drive it is Gauze, value for
     // value; a switched-off effect passes its input through, sample for sample in both engines)
     const plays = FM1_PRESETS['Hera 6']();
@@ -521,5 +524,74 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     expect(await r.undo!()).toBe('Consolidate undone: each entry is back on its own slot');
     await fm1.quiet();
     expect([fm1.entries, fm1.bins[26]]).toEqual([was, bin]);
+  });
+
+  describe('Widen (owner 2026-11-28, #1406: "1.31, as an opt-in Consolidate choice")', () => {
+    const VERONA = NAMES.indexOf('Verona Drum 1');
+    const read = async (b: Uint8Array): Promise<Patch> => (await readFm1Bin({ getPattern: async () => null }, b, 'X'))!.patch;
+    /** the stand-in after the fixture's sounds were stored whole, and Consolidate's Widen step for Workhorse */
+    async function widenStep() {
+      const r = await stored();
+      const plan = await r.palette.planConsolidate();
+      if (typeof plan === 'string') throw new Error(plan);
+      return { ...r, item: plan.items.find((i) => i.step.widen)!, narrow: r.fm1.bins[VERONA]! };
+    }
+
+    it('ticked: slot 20 gains a Drive, switched off, and plays as before; Workhorse is a preset on it with its Drive on; a plain Verona Drum 1 sent later still goes in on it; Undo stores the slot as it was', async () => {
+      const { fm1, link, palette, list, item, narrow } = await widenStep();
+      const r = await palette.consolidate([item]);
+      await fm1.quiet();
+      expect(r.line).toBe('Consolidated 7 onto slot 20 · VERONA DRUM 1; slot 28 freed');
+      expect([fm1.entries[6]?.slot, fm1.entries[6]?.devices.map((v) => v.name), fm1.slots[27].used]).toEqual([VERONA, ['WORKHORSE'], false]);
+      // (the entry names its preset's namespace, the instrument with its drawer: the FM-1 never takes a preset of the same
+      // name kept for the instrument alone, as the rig had, "workhorse")
+      expect(fm1.entries[6]?.devices[0].pstructure).toBe(parseInt(fm1.presets.find((p) => p.name === 'WORKHORSE')!.structure, 16));
+      const wide = fm1.bins[VERONA]!;
+      // (the slot without its new Drive is the slot as it was, its cables' order aside: every sound on it plays the same)
+      expect(withSlotEffects(await read(narrow), await read(wide), (p) => link.encodeFor(p))?.off).toEqual(['Drive']);
+      // (the slot with Workhorse's entry is Workhorse, value for value: its Drive on)
+      const plays = await read(wide);
+      applyEntry(plays, fm1.entries[6]!);
+      const workhorse = await read(link.encodeFor(list[6].patch));
+      takeTempoAndPatterns(workhorse, plays);
+      expect(unheldChanges(plays, workhorse)).toEqual([]);
+      // (an untouched Verona Drum 1 added later goes in on the widened slot, its Drive switched off: the GAUZE rule)
+      expect(withSlotEffects(FM1_PRESETS['Verona Drum 1'](), await read(wide), (p) => link.encodeFor(p))?.off).toEqual(['Drive']);
+      expect(await r.undo!()).toBe('Consolidate undone: each entry is back on its own slot');
+      await fm1.quiet();
+      expect([fm1.bins[VERONA], fm1.entries[6]?.slot, fm1.slots[27].used]).toEqual([narrow, 27, true]);
+    });
+
+    it('after a FACTORY RESET puts slot 20\'s narrow patch back, the editor offers to widen it again, and does', async () => {
+      const { fm1, palette, item, narrow } = await widenStep();
+      await palette.consolidate([item]);
+      await fm1.quiet();
+      const wide = fm1.bins[VERONA]!;
+      expect(await palette.widenAgain()).toBeNull();
+      fm1.bins[VERONA] = narrow;
+      fm1.slots[VERONA] = { ...fm1.slots[VERONA], length: narrow.length };
+      const offer = await palette.widenAgain();
+      expect(offer?.text).toBe('Slot 20 · VERONA DRUM 1 holds its patch from before Consolidate widened it (after a FACTORY RESET?), so palette 7 plays without its Drive. Widen it again: it adds a Drive, switched off; every sound on the slot plays the same; the slot no longer gets factory updates');
+      expect(await offer!.run()).toBe('slot 20 · VERONA DRUM 1 widened again: a Drive added, switched off');
+      await fm1.quiet();
+      expect(fm1.bins[VERONA]).toEqual(wide);
+      expect(await palette.widenAgain()).toBeNull();
+    });
+
+    it('is refused, with why, when it would add an effect to a drawer that holds effects already (its presets with them would no longer fit)', async () => {
+      // (a widened slot has the sound's structure, so it fits the FM-1 whenever the sound does: deviceBudget is checked all
+      // the same)
+      const { fm1, link, palette } = await reset();
+      const chorus = FM1_PRESETS['Hera 6']();
+      setEffectEnabled(chorus, insertEffect(chorus, drawers(chorus)[0], { def: catalogEffectDef(EFFECT_CATALOG.find((e) => e.name === 'Chorus')!, { legacy: true }) }, 1), true);
+      const bin = link.encodeFor(chorus);
+      fm1.slots[30] = { slot: 30, used: true, length: bin.length, name: 'HERA 6 CH' };
+      fm1.bins[30] = bin;
+      fm1.entries[0] = entryOf(chorus, 30, 'HERA 6 CH');
+      const plan = await palette.planConsolidate();
+      if (typeof plan === 'string') throw new Error(plan);
+      expect(plan.items).toEqual([]);
+      expect(plan.skipped).toEqual(['1 · HERA 6 CH (its FX drawer holds Drive, Chorus, Delay, Reverb and slot 4 · HERA 6\'s holds Drive, Delay, Reverb: a preset cannot add or move an effect; widening slot 4 · HERA 6 instead: Hera 6\'s FX drawer holds effects already, and its presets with them would no longer fit)']);
+    });
   });
 });

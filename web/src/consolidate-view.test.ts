@@ -98,6 +98,20 @@ describe('askConsolidate', () => {
     expect(await got).toHaveLength(2);
   });
 
+  it('a Widen row starts unticked and says what rewriting the slot does; ticked, it is taken (owner 2026-11-28, #1406)', async () => {
+    const workhorse: ConsolidateStep = {
+      pos: 6, from: { slot: 23, name: 'WORKHORSE' }, to: { slot: 19, name: 'VERONA DRUM 1' }, presets: ['WORKHORSE'], free: true,
+      widen: 'it adds a Drive, switched off, to slot 20 · VERONA DRUM 1; every sound on the slot plays the same; the slot no longer gets factory updates',
+    };
+    const got = askConsolidate([hera, workhorse]);
+    expect(boxes().map((b) => b.checked)).toEqual([true, false]);
+    expect(form().querySelector('.consolidate-text')!.textContent).toContain('A Widen entry has effects that slot lacks: ticked, the slot is rewritten with them switched off, as listed.');
+    expect([...form().querySelectorAll('.consolidate-step')[1].querySelectorAll('.consolidate-note')].map((n) => n.textContent)).toEqual(['Widen: it adds a Drive, switched off, to slot 20 · VERONA DRUM 1; every sound on the slot plays the same; the slot no longer gets factory updates']);
+    tick(boxes()[1], true);
+    ok().click();
+    expect(await got).toEqual([hera, workhorse]);
+  });
+
   it('Escape and Cancel answer null', async () => {
     const a = askConsolidate([hera]);
     key(document.body, 'Escape');

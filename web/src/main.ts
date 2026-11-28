@@ -3442,10 +3442,20 @@ function showLibrarySection(): void {
   libraryPanes[librarySection]?.enter();
   renderPalette();   // (the dock square follows: a saved palette open in Library › Palettes)
 }
-/** an FM-1 connected or went away: the Library's FM-1 columns follow (the one on screen reads the FM-1 now) */
+/** an FM-1 connected or went away: the Library's FM-1 columns follow (the one on screen reads the FM-1 now); once its
+ *  palette is read, a slot Consolidate widened that holds its narrow patch again is offered to widen again */
 function libraryDeviceChanged(): void {
   for (const [k, pane] of Object.entries(libraryPanes)) pane.deviceChanged(currentView === 'library' && k === librarySection);
-  void palette?.connected();
+  void palette?.connected().then(() => offerWidenAgain());
+}
+/** a slot Consolidate widened in this browser (#1406) that holds its narrow patch again, as after a FACTORY RESET, while
+ *  a palette entry points at it: one click widens it again (owner 2026-11-28, E3: "The editor notices on connect and
+ *  offers to widen again") */
+async function offerWidenAgain(): Promise<void> {
+  const offer = await palette?.widenAgain().catch(() => null);
+  if (!offer || !device.connected) return;
+  devStatus(offer.text);
+  showAction(offer.text, 'Widen again', () => void offer.run().then((t) => { devStatus(t); showToast(t); renderPalette(); }), 20000);
 }
 function setLibrarySection(section: LibrarySection): void {
   librarySection = section;
