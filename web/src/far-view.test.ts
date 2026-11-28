@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The far levels of the semantic zoom (D-1448): the scene read off the cards, the names level's spread columns, what is
-// under a point, where an element is drawn (for the cursor anchoring, D-1449) and Fit below 16 %.
+// under a point, where an element is drawn (for the cursor anchoring, D-1449), Fit below 16 %, and the blocks level's
+// names stepping down and room between tiles for a short arrow (D-1448 amended).
 import { describe, expect, it } from 'vitest';
-import { farFit, farLayout, farRect, farScene, pickFar, type Measure, type RawCable, type RawCard, type RawFrame } from './far-view';
+import { blockNameSteps, drawFar, farFit, farLayout, farRect, farScene, pickFar, type FarTheme, type Measure, type RawCable, type RawCard, type RawFrame } from './far-view';
 import { LOD_BLOCKS, LOD_NAMES } from './lod';
 
 /** the card title's type, estimated: half an em a letter */
@@ -107,5 +108,48 @@ describe('farFit: Fit below 16 %', () => {
     expect(tight.z).toBeGreaterThan(0.02);
     // (and never past the 2 % floor)
     expect(farFit(s, 60, 60, 0.16, 0.02, 0.0417, measure).z).toBe(0.02);
+  });
+});
+
+/** a 2D context that records the text drawn (with its font) and the names of the other calls made on it */
+function recorder(): { ctx: CanvasRenderingContext2D; texts: { text: string; font: string }[]; calls: string[] } {
+  const texts: { text: string; font: string }[] = [], calls: string[] = [];
+  const o: Record<string, unknown> = { font: '', fillText(this: { font: string }, text: string) { texts.push({ text, font: this.font }); } };
+  const ctx = new Proxy(o, { get: (t, k) => (k in t ? t[k as string] : () => { calls.push(String(k)); }), set: (t, k, v) => { t[k as string] = v; return true; } });
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, texts, calls };
+}
+const theme = Object.fromEntries(['bg', 'panel', 'ink', 'muted', 'line', 'secondary', 'accent', 'audio', 'control', 'gate', 'keys', 'block', 'block2'].map((k) => [k, '#808080'])) as unknown as FarTheme;
+
+describe('the blocks level (D-1448 amended)', () => {
+  it('steps a block\'s name down to 10 and then 9 px before leaving it out', () => {
+    expect(blockNameSteps(0)).toEqual([15, 12, 10, 9]);
+    expect(blockNameSteps(1)).toEqual([12, 10, 9]);
+    const z = 0.03;
+    // EFFECTS is 7 letters: 42 px wide at 12 px, 35 px at 10, 31.5 px at 9, with 8 px of margin each side
+    const named = (wPx: number): string | undefined => {
+      const frame: RawFrame = { key: 'f1', name: 'Effects', depth: 0, x: 0, y: 0, w: wPx / z, h: 40 / z };
+      const s = farScene({ cards: [card('m1', 'Reverb', 100, 100)], frames: [frame], cables: [] });
+      const { ctx, texts } = recorder();
+      drawFar(ctx, s, LOD_BLOCKS, null, { z, cam: { x: -1000, y: -1000 }, W: 1000, H: 800, dpr: 1 }, theme, measure);
+      return texts.find((t) => t.text === 'EFFECTS')?.font.match(/(\d+)px/)?.[1];
+    };
+    expect(named(80)).toBe('15');
+    expect(named(55)).toBe('10');
+    expect(named(49)).toBe('9');
+    expect(named(45)).toBeUndefined();
+  });
+
+  it('draws the arrow between two tiles, or a tile and the block beside it, as a short straight line, with room for it', () => {
+    const a = card('m1', 'Steps', 0, 0), b = card('m2', 'Steps', 0, 160), inner = card('m3', 'Oscillator', 900, 100);
+    const voice: RawFrame = { key: 'f1', name: 'Voice', depth: 0, x: 600, y: -100, w: 1200, h: 600 };
+    const s = farScene({ cards: [a, b, inner], frames: [voice], cables: [cable('gate', a, b), cable('gate', a, inner)] });
+    const z = 0.03;
+    const ra = farRect(s, LOD_BLOCKS, null, 'm1', z, measure)!, rb = farRect(s, LOD_BLOCKS, null, 'm2', z, measure)!;
+    expect((rb.y - (ra.y + ra.h)) * z).toBeGreaterThanOrEqual(14 - 1e-9);
+    const { ctx, calls } = recorder();
+    drawFar(ctx, s, LOD_BLOCKS, null, { z, cam: { x: -1000, y: -1000 }, W: 1000, H: 800, dpr: 1 }, theme, measure);
+    expect(s.flows).toHaveLength(2);
+    expect(calls.filter((c) => c === 'lineTo').length).toBeGreaterThanOrEqual(2);
+    expect(calls).not.toContain('bezierCurveTo');
   });
 });

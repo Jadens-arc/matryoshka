@@ -49,6 +49,11 @@ const BAND = 18;
 const STEPS = [17, 14, 12, 10, 9];
 /** the size a card grows to hold its name at, when the columns spread apart */
 const ROOM_PX = 14;
+/** the blocks level: the gap between two loose tiles one above the other, screen px (room for a short arrow) */
+const TILE_GAP = 14;
+/** the sizes a block's name tries at the blocks level, largest first: an outer block's from 15 px, an inner block's from
+ *  12 px, both down to 10 and then 9 px before the name is left out (D-1448 amended) */
+export const blockNameSteps = (depth: number): number[] => (depth ? [12, 10, 9] : [15, 12, 10, 9]);
 
 const inside = (r: Rect, x: number, y: number, pad = 0): boolean => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
 const contains = (a: Rect, b: Rect): boolean => b.x >= a.x - 1 && b.y >= a.y - 1 && b.x + b.w <= a.x + a.w + 1 && b.y + b.h <= a.y + a.h + 1;
@@ -190,7 +195,7 @@ function endAt(e: FarEnd, L: FarLayout): Pt {
 }
 
 /** the blocks level: where each unit is drawn (a loose card grows round its centre until its name fits at 12 px, then
- *  steps out of any block it overlaps and away from the tiles above it) */
+ *  steps out of any block it overlaps and away from the tiles above it, with room between for a short arrow) */
 function tiles(s: FarScene, z: number, measure: Measure): Map<FarCard | FarFrame, Rect> {
   const T = new Map<FarCard | FarFrame, Rect>();
   const loose: Rect[] = [];
@@ -205,10 +210,11 @@ function tiles(s: FarScene, z: number, measure: Measure): Map<FarCard | FarFrame
     T.set(u, r);
     loose.push(r);
   }
+  // (14 px apart on screen: room for the short straight arrow between two tiles, D-1448 amended)
   loose.sort((a, b) => a.y - b.y);
   for (let i = 1; i < loose.length; i++) for (let j = 0; j < i; j++) {
     const a = loose[j], b = loose[i];
-    if (a.x + a.w > b.x && b.x + b.w > a.x && b.y < a.y + a.h + 3 / z) b.y = a.y + a.h + 3 / z;
+    if (a.x + a.w > b.x && b.x + b.w > a.x && b.y < a.y + a.h + TILE_GAP / z) b.y = a.y + a.h + TILE_GAP / z;
   }
   return T;
 }
@@ -347,7 +353,8 @@ function drawBlocks(ctx: CanvasRenderingContext2D, s: FarScene, v: FarView, th: 
     ctx.fillStyle = f.depth ? th.block2 : th.block;
     ctx.beginPath(); ctx.roundRect(f.x, f.y, f.w, f.h, 10 * px); ctx.fill();
   }
-  // one arrow per pair of units, as thick as their cables, coloured by the strongest kind
+  // one arrow per pair of units, as thick as their cables, coloured by the strongest kind; between two tiles a short straight
+  // line from edge to edge (D-1448 amended: "a short straight line instead of a curl")
   const order: Kind[] = ['audio', 'keys', 'gate', 'control'];
   ctx.lineCap = 'round';
   for (const f of s.flows) {
@@ -355,15 +362,40 @@ function drawBlocks(ctx: CanvasRenderingContext2D, s: FarScene, v: FarView, th: 
     if (!A || !B) continue;
     const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
     const dx = bc.x - ac.x, dy = bc.y - ac.y;
-    const d = Math.abs(dx) >= Math.abs(dy) * 0.6 ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) || 1 };
-    const a = { x: ac.x + d.x * A.w / 2, y: ac.y + d.y * A.h / 2 }, b = { x: bc.x - d.x * (B.w / 2 + 6 * px), y: bc.y - d.y * (B.h / 2 + 6 * px) };
     const kind = order.find((k) => f.kinds[k]) ?? 'control';
-    const w = (1.2 + 1.3 * Math.log2(1 + f.n)) * px, len = Math.max(30 * px, Math.abs((b.x - a.x) * d.x + (b.y - a.y) * d.y) * 0.45);
+    const w = (1.2 + 1.3 * Math.log2(1 + f.n)) * px;
     ctx.strokeStyle = ctx.fillStyle = th[kind];
     ctx.globalAlpha = kind === 'control' ? 0.55 : 0.95;
     ctx.lineWidth = w;
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.bezierCurveTo(a.x + d.x * len, a.y + d.y * len, b.x - d.x * len, b.y - d.y * len, b.x, b.y); ctx.stroke();
-    const ang = Math.atan2(d.y, d.x), sz = (5 + w * z) * px;
+    let b: Pt, ang: number;
+    if (!isFrame(f.a) && !isFrame(f.b)) {
+      const l = Math.hypot(dx, dy) || 1, u = { x: dx / l, y: dy / l };
+      // where the line from centre to centre leaves a rect
+      const edge = (r: Rect): number => Math.min(u.x ? r.w / 2 / Math.abs(u.x) : Infinity, u.y ? r.h / 2 / Math.abs(u.y) : Infinity);
+      const a = { x: ac.x + u.x * edge(A), y: ac.y + u.y * edge(A) };
+      b = { x: bc.x - u.x * (edge(B) + 2 * px), y: bc.y - u.y * (edge(B) + 2 * px) };
+      ang = Math.atan2(u.y, u.x);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    } else {
+      const d = Math.abs(dx) >= Math.abs(dy) * 0.6 ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) || 1 };
+      ang = Math.atan2(d.y, d.x);
+      // a tile beside a block (their sides overlap across the arrow): a short straight line at the tile's middle, as
+      // between two tiles, not a curl
+      const tile = !isFrame(f.a) ? A : !isFrame(f.b) ? B : null;
+      const lo = d.x ? Math.max(A.y, B.y) : Math.max(A.x, B.x), hi = d.x ? Math.min(A.y + A.h, B.y + B.h) : Math.min(A.x + A.w, B.x + B.w);
+      if (tile && hi - lo > 8 * px) {
+        const m = Math.min(hi - 4 * px, Math.max(lo + 4 * px, d.x ? tile.y + tile.h / 2 : tile.x + tile.w / 2));
+        const a = d.x ? { x: ac.x + d.x * A.w / 2, y: m } : { x: m, y: ac.y + d.y * A.h / 2 };
+        b = d.x ? { x: bc.x - d.x * (B.w / 2 + 2 * px), y: m } : { x: m, y: bc.y - d.y * (B.h / 2 + 2 * px) };
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      } else {
+        const a = { x: ac.x + d.x * A.w / 2, y: ac.y + d.y * A.h / 2 };
+        b = { x: bc.x - d.x * (B.w / 2 + 6 * px), y: bc.y - d.y * (B.h / 2 + 6 * px) };
+        const len = Math.max(30 * px, Math.abs((b.x - a.x) * d.x + (b.y - a.y) * d.y) * 0.45);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.bezierCurveTo(a.x + d.x * len, a.y + d.y * len, b.x - d.x * len, b.y - d.y * len, b.x, b.y); ctx.stroke();
+      }
+    }
+    const sz = (5 + w * z) * px;
     ctx.beginPath();
     ctx.moveTo(b.x + Math.cos(ang) * sz * 0.9, b.y + Math.sin(ang) * sz * 0.9);
     ctx.lineTo(b.x + Math.cos(ang + 2.5) * sz, b.y + Math.sin(ang + 2.5) * sz);
@@ -391,29 +423,35 @@ function drawBlocks(ctx: CanvasRenderingContext2D, s: FarScene, v: FarView, th: 
     f.lines.forEach((l, i) => ctx.fillText(l, o.x + w / 2, o.y + h / 2 + (i - (f.lines.length - 1) / 2) * 13 + 1));
     stats.names++;
   }
-  // block names, centred on the block (D-1448, round 2 answer 5), where they fit and cross no tile or other name; a block
-  // with blocks inside has its name along its top edge, as near the middle as is clear of them, else along its bottom
-  // edge, else across its middle, else top centre over them (an outer block's name before its inner blocks' names)
+  // block names, centred on the block (D-1448, round 2 answer 5), where they fit and cross no tile or other name, stepping
+  // down to 10 and then 9 px before they are left out (D-1448 amended); a block with blocks inside has its name along its
+  // top edge, as near the middle as is clear of them, else along its bottom edge, else across its middle, else top centre
+  // over them (an outer block's name before its inner blocks' names)
   const over = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   for (const f of s.frames) {
     if (!hit(f, vis)) continue;
-    const o = screen(f.x, f.y), w = f.w * z, h = f.h * z, size = f.depth ? 12 : 15, name = f.name.toUpperCase();
-    const nw = measure(name, size);
-    if (nw + 16 > w || size + 8 > h) continue;
+    const o = screen(f.x, f.y), w = f.w * z, h = f.h * z, name = f.name.toUpperCase();
     const kids = s.frames.filter((x) => x.parent === f).map((k) => { const q = screen(k.x, k.y); return { x: q.x, y: q.y, w: k.w * z, h: k.h * z }; });
-    const at = (cx: number, cy: number): Rect => ({ x: cx - nw / 2 - 4, y: cy - size / 2 - 3, w: nw + 8, h: size + 6 });
-    const free = (b: Rect): boolean => !taken.some((t) => over(t, b)) && !kids.some((k) => over(k, b));
-    let box: Rect | undefined;
-    if (!kids.length) box = at(o.x + w / 2, o.y + h / 2);
-    else {
-      const lo = o.x + 8 + nw / 2, hi = o.x + w - 8 - nw / 2, mid = o.x + w / 2;
-      for (const cy of [o.y + size / 2 + 6, o.y + h - size / 2 - 6, o.y + h / 2]) {
-        for (let d = 0; !box && d <= w / 2 + 12; d += 12) box = [mid - d, mid + d].map((cx) => at(Math.min(hi, Math.max(lo, cx)), cy)).find(free);
-        if (box) break;
+    const place = (size: number): Rect | undefined => {
+      const nw = measure(name, size);
+      if (nw + 16 > w || size + 8 > h) return undefined;
+      const at = (cx: number, cy: number): Rect => ({ x: cx - nw / 2 - 4, y: cy - size / 2 - 3, w: nw + 8, h: size + 6 });
+      const free = (b: Rect): boolean => !taken.some((t) => over(t, b)) && !kids.some((k) => over(k, b));
+      let box: Rect | undefined;
+      if (!kids.length) box = at(o.x + w / 2, o.y + h / 2);
+      else {
+        const lo = o.x + 8 + nw / 2, hi = o.x + w - 8 - nw / 2, mid = o.x + w / 2;
+        for (const cy of [o.y + size / 2 + 6, o.y + h - size / 2 - 6, o.y + h / 2]) {
+          for (let d = 0; !box && d <= w / 2 + 12; d += 12) box = [mid - d, mid + d].map((cx) => at(Math.min(hi, Math.max(lo, cx)), cy)).find(free);
+          if (box) break;
+        }
+        box ??= at(mid, o.y + size / 2 + 6);
       }
-      box ??= at(mid, o.y + size / 2 + 6);
-    }
-    if (!box || taken.some((t) => over(t, box!))) continue;
+      return box && !taken.some((t) => over(t, box!)) ? box : undefined;
+    };
+    let size = 0, box: Rect | undefined;
+    for (const step of blockNameSteps(f.depth)) if ((box = place(step))) { size = step; break; }
+    if (!box) continue;
     taken.push(box);
     nameFont(ctx, size); ctx.fillStyle = f.depth ? th.ink : th.accent;
     ctx.fillText(name, box.x + box.w / 2, box.y + box.h / 2);

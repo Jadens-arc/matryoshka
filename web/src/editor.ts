@@ -3181,6 +3181,25 @@ export class Editor {
     f.layout = null;
     f.hover = null;
     this.sizeCanvas();
+    // (a card just dropped goes back under the pointer, wherever the new spread puts it)
+    const hold = this.farHold;
+    this.farHold = null;
+    if (hold) this.holdUnder(hold);
+    this.drawFarSoon();
+  }
+
+  /** a card dropped at the names level, to be put back under the pointer once the patch is drawn again */
+  private farHold: { key: string; at: Anchor; client: Pt } | null = null;
+
+  /** move the view so that point of the element is under that client point (D-1448 amended: the dropped card stays under
+   *  the pointer and the view moves) */
+  private holdUnder(h: { key: string; at: Anchor; client: Pt }): void {
+    const box = this.keyRect(h.key);
+    if (!box) return;
+    const { dx, dy } = anchorShift(h.at, box, h.client);
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    const cam = this.camera;
+    this.sizeCanvas({ x: cam.x + dx / this.zoom, y: cam.y + dy / this.zoom });
     this.drawFarSoon();
   }
 
@@ -3268,7 +3287,7 @@ export class Editor {
       if (card !== f.hover) { f.hover = card; this.drawFarSoon(); }
     });
     el.addEventListener('pointerleave', () => { if (this.farState?.hover) { this.farState.hover = null; this.drawFarSoon(); } });
-    el.addEventListener('pointerup', () => {
+    el.addEventListener('pointerup', (e) => {
       const d = down;
       down = null;
       const f = this.farState;
@@ -3276,7 +3295,7 @@ export class Editor {
       if (d.moved && d.touch) return;
       if (!d.moved) return this.farClick(d.pick);
       const card = d.pick && 'card' in d.pick ? d.pick.card : null;
-      if (card) return this.farDrop(card);
+      if (card) return this.farDrop(card, { x: e.clientX, y: e.clientY });
       const band = f.band;
       f.band = null;
       const layout = this.farLayoutNow();
@@ -3301,13 +3320,17 @@ export class Editor {
   }
 
   /**
-   * A card dropped at the names level: its new place keeps where it landed against the nearest card there (the spread
-   * layout is not the patch's own); one undo step
+   * A card dropped at the names level at client point `client`: its new place keeps where it landed against the nearest
+   * card there (the spread layout is not the patch's own), then the view moves so the card is back under the pointer
+   * after the columns spread again (D-1448 amended); one undo step
    */
-  private farDrop(card: FarCard): void {
+  private farDrop(card: FarCard, client: Pt): void {
     const layout = this.farLayoutNow();
     const f = this.farState;
     if (!layout || !f) return;
+    // (where the pointer is on the card as dragged)
+    const box = this.keyRect(card.key);
+    const hold = box ? { key: card.key, at: anchorIn(box, client), client } : null;
     const r = layout.cards.get(card)!, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     let near: FarCard | null = null, best = Infinity;
     for (const o of f.scene.cards) {
@@ -3320,12 +3343,14 @@ export class Editor {
     const y = near && q ? near.y + near.h / 2 + (cy - (q.y + q.h / 2)) - card.h / 2 : card.y;
     const dx = Math.round(x - card.x), dy = Math.round(y - card.y);
     f.layout = null;
-    if (!dx && !dy) return this.drawFarSoon();
+    const stay = (): void => { if (hold) this.holdUnder(hold); this.drawFarSoon(); };
+    if (!dx && !dy) return stay();
     const before = this.mark();
     const id = Number(card.key.slice(1));
     if (card.key[0] === 'm') { const m = this.patch.modules.find((x) => x.id === id); if (m) { m.x += dx; m.y += dy; } }
     else { const a = assemblyById(this.patch, id); if (a) moveAssembly(this.patch, a, dx, dy); }
-    if (!this.commit(before)) return this.drawFarSoon();
+    if (!this.commit(before)) return stay();
+    this.farHold = hold;
     this.rebuild();
     this.ev.onLayout(this.patch);
   }
