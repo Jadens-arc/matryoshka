@@ -8,11 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assemblyById, exposePort, makeAssembly, promote, type AssemblyInst } from './assembly';
 import { applyPreset, presetsOf, storePreset } from './device-presets';
 import { drawerHeight, Editor, type EditorEvents } from './editor';
-import { addDrawer, drawerOutput, drawers, effectsOf, insertEffect } from './fx-drawer';
+import { addDrawer, drawerOutput, drawers, effectsOf, insertEffect, removeDrawer } from './fx-drawer';
 import type { FxMeterSpec } from './fx-meter';
 import { effectAmount } from './fx-tab';
 import { DEFS } from './modules';
 import { addModule, connect, newPatch, validatePatch, type Patch } from './patch';
+import { encodePatch } from './patchbin';
+import { rackPlan } from './rack-plan';
 
 vi.hoisted(() => {
   const g = globalThis as unknown as Record<string, unknown>;
@@ -106,6 +108,39 @@ describe('the closed FX tab (fxsound design C, D-1341)', () => {
     expect(plug()!.classList.contains('empty')).toBe(true);
     expect(plug()!.querySelector('.fx-th .grow')!.textContent).toBe('FX +');
     expect(plug()!.querySelector('.fx-tr.none')!.textContent).toBe('drop effects here');
+  });
+
+  it('an empty drawer goes from its right-click menu as one undo step; one with effects says to take them out first', () => {
+    const { p } = rig([]);
+    const bare = structuredClone(p);
+    removeDrawer(bare, drawers(bare)[0].id);
+    const log: string[] = [];
+    const e = editorOn(p, log);
+    const n = steps(e);
+    const menu = (el: HTMLElement): HTMLButtonElement[] => {
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      return [...document.querySelectorAll<HTMLButtonElement>('.ctx-fixed [role="menuitem"]')];
+    };
+    const items = menu(plug()!);
+    expect(items.map((b) => b.textContent)).toEqual(['Remove FX drawer']);
+    items[0].click();
+    expect(drawers(e.patch)).toEqual([]);
+    expect(plug()).toBeNull();
+    expect(steps(e)).toBe(n + 1);
+    expect(encodePatch(e.patch)).toEqual(encodePatch(bare));
+    expect(rackPlan(e.patch)).toBeNull();
+    e.undo();
+    expect(drawers(e.patch)).toHaveLength(1);
+    expect(plug()!.classList.contains('empty')).toBe(true);
+    e.redo();
+    expect(drawers(e.patch)).toEqual([]);
+    // with effects: refused with the reason, nothing changes
+    const full = editorOn(rig(['shape']).p, log);
+    const [item] = menu(plug()!);
+    expect(item.textContent).toBe('Remove FX drawer (take the effects out first)');
+    item.click();
+    expect(drawers(full.patch)).toHaveLength(1);
+    expect(log.at(-1)).toContain('Take the effects out');
   });
 
   it('on a narrow canvas it is the small plug, with the chain on a strip under the card that also opens it and takes drops', () => {

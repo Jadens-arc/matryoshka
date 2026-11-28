@@ -8,7 +8,7 @@ import {
 import { buildFactoryBank } from './factory-bank';
 import {
   addDrawer, catalogEffectDef, chainCableProblem, chainHelpers, chainIns, chainJackProblem, chainOuts, classicMix, deviceModules, drawerOf, drawerOutput,
-  drawers, EFFECT_CATALOG, effectKind, effectsOf, insertEffect, legacyEffectDef, moveEffect, outputDrawer, ownerOf, rackOf, removeEffect, rewire,
+  drawers, EFFECT_CATALOG, effectKind, effectsOf, insertEffect, legacyEffectDef, moveEffect, outputDrawer, ownerOf, rackOf, removeDrawer, removeEffect, rewire,
   takeOut, WET_DRAWER_FORM, wrapEffect, type Channel,
 } from './fx-drawer';
 import { convertLegacyBus, fxBusOf } from './fx-legacy';
@@ -20,6 +20,7 @@ import { clearAllPatterns } from './pattern-ops';
 import { copiesOf, setPoly } from './poly';
 import { PRESETS } from './presets';
 import { drawerPresetStructure, fnv, structureOf } from './structure';
+import { rackPlan } from './rack-plan';
 
 const survey = JSON.parse(readFileSync(new URL('./cpu-survey-factory-1.14.json', import.meta.url), 'utf8')) as { patches: Record<string, Patch> };
 
@@ -204,6 +205,28 @@ describe('drawers', () => {
     expect(drawerOf(q, inst.id)?.drawer).toEqual(d.drawer);
     expect(drawerOutput(q, inst.id, 0)).toEqual([d.drawer!.taps![0]]);
     expectChain(q, drawerOf(q, inst.id)!, out);
+  });
+
+  for (const stereo of [false, true]) it(`an empty drawer removed leaves the patch as it was before the drawer (${stereo ? 'stereo' : 'mono'} instrument, and the Output drawer)`, () => {
+    const { p, inst } = synth(stereo);
+    const bin = encodePatch(p), json = JSON.stringify(p);
+    expect(rackPlan(p)).toBeNull();
+    for (const owner of [inst.id, 'output'] as const) {
+      const d = addDrawer(p, owner);
+      expect(drawers(p)).toEqual([d]);
+      removeDrawer(p, d.id);
+      expect(drawers(p)).toEqual([]);
+      expect(rackPlan(p)).toBeNull();
+      expect(encodePatch(p)).toEqual(bin);
+      expect(JSON.stringify(p)).toBe(json);
+    }
+    // a drawer with effects stays: take them out first
+    const d = addDrawer(p, inst.id);
+    const fx = insertEffect(p, d, { type: 'shape' });
+    expect(() => removeDrawer(p, d.id)).toThrow('Take the effects out');
+    removeEffect(p, fx.id);
+    removeDrawer(p, d.id);
+    expect(encodePatch(p)).toEqual(bin);
   });
 
   for (const stereo of [false, true]) it(`insert, move, remove and take out keep the chain whole (${stereo ? 'stereo' : 'mono'} instrument)`, () => {

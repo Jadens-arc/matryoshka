@@ -89,7 +89,7 @@ import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
 import { effectAmount, planTab, TAB_FOOT, TAB_HEAD, TAB_W } from './fx-tab';
 import type { FxMeterSpec } from './fx-meter';
-import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, insertEffect, moveEffect, outputDrawer, ownerOf, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
+import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, insertEffect, moveEffect, outputDrawer, ownerOf, removeDrawer, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
 import { PRESET_VALUES_MAX } from './protocol';
 import { armable, armDrawing, armedWith, deviceOfModule, keepArmed, keysTargets, noKeysReach, type DeviceKey } from './arm';
 import { PianoRoll } from './roll';
@@ -6403,6 +6403,7 @@ export class Editor {
         e.preventDefault();
         open();
       });
+      this.drawerMenuOn(el, v);
       if (el !== p) {
         el.className = 'fx-lip' + (this.asmOffShown(v.d) ? ' off' : '');
         const row = document.createElement('div');
@@ -6582,6 +6583,7 @@ export class Editor {
     pw.classList.toggle('on', !off);
     pw.setAttribute('aria-pressed', String(!off));
     head.append(close, name, this.costSlot(this.costs?.assemblies.get(v.d.id)), pw);
+    this.drawerMenuOn(head, v);
     const row = document.createElement('div');
     row.className = 'fx-row';
     for (const e of effects) row.append(this.container(e, perVoice, undefined, { drawer: v.d }));
@@ -7097,6 +7099,27 @@ export class Editor {
       addEventListener('pointerup', up);
       addEventListener('pointercancel', up);
     });
+  }
+
+  /** right-click on a drawer's plug (tab, strip) or open drawer's header: its menu at the pointer */
+  private drawerMenuOn(el: HTMLElement, v: DrawerView): void {
+    el.addEventListener('contextmenu', (e) => {
+      if ((e.target as HTMLElement).closest('.dot')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const w = this.world.getBoundingClientRect();
+      this.drawerMenu(v.d, { x: (e.clientX - w.left) / this.zoom, y: (e.clientY - w.top) / this.zoom });
+    });
+  }
+
+  /** a drawer's menu: an empty drawer can go, leaving the patch as without it (one undo step, D-1348); one with effects
+   *  says to take them out first */
+  private drawerMenu(d: AssemblyInst, at: MenuAt): void {
+    const empty = !effectsOf(this.patch, d).length;
+    this.popMenu([
+      { text: empty ? 'Remove FX drawer' : 'Remove FX drawer (take the effects out first)', danger: empty,
+        run: () => this.change(() => removeDrawer(this.patch, d.id)) },
+    ], at);
   }
 
   /** an effect card's ⋯ in a drawer */

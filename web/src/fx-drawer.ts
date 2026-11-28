@@ -427,6 +427,34 @@ export function addDrawer(p: Patch, owner: number | 'output'): AssemblyInst {
   return d;
 }
 
+/**
+ * Take an empty drawer away (D-1348): the patch is again the same instrument (or Output) with no drawer. The chain's
+ * cables already run tap → destinations; the Output's `r` that the drawer freed for a mono sound (applyChain: the jack
+ * pair plays `l` on both sides) gets its cable back beside the `l` one, as a sound into the Output is cabled without a
+ * drawer. Throws for a drawer that holds effects.
+ */
+export function removeDrawer(p: Patch, drawerId: number): void {
+  const d = assemblyById(p, drawerId);
+  if (!d?.drawer) throw new Error('That is not an FX drawer.');
+  if (effectsOf(p, d).length) throw new Error('Take the effects out of the drawer first.');
+  const owner = ownerOf(p, d);
+  const out = outputModule(p);
+  const taps = d.drawer.taps;
+  if (out && !p.cables.some((c) => c.to.module === out.id && c.to.port === 'r') && (owner === 'output' || (taps && sameEnd(taps[0], taps[1])))) {
+    const from = owner === 'output' ? null : tapEnds(p, d, 0);
+    for (const c of [...p.cables]) {
+      if (c.to.module !== out.id || c.to.port !== 'l' || c.side || (from && !has(from, c.from))) continue;
+      p.cables.splice(p.cables.indexOf(c) + 1, 0, { from: { ...c.from }, to: { module: out.id, port: 'r' } });
+    }
+  }
+  if (owner !== 'output') {
+    const rest = (owner.children ?? []).filter((id) => id !== d.id);
+    if (rest.length) owner.children = rest;
+    else delete owner.children;
+  }
+  p.assemblies = assembliesOf(p).filter((a) => a !== d);
+}
+
 /** take every cable off an effect's chain jacks that runs to or from outside it (its modulation cables stay) */
 function unplug(p: Patch, e: AssemblyInst): void {
   const members = new Set(allModules(p, e));
