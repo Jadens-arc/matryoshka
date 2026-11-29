@@ -150,3 +150,25 @@ describe('the far levels (D-1448)', () => {
     expect(editor.zoom).toBe(0.02);
   });
 });
+
+describe('Tidy at any zoom (D-1446, D-1458)', () => {
+  it('measures the cards as at full detail, so the sliders level\'s wider titles move nothing', () => {
+    // a card is wider at the sliders level, as a browser measures it with its title scaled to 12 px on screen
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) { return this.classList.contains('module') ? (this.closest('#canvas')?.classList.contains('lod-sliders') ? 900 : 280) : 0; },
+    });
+    try {
+      const tidiedAt = (z: number): string => {
+        const { editor } = open();
+        editor.setZoom(z);
+        editor.tidyUp();
+        return JSON.stringify([editor.patch.modules.map((m) => [m.id, m.x, m.y]), (editor.patch.assemblies ?? []).map((a) => [a.id, a.x, a.y])]);
+      };
+      expect(tidiedAt(0.3)).toBe(tidiedAt(1));
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
+    }
+  });
+});

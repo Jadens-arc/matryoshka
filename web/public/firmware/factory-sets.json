@@ -2,11 +2,11 @@
   "sets": [
     {
       "file": "matryoshka-factory.bin",
-      "version": 26,
-      "set": "d8792c",
+      "version": 25,
+      "set": "e86d04",
       "layout": 4,
       "format": 71,
-      "bytes": 57605
+      "bytes": 57593
     },
     {
       "file": "factory/matryoshka-factory-v19-1072eb.bin",

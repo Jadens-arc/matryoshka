@@ -4572,6 +4572,8 @@ if (import.meta.env.DEV) {
       palettes: paletteStore.all().map((p) => ({ id: p.id, name: p.name, sounds: p.sounds.map((s) => s?.name ?? null) })),
     }),
     patchJson: (): string => JSON.stringify(editor.patch),
+    /** the canvas's zoom, as the zoom slider sets it (factory-layout.ts: Tidy lays the cards out alike at any zoom) */
+    zoom: (z: number): void => editor.setZoom(z),
     /** the editor's armed set, as its ARM buttons set it (device keys, editor.armedSet) (#191) */
     arm: (keys: string[]): void => editor.setArmed(keys),
     param: (id: number, name: string, value: number): void => editor.setParam(id, name, value),

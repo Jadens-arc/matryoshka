@@ -3120,6 +3120,15 @@ export class Editor {
   }
   private farShown = false;
 
+  /** run `fn` with the cards drawn as at full detail, whatever the zoom: the sliders level scales the titles (wider than the
+   *  card) and the far levels hide the cards, so Tidy measuring them otherwise lays out the same patch differently at each
+   *  zoom (D-1446) */
+  private fullDetail<T>(fn: () => T): T {
+    const sliders = this.canvas.classList.contains('lod-sliders');
+    if (sliders) this.canvas.classList.remove('lod-sliders');
+    try { return this.domShown(fn); } finally { if (sliders) this.canvas.classList.add('lod-sliders'); }
+  }
+
   /** what the far levels draw, read off the cards: their places, names, tags, colours and jacks, the frames, the cables */
   private farSnapshot(): FarScene {
     return this.domShown(() => {
@@ -3433,18 +3442,18 @@ export class Editor {
   /** the cards' places and sizes, the frames' and which assemblies are open */
   private layoutKey(): string {
     const sz = this.tidySizes();
-    return JSON.stringify([
+    return this.fullDetail(() => JSON.stringify([
       this.patch.modules.map((m) => [m.id, m.x, m.y, sz.module(m.id)]),
       assembliesOf(this.patch).map((a) => [a.id, a.x, a.y, a.open, a.frameSize, sz.container(a.id)]),
-    ]);
+    ]));
   }
 
   /** a patch that opens as a pile (a share link without its layout): tidied with the cards as drawn, part of the load */
   private untangle(): void {
     const docked = this.docked();
     const skip = new Set(docked ? [docked.id] : []);
-    if (!isPile(this.patch, this.tidySizes(), skip)) return;
-    tidy(this.patch, this.tidySizes(), skip);
+    if (!this.fullDetail(() => isPile(this.patch, this.tidySizes(), skip))) return;
+    this.fullDetail(() => tidy(this.patch, this.tidySizes(), skip));
     this.rebuild();
     this.tidied = this.layoutKey();
   }
@@ -3454,7 +3463,7 @@ export class Editor {
     if (this.layoutKey() === this.tidied) return this.ev.onError('already tidy');
     const before = this.mark();
     const docked = this.docked();
-    tidy(this.patch, this.tidySizes(), new Set(docked ? [docked.id] : []));
+    this.fullDetail(() => tidy(this.patch, this.tidySizes(), new Set(docked ? [docked.id] : [])));
     const changed = this.commit(before);
     this.tidied = this.layoutKey();
     if (!changed) return this.ev.onError('already tidy');
@@ -4145,9 +4154,11 @@ export class Editor {
       const before = JSON.stringify(this.patch);
       const open = (list: number[]): AssemblyInst[] => list.map((id) => assembliesOf(this.patch).find((x) => x.id === id)).filter((x): x is AssemblyInst => !!x?.open)
         .sort((u, v) => depthOf(this.patch, v) - depthOf(this.patch, u));
-      for (const a of open(first)) tidyAssembly(this.patch, a, this.tidySizes());
       const docked = this.docked();
-      clearAround(this.patch, open(ids).map((a) => a.id), this.tidySizes(), new Set(docked ? [docked.id] : []));
+      this.fullDetail(() => {
+        for (const a of open(first)) tidyAssembly(this.patch, a, this.tidySizes());
+        clearAround(this.patch, open(ids).map((a) => a.id), this.tidySizes(), new Set(docked ? [docked.id] : []));
+      });
       if (JSON.stringify(this.patch) === before) return;
       this.rebuild();
       this.ev.onLayout(this.patch);
