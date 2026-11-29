@@ -1609,7 +1609,7 @@ static uint16_t para_w(uint32_t m, uint32_t p)
  * on top of whatever the patch does with velocity. Built at load (vl_build):
  *   - a poly patch (a group with a module besides its Part): each part's sound is scaled where it leaves its group, on every
  *     audio output of a module of the group that a module outside the group reads (with a pair's right output read through
- *     the cable, cab_rport), right after that part of the module renders (render_item: vl_part). More than VL_MAX such
+ *     the cable, cab_rport), right after that part of the module renders (vl_after, in render_item's callers). More than VL_MAX such
  *     outputs: nothing is scaled;
  *   - a mono-only patch (every group is only its Part): the Output modules' sum by the gain of the part started last (the
  *     highest on_stamp; none yet: 1), ramped over each block from the last block's gain (out_block_vel);
@@ -1621,7 +1621,7 @@ static int32_t vl_pa;                    /* this block's amount for vl_part (ren
 static int32_t vl_g = ENG_ONE;           /* mono-only: the Output's gain at the end of the last block */
 static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs: module vl_m, output vl_p), 2 mono-only */
 static uint8_t vl_m[VL_MAX], vl_p[VL_MAX];
-static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so render_item calls vl_part for those only */
+static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so vl_after calls vl_part for those only */
 #define VL_POLY 1u
 #define VL_MONO 2u
 void eng_vel_level(int32_t q16) { vl_set = clampi(q16, 0, ENG_ONE); }
@@ -1687,6 +1687,10 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
                 o[i] = mul16(o[i], g);
         }
 }
+/* after part v of module m rendered (render_mods, sch_item): the velocity to level's outputs that leave its group (D-1460).
+ * In render_item's callers, not in render_item: there m, v and n would stay live across the inlined module code, and every
+ * copy of every patch would pay for it with the setting off */
+#define vl_after(m, v, n) do { if (ENG_RARELY(vl_pa) && (vl_mod[(m) >> 3] >> ((m) & 7u) & 1u)) vl_part(m, v, n); } while (0)
 
 static inline int32_t rd32(const uint8_t *p)
 {
@@ -13489,8 +13493,6 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
         for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
     } else
         process(nd, it, n);
-    if (ENG_RARELY(vl_pa) && (vl_mod[m >> 3] >> (m & 7u) & 1u))   /* the velocity to level (D-1460): the part's outputs that leave its group */
-        vl_part(m, v, n);
     ENG_PROF(3, m, v);
     ENG_ITEM_END(nd, it, t0);
 }
@@ -13511,6 +13513,7 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
                 continue;
             render_item(E.order[k], v, n, prev, means);
+            vl_after(E.order[k], v, n);
             prev = &inst_pool[nd->inst0 + v];
         }
         if (nd->type == T_STEPS && E.nlt && first == 0u)   /* its P-locks for the step it is on (#524) */
@@ -13869,6 +13872,7 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
+    vl_after(m, v, n);
     c->nd = nd;
     c->it = it;
     if (nd->type == T_STEPS && E.nlt)            /* its P-locks for the step it is on (#524) */
