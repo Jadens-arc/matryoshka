@@ -138,7 +138,7 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
   const rig = new Map([...steadyPeaks(files)].filter(([name]) => measuredPatches[name]));
   it('has a figure for every patch the rig measured', () => expect(rig.size).toBe(Object.keys(measuredPatches).length));
   for (const name of Object.keys(measuredPatches))
-    it.skipIf(!rig.has(name))(`reads the rig plus the margin's point to 6 points over it: ${name}`, () => {
+    it.skipIf(!rig.has(name))(`reads the rig plus the margin to 6 points over that: ${name}`, () => {
       const device = (100 * rig.get(name)!) / CPU.blockUs;
       const est = 100 * cpuEstimate(measuredPatches[name]()).use;
       expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
@@ -155,7 +155,7 @@ describe('CPU estimate of the poly factory patches by voices (docs/measurements/
   const files = ['poly', 'poly-run', 'final-recheck', 'final-recheck-run'].map((f) => readSurvey(`cpu-survey-2026-11-29-rig-${f}.json`));
   const rig = new Map([...steadyPeaks(files)].filter(([name]) => / v\d+( fx)?$/.test(name)));
   for (const [name, us] of rig)
-    it(`reads the rig plus the margin's point to 4 points over it: ${name}`, () => {
+    it(`reads the rig plus the margin to 4 points over that: ${name}`, () => {
       const [, base, v, fx] = /^(.*) v(\d+)( fx)?$/.exec(name)!;
       const p = FM1_PRESETS[base]();
       const top = Math.max(...p.modules.filter((m) => m.type === 'alloc').map((m) => m.params.voices ?? 1));

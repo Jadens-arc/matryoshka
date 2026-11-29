@@ -145,10 +145,11 @@ export const CPU_WARN = 0.8;
  * reads the rig's steady peak, and the overload guard drops a voice when its mean passes 90 % of the half buffer
  * (D-362); the mean runs a few points under the peak, which leaves that much for note starts and the transport */
 export const CPU_VOICE_TOP = 0.9;
-/** the safety margin on every estimate (D-1123): `use` reads this much of the block over the model, as the same patch
- * varies up to about a point between rig sessions; a patch within a point of the limit reads over. `us` stays the model
- * (what the rig fits compare) */
-export const CPU_MARGIN = 0.01;
+/** the safety margin on every estimate (D-1123): `use` reads this much of the block over the model. The FM-1's
+ * instruction-cache layout alone moves a patch by up to about 1.5 points between builds and rig sessions vary by about a
+ * point, so a model fitted on one build can read under the next; a patch within 2.5 points of the limit reads over. `us`
+ * stays the model (what the rig fits compare) */
+export const CPU_MARGIN = 0.025;
 /** what the FM-1's master EQ (GLO › EQ, D-938) adds to every patch's load, a fraction of the block, with `bands` of its
  * three off 0 dB (0: nothing, it does no work). A setting of the FM-1, not of the patch: cpuEstimate leaves it out, and
  * the editor's Master EQ dialog shows it (master-eq.ts) */

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `tools/m1_link.py bank` names the slots it writes as FACTORY RESET does ("ORACLE V", not "Oracle V"), so a later firmware's new factory content finds them by name ([D-887](docs/ledger/patches-and-presets.md#D-887)); issue #1439.
+- **The CPU estimate now reads 2.5 points above the model instead of 1** ([D-1123](docs/ledger/engine.md#D-1123)). The same patch can run up to about 1.5 points heavier on one firmware build than on another, and the FM-1's readings vary by about a point from one session to the next, so a patch within 2.5 points of 100 % now shows as over budget. Every factory patch and example still fits; the heaviest, the 808 Kit, reads 83 %.
 
 ## 1.31.0 — 2026-11-29
 
