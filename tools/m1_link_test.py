@@ -5,6 +5,7 @@
 INFO reports (60 with the pattern store on), as proto.c answers S_RANGE past them. #950: fpubench reads the CPU
 benchmark's DIAG pages (firmware/src/bench.c bench_diag) as they are laid out."""
 import os
+import re
 import sys
 import types
 import unittest
@@ -25,7 +26,7 @@ class FakeFM1:
     byte 15, firmware before the pattern store)"""
 
     def __init__(self, slots, used=()):
-        self.slots, self.used, self.erased = slots, set(used), []
+        self.slots, self.used, self.erased, self.named = slots, set(used), [], {}
 
     def bank(self):
         return self.slots or 64
@@ -40,6 +41,10 @@ class FakeFM1:
                 sys.exit(f"no answer from the FM-1 to command {cmd:#04x}")
             name = list(b"Monolith D".ljust(20, b"\0"))
             return [d[0], int(d[0] in self.used), 100, 0, *name]
+        if cmd in (0x10, 0x13):                 # PATCH_CHUNK; SLOT_WRITE: slot, name[20], len, CRC
+            if cmd == 0x13:
+                self.named[d[0]] = bytes(d[1:21]).rstrip(b"\0").decode()
+            return [0x40, cmd, 0, 0]
         if cmd == 0x14:
             if d[0] >= self.bank():
                 return [0x40, cmd, S_RANGE, 0]
@@ -86,6 +91,16 @@ class Bank(unittest.TestCase):
         _, asked = self.run_bank(fm1, "bank-clear", "--yes")
         self.assertEqual(asked, [])
         self.assertEqual(len(fm1.erased), 60)
+
+    def test_bank_writes_the_names_factory_reset_writes(self):
+        # #1439: firmware/src/presets.h's PRESET_LIST names ("ORACLE V"), the ones factory.c's tier hands main.c
+        # factory_bank, not the comments' ("Oracle V"): D-887 matches bank records by name
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "src", "presets.h")).read()
+        firmware = re.findall(r'\{"([^"]*)", PRESET_\d+, sizeof PRESET_\d+, \d+\}', src)
+        fm1 = FakeFM1(60)
+        self.run_bank(fm1, "bank")
+        self.assertEqual([fm1.named[s] for s in sorted(fm1.named)], firmware[:32])
+        self.assertIn("ORACLE V", fm1.named.values())
 
 
 class Factory(unittest.TestCase):

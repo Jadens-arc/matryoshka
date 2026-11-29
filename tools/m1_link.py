@@ -321,15 +321,19 @@ def lz_unpack(src):
 
 
 def factory_presets(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "src", "presets.h")):
-    """[(name, bytes)] of the factory presets, unpacked, from the generated firmware/src/presets.h (cd web && npm run export-defs)"""
+    """[(name, bytes)] of the factory presets, unpacked, from the generated firmware/src/presets.h (cd web && npm run export-defs),
+    under the names FACTORY RESET writes (PRESET_LIST's, "ORACLE V"), not the comments' ("Oracle V"): D-887 matches by name (#1439)"""
     src = open(path).read()
-    lengths = {m.group(1): int(m.group(2)) for m in re.finditer(r'\{"[^"]*", (PRESET_\d+), sizeof PRESET_\d+, (\d+)\}', src)}
+    table = {m.group(2): (m.group(1), int(m.group(3))) for m in re.finditer(r'\{"([^"]*)", (PRESET_\d+), sizeof PRESET_\d+, (\d+)\}', src)}
     out = []
-    for m in re.finditer(r"static const uint8_t (PRESET_\d+)\[\d+\] = \{([\d,]*)\};\s*/\* (.*?) \*/", src):
+    for m in re.finditer(r"static const uint8_t (PRESET_\d+)\[\d+\] = \{([\d,]*)\};", src):
+        if m.group(1) not in table:
+            sys.exit(f"{path}: {m.group(1)} is not in PRESET_LIST")
+        name, length = table[m.group(1)]
         data = lz_unpack(bytes(int(x) for x in m.group(2).split(",")))
-        if len(data) != lengths.get(m.group(1)):
-            sys.exit(f"{path}: {m.group(3)} unpacks to {len(data)} bytes, not {lengths.get(m.group(1))}")
-        out.append((m.group(3), data))
+        if len(data) != length:
+            sys.exit(f"{path}: {name} unpacks to {len(data)} bytes, not {length}")
+        out.append((name, data))
     if not out:
         sys.exit(f"no presets found in {path}")
     return out

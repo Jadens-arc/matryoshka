@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `tools/m1_link.py bank` names the slots it writes as FACTORY RESET does ("ORACLE V", not "Oracle V"), so a later firmware's new factory content finds them by name ([D-887](docs/ledger/patches-and-presets.md#D-887)); issue #1439.
+
 ## 1.31.0 — 2026-11-29
 
 - **This editor syncs only with firmware 1.31.0: update your FM-1 before you sync it.** The editor now reads and writes patch format 72, which only the 1.31.0 firmware reads, so an FM-1 still on 1.30.x or older does not sync until it is updated: the editor says "update it to sync" and the Install panel offers the update. A patch is saved in format 72 only when it holds a Stereo utility or cables one of the Voicing's MPE outputs; every other patch keeps its format byte for byte. The editor also offers a factory sounds update (version 26) to an FM-1 on 1.30.0 or later. It brings 17 of the 21 factory patches up to 1.31 (all but Scrounge and the three drum kits): the key order Main → Harmonizer → Steps → Arp in the 11 with a Harmonizer, the FM-1 page order that follows the keys, and velocity in Oracle V, Cassia 1, Silver Box and Algo Four. On 1.30.x the update brings the 11 patches kept in the factory region; Monolith D, Silver Box, Expander S, Io 4, Canvas and Shush 101 come with the 1.31.0 firmware. Only slots that still hold one of those patches as a release wrote it are updated; every other slot and every sound you saved stays as it is ([D-1045](docs/ledger/patch-format.md#D-1045), [D-1020](docs/ledger/patch-format.md#D-1020), [D-887](docs/ledger/patches-and-presets.md#D-887)).
