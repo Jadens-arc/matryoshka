@@ -22,7 +22,7 @@ import { deletePreset as dropUserPreset, rememberedPreset, replaceUserPresets, s
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
 import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
-import { addsToDrawer, applyEntry, asSlot, binCore, binStructure, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, withSlotEffects, type PresetFit } from './preset-fit';
+import { addsToDrawer, applyEntry, asSlot, binCore, binLineage, binStructure, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import type { ConsolidateStep } from './consolidate-view';
@@ -252,7 +252,7 @@ export interface ConsolidateItem { step: ConsolidateStep; sound: Patch; extra: P
 
 /** a sound reached from a slot with device presets (presetFit) as presetPlace finds it: the slot, its name, the patch it
  *  holds as compared, the presets known, and the effects of its FX drawers the sound lacks, switched off */
-type Placed = PresetFit & { slot: number; label: string; held: Patch; known: Preset[]; off?: string[] };
+type Placed = PresetFit & { slot: number; label: string; held: Patch; known: Preset[]; off?: string[]; takes?: string[] };
 
 export class Palette {
   /** the palette as last read (from the FM-1, or kept in this browser); null never read */
@@ -538,10 +538,12 @@ export class Palette {
    * whose FX drawers hold every effect the sound's do and more is that patch too: the sound is taken with those effects
    * switched off (withSlotEffects, which plays the same), and `off` names them. A slot is read only when a known patch has
    * its binary length or its structure may be the sound's: each slot's structure is kept by its name and length
-   * (slotStructure), so a later add reads only the slots that may match. Nothing is written. `extra`: a saved sound's own
-   * presets (presetFit)
+   * (slotStructure), so a later add reads only the slots that may match. A slot holding a later factory revision of one
+   * of the sound's engines is its slot too (D-1227): the sound is brought up to it (upgradeToSlot), and `takes` names what
+   * it takes. Nothing is written. `extra`: a saved sound's own presets (presetFit); `from`: the binary the sound was read
+   * back from (Consolidate), whose engines' structures count
    */
-  private async presetPlace(sound: Patch, name: string, bank: SlotInfo[], extra: readonly Preset[] = []): Promise<Placed | { why: string }> {
+  private async presetPlace(sound: Patch, name: string, bank: SlotInfo[], extra: readonly Preset[] = [], from?: Uint8Array): Promise<Placed | { why: string }> {
     const d = this.ports.device;
     if (!d.readsSlots) return { why: 'this FM-1 cannot send its slots back to compare' };
     const encode = (p: Patch): Uint8Array => d.encodeFor(p);
@@ -555,7 +557,7 @@ export class Palette {
     } catch {
       /* over the FM-1's budget: no slot holds it, and none is read back */
     }
-    const want = mineBin && binStructure(mineBin), core = mineBin && binCore(mineBin);
+    const want = mineBin && binStructure(mineBin), core = mineBin && binCore(mineBin), lineBin = from ?? mineBin;
     const known = [
       sound,
       ...this.ports.versions(),
@@ -563,8 +565,8 @@ export class Palette {
       ...this.ports.candidates().filter((c) => used.some((s) => named(s, deviceName(c.name)))).map((c) => c.patch()),
     ];
     /** the binaries of the patches this browser knows with the sound's structure, or with its effects and more (the
-     *  sound taken with the others off) */
-    const pairs: { held: Patch; bin: Uint8Array; sound: Patch; off?: string[] }[] = [];
+     *  sound taken with the others off), or a later factory revision of one of its engines (the sound brought up to it) */
+    const pairs: { held: Patch; bin: Uint8Array; sound: Patch; off?: string[]; takes?: string[] }[] = [];
     const seen = new Set<string>();
     for (const held of known) {
       let bin: Uint8Array;
@@ -578,8 +580,10 @@ export class Palette {
       if (patchStructure(held) === shape) pairs.push({ held, bin, sound });
       else {
         const w = core && binCore(bin) === core ? withSlotEffects(sound, held, encode) : null;
-        if (!w) continue;
-        pairs.push({ held, bin, sound: w.patch, off: w.off });
+        const up = w ? null : lineBin && binLineage(lineBin, bin) ? upgradeToSlot(sound, held, { sound: from }) : null;
+        if (w) pairs.push({ held, bin, sound: w.patch, off: w.off });
+        else if (up) pairs.push({ held, bin, sound: up.patch, takes: up.takes });
+        else continue;
       }
       seen.add(key);
     }
@@ -587,21 +591,35 @@ export class Palette {
     const order = [...used].sort((a, b) => rank(a) - rank(b) || a.slot - b.slot);
     const bins = new Map<number, Uint8Array | null>();
     const onFm1 = new Map<Patch, Preset[]>();
+    /** a slot read back that may hold a later factory revision of the sound's engines: one named as its patch, or the one
+     *  slot asked about (Consolidate's base); read only then */
+    const lineage = async (s: SlotInfo): Promise<boolean> => {
+      if (!lineBin || (rank(s) > 1 && bank.length > 1)) return false;
+      const there = await this.readSlot(s, bins);
+      return !!there && binLineage(lineBin, there);
+    };
     let why = '';
     for (const s of order) {
       const mine = pairs.filter((p) => p.bin.length === s.length);
-      if (!mine.length && (!want || ((await this.slotStructure(s, bins)) !== want && (await this.slotStructure(s, bins, true)) !== core))) continue;
+      if (!mine.length && (!want || ((await this.slotStructure(s, bins)) !== want && (await this.slotStructure(s, bins, true)) !== core && !(await lineage(s))))) continue;
       const there = await this.readSlot(s, bins);
       if (!there) continue;
       const pair = mine.find((p) => sameBytes(there, p.bin));
-      let held = pair?.held, taken = pair?.sound ?? sound, off = pair?.off;
+      let held = pair?.held, taken = pair?.sound ?? sound, off = pair?.off, takes = pair?.takes;
       if (!held) {
         // (what the slot holds, read back: no patch this browser knows matches it)
         const same = binStructure(there) === want;
-        if (!want || !mineBin || (!same && binCore(there) !== core)) continue;
+        const later = !same && !!lineBin && binLineage(lineBin, there);
+        if (!want || !mineBin || (!same && !later && binCore(there) !== core)) continue;
         const read = await readFm1Bin(d, there, s.name);
         if (!read) continue;
-        if (!same) {
+        if (later) {
+          // (a later factory revision of the sound's engine: the sound, read back as the slot was, brought up to it, D-1227)
+          const back = from ? sound : (await readFm1Bin(d, mineBin, name))?.patch;
+          const up = back && upgradeToSlot(back, read.patch, { sound: lineBin ?? undefined, slot: there });
+          if (!up) continue;
+          [taken, takes] = [up.patch, up.takes];
+        } else if (!same) {
           const w = withSlotEffects(sound, read.patch, encode);
           if (!w) {
             why ||= drawerDifference(mineBin, there, `slot ${s.slot + 1} · ${s.name}`);
@@ -628,7 +646,7 @@ export class Palette {
       const theirs = onFm1.get(taken) ?? (await fm1Presets(taken, d));
       onFm1.set(taken, theirs);
       const fit = presetFit(taken, held, name, encode, theirs, extra);
-      if (!('why' in fit)) return { ...fit, slot: s.slot, label: s.name, held, known: [...theirs, ...extra], ...(off ? { off } : {}) };
+      if (!('why' in fit)) return { ...fit, slot: s.slot, label: s.name, held, known: [...theirs, ...extra], ...(off ? { off } : {}), ...(takes ? { takes } : {}) };
       why ||= fit.why;
     }
     return { why: why || NO_SAME_STRUCTURE };
@@ -679,6 +697,7 @@ export class Palette {
     this.keepCopy(fit.slot, fit.label, fit.held);
     const names = fit.picks.map((p) => p.preset.name);
     const notes = [
+      ...(fit.takes?.length ? [`takes ${fit.takes.join(', ')}`] : []),
       ...(fit.off?.length ? [`${fit.off.join(', ')} switched off, not in this sound`] : []),
       ...(presets.sent.length ? [`${presetWord(presets.sent)} sent to the FM-1`] : []),
       ...(presets.updated.length ? [`${presetWord(presets.updated)} updated on the FM-1`] : []),
@@ -989,9 +1008,19 @@ export class Palette {
         return same.filter(named).sort((a, b) => b.name.length - a.name.length)[0] ?? same.find((s) => s.slot < x.slot);
       };
       // (no slot of its structure: one of its devices whose FX drawers hold more effects is its base too, presetPlace taking
-      // the sound with those effects off; one whose drawers hold others is left, said in `skipped`)
+      // the sound with those effects off; one whose drawers hold others is left, said in `skipped`. Else one that holds a
+      // later factory revision of one of its engines, presetPlace bringing the sound up to it, D-1227)
+      const lineageBase = async (): Promise<SlotInfo | undefined> => {
+        const at = await this.readSlot(x, bins), same: SlotInfo[] = [];
+        for (const s of used) {
+          if (!at || s.slot === x.slot || deviceName(s.name).startsWith(`${mine} `)) continue;
+          const there = await this.readSlot(s, bins);
+          if (there && binLineage(at, there)) same.push(s);
+        }
+        return same.filter(named).sort((a, b) => b.name.length - a.name.length)[0] ?? same.find((s) => s.slot < x.slot);
+      };
       const core = await this.slotStructure(x, bins, true);
-      const base = (await baseBy(false, key)) ?? (core ? await baseBy(true, core) : undefined);
+      const base = (await baseBy(false, key)) ?? (core ? await baseBy(true, core) : undefined) ?? (await lineageBase());
       if (!base) continue;
       const bin = await this.readSlot(x, bins);
       const read = bin && (await readFm1Bin(d, bin, x.name));
@@ -1003,14 +1032,17 @@ export class Palette {
       // fold takes: one of the same values made a step earlier rather than a new one)
       const played = await this.played(read.patch, e, d.hasPresets ? list : null), extra = [...played.extra, ...planned];
       let sound = played.patch, adopts: string[] | undefined, widen: ConsolidateItem['widen'];
-      let fit = await this.presetPlace(sound, x.name, [base], extra);
+      let fit = await this.presetPlace(sound, x.name, [base], extra, bin);
       if ('why' in fit) {
         // (Fold anyway, owner 2026-11-28 "fold anyway (b)": the base slot's patch with the sound's device presets, so with
         // the base's settings no device preset holds, offered unticked with each of them listed. A base whose FX drawers
-        // hold more effects: its patch without them, read back so its modules are numbered as the sound's)
+        // hold more effects: its patch without them, read back so its modules are numbered as the sound's. A base of a
+        // later factory revision: compared with the sound brought up to it)
         const there = await this.readSlot(base, bins), held = there && (await readFm1Bin(d, there, base.name));
-        let adopted: Patch | null = null;
+        let adopted: Patch | null = null, against = sound, takes: string[] | undefined;
+        const up = held && binLineage(bin, there) ? upgradeToSlot(sound, held.patch, { sound: bin, slot: there }) : null;
         if (held && binStructure(there) === key) adopted = asSlot(held.patch, sound);
+        else if (held && up) [adopted, against, takes] = [asSlot(held.patch, up.patch), up.patch, up.takes];
         else if (held) {
           const narrow = narrowTo(sound, held.patch), as = narrow && asSlot(narrow.patch, sound);
           try {
@@ -1019,9 +1051,9 @@ export class Palette {
             adopted = null;
           }
         }
-        const changes = adopted ? unheldChanges(sound, adopted) : [];
+        const changes = adopted ? unheldChanges(against, adopted) : [];
         const again = adopted && changes.length ? await this.presetPlace(adopted, x.name, [base], extra) : null;
-        if (adopted && again && !('why' in again)) [sound, fit, adopts] = [adopted, again, changes];
+        if (adopted && again && !('why' in again)) [sound, fit, adopts] = [adopted, takes ? { ...again, takes } : again, changes];
         else {
           // (widening, owner 2026-11-28 #1406: a base its FX drawers hold fewer effects than the sound's, widened with them)
           const w = there && binStructure(there) !== key ? await this.widening(sound, x.name, base, bins, extra) : null;
@@ -1033,7 +1065,7 @@ export class Palette {
         }
       }
       const widened = widen && `it adds ${effectsSaid(widen.adds)}, switched off, to slot ${base.slot + 1} · ${base.name}; every sound on the slot plays the same; the slot no longer gets factory updates`;
-      const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(adopts ? { adopts } : {}), ...(fit.off ? { off: fit.off } : {}), ...(widened ? { widen: widened } : {}) };
+      const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(adopts ? { adopts } : {}), ...(fit.off ? { off: fit.off } : {}), ...(widened ? { widen: widened } : {}), ...(fit.takes ? { takes: fit.takes } : {}) };
       items.push({ step, sound, extra, was: e, bin, ...(widen ? { widen } : {}) });
       if (!adopts && !widen) planned.push(...fit.picks.filter((k) => k.from === 'new').map((k) => k.preset));
     }
@@ -1179,7 +1211,7 @@ export class Palette {
             base = (await d.readBank()).find((s) => s.slot === slot && s.used && s.name === label);
           } else if (!now || !sameBytes(now, widen.bin)) fit = { why: `slot ${base.slot + 1} · ${base.name} changed since it was read` };
         }
-        if (!fit) fit = base ? await this.presetPlace(item.sound, step.from.name, [base], item.extra) : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
+        if (!fit) fit = base ? await this.presetPlace(item.sound, step.from.name, [base], item.extra, item.bin) : { why: `slot ${step.to.slot + 1} no longer holds ${step.to.name}` };
         const r = 'why' in fit ? fit.why : await this.addOnSlot(step.pos, step.from.name, fit, undo);
         if (typeof r === 'string') {
           for (const back of undo.reverse()) await back().catch(() => undefined);

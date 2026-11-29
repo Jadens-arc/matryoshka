@@ -3,7 +3,7 @@
 // cables and drawers) with other card values, tempo or patterns, each differing device then taking a preset of its values
 // (one this browser or the FM-1 has, else a new one). Add to palette (palette.ts) points a palette entry at an FM-1 slot
 // with it; a candidate's Save… (candidate-save.ts) stores those presets instead of a new patch.
-import { assemblyById, bypassAssembly, deleteAssembly, drawers, effectsOf, moveAssembly, ownerOf, parentOf, type AssemblyInst } from './assembly';
+import { assemblyById, bypassAssembly, deleteAssembly, descendants, deviceModules, drawers, effectsOf, moveAssembly, ownerOf, parentOf, type AssemblyInst } from './assembly';
 import { parseBinary, type BinPatch } from './bin-parse';
 import { removeEffect } from './fx-drawer';
 import { deviceName } from './bank';
@@ -12,9 +12,10 @@ import type { DeviceLink } from './device';
 import { applyPreset, capturePreset, currentValues, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
 import { drawerScope, setEffectEnabled } from './fx-preset';
 import { DEFS } from './modules';
-import type { Patch } from './patch';
+import { EDITOR_ONLY, type Patch } from './patch';
 import { placeOf } from './pages';
 import { layout } from './patchbin';
+import { PRESET_MIGRATIONS } from './preset-migrate';
 import { devicePresetName, PALETTE_DEVS, PRESET_NAME_BYTES, PRESET_VALUES_MAX, type PaletteDevice, type PaletteEntry } from './protocol';
 import { structureAndRows, structureOf } from './structure';
 import { fixSeq } from './track';
@@ -323,6 +324,175 @@ export function addsToDrawer(slot: Patch, wide: Patch): string | null {
     if (w && effectsOf(wide, w).length > n) return o.label || o.name;
   }
   return null;
+}
+
+/** `s` is an earlier structure of a factory engine whose structure is `t` now: the factory lineage knows the step
+ *  (preset-lineage.json, its moves preset-migrations.json, written from the factory engines' history) */
+const laterInLineage = (s: string, t: string): boolean => s !== t && PRESET_MIGRATIONS[s]?.to === t;
+
+/**
+ * `sound` brought up to `slot`'s patch when the slot holds a later factory revision of an engine the sound has: the slot's
+ * patch with everything the sound had, at the sound's values, and what the revision added at the slot's (the owner's
+ * intent, D-1227: every sound goes in on its factory slot). Only along the factory lineage (an engine's structure then and
+ * now, laterInLineage), never a guess at a user's patch, and only for a revision that adds: the revised engine holds the
+ * sound's modules in their order, then its new ones (gen-assemblies appends them), each nested assembly the same way;
+ * every other device, module and cable the same. Each of the sound's modules is paired with the slot's (devices in turn,
+ * an assembly's modules in their order, the rest by type) and takes the sound's settings whole (values, switches, data,
+ * the panel's targets and pages, notes and patterns); a module the revision added keeps the slot's. `takes` names what
+ * the sound takes ("Algo Four's new velocity row"). Null when no engine is a later revision, or the revision takes
+ * something out or rewires what lies outside the engine. `bins`: the binaries the sound and the slot's patch were read
+ * back from (patch-reader.ts), whose devices' structures count: the reader keeps a card whose definition this browser
+ * does not have (an earlier revision) as rebuilt from its pages, so its structure worked out again is not the factory's.
+ */
+export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; takes: string[] } | null {
+  const mine = layout(sound).devs, theirs = layout(slot).devs;
+  if (mine.length !== theirs.length) return null;
+  const asmOf = (p: Patch, d: (typeof mine)[number]): AssemblyInst | undefined => (d.asm === undefined ? undefined : assemblyById(p, d.asm));
+  /** each device's structure: as its binary keeps it, else worked out */
+  const structures = (p: Patch, devs: typeof mine, bin?: ArrayLike<number>): ((d: (typeof mine)[number]) => string) | null => {
+    const kept = bin && parseBinary(bin)?.extras;
+    if (bin && kept?.length !== devs.length) return null;
+    return (d) => (kept ? (kept[devs.indexOf(d)].structure >>> 0).toString(16).padStart(8, '0') : structureOf(p, asmOf(p, d)!));
+  };
+  const ours = structures(sound, mine, bins.sound), slots = structures(slot, theirs, bins.slot);
+  if (!ours || !slots) return null;
+  const typeOf = (p: Patch, id: number): string | undefined => p.modules.find((m) => m.id === id)?.type;
+  const shown = (p: Patch, id: number): boolean => EDITOR_ONLY.has(typeOf(p, id) ?? '');
+  const mods = new Map<number, number>(), asms = new Map<number, number>(), changed: [AssemblyInst, AssemblyInst][] = [];
+  /** a device's assembly paired with the slot's: its modules (its nested ones too, an FX drawer's not) each with the
+   *  slot's next of its type in patch order, the order the binary and gen-assemblies keep (a card the reader rebuilt holds
+   *  them all, unnested); `later`: the slot's may hold more after them all, the modules the revision added. Scopes
+   *  (EDITOR_ONLY) pair apart, when both have as many: the binary holds none, so a card read back has none, or has its
+   *  definition's after the rest */
+  const pairAsm = (a: AssemblyInst, b: AssemblyInst, later: boolean): boolean => {
+    const ids = (p: Patch, x: AssemblyInst, scopes: boolean): number[] => {
+      const at = new Map(p.modules.map((m, i) => [m.id, i]));
+      return deviceModules(p, x).filter((id) => shown(p, id) === scopes).sort((u, v) => (at.get(u) ?? 0) - (at.get(v) ?? 0));
+    };
+    const sm = ids(sound, a, false), tm = ids(slot, b, false), ss = ids(sound, a, true), ts = ids(slot, b, true);
+    if (ss.length === ts.length) ss.forEach((id, i) => mods.set(id, ts[i]));
+    let last = -1;
+    for (const id of sm) {
+      const k = tm.findIndex((x, i) => i > last && typeOf(slot, x) === typeOf(sound, id));
+      if (k < 0) return false;
+      mods.set(id, tm[k]);
+      last = k;
+    }
+    const paired = new Set(mods.values());
+    if (later ? tm.slice(0, last + 1).some((x) => !paired.has(x)) : sm.length !== tm.length) return false;
+    asms.set(a.id, b.id);
+    const ac = descendants(sound, a, true), bc = descendants(slot, b, true);
+    if (ac.length === bc.length) ac.forEach((c, i) => asms.set(c.id, bc[i].id));
+    return true;
+  };
+  const left = theirs.map((_, k) => k);
+  for (const d of mine) {
+    const a = asmOf(sound, d), s = a && ours(d);
+    const k = left.findIndex((i) => {
+      const b = asmOf(slot, theirs[i]);
+      if (!a || !b) return !a && !b && d.module !== undefined && typeOf(sound, d.module) === typeOf(slot, theirs[i].module ?? -1);
+      const t = slots(theirs[i]);
+      return s === t || laterInLineage(s!, t);
+    });
+    if (k < 0) return null;
+    const td = theirs[left[k]];
+    left.splice(k, 1);
+    const b = asmOf(slot, td);
+    if (!a || !b) {
+      if (d.module !== undefined && td.module !== undefined) mods.set(d.module, td.module);
+      continue;
+    }
+    const later = slots(td) !== s;
+    if (!pairAsm(a, b, later)) return null;
+    if (later) changed.push([a, b]);
+  }
+  if (!changed.length) return null;
+  // (the FX drawers by their owners; then every other module by its type, the revised engines' new ones aside)
+  for (const d of drawers(sound)) {
+    const o = ownerOf(sound, d);
+    const t = drawers(slot).find((x) => { const to = ownerOf(slot, x); return o === 'output' ? to === 'output' : to !== 'output' && asms.get(o.id) === to.id; });
+    if (!t) return null;
+    asms.set(d.id, t.id);
+  }
+  const added = new Set(changed.flatMap(([, b]) => deviceModules(slot, b)));
+  const paired = new Set(mods.values());
+  const rest = slot.modules.filter((m) => !paired.has(m.id) && !added.has(m.id));
+  for (const m of sound.modules) {
+    if (mods.has(m.id)) continue;
+    const k = rest.findIndex((x) => x.type === m.type);
+    if (k >= 0) {
+      mods.set(m.id, rest[k].id);
+      rest.splice(k, 1);
+    } else if (!EDITOR_ONLY.has(m.type)) return null;   // (a module the slot has none of: the revision took it out)
+  }
+  if (rest.some((m) => !EDITOR_ONLY.has(m.type))) return null;
+  // (the cables outside each revised engine the same, a Scope's aside: inside, the lineage vouches for the sound's wiring
+  // as the factory's)
+  const within = (p: Patch, list: AssemblyInst[]): ((c: Patch['cables'][number]) => boolean) => {
+    const sets = list.map((a) => new Set(deviceModules(p, a)));
+    return (c) => shown(p, c.from.module) || shown(p, c.to.module) || sets.some((x) => x.has(c.from.module) && x.has(c.to.module));
+  };
+  const inMine = within(sound, changed.map(([a]) => a)), inTheirs = within(slot, changed.map(([, b]) => b));
+  const key = (c: Patch['cables'][number], f: (id: number) => number | undefined): string => `${f(c.from.module)}.${c.from.port}>${f(c.to.module)}.${c.to.port}${c.side ?? ''}`;
+  const outMine = sound.cables.filter((c) => !inMine(c)).map((c) => key(c, (id) => mods.get(id))).sort();
+  const outTheirs = slot.cables.filter((c) => !inTheirs(c)).map((c) => key(c, (id) => id)).sort();
+  if (JSON.stringify(outMine) !== JSON.stringify(outTheirs)) return null;
+  // (the slot's patch with the sound's settings on the modules it had, in the slot's places)
+  const out = structuredClone(slot);
+  const ref = (key: string): string => {
+    const m = /^([am])(\d+)$/.exec(key);
+    const to = m && (m[1] === 'a' ? asms : mods).get(Number(m[2]));
+    return to === undefined || !m ? key : `${m[1]}${to}`;
+  };
+  for (const m of sound.modules) {
+    const id = mods.get(m.id), i = out.modules.findIndex((x) => x.id === id);
+    if (id === undefined) continue;   // (a Scope the slot's card read back has none of)
+    const copy = { ...structuredClone(m), id, x: out.modules[i].x, y: out.modules[i].y };
+    if (copy.panel?.targets) {
+      copy.panel.targets = Object.fromEntries(Object.entries(copy.panel.targets).map(([b, t]) =>
+        [b, 'asm' in t ? { asm: asms.get(t.asm) ?? t.asm } : { module: mods.get(t.module) ?? t.module }]));
+    }
+    if (copy.panel?.pages) copy.panel.pages = Object.fromEntries(Object.entries(copy.panel.pages).map(([b, list]) => [b, list.map((e) => ({ ...e, device: ref(e.device) }))]));
+    out.modules[i] = copy;
+  }
+  const revised = new Set(changed.map(([, b]) => b.id));
+  for (const [from, to] of asms) {
+    const a = assemblyById(sound, from)!, b = assemblyById(out, to)!;
+    if (a.bypass) b.bypass = true;
+    else delete b.bypass;
+    if (a.kept) b.kept = a.kept.map((id) => mods.get(id) ?? id);
+    else delete b.kept;
+    // (a preset name of a revised engine names a preset of its earlier structure: dropped; the fit names one if true)
+    if (a.preset && !revised.has(to)) b.preset = a.preset;
+    else delete b.preset;
+  }
+  if (sound.midiLearn?.length) out.midiLearn = sound.midiLearn.map((x) => ({ ...x, module: mods.get(x.module) ?? x.module }));
+  else delete out.midiLearn;
+  out.name = sound.name;
+  const takes = changed.map(([, b]) => {
+    const fresh = b.params.filter((r) => !paired.has(r.module) && added.has(r.module) && !EDITOR_ONLY.has(typeOf(slot, r.module) ?? '')).map((r) => r.label || r.param);
+    const label = b.label || b.name;
+    return fresh.length ? `${label}'s new ${fresh.join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
+  });
+  return { patch: out, takes };
+}
+
+/** the patch of binary `bin` has an engine of which binary `slot`'s patch holds a later factory revision, each of its
+ *  other devices' structures being one the slot has too: worth reading both back to bring the one up to the other
+ *  (upgradeToSlot) */
+export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boolean {
+  const a = parseBinary(bin), b = parseBinary(slot);
+  if (!a || !b) return false;
+  const hex = (s: number): string => (s >>> 0).toString(16).padStart(8, '0');
+  const theirs = b.extras.map((e) => hex(e.structure));
+  let later = false;
+  for (const e of a.extras) {
+    const s = hex(e.structure);
+    if (!e.structure || theirs.includes(s)) continue;
+    if (!theirs.some((t) => laterInLineage(s, t))) return false;
+    later = true;
+  }
+  return later;
 }
 
 /** two patch binaries hold the same modules and cables (bin-parse.ts): what no device preset changes */

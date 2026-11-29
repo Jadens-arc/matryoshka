@@ -10,12 +10,14 @@ import { binLength, deviceName, readFm1Bin, type Candidate } from './bank';
 import { DeviceLink } from './device';
 import { addUserPreset, applyPreset, currentValues, presetsOf, replaceUserPresets, setFactoryPresets, userPresets } from './device-presets';
 import { DEFS } from './modules';
-import { connect, newPatch, validatePatch, type Patch } from './patch';
+import { addModule, connect, newPatch, validatePatch, type Patch } from './patch';
 import { Palette, PALETTE_FROM, type PalettePorts } from './palette';
-import { applyEntry, entryOf, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchPattern, takeTempoAndPatterns, unheldChanges, withSlotEffects } from './preset-fit';
+import { applyEntry, entryOf, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchPattern, takeTempoAndPatterns, unheldChanges, upgradeToSlot, withSlotEffects } from './preset-fit';
+import { PRESET_MIGRATIONS } from './preset-migrate';
 import { FM1_PRESETS } from './presets';
 import { CMD, FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS, type PaletteEntry } from './protocol';
 import { readPaletteFile, type PaletteSound } from './saved-palettes';
+import { savePatch } from './saved';
 import { rowOrder, structureOf } from './structure';
 import { setEffectEnabled, setRows } from './fx-preset';
 import { addDrawer, catalogEffectDef, EFFECT_CATALOG, insertEffect } from './fx-drawer';
@@ -493,10 +495,12 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     delete padding.modules.find((m) => m.type === 'fm1')!.panel!.kinds!.fx;
     stub.modules.find((m) => m.type === 'harm')!.bypass = true;
     for (const [pos, factory, sound] of [[4, 'Hera 6', padding], [7, 'Algo Four', stub]] as const) {
-      const plays = FM1_PRESETS[factory]();
+      const plays = FM1_PRESETS[factory](), now = FM1_PRESETS[factory]();
       applyEntry(plays, fm1.entries[pos]!);
-      takeTempoAndPatterns(sound, plays);
-      expect([fm1.entries[pos]?.slot, unheldChanges(plays, sound)], list[pos].name).toEqual([NAMES.indexOf(factory), []]);
+      // (a sound of an earlier factory revision of its engine, brought up to the slot's, D-1227)
+      const heard = upgradeToSlot(sound, now)?.patch ?? sound;
+      takeTempoAndPatterns(heard, plays);
+      expect([fm1.entries[pos]?.slot, unheldChanges(plays, heard)], list[pos].name).toEqual([NAMES.indexOf(factory), []]);
     }
     expect(await r.undo!()).toBe('Consolidate undone: each entry is back on its own slot');
     await fm1.quiet();
@@ -592,6 +596,103 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       if (typeof plan === 'string') throw new Error(plan);
       expect(plan.items).toEqual([]);
       expect(plan.skipped).toEqual(['1 · HERA 6 CH (its FX drawer holds Drive, Chorus, Delay, Reverb and slot 4 · HERA 6\'s holds Drive, Delay, Reverb: a preset cannot add or move an effect; widening slot 4 · HERA 6 instead: Hera 6\'s FX drawer holds effects already, and its presets with them would no longer fit)']);
+    });
+  });
+});
+
+describe('a factory engine revised after its sound was saved (D-1227: "every sound goes in on its factory slot")', () => {
+  // (a revision like 1.31's velocity row on Algo Four, #1416: the engine gains a Const, a Scale and a VCA after its modules,
+  // the VCA between its voices and its mixer, its card a "velocity" row; the lineage, preset-migrations.json, names the step)
+  const ALGO = NAMES.indexOf('Algo Four');
+  const algoOf = (p: Patch): AssemblyInst => p.assemblies!.find((a) => a.name === 'Algo Four')!;
+  function revise(): { patch: Patch; from: string; to: string } {
+    const p = FM1_PRESETS['Algo Four'](), a = algoOf(p), from = structureOf(p, a);
+    const mixer = p.modules.find((m) => a.modules.includes(m.id) && m.type === 'mixer')!;
+    const one = addModule(p, DEFS.const, 0, 0), vel = addModule(p, DEFS.scale, 0, 0), vca = addModule(p, DEFS.vca, 0, 0);
+    [one.params.value, vel.params.gain] = [1, 0.5];
+    a.modules.push(one.id, vel.id, vca.id);
+    for (const c of p.cables) if (c.to.module === mixer.id && c.to.port === 'in1') c.to = { module: vca.id, port: 'in' };
+    p.cables.push({ from: { module: vca.id, port: 'out' }, to: { module: mixer.id, port: 'in1' } }, { from: { module: one.id, port: 'out' }, to: { module: vel.id, port: 'in' } }, { from: { module: vel.id, port: 'out' }, to: { module: vca.id, port: 'cv' } });
+    a.params.push({ module: vel.id, param: 'gain', label: 'velocity' });
+    return { patch: p, from, to: structureOf(p, a) };
+  }
+  /** `run` with the lineage knowing the step `from` → `to` */
+  async function withStep<T>(from: string, to: string, run: () => Promise<T> | T): Promise<T> {
+    const was = PRESET_MIGRATIONS[from];
+    PRESET_MIGRATIONS[from] = { engine: 'Algo Four', to } as (typeof PRESET_MIGRATIONS)[string];
+    try {
+      return await run();
+    } finally {
+      if (was) PRESET_MIGRATIONS[from] = was;
+      else delete PRESET_MIGRATIONS[from];
+    }
+  }
+  /** the editor of the revision has the revised engine's definition, as it ships it (assembly-match.ts browserLibrary):
+   *  here as a saved patch, so the slot read back is that engine again */
+  const knows = (slot: Patch): void => void savePatch({ ...structuredClone(slot), name: 'Algo Four next' });
+  /** Algo Four as saved before the revision, its feedback moved */
+  function sound(): Patch {
+    const p = FM1_PRESETS['Algo Four'](), row = algoOf(p).params.find((r) => r.label === 'feedback')!;
+    p.modules.find((m) => m.id === row.module)!.params[row.param] = 0.42;
+    return p;
+  }
+
+  it('upgradeToSlot: the sound takes what the revision added, at the slot\'s values, and keeps its own values; only along the lineage, and only for a revision that adds', async () => {
+    const { patch: slot, from, to } = revise();
+    expect(upgradeToSlot(sound(), slot)).toBeNull();   // (no step known: never a guess)
+    await withStep(from, to, () => {
+      const up = upgradeToSlot(sound(), slot)!;
+      expect(up.takes).toEqual(['Algo Four\'s new velocity row']);
+      // (the slot's patch with the feedback the sound had: everything else is the factory's, the new modules too)
+      const want = structuredClone(slot), row = algoOf(want).params.find((r) => r.label === 'feedback')!;
+      want.modules.find((m) => m.id === row.module)!.params[row.param] = 0.42;
+      expect([up.patch.modules, up.patch.cables, structureOf(up.patch, algoOf(up.patch))]).toEqual([want.modules, want.cables, to]);
+      // (a revision that takes a module out: the sound's mixer has no place in it)
+      const less = structuredClone(slot), a = algoOf(less), gone = less.modules.find((m) => a.modules.includes(m.id) && m.type === 'mixer')!.id;
+      a.modules = a.modules.filter((id) => id !== gone);
+      a.params = a.params.filter((r) => r.module !== gone);
+      less.modules = less.modules.filter((m) => m.id !== gone);
+      less.cables = less.cables.filter((c) => c.from.module !== gone && c.to.module !== gone);
+      expect(upgradeToSlot(sound(), less)).toBeNull();
+    });
+  });
+
+  it('Send: the sound goes in as a preset on its factory slot holding the revision, and the line says what it takes; the entry plays it', async () => {
+    const { patch: slot, from, to } = revise();
+    await withStep(from, to, async () => {
+      const { fm1, link, palette, said } = await reset();
+      knows(slot);
+      const bin = link.encodeFor(slot);
+      fm1.slots[ALGO] = { ...fm1.slots[ALGO], length: bin.length };
+      fm1.bins[ALGO] = bin;
+      expect(await palette.send([{ name: 'Algo Four T', patch: sound(), presets: [] }], { id: 'rev', name: 'Palette R' })).toBe(true);
+      await fm1.quiet();
+      expect(said.at(-1)).toBe('Palette R is on the FM-1: 1 sound (1 preset sent) · "Algo Four T" is palette 1: slot 7 · ALGO FOUR with preset Algo Four T (takes Algo Four\'s new velocity row; preset Algo Four T sent to the FM-1)');
+      expect(sentCmds(fm1)).not.toContain(CMD.slot);
+      const plays = structuredClone(slot), up = upgradeToSlot(sound(), slot)!.patch;
+      applyEntry(plays, fm1.entries[0]!);
+      takeTempoAndPatterns(up, plays);
+      expect([fm1.entries[0]?.slot, unheldChanges(plays, up)]).toEqual([ALGO, []]);
+    });
+  });
+
+  it('Consolidate: a sound stored whole before the revision folds onto its factory slot, its row saying what it takes', async () => {
+    const { patch: slot, from, to } = revise();
+    await withStep(from, to, async () => {
+      const { fm1, link, palette } = await reset();
+      knows(slot);
+      const bin = link.encodeFor(slot), old = sound(), mine = link.encodeFor(old), at = NAMES.length;
+      fm1.slots[ALGO] = { ...fm1.slots[ALGO], length: bin.length };
+      fm1.bins[ALGO] = bin;
+      fm1.slots[at] = { slot: at, used: true, length: mine.length, name: 'ALGO FOUR T' };
+      fm1.bins[at] = mine;
+      fm1.entries[0] = entryOf(old, at, 'ALGO FOUR T');
+      const plan = await palette.planConsolidate();
+      if (typeof plan === 'string') throw new Error(plan);
+      expect(plan.items.map(({ step }) => [step.to.slot, step.presets, step.adopts, step.takes])).toEqual([[ALGO, ['ALGO FOUR T'], undefined, ['Algo Four\'s new velocity row']]]);
+      const r = await palette.consolidate(plan.items);
+      await fm1.quiet();
+      expect([r.line, fm1.entries[0]?.slot, fm1.slots[at].used]).toEqual([`Consolidated 1 onto slot 7 · ALGO FOUR; slot ${at + 1} freed`, ALGO, false]);
     });
   });
 });

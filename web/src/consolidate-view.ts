@@ -33,6 +33,9 @@ export interface ConsolidateStep {
    *  slot 20 · VERONA DRUM 1; every sound on the slot plays the same; the slot no longer gets factory updates"); the row
    *  starts unticked */
   widen?: string;
+  /** a later factory revision of the sound's engine on `to` (D-1227): what the sound takes from it at `to`'s values, as
+   *  "Algo Four's new velocity row"; the row stays ticked */
+  takes?: string[];
 }
 
 /** "a", "a and b", "a, b and c" */
@@ -80,7 +83,8 @@ export function askConsolidate(steps: readonly ConsolidateStep[], o: { anchor?: 
       const anyway = s.adopts ? `Fold anyway: it takes slot ${s.to.slot + 1}'s ${s.adopts.join('; ')}` : null;
       const off = s.off?.length ? `${list(s.off)} switched off (not in this sound)` : null;
       const widen = s.widen ? `Widen: ${s.widen}` : null;
-      for (const note of [anyway, widen, off, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null]) {
+      const takes = s.takes?.length ? `takes ${list(s.takes)} (a later factory revision of its engine)` : null;
+      for (const note of [anyway, widen, takes, off, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null]) {
         if (!note) continue;
         const n = document.createElement('span');
         n.className = 'consolidate-note';
