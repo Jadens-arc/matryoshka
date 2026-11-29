@@ -33,25 +33,24 @@ import { FM1_PRESETS } from '../src/presets';
 const ROOT = new URL('../../', import.meta.url).pathname;
 const at = process.argv.indexOf('--table');
 const CPU: CpuTable = at > 0 ? JSON.parse(readFileSync(process.argv[at + 1], 'utf8')) : SHIPPED;
-/** The 1.21 build (main with #1102's cheaper module copies and #1105's block fixed cost, firmware CI run 44450005183):
- * every patch of the 1.14 bank, transport stopped and running, then its poly patches at more voices than they play (Oracle
- * V and Cassia 1 at 5, Algo Four at 8, Expander S at 6, Hera 3 at 5 and 6). `at`: the voices a record played, by the
- * survey's or today's name. */
+/** Main at d8054921 (firmware CI run 46203249314, docs/measurements/2026-11-28-rig-survey.md): every patch of the 1.14
+ * bank, transport stopped and running, then its poly patches at more voices than they play (Oracle V and Cassia 1 at 5,
+ * Algo Four at 8, Expander S at 6, Hera 3 at 5 and 6). `at`: the voices a record played, by the survey's or today's name. */
 const NOW: { file: string; at?: Record<string, number>; only?: string[]; skip?: string[] }[] = [
-  { file: 'docs/measurements/cpu-survey-2026-11-19-rig-main121-bank114.json' },
-  { file: 'docs/measurements/cpu-survey-2026-11-19-rig-main121-bank114-run.json' },
+  { file: 'docs/measurements/cpu-survey-2026-11-28-rig-main-bank114.json' },
+  { file: 'docs/measurements/cpu-survey-2026-11-28-rig-main-bank114-run.json' },
   ...['', '-run'].map((s) => ({
-    file: `docs/measurements/cpu-survey-2026-11-19-rig-main121-voices114${s}.json`,
+    file: `docs/measurements/cpu-survey-2026-11-28-rig-main-voices114${s}.json`,
     at: { 'Oracle V': 5, 'Cassia 1': 5, 'Algo Four': 8, 'Expander S': 6, 'Hera 3 5': 5, 'Hera 3 6': 6 },
   })),
 ];
 /** Today's poly factory patches on the same build at several voice counts each, as shipped ("NAME vN") and with every
- * stage of their master FX bus on ("NAME vN fx"), transport stopped and running
- * (docs/measurements/2026-11-19-rig-voices-121.md): the pairs the FX bus's factor is fitted to, and the voice slopes */
-const POLY = ['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-19-rig-main121-poly${s}.json`);
+ * stage of their master FX bus on ("NAME vN fx"), transport stopped and running: the pairs the FX bus's factor is fitted
+ * to, and the voice slopes */
+const POLY = ['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-28-rig-main-poly${s}.json`);
 /** Today's factory bank on the same build, every stage of each master FX bus on ("NAME fx"; a patch without a bus as it
  * is), transport stopped and running: targets too, so no factory patch reads under the rig */
-const FACTORY = ['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-19-rig-main121-factoryfx${s}.json`);
+const FACTORY = ['', '-run'].map((s) => `docs/measurements/cpu-survey-2026-11-28-rig-main-factoryfx${s}.json`);
 /** the survey of the firmware before (release-1.10 with the second core) and the commit its factory patches are from */
 const BEFORE = { file: 'docs/measurements/cpu-survey-2026-11-05-rig-merged-split.json', commit: 'e3235d64' };
 /** factory patches renamed since a survey, or measured under another name (a voice count after it): the survey's name, today's */

@@ -110,9 +110,9 @@ describe('CPU estimate', () => {
     expect(reverb).toBeLessThan(0.3);
   });
 });
-// The factory patches on the test rig (docs/measurements/cpu-survey-2026-11-19-rig-main121-*.json: the longest audio
-// interrupt at rest and with 1 / 4 / 8 keys held, the transport stopped and running, on the 1.21 build: main with the
-// cheaper module copies of #1102 and the block's fixed cost of #1105), which the engines' factors were fitted to
+// The factory patches on the test rig (docs/measurements/cpu-survey-2026-11-28-rig-main-*.json: the longest audio
+// interrupt at rest and with 1 / 4 / 8 keys held, the transport stopped and running, on main at d8054921,
+// docs/measurements/2026-11-28-rig-survey.md), which the engines' factors were fitted to
 // (scripts/cpu-rig-fit.ts, frozen in cpu-costs.ts RIG). The estimate is
 // each patch's worst case, every voice playing; the rig's figure is its steady peak (the median of a phase's samples after the first, the most
 // over the phases). A patch whose overload guard dropped parts counts at the voices it kept; one the guard muted is left
@@ -133,8 +133,8 @@ function steadyPeaks(files: Reading[][]): Map<string, number> {
       }
   return rig;
 }
-describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-11-19-rig-main121-bank114*.json)', () => {
-  const files = [readSurvey('cpu-survey-2026-11-19-rig-main121-bank114.json'), readSurvey('cpu-survey-2026-11-19-rig-main121-bank114-run.json')];
+describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-11-28-rig-main-bank114*.json)', () => {
+  const files = [readSurvey('cpu-survey-2026-11-28-rig-main-bank114.json'), readSurvey('cpu-survey-2026-11-28-rig-main-bank114-run.json')];
   const rig = new Map([...steadyPeaks(files)].filter(([name]) => measuredPatches[name]));
   it('has a figure for every patch the rig measured', () => expect(rig.size).toBe(Object.keys(measuredPatches).length));
   for (const name of Object.keys(measuredPatches))
@@ -149,8 +149,8 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
 // Today's poly factory patches at several voice counts, as shipped ("NAME vN") and with every stage of their master FX
 // bus on ("NAME vN fx"), on the same build: the estimate follows the rig as voices are added (it read Expander S at
 // seven voices with every stage on 9.7 points over the rig before its voice factor came from the rig's rises, #782)
-describe('CPU estimate of the poly factory patches by voices (docs/measurements/cpu-survey-2026-11-19-rig-main121-poly*.json)', () => {
-  const rig = steadyPeaks([readSurvey('cpu-survey-2026-11-19-rig-main121-poly.json'), readSurvey('cpu-survey-2026-11-19-rig-main121-poly-run.json')]);
+describe('CPU estimate of the poly factory patches by voices (docs/measurements/cpu-survey-2026-11-28-rig-main-poly*.json)', () => {
+  const rig = steadyPeaks([readSurvey('cpu-survey-2026-11-28-rig-main-poly.json'), readSurvey('cpu-survey-2026-11-28-rig-main-poly-run.json')]);
   for (const [name, us] of rig)
     it(`reads the rig to 4 points over it: ${name}`, () => {
       const [, base, v, fx] = /^(.*) v(\d+)( fx)?$/.exec(name)!;
