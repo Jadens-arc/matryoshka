@@ -1279,6 +1279,10 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 /* a 1.26 drawer Reverb's card: its law said in small capitals beside the name (C7b) */
 .fhead .fx-classic, .mhead .fx-classic { flex: none; padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted);
   font: 600 9px/1 'Barlow Condensed', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+/* an effect that would go silent when switched off (D-1443): the same small capitals, warm, a click adds the fix; its
+   row in a closed drawer's tab is warm too */
+.mhead button.fx-nothru { height: auto; background: transparent; border-color: var(--warning); color: var(--warning); cursor: pointer; }
+.fx-tr.nothru .n { color: var(--warning); }
 /* voice control: the cards' flaws as a drop-down, in the same small capitals; warm when any card has flaws, red without an allocator */
 :is(.mhead, .fhead) button.vc-btn { height: 16px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--muted);
   font: 600 9px/1 'Barlow Condensed', system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; flex: none; }

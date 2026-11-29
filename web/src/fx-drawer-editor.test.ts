@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assemblyById, exposePort, makeAssembly, promote, type AssemblyInst } from './assembly';
 import { applyPreset, presetsOf, storePreset } from './device-presets';
 import { drawerHeight, Editor, type EditorEvents } from './editor';
-import { addDrawer, drawerOutput, drawers, effectsOf, insertEffect, removeDrawer } from './fx-drawer';
+import { addDrawer, drawerOutput, drawers, effectsOf, insertEffect, passThroughProblem, removeDrawer } from './fx-drawer';
 import type { FxMeterSpec } from './fx-meter';
 import { effectAmount } from './fx-tab';
 import { DEFS } from './modules';
@@ -485,5 +485,53 @@ describe('the FX colours', () => {
     expect(chain).toContain('stroke-dasharray: 6 4');
     expect(rule('.fx-shape .edge')).toContain('stroke: var(--fx)');
     expect(rule('.fx-drawer > svg.fx-shape')).toContain('drop-shadow(var(--fx-lift))');
+  });
+});
+
+describe('an effect that would go silent when switched off (D-1443)', () => {
+  /** the rig with an Otter on the canvas: its input into two filters, a Math summing them its output */
+  function otterRig(): { p: Patch; otter: AssemblyInst } {
+    const { p } = rig([]);
+    const lo = addModule(p, DEFS.filter, 900, 600), hi = addModule(p, DEFS.filter, 1200, 600), sum = addModule(p, DEFS.math, 1500, 600);
+    connect(p, DEFS, { module: lo.id, port: 'lp24' }, { module: sum.id, port: 'a' });
+    connect(p, DEFS, { module: hi.id, port: 'hp' }, { module: sum.id, port: 'b' });
+    const otter = makeAssembly(p, [lo.id, hi.id, sum.id], 'Otter');
+    otter.inputs = [{ module: lo.id, port: 'in', label: 'in', also: [{ module: hi.id, port: 'in' }] }];
+    otter.outputs = [{ module: sum.id, port: 'add', label: 'out' }];
+    otter.fxMode = 'pair';
+    return { p, otter };
+  }
+
+  it('says so when it goes in, offers the fix on the notice, its card and its ⋯ menu; the fix is one undo step', () => {
+    const { p, otter } = otterRig();
+    const e = editorOn(p);
+    const d = drawerOf(e);
+    d.open = true;
+    expect(e.addToDrawerFromCanvas(otter.id, d.id, 0)).toBe(true);
+    const toast = document.querySelector<HTMLElement>('.toast')!;
+    expect(toast.querySelector('span')!.textContent).toBe("Won't pass sound when switched off: the Math has no through input");
+    const tag = document.querySelector<HTMLButtonElement>('.mhead button.fx-nothru')!;
+    expect(tag.title).toMatch(/^Won't pass sound when switched off: the Math has no through input/);
+    const n = steps(e);
+    [...toast.querySelectorAll('button')].find((b) => b.textContent === 'Add a pass-through mixer')!.click();
+    expect(steps(e)).toBe(n + 1);
+    const fx = effectsOf(e.patch, drawerOf(e))[0];
+    expect(passThroughProblem(e.patch, fx)).toBeNull();
+    expect(document.querySelector('.mhead button.fx-nothru')).toBeNull();
+    e.undo();
+    expect(document.querySelector('.mhead button.fx-nothru')).not.toBeNull();
+    document.querySelector<HTMLButtonElement>('.mhead button.fx-nothru')!.click();
+    expect(document.querySelector('.mhead button.fx-nothru')).toBeNull();
+  });
+
+  it('a closed drawer marks its row; a factory effect gets no notice', () => {
+    const { p, otter } = otterRig();
+    insertEffect(p, drawers(p)[0], { assembly: otter.id });
+    const e = editorOn(p);
+    const row = document.querySelector<HTMLElement>(`.fx-tr.nothru[data-asm="${effectsOf(p, drawerOf(e))[0].id}"]`)!;
+    expect(row.title).toMatch(/Won't pass sound when switched off: the Math has no through input/);
+    document.querySelector('.toast')?.remove();
+    expect(e.transact(() => insertEffect(e.patch, drawerOf(e), { type: 'delay' }))).toBe(true);
+    expect(document.querySelector('.toast')).toBeNull();
   });
 });

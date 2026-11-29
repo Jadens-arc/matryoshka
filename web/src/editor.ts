@@ -15,7 +15,7 @@ import { FM1_BUTTON_ROWS, buttonKind, jackColumn, tracePath } from './dock-butto
 import { litWhileEnabled, buttonLight, kindOf, pageList, setPages, switches, toggleEngaged, toggleTargets, type ButtonKind } from './buttons';
 import { buttonEditor } from './button-editor';
 import { arpChoices, arpFree, arpJackless, type ArpChoice } from './arp-button';
-import { showToast, showUndo } from './toast';
+import { showAction, showToast, showUndo } from './toast';
 import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } from './popover';
 import { popMenu, type MenuItem } from './menu';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
@@ -89,7 +89,7 @@ import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
 import { effectAmount, planTab, TAB_FOOT, TAB_HEAD, TAB_W } from './fx-tab';
 import type { FxMeterSpec } from './fx-meter';
-import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, insertEffect, moveEffect, outputDrawer, ownerOf, removeDrawer, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
+import { CHAIN_MODE_LABELS, chainCableProblem, chainJackProblem, classicMix, drawerOutput, drawers, effectKind, effectModes, effectsOf, fixPassThrough, insertEffect, moveEffect, outputDrawer, ownerOf, passThroughAction, passThroughProblem, passThroughText, removeDrawer, removeEffect, rewire, takeOut, type ChainMode } from './fx-drawer';
 import { PRESET_VALUES_MAX } from './protocol';
 import { armable, armDrawing, armedWith, deviceOfModule, keepArmed, keysTargets, noKeysReach, type DeviceKey } from './arm';
 import { PianoRoll } from './roll';
@@ -991,6 +991,8 @@ export class Editor {
    */
   private change(fn: () => unknown): boolean {
     const before = this.mark();
+    const inDrawers = (): AssemblyInst[] => drawers(this.patch).flatMap((d) => effectsOf(this.patch, d));
+    const had = new Set(inDrawers().map((e) => e.id));
     try {
       fn();
     } catch (e) {
@@ -1005,7 +1007,28 @@ export class Editor {
     if (!this.commit(before)) return false;
     this.rebuild();
     this.ev.onStructure(this.patch);
+    // an effect that came into a drawer and would go silent when switched off says so, with the fix (D-1443)
+    for (const e of inDrawers()) {
+      const why = had.has(e.id) ? null : passThroughProblem(this.patch, e);
+      if (why) {
+        showAction(passThroughText(why), passThroughAction(this.patch, e)!, () => this.fixPassThrough(e.id), 12000);
+        break;
+      }
+    }
     return true;
+  }
+
+  /** an effect made to pass its input when switched off (fx-drawer.ts fixPassThrough: its Maths swapped for
+   *  Attenuverters, or the pass-through Mixer): one undo step */
+  private fixPassThrough(id: number): void {
+    const a = assemblyById(this.patch, id);
+    if (a) this.change(() => fixPassThrough(this.patch, a));
+  }
+
+  /** the ⋯ item that makes an effect pass its input when switched off, while it would go silent (D-1443) */
+  private passFixItems(a: AssemblyInst): MenuItem[] {
+    const fix = passThroughAction(this.patch, a);
+    return fix ? [{ text: fix, run: () => this.fixPassThrough(a.id) }] : [];
   }
 
   private key(id: number, port: string, dir: 'out' | 'in'): string {
@@ -4048,6 +4071,7 @@ export class Editor {
       { text: 'Save to library', rule: true, run: () => this.saveAssembly(a) },
       ...(parentOf(this.patch, a.id) || a.chain || effectKind(a.name) || childrenOf(this.patch, a).some((c) => c.drawer) ? []
         : [{ text: a.fxMode ? `Use as an effect: ${CHAIN_MODE_LABELS[a.fxMode]}…` : 'Use as an effect…', run: () => this.effectModeMenu(a, at) }]),
+      ...(!parentOf(this.patch, a.id) && !childrenOf(this.patch, a).some((c) => c.drawer) && typeof effectModes(this.patch, a) !== 'string' ? this.passFixItems(a) : []),
       ...(parentOf(this.patch, a.id) ? [] : this.presetItems(a)),
       { text: 'Ungroup', run: () => this.change(() => ungroup(this.patch, a.id)) },
       { text: 'Delete with its modules', danger: true, rule: true, run: () => this.change(() => deleteAssembly(this.patch, a.id)) },
@@ -6160,6 +6184,12 @@ export class Editor {
         tag.title = 'A drawer Reverb from before 1.27: the dry stays at full level and Mix adds the wet. A new drawer Reverb crossfades dry and wet, as on the canvas.';
         title.append(tag);
       }
+      // one that would go silent when switched off (D-1443): said on its card, a click adds the fix
+      const nothru = inDrawer && passThroughProblem(this.patch, a);
+      if (nothru) {
+        const tag = this.button('silent when off', `${passThroughText(nothru)}. Click: ${passThroughAction(this.patch, a)} (it sounds the same on, and passes the dry when off).`, () => this.fixPassThrough(a.id), 'fx-classic fx-nothru');
+        title.append(tag);
+      }
       const lead: HTMLElement[] = [];
       if (inDrawer) {
         const grip = document.createElement('span');
@@ -6513,7 +6543,12 @@ export class Editor {
       const amount = it.effect && it.mark !== 'gone' ? effectAmount(this.patch, it.effect) : null;
       if (it.effect && it.mark !== 'gone') row.dataset.asm = String(it.effect.id);
       row.style.setProperty('--p', String(amount ?? 0));
+      const nothru = !marks && it.effect ? passThroughProblem(this.patch, it.effect) : null;
       if (it.says) row.title = `${it.name}: ${it.says}`;
+      else if (nothru) {
+        row.title = `${it.name}: ${passThroughText(nothru)}. Its card's ⋯ menu: ${passThroughAction(this.patch, it.effect!)}`;
+        row.classList.add('nothru');
+      }
       const sw = it.effect && !preview && it.mark !== 'gone'
         ? this.button('⏻', `${it.name} on / off (bypass)`, () => this.switchAssembly(it.effect!), 'pw')
         : document.createElement('span');
@@ -7162,6 +7197,7 @@ export class Editor {
       { text: 'Rename', key: 'dbl-click', run: () => this.rename(a) },
       { text: 'Take out onto the canvas', run: () => this.takeOutEffect(d, a) },
       { text: 'Save to library', rule: true, run: () => this.saveAssembly(a) },
+      ...this.passFixItems(a),
       ...this.presetItems(a),
       { text: 'Remove', danger: true, rule: true, run: () => this.change(() => removeEffect(this.patch, a.id)) },
     ], at);

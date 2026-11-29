@@ -46,8 +46,8 @@ import {
   uniqueLabel,
 } from './assembly';
 import { convertLegacyBus as convertBus, fxBusOf, LEGACY_STAGE_ROWS, type FxStageKind } from './fx-legacy';
-import { DEFS } from './modules';
-import { addModule, connect, disconnect, sameEnd, type Cable, type Endpoint, type ModuleInst, type Patch } from './patch';
+import { DEFS, RIGHT_IN } from './modules';
+import { addModule, connect, disconnect, sameEnd, SIDE_KEYS, thruInput, type Cable, type Endpoint, type ModuleInst, type Patch } from './patch';
 import { PAIR_LEFT, stereoModule } from './stereo';
 
 // (the drawers' read side lives in assembly.ts, so the engine and the binary read it without the catalog)
@@ -712,8 +712,8 @@ function tieTwins(a: AssemblyInst, twin: Map<number, number>): void {
   a.chain.ins = [a.inputs.indexOf(chainRefs[0]), a.inputs.indexOf(chainRefs[1])];
 }
 
-/** a module's or an assembly's audio input and outputs (their first audio ones; an assembly without an audio output kind
- *  offers its first output) */
+/** a module's or an assembly's audio input and outputs (their first audio ones; an assembly without an audio input kind
+ *  offers its first control input, D-1436, and without an audio output kind its first output) */
 function audioPorts(p: Patch, src: { module: ModuleInst } | { assembly: AssemblyInst }): { input: Endpoint[]; outputs: Endpoint[][] } | null {
   if ('module' in src) {
     const d = DEFS[src.module.type];
@@ -723,9 +723,9 @@ function audioPorts(p: Patch, src: { module: ModuleInst } | { assembly: Assembly
     return { input: [{ module: src.module.id, port: input }], outputs: outs.map((port) => [{ module: src.module.id, port }]) };
   }
   const a = src.assembly;
-  const audio = (dir: 'in' | 'out') => (r: PortRef): boolean => kindOf(moduleById(p, r.module), dir, r.port) === 'audio';
-  const input = a.inputs.find(audio('in'));
-  const outs = a.outputs.filter(audio('out'));
+  const kind = (dir: 'in' | 'out', want: string) => (r: PortRef): boolean => kindOf(moduleById(p, r.module), dir, r.port) === want;
+  const input = a.inputs.find(kind('in', 'audio')) ?? a.inputs.find(kind('in', 'control'));
+  const outs = a.outputs.filter(kind('out', 'audio'));
   const outputs = outs.length ? outs : a.outputs.slice(0, 1);
   if (!input || !outputs.length) return null;
   return { input: targetsOf(input), outputs: outputs.map(targetsOf) };
@@ -734,13 +734,14 @@ function audioPorts(p: Patch, src: { module: ModuleInst } | { assembly: Assembly
 /** a jack read as a right side by its label ("in R", "R", "Right out") */
 const rightSide = (r: PortRef): boolean => /(^|[^a-z])(r|right)([^a-z]|$)/i.test(r.label);
 
-/** an assembly's audio inputs and outputs (an output of control kind counts when it has no audio one: a Math sums bands),
- *  a pair labelled right then left put in L / R order */
+/** an assembly's audio inputs and outputs (an input or an output of control kind counts when it has no audio one: a Math
+ *  takes the sound in, or sums bands, D-1436; gate, keys and clock jacks never count), a pair labelled right then left put
+ *  in L / R order */
 function audioJacks(p: Patch, a: AssemblyInst): { ins: PortRef[]; outs: PortRef[] } {
   const kind = (dir: 'in' | 'out', want: string) => (r: PortRef): boolean => kindOf(moduleById(p, r.module), dir, r.port) === want;
   const lr = (list: PortRef[]): PortRef[] => (list.length > 1 && rightSide(list[0]) && !rightSide(list[1]) ? [list[1], list[0], ...list.slice(2)] : list);
-  const outs = a.outputs.filter(kind('out', 'audio'));
-  return { ins: lr(a.inputs.filter(kind('in', 'audio'))), outs: lr(outs.length ? outs : a.outputs.filter(kind('out', 'control'))) };
+  const ins = a.inputs.filter(kind('in', 'audio')), outs = a.outputs.filter(kind('out', 'audio'));
+  return { ins: lr(ins.length ? ins : a.inputs.filter(kind('in', 'control'))), outs: lr(outs.length ? outs : a.outputs.filter(kind('out', 'control'))) };
 }
 
 /**
@@ -756,8 +757,8 @@ export function effectModes(p: Patch, a: AssemblyInst): ChainMode[] | string {
   if (known) return [known];
   const { ins, outs } = audioJacks(p, a);
   const name = a.label || a.name;
-  if (!ins.length) return `"${name}" has no audio input, so it cannot go into an FX drawer.`;
-  if (!outs.length) return `"${name}" has no audio output, so it cannot go into an FX drawer.`;
+  if (!ins.length) return `"${name}" has no audio or control input, so it cannot go into an FX drawer.`;
+  if (!outs.length) return `"${name}" has no audio or control output, so it cannot go into an FX drawer.`;
   if (ins.length > 1 && outs.length > 1) return ['stereo'];
   return outs.length > 1 ? ['stereo', 'wet'] : ['pair', 'wet'];
 }
@@ -921,4 +922,224 @@ function finish(p: Patch, a: AssemblyInst, ins: Endpoint[][], outs: Endpoint[][]
   reconcile(p, a, DEFS);
   tieTwins(a, twin);
   return a;
+}
+
+// ---- passing the sound when switched off (D-1443) ----
+
+/** one side of an effect: the input jack the drawer's sound enters by and the output jack it leaves by (indices into
+ *  `inputs` / `outputs`); an effect's chain sides, else an assembly's audio jacks (audioJacks) paired as effectModes reads them */
+function passSides(p: Patch, a: AssemblyInst): { inRef: number; outRef: number }[] {
+  if (a.chain) {
+    const [i0, i1] = a.chain.ins, [o0, o1] = a.chain.outs;
+    return i0 === i1 && o0 === o1 ? [{ inRef: i0, outRef: o0 }] : [{ inRef: i0, outRef: o0 }, { inRef: i1, outRef: o1 }];
+  }
+  const { ins, outs } = audioJacks(p, a);
+  if (!ins.length || !outs.length) return [];
+  const stereo = ins.length > 1 && outs.length > 1;
+  return outs.slice(0, 2).map((o, k) => ({ inRef: a.inputs.indexOf(ins[stereo ? k : 0]), outRef: a.outputs.indexOf(o) }));
+}
+
+/** the input a bypassed module's output carries (engine.ts run: a jack pair's `r` output its `r` input when that has a
+ *  cable, the Stereo utility its two sides), undefined when the output is silent */
+function bypassFeed(p: Patch, m: ModuleInst, out: string): string | undefined {
+  const rin = RIGHT_IN[m.type];
+  if (out === 'r' && rin && p.cables.some((c) => c.to.module === m.id && c.to.port === rin)) return rin;
+  if (m.type === 'stutil') return out === 'r' ? 'r' : 'in';
+  return thruInput(DEFS[m.type]);
+}
+
+/**
+ * Why an effect would go silent instead of passing its input when switched off, or null when it passes it. Off bypasses
+ * every member but the effect's helpers (bypassAssembly), and a bypassed module passes only its through input (thruInput),
+ * else is silent (D-405). The check follows the sound from the input jacks: through a bypassed member only by its through
+ * input, through a helper (which keeps running) by any input. Every member output that still reaches an output jack when
+ * off must carry it. Works on an effect in a drawer and on an assembly that is not one yet (its audio jacks).
+ */
+export const passThroughProblem = (p: Patch, a: AssemblyInst): string | null => passCheck(p, a)?.why ?? null;
+
+/** passThroughProblem's reason, with the module that has no through input while the sound reaches it (`module`) */
+function passCheck(p: Patch, a: AssemblyInst): { why: string; module?: number } | null {
+  const members = new Set(allModules(p, a));
+  const helpers = new Set(a.chain?.helpers ?? []);
+  const inner = p.cables.filter((c) => members.has(c.from.module) && members.has(c.to.module));
+  const label = (m: ModuleInst): string => DEFS[m.type]?.label ?? m.type;
+  const sides = passSides(p, a);
+  const outs = sides.flatMap((s) => targetsOf(a.outputs[s.outRef]));
+  // the inputs and outputs that carry the sound when off
+  const dryIn = new Set(sides.flatMap((s) => targetsOf(a.inputs[s.inRef]).map(key))), dryOut = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of inner) if (dryOut.has(key(c.from)) && !dryIn.has(key(c.to))) { dryIn.add(key(c.to)); grew = true; }
+    for (const id of members) {
+      const m = moduleById(p, id)!, def = DEFS[m.type];
+      const anyIn = def.inputs.some((q) => dryIn.has(`${id}:${q.name}`));
+      for (const q of def.outputs) {
+        const k = `${id}:${q.name}`, feed = bypassFeed(p, m, q.name);
+        if (!dryOut.has(k) && (helpers.has(id) ? anyIn : !!feed && dryIn.has(`${id}:${feed}`))) { dryOut.add(k); grew = true; }
+      }
+    }
+  }
+  // the outputs that still reach an output jack when off
+  const live = new Set(outs.map(key));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const c of inner) {
+      if (live.has(key(c.from))) continue;
+      const m = moduleById(p, c.to.module)!;
+      if (DEFS[m.type].outputs.some((q) => live.has(`${m.id}:${q.name}`) && (helpers.has(m.id) || bypassFeed(p, m, q.name) === c.to.port))) { live.add(key(c.from)); grew = true; }
+    }
+  }
+  const seen = new Set<number>();
+  let culprit: number | undefined;
+  const why = (e: Endpoint): string | null => {
+    const m = moduleById(p, e.module);
+    if (!m || seen.has(m.id)) return null;
+    seen.add(m.id);
+    const feeders = (port?: string): Endpoint[] =>
+      inner.filter((c) => c.to.module === m.id && (port === undefined || c.to.port === port) && !dryOut.has(key(c.from))).map((c) => c.from);
+    if (helpers.has(m.id)) {
+      for (const f of feeders()) { const r = why(f); if (r) return r; }
+      return 'the output never connects to the input';
+    }
+    const def = DEFS[m.type], feed = bypassFeed(p, m, e.port);
+    const dryAt = def.inputs.find((q) => dryIn.has(`${m.id}:${q.name}`));
+    if (!feed) {
+      // (an earlier module that stops the sound before it gets here is the one to name: the OTT's input Math, not its sum)
+      if (!dryAt) for (const f of feeders()) { const r = why(f); if (r && culprit !== undefined) return r; }
+      if (dryAt) culprit = m.id;
+      return dryAt ? `the ${label(m)} has no through input` : `the ${label(m)} is silent when bypassed`;
+    }
+    for (const f of feeders(feed)) { const r = why(f); if (r) return r; }
+    if (dryAt) return `the sound reaches the ${label(m)} on ${dryAt.name}, not ${feed}`;
+    return 'the output never connects to the input';
+  };
+  for (const k of live) {
+    if (dryOut.has(k)) continue;
+    const [module, port] = k.split(':');
+    const id = Number(module);
+    if (helpers.has(id) && !outs.some((o) => key(o) === k)) continue;
+    const r = why({ module: id, port });
+    if (r) return { why: r, module: culprit };
+  }
+  return null;
+}
+
+/** the line an effect's card and the drawer's notice show while passThroughProblem finds a reason */
+export const passThroughText = (reason: string): string => `Won't pass sound when switched off: ${reason}`;
+
+/** a Math that can become an Attenuverter and play the same: no cable into it but `a`'s (so its `b` and its parameter
+ *  inputs are empty), only `add` / `sub` are used (with b empty both are a·ka + off, the Attenuverter's in·gain + offset) */
+function swappable(p: Patch, m: ModuleInst): boolean {
+  return m.type === 'math' &&
+    !p.cables.some((c) => (c.to.module === m.id && c.to.port !== 'a') || (c.from.module === m.id && c.from.port !== 'add' && c.from.port !== 'sub'));
+}
+
+/**
+ * The Maths to swap for Attenuverters so the effect passes its sound when switched off, in order, or null when that is not
+ * the fix: each time the check stops at a Math the sound reaches that can be swapped, it is swapped (on a copy) and the
+ * check runs again; anything else stopping the sound leaves the Mixer as the fix.
+ */
+function mathsToSwap(p: Patch, a: AssemblyInst): number[] | null {
+  const q = structuredClone(p), qa = assemblyById(q, a.id)!;
+  const ids: number[] = [];
+  for (let c = passCheck(q, qa); c; c = passCheck(q, qa)) {
+    const m = c.module === undefined ? undefined : moduleById(q, c.module);
+    if (!m || !swappable(q, m)) return null;
+    swapMath(q, m);
+    ids.push(m.id);
+  }
+  return ids.length ? ids : null;
+}
+
+/** a Math becomes an Attenuverter in place (the same id): gain = ka, offset = off; its cables, the jacks and rows that
+ *  name it (assemblies, MIDI learn) follow (a → in, add / sub → out, ka → gain, off → offset); a kb row goes */
+function swapMath(p: Patch, m: ModuleInst): void {
+  const name: Record<string, string> = { ka: 'gain', off: 'offset' };
+  const port: Record<string, string> = { a: 'in', add: 'out', sub: 'out' };
+  const rename = (rec: Record<string, number> | undefined): Record<string, number> | undefined =>
+    rec && { gain: rec.ka ?? 1, offset: rec.off ?? 0 };
+  m.type = 'scale';
+  m.params = rename(m.params)!;
+  if (m.paramsB) m.paramsB = rename(m.paramsB);
+  if (m.mutateLock) m.mutateLock = m.mutateLock.filter((n) => name[n]).map((n) => name[n]);
+  // (its matrix, with nothing cabled into its parameter inputs, follows renamed; the side-input routes go with their jacks)
+  if (m.map) for (const k of Object.keys(m.map) as (keyof typeof m.map)[]) m.map[k] = m.map[k].filter((n) => name[n]).map((n) => name[n]);
+  if (m.range) for (const side of Object.values(m.range)) for (const n of Object.keys(side ?? {})) {
+    if (name[n]) side![name[n]] = side![n];
+    delete side![n];
+  }
+  delete m.inputMap;
+  const end = (e: Endpoint): void => { if (e.module === m.id && port[e.port]) e.port = port[e.port]; };
+  for (const c of p.cables) { end(c.from); end(c.to); }
+  for (const k of SIDE_KEYS) if (p[k]) end(p[k]!);
+  for (const a of assembliesOf(p)) {
+    for (const r of [...a.inputs, ...a.outputs]) for (const e of [r, ...(r.also ?? [])]) end(e);
+    for (const t of a.drawer?.taps ?? []) end(t);
+    a.params = a.params.filter((r) => !(r.module === m.id && r.param === 'kb'));
+    for (const r of a.params) {
+      if (r.module === m.id && name[r.param]) r.param = name[r.param];
+      if (r.also) r.also = r.also.filter((t) => !(t.module === m.id && t.param === 'kb')).map((t) => (t.module === m.id && name[t.param] ? { ...t, param: name[t.param] } : t));
+    }
+  }
+  if (p.midiLearn) p.midiLearn = p.midiLearn.filter((b) => !(b.module === m.id && b.param === 'kb')).map((b) => (b.module === m.id && name[b.param] ? { ...b, param: name[b.param] } : b));
+}
+
+/** the fix's name while an effect would go silent when switched off (its menus, its card, the notice), else null */
+export function passThroughAction(p: Patch, a: AssemblyInst): string | null {
+  if (!passThroughProblem(p, a)) return null;
+  const swap = mathsToSwap(p, a);
+  return !swap ? 'Add a pass-through mixer' : swap.length === 1 ? 'Swap the Math for an Attenuverter' : 'Swap the Maths for Attenuverters';
+}
+
+/** make an effect pass its sound when switched off (D-1443), as passThroughAction names it: the Maths swapped for
+ *  Attenuverters (same sound on, the user's knobs kept) when that is enough, else the pass-through Mixer. Throws when there
+ *  is nothing to fix */
+export function fixPassThrough(p: Patch, a: AssemblyInst): void {
+  if (!passThroughProblem(p, a)) throw new Error(`"${a.label || a.name}" already passes its sound when switched off.`);
+  const swap = mathsToSwap(p, a);
+  if (swap) for (const id of swap) swapMath(p, moduleById(p, id)!);
+  else addPassThrough(p, a);
+}
+
+/**
+ * Make an effect pass its input when switched off (D-1443): a Mixer as its last module on each side, its `in1` on the
+ * side's input jack at level 0, the side's former output into `in2` at level 1, and its `out` the side's output. On, the
+ * sound is the same (in2 × 1); off, the bypassed Mixer passes in1, the dry. A side both channels share (a stereo module)
+ * gets one stereo Mixer. The Mixers are members of the effect, so it travels with it; in a drawer the chain is rewired,
+ * on the canvas the cables on the jacks move with them.
+ */
+function addPassThrough(p: Patch, a: AssemblyInst): void {
+  const d = drawerOfEffect(p, a.id);
+  const ends = d && endsOf(p, d);
+  if (d) unplug(p, a);
+  const sides = passSides(p, a);
+  const shared = !!a.chain && sides.length === 1;
+  const done = new Set<number>();
+  for (const { inRef, outRef } of sides) {
+    if (done.has(outRef)) continue;
+    done.add(outRef);
+    const inR = a.inputs[inRef], outR = a.outputs[outRef];
+    const old = targetsOf(outR);
+    const at = moduleById(p, old[0].module)!;
+    const mx = addModule(p, DEFS.mixer, at.x + 300, at.y);
+    Object.assign(mx.params, { l1: 0, l2: 1, l3: 0, l4: 0 });
+    if (shared && old.every((e) => moduleById(p, e.module)?.stereo)) mx.stereo = true;
+    if (a.bypass) mx.bypass = true; // (an effect that is off: its Mixer is off with it, and comes on with it)
+    a.modules = [...a.modules, mx.id];
+    const in1 = { module: mx.id, port: 'in1' }, out = { module: mx.id, port: 'out' };
+    if (!d) {
+      const inside = new Set(allModules(p, a));
+      const ins = targetsOf(inR);
+      for (const c of p.cables.filter((c) => has(ins, c.to) && !inside.has(c.from.module))) wire(p, c.from, in1);
+      for (const c of p.cables.filter((c) => has(old, c.from) && !inside.has(c.to.module))) {
+        disconnect(p, c);
+        wire(p, out, c.to);
+      }
+    }
+    for (const e of old) wire(p, e, { module: mx.id, port: 'in2' });
+    inR.also = [...(inR.also ?? []), in1];
+    a.outputs[outRef] = { ...outR, module: mx.id, port: 'out' };
+    delete a.outputs[outRef].also;
+  }
+  if (d && ends) applyChain(p, d, ends);
 }

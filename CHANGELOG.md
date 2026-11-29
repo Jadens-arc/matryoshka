@@ -4,6 +4,8 @@
 
 - `tools/m1_link.py bank` names the slots it writes as FACTORY RESET does ("ORACLE V", not "Oracle V"), so a later firmware's new factory content finds them by name ([D-887](docs/ledger/patches-and-presets.md#D-887)); issue #1439.
 - **The CPU estimate now reads 2.5 points above the model instead of 1** ([D-1123](docs/ledger/engine.md#D-1123)). The same patch can run up to about 1.5 points heavier on one firmware build than on another, and the FM-1's readings vary by about a point from one session to the next, so a patch within 2.5 points of 100 % now shows as over budget. Every factory patch and example still fits; the heaviest, the 808 Kit, reads 83 %.
+- **Your own effect in an FX drawer now says when it would go silent switched off, and fixes it in one click** ([D-1443](docs/ledger/editor.md#D-1443)). Switched off, an effect passes its sound only through modules that have a through input; one whose sound goes through a Math, say, goes quiet instead. When such an effect goes into a drawer, a notice says "Won't pass sound when switched off" and why, with the fix. Its card shows "silent when off" until it is fixed, and its ⋯ menu (and an assembly's on the canvas) has the fix too. A Math with nothing in its `b` is swapped for an Attenuverter with the same gain and offset (**Swap the Math for an Attenuverter**), which sounds the same and keeps your knobs; anything else gets **Add a pass-through mixer**, a Mixer at the effect's end. Switched on it sounds exactly the same, switched off it passes the dry sound.
+- **An assembly whose sound enters at a control input (a Math's `a`) now goes into an FX drawer as it is**, as one whose sound leaves at a control output already did ([D-1436](docs/ledger/editor.md#D-1436)).
 
 ## 1.31.0 — 2026-11-29
 

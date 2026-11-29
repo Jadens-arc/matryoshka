@@ -139,8 +139,8 @@ describe('the user’s own assembly in an FX drawer', () => {
   it('no audio input: refused with the reason, nothing changed', () => {
     const { p, drawer } = rig();
     const a = lfo(p);
-    expect(effectModes(p, a)).toBe('"Wobble" has no audio input, so it cannot go into an FX drawer.');
-    expect(() => insertEffect(p, drawer, { assembly: a.id })).toThrow(/no audio input/);
+    expect(effectModes(p, a)).toBe('"Wobble" has no audio or control input, so it cannot go into an FX drawer.');
+    expect(() => insertEffect(p, drawer, { assembly: a.id })).toThrow(/no audio or control input/);
   });
 });
 
@@ -166,7 +166,7 @@ describe('the editor', () => {
     expect(document.querySelector('.ctx')).toBeNull();
     expect(effectsOf(e.patch, assemblyById(e.patch, drawer.id)!).map((x) => x.id)).toEqual([stereo]);
     expect(e.addToDrawerFromCanvas(wobble, drawer.id, 1)).toBe(false);
-    expect(log).toEqual(['"Wobble" has no audio input, so it cannot go into an FX drawer.']);
+    expect(log).toEqual(['"Wobble" has no audio or control input, so it cannot go into an FX drawer.']);
     expect(effectsOf(e.patch, assemblyById(e.patch, drawer.id)!)).toHaveLength(1);
   });
 
