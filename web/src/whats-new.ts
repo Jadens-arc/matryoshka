@@ -11,6 +11,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.31': [
+    'Update your FM-1 to firmware 1.31 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
+    'Oracle V, Cassia 1, Silver Box and Algo Four now follow how hard you play (factory sounds version 26); Velocity to level makes every patch follow it, off as made.',
+    'Zoom far out: cards keep their controls, then show their names, then each assembly as a block. Zooming and playing big patches is faster.',
+    'New: the Stereo utility module, Widen in Consolidate, and MPE (experimental, off by default).',
+  ],
   '1.30': [
     'Update your FM-1 to firmware 1.30 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
     'New: the DX7 module. Import a DX7 SysEx bank onto its card, or try our own voices and the DX7 Piano example; on the FM-1, K1 on its operator page picks the operator.',
