@@ -38,6 +38,10 @@ describe('ARP on the dock (owner 2026-11-23)', () => {
   it('Hera 6, Vernon 100, Monolith D: the Arpeggiator deleted, ARP adds it back with no menu, where it was', () => {
     for (const name of ['Hera 6', 'Vernon 100', 'Monolith D']) {
       const editor = open(PRESETS[name]());
+      const keysFrom = (id: number): string[] => editor.patch.cables.filter((c) => c.to.module === id && c.to.port === 'keys')
+        .map((c) => editor.patch.modules.find((m) => m.id === c.from.module)!.type);
+      const was = keysFrom(arpsOf(editor.patch)[0].id);
+      expect(was, name).toEqual(['steps']);   // (the factory keys path Main → Harmonizer → Steps → Arp, D-1228)
       editor.selectOnly([arpsOf(editor.patch)[0].id]);
       expect(editor.removeSelected()).toBe(true);
       const free = document.querySelector<HTMLElement>('.panel-btn.arp-free')!;
@@ -46,8 +50,7 @@ describe('ARP on the dock (owner 2026-11-23)', () => {
       expect(document.querySelector('.arp-menu[data-open]'), name).toBeNull();
       const [arp] = arpsOf(editor.patch);
       expect(toggleTargets(editor.patch, 'arp'), name).toEqual([arp.id]);
-      expect(editor.patch.cables.filter((c) => c.to.module === arp.id && c.to.port === 'keys')
-        .map((c) => editor.patch.modules.find((m) => m.id === c.from.module)!.type), name).toEqual(['harm']);
+      expect(keysFrom(arp.id), name).toEqual(was);
     }
   });
 
