@@ -1,0 +1,64 @@
+{
+ "mode": "vtl",
+ "off": {
+  "30": {
+   "vel": 30,
+   "db": -32.86,
+   "centroid": 1530.5,
+   "pitch": 340.01
+  },
+  "127": {
+   "vel": 127,
+   "db": -32.83,
+   "centroid": 1364.4,
+   "pitch": 333.74
+  }
+ },
+ "on": {
+  "30": {
+   "vel": 30,
+   "db": -45.27,
+   "centroid": 1480.0,
+   "pitch": 329.98
+  },
+  "127": {
+   "vel": 127,
+   "db": -32.84,
+   "centroid": 1522.8,
+   "pitch": 350.9
+  }
+ },
+ "checks": [
+  {
+   "name": "VEL TO LEVEL reads OFF as made",
+   "ok": true,
+   "info": "OFF"
+  },
+  {
+   "name": "VEL TO LEVEL off: Hera 6 at 30 within 1 dB of 127 (as 1.30)",
+   "ok": true,
+   "info": "{\"30\": {\"vel\": 30, \"db\": -32.86, \"centroid\": 1530.5, \"pitch\": 340.01}, \"127\": {\"vel\": 127, \"db\": -32.83, \"centroid\": 1364.4, \"pitch\": 333.74}}"
+  },
+  {
+   "name": "GLO > PANEL 2/2 shows VEL TO LEVEL",
+   "ok": true,
+   "info": "MENU | PANEL 2/2 | 4/4 | TIME SIG | OFF | VEL TO LEVEL | - | - | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | HERA 6 | KEYS WIRED | 137 | = OCT ="
+  },
+  {
+   "name": "K2 up: VEL TO LEVEL 100 %",
+   "ok": true,
+   "info": "100 %; MENU | PANEL 2/2 | 4/4 | TIME SIG | 100% | VEL TO LEVEL | - | - | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | HERA 6 | KEYS WIRED | 137 | = OCT ="
+  },
+  {
+   "name": "VEL TO LEVEL 100 %: Hera 6 at 30 at least 6 dB under 127, 127 within 1 dB of off",
+   "ok": true,
+   "info": "{\"30\": {\"vel\": 30, \"db\": -45.27, \"centroid\": 1480.0, \"pitch\": 329.98}, \"127\": {\"vel\": 127, \"db\": -32.84, \"centroid\": 1522.8, \"pitch\": 350.9}}"
+  },
+  {
+   "name": "K2 down: VEL TO LEVEL OFF again",
+   "ok": true,
+   "info": "OFF"
+  }
+ ],
+ "all_ok": true
+}

@@ -1,0 +1,45 @@
+{
+ "mode": "mpe",
+ "menu": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXPERIMENTAL | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | HERA 6 | KEYS WIRED | 137 | = OCT =",
+ "bend": {
+  "vel": 100,
+  "db": -28.49,
+  "centroid": 827.7,
+  "pitch": 454.37
+ },
+ "plain": {
+  "vel": 100,
+  "db": -28.24,
+  "centroid": 742.6,
+  "pitch": 387.36
+ },
+ "ch2": {
+  "vel": 100,
+  "db": -120.0,
+  "centroid": 0.0,
+  "pitch": 0.0
+ },
+ "checks": [
+  {
+   "name": "MENU > MIDI shows MPE EXPERIMENTAL OFF",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXPERIMENTAL | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | HERA 6 | KEYS WIRED | 137 | = OCT ="
+  },
+  {
+   "name": "MPE off: Monolith D bend as on 1.30.0",
+   "ok": true,
+   "info": "1.30.0 {'vel': 100, 'db': -28.56, 'centroid': 831.2, 'pitch': 454.7} | candidate {'vel': 100, 'db': -28.49, 'centroid': 827.7, 'pitch': 454.37}"
+  },
+  {
+   "name": "MPE off: Monolith D plain as on 1.30.0",
+   "ok": true,
+   "info": "1.30.0 {'vel': 100, 'db': -28.3, 'centroid': 747.2, 'pitch': 390.24} | candidate {'vel': 100, 'db': -28.24, 'centroid': 742.6, 'pitch': 387.36}"
+  },
+  {
+   "name": "MPE off: Monolith D ch2 as on 1.30.0",
+   "ok": true,
+   "info": "1.30.0 {'vel': 100, 'db': -120.0, 'centroid': 0.0, 'pitch': 0.0} | candidate {'vel': 100, 'db': -120.0, 'centroid': 0.0, 'pitch': 0.0}"
+  }
+ ],
+ "all_ok": true
+}

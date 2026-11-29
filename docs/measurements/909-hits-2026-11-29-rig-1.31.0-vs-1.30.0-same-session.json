@@ -1,0 +1,108 @@
+{
+ "a": "/Users/mg/projects/music/fm1/modular-1/build/release-1.31.0/qual/aud909-1.30.0.json",
+ "b": "/Users/mg/projects/music/fm1/modular-1/build/release-1.31.0/qual/aud909-1.31.0.json",
+ "notes": {
+  "54": {
+   "peak": 2581,
+   "max_diff": 3698,
+   "share_differ": 0.07373,
+   "floor_a": 2792,
+   "floor_b": 1917
+  },
+  "55": {
+   "peak": 3389,
+   "max_diff": 3193,
+   "share_differ": 0.04326,
+   "floor_a": 3294,
+   "floor_b": 3044
+  },
+  "56": {
+   "peak": 3711,
+   "max_diff": 3485,
+   "share_differ": 0.05877,
+   "floor_a": 4752,
+   "floor_b": 3367
+  },
+  "57": {
+   "peak": 918,
+   "max_diff": 1174,
+   "share_differ": 0.11747,
+   "floor_a": 1102,
+   "floor_b": 1218
+  },
+  "59": {
+   "peak": 1867,
+   "max_diff": 2026,
+   "share_differ": 0.04429,
+   "floor_a": 2008,
+   "floor_b": 2002
+  },
+  "60": {
+   "peak": 949,
+   "max_diff": 1049,
+   "share_differ": 0.41503,
+   "floor_a": 1121,
+   "floor_b": 1132
+  },
+  "62": {
+   "peak": 1002,
+   "max_diff": 265,
+   "share_differ": 0.29371,
+   "floor_a": 1446,
+   "floor_b": 1450
+  },
+  "63": {
+   "peak": 990,
+   "max_diff": 393,
+   "share_differ": 0.31031,
+   "floor_a": 674,
+   "floor_b": 197
+  },
+  "64": {
+   "peak": 724,
+   "max_diff": 508,
+   "share_differ": 0.02013,
+   "floor_a": 503,
+   "floor_b": 680
+  },
+  "65": {
+   "peak": 967,
+   "max_diff": 120,
+   "share_differ": 0.22425,
+   "floor_a": 1075,
+   "floor_b": 980
+  },
+  "66": {
+   "peak": 1022,
+   "max_diff": 107,
+   "share_differ": 0.23394,
+   "floor_a": 183,
+   "floor_b": 721
+  },
+  "67": {
+   "peak": 967,
+   "max_diff": 491,
+   "share_differ": 0.27221,
+   "floor_a": 395,
+   "floor_b": 1312
+  },
+  "68": {
+   "peak": 997,
+   "max_diff": 919,
+   "share_differ": 0.28937,
+   "floor_a": 783,
+   "floor_b": 155
+  },
+  "69": {
+   "peak": 878,
+   "max_diff": 1102,
+   "share_differ": 0.98447,
+   "floor_a": 1129,
+   "floor_b": 1147
+  }
+ },
+ "worst": 3698,
+ "silent_notes": [],
+ "over_floor": [],
+ "ok": true
+}

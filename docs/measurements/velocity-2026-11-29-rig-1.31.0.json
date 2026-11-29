@@ -1,0 +1,138 @@
+{
+ "mode": "vel",
+ "ORACLE V": {
+  "slot": 2,
+  "takes": {
+   "30": {
+    "vel": 30,
+    "db": -45.92,
+    "centroid": 867.8,
+    "pitch": 414.1
+   },
+   "100": {
+    "vel": 100,
+    "db": -35.31,
+    "centroid": 890.4,
+    "pitch": 420.27
+   },
+   "127": {
+    "vel": 127,
+    "db": -32.1,
+    "centroid": 1236.8,
+    "pitch": 412.59
+   }
+  }
+ },
+ "CASSIA 1": {
+  "slot": 19,
+  "takes": {
+   "30": {
+    "vel": 30,
+    "db": -40.97,
+    "centroid": 1141.7,
+    "pitch": 379.38
+   },
+   "100": {
+    "vel": 100,
+    "db": -32.67,
+    "centroid": 1336.4,
+    "pitch": 384.67
+   },
+   "127": {
+    "vel": 127,
+    "db": -30.54,
+    "centroid": 1394.3,
+    "pitch": 442.48
+   }
+  }
+ },
+ "ALGO FOUR": {
+  "slot": 7,
+  "takes": {
+   "30": {
+    "vel": 30,
+    "db": -37.7,
+    "centroid": 536.4,
+    "pitch": 261.52
+   },
+   "100": {
+    "vel": 100,
+    "db": -34.49,
+    "centroid": 491.1,
+    "pitch": 261.52
+   },
+   "127": {
+    "vel": 127,
+    "db": -33.49,
+    "centroid": 482.6,
+    "pitch": 261.52
+   }
+  }
+ },
+ "SILVER BOX": {
+  "slot": 3,
+  "takes": {
+   "95": {
+    "vel": 95,
+    "db": -26.32,
+    "centroid": 258.5,
+    "pitch": 159.56
+   },
+   "100": {
+    "vel": 100,
+    "db": -26.29,
+    "centroid": 254.6,
+    "pitch": 159.54
+   },
+   "101": {
+    "vel": 101,
+    "db": -26.11,
+    "centroid": 255.3,
+    "pitch": 157.99
+   }
+  }
+ },
+ "checks": [
+  {
+   "name": "ORACLE V: every take sounds (> -60 dBFS)",
+   "ok": true,
+   "info": "{\"30\": {\"vel\": 30, \"db\": -45.92, \"centroid\": 867.8, \"pitch\": 414.1}, \"100\": {\"vel\": 100, \"db\": -35.31, \"centroid\": 890.4, \"pitch\": 420.27}, \"127\": {\"vel\": 127, \"db\": -32.1, \"centroid\": 1236.8, \"pitch\": 412.59}}"
+  },
+  {
+   "name": "CASSIA 1: every take sounds (> -60 dBFS)",
+   "ok": true,
+   "info": "{\"30\": {\"vel\": 30, \"db\": -40.97, \"centroid\": 1141.7, \"pitch\": 379.38}, \"100\": {\"vel\": 100, \"db\": -32.67, \"centroid\": 1336.4, \"pitch\": 384.67}, \"127\": {\"vel\": 127, \"db\": -30.54, \"centroid\": 1394.3, \"pitch\": 442.48}}"
+  },
+  {
+   "name": "ALGO FOUR: every take sounds (> -60 dBFS)",
+   "ok": true,
+   "info": "{\"30\": {\"vel\": 30, \"db\": -37.7, \"centroid\": 536.4, \"pitch\": 261.52}, \"100\": {\"vel\": 100, \"db\": -34.49, \"centroid\": 491.1, \"pitch\": 261.52}, \"127\": {\"vel\": 127, \"db\": -33.49, \"centroid\": 482.6, \"pitch\": 261.52}}"
+  },
+  {
+   "name": "SILVER BOX: every take sounds (> -60 dBFS)",
+   "ok": true,
+   "info": "{\"95\": {\"vel\": 95, \"db\": -26.32, \"centroid\": 258.5, \"pitch\": 159.56}, \"100\": {\"vel\": 100, \"db\": -26.29, \"centroid\": 254.6, \"pitch\": 159.54}, \"101\": {\"vel\": 101, \"db\": -26.11, \"centroid\": 255.3, \"pitch\": 157.99}}"
+  },
+  {
+   "name": "Oracle V follows velocity: 30 at least 6 dB under 127, and darker",
+   "ok": true,
+   "info": "-45.92 / -32.1 dB, cen 867.8 / 1236.8"
+  },
+  {
+   "name": "Cassia 1 brightness follows velocity: centroid at 127 above 30 by 15 %",
+   "ok": true,
+   "info": "cen 1141.7 / 1336.4 / 1394.3"
+  },
+  {
+   "name": "Algo Four velocity row: 30 at least 2 dB under 127",
+   "ok": true,
+   "info": "-37.7 / -34.49 / -33.49 dB"
+  },
+  {
+   "name": "Silver Box accent from 101: 101 louder than 100 by 0.2 dB, 100 within 0.3 dB of 95",
+   "ok": false,
+   "info": "-26.32 / -26.29 / -26.11 dB"
+  }
+ ],
+ "all_ok": false
+}

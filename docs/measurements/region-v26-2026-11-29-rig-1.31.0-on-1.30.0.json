@@ -1,0 +1,311 @@
+{
+ "checks": [
+  {
+   "name": "INFO: firmware 1.30.0",
+   "ok": true,
+   "detail": "(1, 30, 0)"
+  },
+  {
+   "name": "INFO byte 25: bits 0..4 (folded kits, patterns in the store, SLOT_GET, FX drawers, format 67)",
+   "ok": true,
+   "detail": "63"
+  },
+  {
+   "name": "the font area holds font 528f1926, installed",
+   "ok": true,
+   "detail": "screen font: installed, font 528f1926"
+  },
+  {
+   "name": "the factory region: layout 4 .*version 26, set 016bfb",
+   "ok": true,
+   "detail": "factory region: valid; layout 4 (the firmware reads 4), format 71, version 26, set 016bfb, 57794 of 73728 bytes, 12 patches; the firmware tier: version 25, 9 patches; 21 factory patches in all"
+  },
+  {
+   "name": "the bank has 48 slots",
+   "ok": true,
+   "detail": "48"
+  },
+  {
+   "name": "every slot as on the base (name, length), but an untouched factory slot whose patch changed since the base",
+   "ok": true,
+   "detail": "1 untouched factory slots took the new version: 7 ALGO FOUR 1974 -> 2020 B"
+  },
+  {
+   "name": "byte for byte: exactly the 11 slots of 8 LIRE, ALGO FOUR, BRIEFCASE 3, CASSIA 1, ELVIRA 2, HERA 6, MERIDIAN 8, ORACLE V, SALLEN 20, VERNON 100, WANDERER changed (D-887), every other slot identical",
+   "ok": true,
+   "detail": "changed slots [('2', 'ORACLE V'), ('4', 'HERA 6'), ('5', 'SALLEN 20'), ('7', 'ALGO FOUR'), ('9', 'WANDERER'), ('10', 'BRIEFCASE 3'), ('12', 'VERNON 100'), ('13', '8 LIRE'), ('14', 'ELVIRA 2'), ('16', 'MERIDIAN 8'), ('19', 'CASSIA 1')]; missing []; extra []"
+  },
+  {
+   "name": "the pattern store as on the base (0 entries: id, length, hash, flags, name)",
+   "ok": true,
+   "detail": "0 -> 0"
+  },
+  {
+   "name": "the palette as on the base (every row; a row on a factory slot that took the new version shows that slot's new length)",
+   "ok": true,
+   "detail": "9 rows as on 1.26.1"
+  },
+  {
+   "name": "palette 1 HERA 6 P01: silent on the base and on 1.30.0",
+   "ok": true,
+   "detail": "loudest 0 / 0, sum 0 / 0"
+  },
+  {
+   "name": "palette 2 CASSIA 1 P01: silent on the base and on 1.30.0",
+   "ok": true,
+   "detail": "loudest 0 / 0, sum 0 / 0"
+  }
+ ],
+ "now": {
+  "bank": {
+   "1": [
+    "MONOLITH D",
+    2654
+   ],
+   "2": [
+    "ORACLE V",
+    3045
+   ],
+   "3": [
+    "SILVER BOX",
+    1302
+   ],
+   "4": [
+    "HERA 6",
+    2315
+   ],
+   "5": [
+    "SALLEN 20",
+    2359
+   ],
+   "6": [
+    "EXPANDER S",
+    2061
+   ],
+   "7": [
+    "ALGO FOUR",
+    2020
+   ],
+   "8": [
+    "CANVAS",
+    3614
+   ],
+   "9": [
+    "WANDERER",
+    3028
+   ],
+   "10": [
+    "BRIEFCASE 3",
+    3609
+   ],
+   "11": [
+    "IO 4",
+    2698
+   ],
+   "12": [
+    "VERNON 100",
+    2894
+   ],
+   "13": [
+    "8 LIRE",
+    3736
+   ],
+   "14": [
+    "ELVIRA 2",
+    3491
+   ],
+   "15": [
+    "SCROUNGE",
+    3517
+   ],
+   "16": [
+    "MERIDIAN 8",
+    3493
+   ],
+   "17": [
+    "808 KIT",
+    3420
+   ],
+   "18": [
+    "909 KIT",
+    3781
+   ],
+   "19": [
+    "CASSIA 1",
+    3556
+   ],
+   "20": [
+    "VERONA DRUM 1",
+    3788
+   ],
+   "21": [
+    "SHUSH 101",
+    2112
+   ],
+   "22": [
+    null,
+    0
+   ],
+   "23": [
+    null,
+    0
+   ],
+   "24": [
+    null,
+    0
+   ],
+   "25": [
+    null,
+    0
+   ],
+   "26": [
+    null,
+    0
+   ],
+   "27": [
+    null,
+    0
+   ],
+   "28": [
+    null,
+    0
+   ],
+   "29": [
+    null,
+    0
+   ],
+   "30": [
+    null,
+    0
+   ],
+   "31": [
+    null,
+    0
+   ],
+   "32": [
+    null,
+    0
+   ],
+   "33": [
+    null,
+    0
+   ],
+   "34": [
+    null,
+    0
+   ],
+   "35": [
+    null,
+    0
+   ],
+   "36": [
+    null,
+    0
+   ],
+   "37": [
+    null,
+    0
+   ],
+   "38": [
+    null,
+    0
+   ],
+   "39": [
+    null,
+    0
+   ],
+   "40": [
+    null,
+    0
+   ],
+   "41": [
+    null,
+    0
+   ],
+   "42": [
+    null,
+    0
+   ],
+   "43": [
+    null,
+    0
+   ],
+   "44": [
+    null,
+    0
+   ],
+   "45": [
+    null,
+    0
+   ],
+   "46": [
+    null,
+    0
+   ],
+   "47": [
+    null,
+    0
+   ],
+   "48": [
+    null,
+    0
+   ]
+  },
+  "pats": [],
+  "palette": [
+   "1  slot 04 HERA 6, P01, 2315 bytes, hash 0x2c66",
+   "2  slot 19 CASSIA 1, P01, 3556 bytes, hash 0x3d29",
+   "3  empty",
+   "4  empty",
+   "5  empty",
+   "6  empty",
+   "7  empty",
+   "8  empty",
+   "record seq 1216"
+  ],
+  "hash": {
+   "1": "8a06eab36be3",
+   "2": "d741ccd3255f",
+   "3": "df752704e596",
+   "4": "df5e3cd8054a",
+   "5": "c8d3a3918c66",
+   "6": "d102564eaea1",
+   "7": "9d7d9da22dfe",
+   "8": "3f063ec5f59e",
+   "9": "94b8cde60092",
+   "10": "44795db38fe8",
+   "11": "d3c2d510d715",
+   "12": "7a9c9ed499bf",
+   "13": "e78e745b9567",
+   "14": "729f98848341",
+   "15": "2f90e0c389e0",
+   "16": "319e1033acd2",
+   "17": "b0bd16da58de",
+   "18": "f3c258fb1bb2",
+   "19": "820b270a1819",
+   "20": "833fac1abf42",
+   "21": "d7c683100976"
+  },
+  "renders": {
+   "1 HERA 6 P01": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "2 CASSIA 1 P01": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ },
+ "all_ok": true
+}

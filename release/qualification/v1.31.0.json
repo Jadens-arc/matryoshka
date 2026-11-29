@@ -1,0 +1,361 @@
+{
+  "schema": 1,
+  "version": "1.31.0",
+  "firmware_product": "FM-1_7013100",
+  "source_commit": "e3e5dec08d9600ed8eabc7e5bef37a0f5811d801",
+  "source_tree": "0f2f060e25715b6573e5ca62e189cb2866cfae8e",
+  "frozen_commit": "d0797fb43b197e1713877bed6cc75c45bb8fdb2b",
+  "status": "automated and rig checks passed; the owner's device check (D-139) follows on this candidate before his go",
+  "release_approval": {
+    "status": "pending the owner's device check and go (D-139, D-1189)",
+    "scope": "Publication of v1.31.0 from the tag on release/1.31.0: the frozen commit plus only this record, the qualified package and its screen font in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the qualified source (D-105)."
+  },
+  "contents": [
+    "#1383: the Stereo utility module (patch format 72, D-1265, D-1045)",
+    "#1392, #1394, #1412: the zoomed-out canvas: controls, names, assembly blocks, to 2 % (D-1448, D-1449)",
+    "#1417: editor speed (D-1442)",
+    "#1413, #1426: Consolidate Widen, earlier factory revisions on their slot, batch naming (D-1441, D-1227, D-1226)",
+    "#1415: Remove FX drawer (D-1348)",
+    "#1410, #1422, #1424, #1434: CPU table counted again, refit on today's firmware, +1 point margin, refit on the candidate build (D-1123)",
+    "#1427: velocity on Oracle V, Cassia 1, Silver Box, Algo Four (D-1063)",
+    "#1434: factory keys Main → Harmonizer → Steps → Arp in 11 patches, page order key chain first, palette step for sounds saved before it (D-1228, D-1458, D-1227); factory content v26 016bfb, 17 slots",
+    "#1419, #1435: VEL TO LEVEL, off as made, no cost while off (D-1459, D-1460)",
+    "#1420, #1421: MPE experimental, off (D-1358..D-1363)",
+    "#1425: Tidy at full detail (D-1458)",
+    "#1431: MASTER also scales the USB return (D-930)",
+    "#1418: emulator MIDI pacing (#1388)",
+    "#1428, #1430, #1432: ledger rulings",
+    "#1433, #1437: freeze, D-1189"
+  ],
+  "plan": "D-1189 (freeze PR #1438 = d0797fb4)",
+  "patch_format": 72,
+  "factory_content": {
+    "version": 26,
+    "set": "016bfb",
+    "layout": 4,
+    "format": 71,
+    "note": "decoded v25 (v1.30.0) vs v26 (F): version 25->26, set e86d04->016bfb, format 71 kept; the 12 region patches named and slotted alike; patterns byte-identical; presets 26150 -> 26160 B (345 -> 345); RELEASED_SETS 24 -> 25, released copies 112 -> 123; changed: MONOLITH D (2654 -> 2654 B), ORACLE V (3045 -> 3045 B), SILVER BOX (1302 -> 1302 B), HERA 6 (2315 -> 2315 B), SALLEN 20 (2359 -> 2359 B), EXPANDER S (2061 -> 2061 B), ALGO FOUR (1974 -> 2020 B), CANVAS (3614 -> 3614 B), WANDERER (3028 -> 3028 B), BRIEFCASE 3 (3609 -> 3609 B), IO 4 (2698 -> 2698 B), VERNON 100 (2894 -> 2894 B), 8 LIRE (3736 -> 3736 B), ELVIRA 2 (3491 -> 3491 B), MERIDIAN 8 (3493 -> 3493 B), CASSIA 1 (3556 -> 3556 B), SHUSH 101 (2112 -> 2112 B); byte-identical: 4 SCROUNGE, 808 KIT, 909 KIT, VERONA DRUM 1; offer (layout 4) by plays: {65: 'f81fee', 66: 'df0852', 70: 'df0852', 71: '016bfb', 72: '016bfb'} (no gate: offered from 1.30.0; 1.26.3-1.29.x frozen v24; Tests  28 passed (28))"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.31.0.fwsc",
+      "size": 610628,
+      "sha256": "a323db58e4a360f2bc1a4d07e1d9d9f1bc83626cf81c14f58b0dea48663d5c5e"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.31.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.31.0-app.bin",
+      "size": 547076,
+      "sha256": "ba4007c1a1d745074dba06bacf1e21c99919ea0dd5130c038763c1fdb7c8f9ce"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.31.0-app.elf",
+      "size": 624440,
+      "sha256": "0c2c0110c5e2658b51523e096b55715fa8c34f8442311bfc73d57d7927166105"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.31.0.json",
+      "size": 431,
+      "sha256": "2238ff8bda3ca1d077dc45f96ea66b02e37ca555842390d6572d7d11e5346b41"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 543960,
+      "sha256": "d16b6624423f527c150bc63ac817e890c08e157f0aab9752f2ad7bd3db303f7d"
+    }
+  },
+  "build_manifest_sha256": "06bc45e233a40569685216df6fb7007fec2dd5a0577530305827bd47da89dbb1",
+  "build": "release run 46250562917: image 547076 B; RAM .data+.bss 19616 B of 24448 (4832 B free); pool 408820 B of 417920 (9100 B headroom, the floor 8192)",
+  "ci_runs": {
+    "release": 46250562917,
+    "web_rc": 46250567104,
+    "freeze_pr": 1438
+  },
+  "coverage": "release/coverage/v1.31.0: coverage record: current, measured d0797fb4, fingerprint matches the frozen commit (web RC run 46250567104, D-147)",
+  "full_scenarios": "631 of 631 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 537.2 s emulated in 301.6 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel131/bui"
+  ],
+  "boot": "boot check: PASS (49 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.1 s emulated in 68.8 s; snapshots in /Users",
+  "reuse": "the frozen commit moved by #1438 (src/arp-jack.test.ts only, the web RC's one failure on c697c779); its release run built the same package: package = F's byte for byte (a323db58e4a360f2bc1a4d07e1d9d9f1bc83626cf81c14f58b0dea48663d5c5e): F's boot, old formats, scenarios, smoke and rig results stand (D-144)",
+  "install_panel": {
+    "vs_1.30.0_emulator_v25": "6 of 7 checks; FAILED: connect: Sync turns Live on: chip not synced (connect's Sync fail expected: 1.30.0 cannot sync with the 1.31 editor)",
+    "v25_region_on_1.31.0_emulator": "5 of 5 checks",
+    "note": "the editor offers \"Newer factory sounds (version 25 → 26)\"; which slots change is the firmware's D-887 match, checked on the rig byte for byte"
+  },
+  "old_format": [
+    "older format ok: 716 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 336 differ, 380 too big to upgrade, 0 already in today's format; 2276 records grown to all their parameters render the same; 716 raised to format 72 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 103 raised to format 72 render the same; 0 over a slot skipped",
+    "differences against v1.30.0: none"
+  ],
+  "hardware": {
+    "upgrade_from_1.30.0": {
+      "checks": "17 of 17",
+      "method": "build/release-1.31.0/prep/carry131.py: on 1.30.0 (region v25; the bank as FACTORY RESET writes it, prep/bank_factory.py; the FX palette stored by the 1.30.0 editor) every slot with its bytes (SLOT_GET), the pattern store, the palette and each entry's sound recorded; after the 1.31.0 install (region v25 -> v26) byte for byte exactly the 17 changed factory patches' slots (1-14, 16, 19, 21) changed (D-887), the rest as on 1.30.0"
+    },
+    "region_v26_alone_on_1.30.0": {
+      "checks": "11 of 11",
+      "method": "carry131.py on 1.30.0 with only the v26 image installed: exactly its 11 region patches change; the 6 firmware-tier ones (Monolith D, Silver Box, Expander S, Io 4, Canvas, Shush 101) stay until 1.31.0"
+    },
+    "vel_to_level": {
+      "checks": "6 of 6",
+      "method": "vel_rig.py vtl: GLO > PANEL 2/2 K2 by test keys, settings read, Hera 6 at 30 / 127"
+    },
+    "velocity": {
+      "checks": "7 of 8; FAILED: Silver Box accent from 101: 101 louder than 100 by 0.2 dB, 100 within 0.3 dB of 95 (-26.32 / -26.29 / -26.11 dB)",
+      "silver_box_onset": "1 of 1 (the accent is an onset: vel's held-window RMS reads it as +0.18 dB, under that tool's 0.2 dB; on the onset 101 reads +2.0 dB peak / +0.7 dB RMS over 100, 100 = 95)",
+      "candidate": {
+        "ORACLE V": {
+          "30": {
+            "vel": 30,
+            "db": -45.92,
+            "centroid": 867.8,
+            "pitch": 414.1
+          },
+          "100": {
+            "vel": 100,
+            "db": -35.31,
+            "centroid": 890.4,
+            "pitch": 420.27
+          },
+          "127": {
+            "vel": 127,
+            "db": -32.1,
+            "centroid": 1236.8,
+            "pitch": 412.59
+          }
+        },
+        "CASSIA 1": {
+          "30": {
+            "vel": 30,
+            "db": -40.97,
+            "centroid": 1141.7,
+            "pitch": 379.38
+          },
+          "100": {
+            "vel": 100,
+            "db": -32.67,
+            "centroid": 1336.4,
+            "pitch": 384.67
+          },
+          "127": {
+            "vel": 127,
+            "db": -30.54,
+            "centroid": 1394.3,
+            "pitch": 442.48
+          }
+        },
+        "ALGO FOUR": {
+          "30": {
+            "vel": 30,
+            "db": -37.7,
+            "centroid": 536.4,
+            "pitch": 261.52
+          },
+          "100": {
+            "vel": 100,
+            "db": -34.49,
+            "centroid": 491.1,
+            "pitch": 261.52
+          },
+          "127": {
+            "vel": 127,
+            "db": -33.49,
+            "centroid": 482.6,
+            "pitch": 261.52
+          }
+        },
+        "SILVER BOX": {
+          "95": {
+            "vel": 95,
+            "db": -26.32,
+            "centroid": 258.5,
+            "pitch": 159.56
+          },
+          "100": {
+            "vel": 100,
+            "db": -26.29,
+            "centroid": 254.6,
+            "pitch": 159.54
+          },
+          "101": {
+            "vel": 101,
+            "db": -26.11,
+            "centroid": 255.3,
+            "pitch": 157.99
+          }
+        }
+      },
+      "1.30.0_same_session": {
+        "ORACLE V": {
+          "30": {
+            "vel": 30,
+            "db": -32.86,
+            "centroid": 1157.8,
+            "pitch": 465.64
+          },
+          "100": {
+            "vel": 100,
+            "db": -33.14,
+            "centroid": 1040.7,
+            "pitch": 432.06
+          },
+          "127": {
+            "vel": 127,
+            "db": -32.14,
+            "centroid": 1236.9,
+            "pitch": 414.23
+          }
+        },
+        "CASSIA 1": {
+          "30": {
+            "vel": 30,
+            "db": -41.06,
+            "centroid": 1048.9,
+            "pitch": 331.92
+          },
+          "100": {
+            "vel": 100,
+            "db": -33.28,
+            "centroid": 942.2,
+            "pitch": 301.66
+          },
+          "127": {
+            "vel": 127,
+            "db": -31.41,
+            "centroid": 847.0,
+            "pitch": 300.21
+          }
+        },
+        "ALGO FOUR": {
+          "30": {
+            "vel": 30,
+            "db": -33.49,
+            "centroid": 484.8,
+            "pitch": 261.52
+          },
+          "100": {
+            "vel": 100,
+            "db": -33.51,
+            "centroid": 481.4,
+            "pitch": 261.52
+          },
+          "127": {
+            "vel": 127,
+            "db": -33.54,
+            "centroid": 480.4,
+            "pitch": 261.52
+          }
+        },
+        "SILVER BOX": {
+          "95": {
+            "vel": 95,
+            "db": -26.25,
+            "centroid": 257.4,
+            "pitch": 160.85
+          },
+          "100": {
+            "vel": 100,
+            "db": -26.32,
+            "centroid": 256.7,
+            "pitch": 159.57
+          },
+          "101": {
+            "vel": 101,
+            "db": -26.27,
+            "centroid": 255.9,
+            "pitch": 160.85
+          }
+        }
+      },
+      "method": "build/release-1.31.0/prep/vel_rig.py vel / silver: C4 1 s at velocities, the rig USB audio RMS and centroid; Silver Box C3 onsets, 3 takes each"
+    },
+    "mpe_off": {
+      "checks": "4 of 4",
+      "method": "vel_rig.py mpe: MENU row OFF; Monolith D with bend + pressure on channel 1 and a note on channel 2 as on 1.30.0 in the same session"
+    },
+    "usb_return_master": {
+      "log": [
+        "DIAG143 alt/playing 0x101 w 3855512 r 3855261 under 46 over 0 level 50 master_q12 2828",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.31.0/qual/return quiet-usb:  Peak level dB: -inf  RMS level dB: -inf ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.31.0/qual/return quiet-ana:  Peak level dB: -74.745709  RMS level dB: -86.733707 ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.31.0/qual/return tone-usb:  Peak level dB: -inf  RMS level dB: -inf ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.31.0/qual/return tone-ana:  Peak level dB: -74.745709  RMS level dB: -86.737207"
+      ],
+      "method": "prep/return_rig.sh (#1431 measure.sh): the recording excludes the return, DIAG 143 master_q12 is the knob; the scaling itself: host tests usb_return / audio_out; by ear: the owner's step 4"
+    },
+    "palette": {
+      "send_1.29.0_palette": "15 of 15 checks",
+      "fx_palette_stored_by_1.30.0": "10 of 12 checks; FAILED: send1301: Import… reads the 1.29.0 editor's file as Palette 4: Imported Palette FX A; FAILED: send1301: Send to FM-1 ends with its summary line: Palette FX A is on the FM-1: 8 sounds (6 stored as new patches, 2 presets sent) · \"Hera 6 DL\" is palette 1 (stored as a new patch in slot 22, as",
+      "consolidate_widen": "12 of 12 checks; slot 20 after Undo as before (rig_widen.sh: the first try pressed Enter with no row ticked at open, the disabled button had no focus, nothing submitted; the scenario now presses Consolidate)"
+    },
+    "held_through_palette_switch": "PASS held through a palette switch, LFO rests in step record on 1.31.0",
+    "counters": {
+      "1.30.0": {
+        "firmware": "1.30.0",
+        "secs": 30.0,
+        "armed": [
+          "STEP 1/16  DRUMS ARM P01"
+        ],
+        "ticks_per_s": 9990,
+        "usb_polls": 60041,
+        "usb_poll_mean_us": 4.27,
+        "t5_gap_max_us": 102,
+        "audio_peak_pct": 68,
+        "overload": 0,
+        "usb_before": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        },
+        "usb_after": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        }
+      },
+      "1.31.0": {
+        "firmware": "1.31.0",
+        "secs": 30.0,
+        "armed": [
+          "STEP 1/16  PATTERN ARM G#3-D#4 "
+        ],
+        "ticks_per_s": 9991,
+        "usb_polls": 60047,
+        "usb_poll_mean_us": 4.41,
+        "t5_gap_max_us": 101,
+        "audio_peak_pct": 49,
+        "overload": 0,
+        "usb_before": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        },
+        "usb_after": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        }
+      }
+    },
+    "909_hits_vs_1.30.0": {
+      "ok": true,
+      "worst_counts": 3698,
+      "silent_notes": [],
+      "over_floor": [],
+      "min_peak": 724
+    }
+  },
+  "owner_checks": {
+    "status": "pending on the owner's own FM-1 (build/design/crate/index.html, crate/v131)"
+  }
+}
