@@ -855,7 +855,8 @@ asm('basic poly', 'Voices', (b) => {
 // and the filter, each by its own amount. Frequency A and B reach each oscillator's pitch at audio rate (`freq A` 0.24 =
 // +-48 cents at full), so the LFO's top rates still frequency-modulate. The LFO's frequency spans the guide's 0.022 to
 // 500 Hz (chapter 2, LFO Controls: "Frequency: 0...10"): an Oscillator's saw on a Const and a Scale, equal ratios per step
-// (the guide gives the ends, not the curve). Velocity (Rev 4) to the filter envelope's amount and to the amplifier, each OFF / ON; aftertouch
+// (the guide gives the ends, not the curve). Velocity (Rev 4) to the filter envelope's amount and to the amplifier, each OFF / ON,
+// both ON at Init (#1397: the owner's 1.31 velocity changes); aftertouch
 // (plug Main's at into `at`) to the filter and to the LFO amount. The keys: unison with its voice count and detune, key
 // priority, retrigger, transpose (octaves, rounded to semitones), master tune (semitones) and the Release switch (OFF:
 // both envelopes release fast). The release pedal (the guide's Global Settings, Release/Sustain, and The Release Switch:
@@ -918,8 +919,8 @@ asm('Oracle V', 'Voices', (b) => {
   const toPwA = offOn(4, 2.5, 1);
   const toFilter = offOn(4, 3, 1);
   // velocity: 1 with the switch OFF (v1), the key's velocity with it ON
-  const velF = offOn(5, 2, 1, { v1: 1 });
-  const velA = offOn(5, 2.5, 1, { v1: 1 });
+  const velF = offOn(5, 2, 2, { v1: 1 });
+  const velA = offOn(5, 2.5, 2, { v1: 1 });
   const fVel = b.add('vca', 5, 3, { gain: 1 });
   const envAmt = b.add('scale', 5, 3.5, { gain: 3.5, offset: 0 });
   const aVel = b.add('vca', 5.5, 3, { gain: 1 });
@@ -1324,7 +1325,8 @@ const namePositions = (asmName: string, names: Record<string, string[]>): void =
 // envelope) through ENV MOD into the cutoff, the volume envelope (a fixed slow decay, cut short when the key lifts) on the
 // VCA, and no distortion after the filter. Slide as on the original: a note played while the last is still held glides to
 // it in a fixed time (the allocator's legato output opens the glide through its pin, about 50 ms). Accent: a key at
-// velocity 115 or more (a Steps accent) is accented; the Logic module's `and` is the accent gate. An accented note's MEG
+// velocity 101 or more (a Steps accent, 127; a plain step, 100, is not: #1397) is accented (the Logic's threshold 0.79
+// lies between 100 / 127 and 101 / 127 in both engines); the Logic module's `and` is the accent gate. An accented note's MEG
 // runs with its shortest decay, 200 ms: a second ADSR on the accent gate, while the gate also pulls the first one's decay
 // to its shortest through its pin (it adds a blip of about a millisecond). That MEG times ACCENT is the accent signal: it
 // adds to the VCA's gain (its pin, up to half again at ACCENT 1) and, through the accent sweep circuit (a Slew limiter for the
@@ -1342,7 +1344,7 @@ asm('Silver Box', 'Voices', (b) => {
   const part = b.add('alloc', 0, 1, { voices: 1, legato: 0 });
   const gl = b.add('glide', 1, 1, { time: 0.001 }, { p1: 'time', att: [0.45, 1] });
   const osc = b.add('osc', 1, 0, { wave: 2, level: 0.8, coarse: -12, analog: 1 }, { p1: 'wave' });
-  const accOn = b.add('logic', 0, 2, { thresh: 0.9 });
+  const accOn = b.add('logic', 0, 2, { thresh: 0.79 });
   const meg = b.add('adsr', 2, 1, { a: 0.001, d: 0.3, s: 0, r: 0.05 }, { p1: 'd', att: [-1, 1] });
   const megAcc = b.add('adsr', 2, 2, { a: 0.001, d: 0.2, s: 0, r: 0.05 });
   const envMod = b.add('scale', 3, 1, { gain: 2.6, offset: 0 });
@@ -1433,7 +1435,7 @@ const HERA_VOICES = 4;
 // setting): 1 off, 2 ring (times line 1), 3 noise (times the noise); it picks a VCA's cv, 1 or the modulator. The DCO
 // envelope moves both lines' pitch by `depth` octaves; vibrato's wave (the CZ's saw down is a negative vibrato `depth`), rate,
 // depth in semitones (the LFO plays at 1/12: a step of the row is a cent, a click on the FM-1 8 cents) and delay; key
-// follow lowers the DCW and DCA levels from C4; velocity opens the DCA (and the DCW by `vel dcw`); aftertouch reaches
+// follow lowers the DCW and DCA levels from C4; velocity opens the DCA and both lines' DCW (`vel dcw`, `vel dcw 2`: CASSIA_VEL_DCW at Init); aftertouch reaches
 // DCW, DCA and vibrato depth (the `at` input).
 // Left out: the CZ has a DCO envelope per line (one here moves both); the CZ-1's velocity curves; its cartridge, tone
 // mix / split and multi-timbral MIDI modes (hardware and memory); reso 3 as a second waveform (wave 2's eight positions
@@ -1450,6 +1452,9 @@ const CZ_STEPS = (s: [number, number][], sus: number, end: number): Record<strin
 };
 /** Cassia 1's chorus at Init (#658, the owner's feature parity by default: the CZ-1's chorus on) */
 const CASSIA_CHORUS = 0.5;
+/** Cassia 1's `vel dcw` and `vel dcw 2` at Init (#1397, the owner's "some velocity on brightness"): velocity 127 opens each
+ *  line's DCW by 0.3 more than velocity 0 does */
+const CASSIA_VEL_DCW = 0.3;
 asm('Cassia 1', 'Voices', (b) => {
   const part = b.add('alloc', 0, 4, { voices: 5 });
   const lfo = b.add('lfo', 0, 0, { wave: 1, rate: 5.5, depth: 1 / 12 });
@@ -1504,7 +1509,7 @@ asm('Cassia 1', 'Voices', (b) => {
   const vgate = add('vca', 1, 7.5, { gain: 1 });
   const kfw = add('scale', 1, 8.5, { gain: -0.15, offset: 0 });
   const kfa = add('scale', 1, 9, { gain: -0.1, offset: 0 });
-  const velW = add('scale', 1, 9.5, { gain: 0, offset: 0 });
+  const velW = add('scale', 1, 9.5, { gain: CASSIA_VEL_DCW, offset: 0 });
   b.wire(part, 'gate', dco, 'gate');
   b.wire(dco, 'env', pdepth, 'in');
   b.wire(part, 'gate', vdel, 'gate');
@@ -1581,7 +1586,7 @@ asm('Cassia 1', 'Voices', (b) => {
   const velP2 = add('scale', 2, 10, { gain: 0, offset: 0 });
   const kfw2 = add('scale', 3, 8.5, { gain: -0.15, offset: 0 });
   const kfa2 = add('scale', 3, 9, { gain: -0.1, offset: 0 });
-  const velW2 = add('scale', 3, 9.5, { gain: 0, offset: 0 });
+  const velW2 = add('scale', 3, 9.5, { gain: CASSIA_VEL_DCW, offset: 0 });
   const velA1 = add('scale', 4, 9.5, { gain: 1, offset: 0 });
   const velA2 = add('scale', 4, 10, { gain: 1, offset: 0 });
   const dcoX = add('xfade', 4, 3, { mix: 0 });
@@ -2065,6 +2070,8 @@ const ALGO_PATHS: [number, number, number[]][] = [
   [3, 0, [5, 6, 7, 8]],
   [4, 0, [8]],
 ];
+/** Algo Four's `velocity` row at Init (#1397): how far the carriers' level follows the key's velocity, 0..1 */
+const ALGO_VELOCITY = 0.5;
 
 asm('Algo Four', 'Voices', (b) => {
   const part = b.add('alloc', 0, 2, { voices: 8, stack: 1 });
@@ -2095,8 +2102,14 @@ asm('Algo Four', 'Voices', (b) => {
   const volume = b.add('mixer', 6, 1, { l1: 0.7, l2: 0, l3: 0, l4: 0 });
   const scope = b.add('scope', 7, 0, { time: 16 });
   const polyMono = b.add('select', 0, 3, { count: 2, pos: 1 }); // POLY, MONO
+  // key velocity on the carriers (#1397): what a voice hears passes a VCA at 1 + velocity x (vel - 1) (the Offset's -1
+  // summed with the key's velocity into an Attenuverter), so the modulators keep their depth and only the carriers' level
+  // follows the key; at 0 every key plays at full level, at 1 the level is the key's velocity
+  const velOne = b.add('const', 5, 3, { value: -1 });
+  const velAmt = b.add('scale', 5, 2, { gain: ALGO_VELOCITY, offset: 1 });
+  const velVca = b.add('vca', 5, 1, { gain: 1 });
   b.wire(polyMono, 'g2', part, 'unison');
-  b.nest('voice', 1, 3, [...op, ...env, ...vca, ...into, ...heard], { flaws: Array.from({ length: 8 }, () => ({ detune: 0, drift: 0, bright: 0, env: 0, level: 100 })) });
+  b.nest('voice', 1, 3, [...op, ...env, ...vca, ...into, ...heard, velAmt, velVca], { flaws: Array.from({ length: 8 }, () => ({ detune: 0, drift: 0, bright: 0, env: 0, level: 100 })) });
   for (let i = 0; i < 4; i++) {
     b.wire(part, 'pitch', op[i], 'pitch');
     b.wire(ratio[i], 'pitch', op[i], 'pitch');
@@ -2108,23 +2121,30 @@ asm('Algo Four', 'Voices', (b) => {
   for (let k = 1; k <= 8; k++)
     for (const [from, to, algos] of ALGO_PATHS) if (algos.includes(k)) b.wire(vca[from - 1], 'out', to ? into[to - 1] : heard[from - 2], `in${k}`);
   for (let i = 0; i < 3; i++) b.wire(into[i], 'out', op[i], 'pm');
-  // what is heard, summed over the voices into the volume
-  b.wire(vca[0], 'out', volume, 'in1');
-  for (const h of heard) b.wire(h, 'out', volume, 'in1');
+  // what is heard, through the velocity VCA, summed over the voices into the volume
+  b.wire(vca[0], 'out', velVca, 'in');
+  for (const h of heard) b.wire(h, 'out', velVca, 'in');
+  b.wire(part, 'vel', velAmt, 'in');
+  b.wire(velOne, 'out', velAmt, 'in');
+  b.wire(velAmt, 'out', velVca, 'cv');
+  b.wire(velVca, 'out', volume, 'in1');
   b.wire(volume, 'out', scope, 'a');
   b.input('keys', part, 'keys');
   b.nestInput('pitch', op[0], 'pitch', [op[1], 'pitch'], [op[2], 'pitch'], [op[3], 'pitch']);
   b.nestInput('gate', env[0], 'gate', [env[1], 'gate'], [env[2], 'gate'], [env[3], 'gate']);
   for (let i = 0; i < 4; i++) b.nestInput(`ratio ${i + 1}`, op[i], 'pitch');
   b.nestInput('algorithm', into[0], 'pos', [into[1], 'pos'], [into[2], 'pos'], ...heard.map((h): [number, string] => [h, 'pos']));
+  b.nestInput('vel', velAmt, 'in');
   b.nestOutput('op 1', vca[0], 'out');
   heard.forEach((h, i) => b.nestOutput(`op ${i + 2}`, h, 'out'));
+  b.nestOutput('out', velVca, 'out');   // (what the voice plays, after its velocity VCA)
   b.output('out', volume, 'out');
   b.param('voices', part, 'voices', { head: 'voice' });
   b.param('poly/mono', polyMono, 'pos');
   b.param('algorithm', algo, 'pos');
   b.param('feedback', op[3], 'fb');
   b.param('volume', volume, 'l1');
+  b.param('velocity', velAmt, 'gain'); // the DX100's KEY VELOCITY sensitivity, for the carriers only (#1397)
   for (let i = 0; i < 4; i++) {
     const n = i + 1;
     b.param(`ratio ${n}`, ratio[i], 'ratio', { col: true, head: `operator ${n}` });

@@ -25,7 +25,7 @@
       "module": 30
      },
      "lfo": {
-      "module": 32
+      "module": 35
      }
     },
     "labels": {
@@ -777,6 +777,66 @@
   },
   {
    "id": 31,
+   "type": "const",
+   "x": 2526,
+   "y": 1755,
+   "params": {
+    "value": -1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "value"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 32,
+   "type": "scale",
+   "x": 2526,
+   "y": 1195,
+   "params": {
+    "gain": 0.5,
+    "offset": 1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "gain"
+    ],
+    "p2": [
+     "offset"
+    ]
+   }
+  },
+  {
+   "id": 33,
+   "type": "vca",
+   "x": 2526,
+   "y": 635,
+   "params": {
+    "gain": 1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "gain"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 34,
    "type": "steps",
    "x": 20,
    "y": 20,
@@ -803,7 +863,7 @@
    "notes": []
   },
   {
-   "id": 32,
+   "id": 35,
    "type": "harm",
    "x": 322,
    "y": 97,
@@ -820,90 +880,14 @@
    "bypass": true
   },
   {
-   "id": 33,
-   "type": "math",
-   "x": 3866,
-   "y": 1195,
-   "params": {
-    "ka": 0.25,
-    "kb": 0.25,
-    "off": 0
-   },
-   "att": [
-    1,
-    1
-   ],
-   "map": {
-    "p1": [
-     "ka"
-    ],
-    "p2": [
-     "kb"
-    ]
-   }
-  },
-  {
-   "id": 34,
-   "type": "math",
-   "x": 4186,
-   "y": 1195,
-   "params": {
-    "ka": 0.25,
-    "kb": 0.25,
-    "off": 0
-   },
-   "att": [
-    1,
-    1
-   ],
-   "map": {
-    "p1": [
-     "ka"
-    ],
-    "p2": [
-     "kb"
-    ]
-   }
-  },
-  {
-   "id": 35,
-   "type": "shape",
-   "x": 3866,
-   "y": -485,
-   "params": {
-    "drive": 1,
-    "mode": 0,
-    "level": 1,
-    "os": 0,
-    "sym": 0,
-    "stages": 1
-   },
-   "att": [
-    1,
-    1
-   ],
-   "map": {
-    "p1": [
-     "drive"
-    ],
-    "p2": [
-     "mode"
-    ]
-   },
-   "bypass": true
-  },
-  {
    "id": 36,
-   "type": "shape",
+   "type": "math",
    "x": 3866,
-   "y": 75,
+   "y": 1195,
    "params": {
-    "drive": 1,
-    "mode": 0,
-    "level": 1,
-    "os": 0,
-    "sym": 0,
-    "stages": 1
+    "ka": 0.25,
+    "kb": 0.25,
+    "off": 0
    },
    "att": [
     1,
@@ -911,23 +895,22 @@
    ],
    "map": {
     "p1": [
-     "drive"
+     "ka"
     ],
     "p2": [
-     "mode"
+     "kb"
     ]
-   },
-   "bypass": true
+   }
   },
   {
    "id": 37,
-   "type": "chorus",
+   "type": "math",
    "x": 4186,
-   "y": -485,
+   "y": 1195,
    "params": {
-    "rate": 0.6,
-    "depth": 0.5,
-    "mix": 0.5
+    "ka": 0.25,
+    "kb": 0.25,
+    "off": 0
    },
    "att": [
     1,
@@ -935,23 +918,25 @@
    ],
    "map": {
     "p1": [
-     "rate"
+     "ka"
     ],
     "p2": [
-     "depth"
+     "kb"
     ]
-   },
-   "bypass": true
+   }
   },
   {
    "id": 38,
-   "type": "chorus",
-   "x": 4186,
-   "y": 75,
+   "type": "shape",
+   "x": 3866,
+   "y": -485,
    "params": {
-    "rate": 0.6,
-    "depth": 0.5,
-    "mix": 0.5
+    "drive": 1,
+    "mode": 0,
+    "level": 1,
+    "os": 0,
+    "sym": 0,
+    "stages": 1
    },
    "att": [
     1,
@@ -959,16 +944,91 @@
    ],
    "map": {
     "p1": [
-     "rate"
+     "drive"
     ],
     "p2": [
-     "depth"
+     "mode"
     ]
    },
    "bypass": true
   },
   {
    "id": 39,
+   "type": "shape",
+   "x": 3866,
+   "y": 75,
+   "params": {
+    "drive": 1,
+    "mode": 0,
+    "level": 1,
+    "os": 0,
+    "sym": 0,
+    "stages": 1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "drive"
+    ],
+    "p2": [
+     "mode"
+    ]
+   },
+   "bypass": true
+  },
+  {
+   "id": 40,
+   "type": "chorus",
+   "x": 4186,
+   "y": -485,
+   "params": {
+    "rate": 0.6,
+    "depth": 0.5,
+    "mix": 0.5
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "rate"
+    ],
+    "p2": [
+     "depth"
+    ]
+   },
+   "bypass": true
+  },
+  {
+   "id": 41,
+   "type": "chorus",
+   "x": 4186,
+   "y": 75,
+   "params": {
+    "rate": 0.6,
+    "depth": 0.5,
+    "mix": 0.5
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "rate"
+    ],
+    "p2": [
+     "depth"
+    ]
+   },
+   "bypass": true
+  },
+  {
+   "id": 42,
    "type": "delay",
    "x": 4506,
    "y": -485,
@@ -1001,7 +1061,7 @@
    "bypass": true
   },
   {
-   "id": 40,
+   "id": 43,
    "type": "delay",
    "x": 4506,
    "y": 75,
@@ -1034,7 +1094,7 @@
    "bypass": true
   },
   {
-   "id": 41,
+   "id": 44,
    "type": "reverb",
    "x": 4826,
    "y": -485,
@@ -1061,7 +1121,7 @@
    "bypass": true
   },
   {
-   "id": 42,
+   "id": 45,
    "type": "scale",
    "x": 4826,
    "y": -205,
@@ -1083,7 +1143,7 @@
    }
   },
   {
-   "id": 43,
+   "id": 46,
    "type": "scale",
    "x": 4826,
    "y": 75,
@@ -1105,7 +1165,7 @@
    }
   },
   {
-   "id": 44,
+   "id": 47,
    "type": "math",
    "x": 4826,
    "y": 355,
@@ -1128,7 +1188,7 @@
    }
   },
   {
-   "id": 45,
+   "id": 48,
    "type": "macro",
    "x": 4826,
    "y": 635,
@@ -1147,7 +1207,7 @@
    }
   },
   {
-   "id": 46,
+   "id": 49,
    "type": "math",
    "x": 4826,
    "y": 915,
@@ -1737,8 +1797,8 @@
     "port": "out"
    },
    "to": {
-    "module": 26,
-    "port": "in1"
+    "module": 33,
+    "port": "in"
    }
   },
   {
@@ -1747,8 +1807,8 @@
     "port": "out"
    },
    "to": {
-    "module": 26,
-    "port": "in1"
+    "module": 33,
+    "port": "in"
    }
   },
   {
@@ -1757,13 +1817,53 @@
     "port": "out"
    },
    "to": {
-    "module": 26,
-    "port": "in1"
+    "module": 33,
+    "port": "in"
    }
   },
   {
    "from": {
     "module": 25,
+    "port": "out"
+   },
+   "to": {
+    "module": 33,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 2,
+    "port": "vel"
+   },
+   "to": {
+    "module": 32,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 31,
+    "port": "out"
+   },
+   "to": {
+    "module": 32,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 32,
+    "port": "out"
+   },
+   "to": {
+    "module": 33,
+    "port": "cv"
+   }
+  },
+  {
+   "from": {
+    "module": 33,
     "port": "out"
    },
    "to": {
@@ -1797,23 +1897,23 @@
     "port": "keys"
    },
    "to": {
-    "module": 31,
+    "module": 34,
     "port": "keys"
    }
   },
   {
    "from": {
-    "module": 31,
+    "module": 34,
     "port": "keys"
    },
    "to": {
-    "module": 32,
+    "module": 35,
     "port": "keys"
    }
   },
   {
    "from": {
-    "module": 32,
+    "module": 35,
     "port": "keys"
    },
    "to": {
@@ -1827,7 +1927,7 @@
     "port": "out"
    },
    "to": {
-    "module": 35,
+    "module": 38,
     "port": "in"
    }
   },
@@ -1837,134 +1937,54 @@
     "port": "out"
    },
    "to": {
+    "module": 39,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 40,
+    "port": "r"
+   },
+   "to": {
     "module": 36,
-    "port": "in"
-   }
-  },
-  {
-   "from": {
-    "module": 37,
-    "port": "r"
-   },
-   "to": {
-    "module": 33,
     "port": "a"
    }
   },
   {
    "from": {
-    "module": 38,
+    "module": 41,
     "port": "l"
    },
    "to": {
-    "module": 33,
-    "port": "a"
-   }
-  },
-  {
-   "from": {
-    "module": 37,
-    "port": "l"
-   },
-   "to": {
-    "module": 33,
-    "port": "b"
-   }
-  },
-  {
-   "from": {
-    "module": 38,
-    "port": "r"
-   },
-   "to": {
-    "module": 33,
-    "port": "b"
-   }
-  },
-  {
-   "from": {
-    "module": 35,
-    "port": "out"
-   },
-   "to": {
-    "module": 37,
-    "port": "in"
-   }
-  },
-  {
-   "from": {
     "module": 36,
-    "port": "out"
-   },
-   "to": {
-    "module": 38,
-    "port": "in"
-   }
-  },
-  {
-   "from": {
-    "module": 39,
-    "port": "r"
-   },
-   "to": {
-    "module": 34,
     "port": "a"
    }
   },
   {
    "from": {
     "module": 40,
-    "port": "out"
-   },
-   "to": {
-    "module": 34,
-    "port": "a"
-   }
-  },
-  {
-   "from": {
-    "module": 39,
-    "port": "out"
-   },
-   "to": {
-    "module": 34,
-    "port": "b"
-   }
-  },
-  {
-   "from": {
-    "module": 40,
-    "port": "r"
-   },
-   "to": {
-    "module": 34,
-    "port": "b"
-   }
-  },
-  {
-   "from": {
-    "module": 37,
     "port": "l"
    },
    "to": {
-    "module": 39,
-    "port": "in"
+    "module": 36,
+    "port": "b"
    }
   },
   {
    "from": {
-    "module": 33,
-    "port": "sub"
+    "module": 41,
+    "port": "r"
    },
    "to": {
-    "module": 39,
-    "port": "in"
+    "module": 36,
+    "port": "b"
    }
   },
   {
    "from": {
     "module": 38,
-    "port": "r"
+    "port": "out"
    },
    "to": {
     "module": 40,
@@ -1973,21 +1993,21 @@
   },
   {
    "from": {
-    "module": 33,
-    "port": "sub"
+    "module": 39,
+    "port": "out"
    },
    "to": {
-    "module": 40,
+    "module": 41,
     "port": "in"
    }
   },
   {
    "from": {
     "module": 42,
-    "port": "out"
+    "port": "r"
    },
    "to": {
-    "module": 44,
+    "module": 37,
     "port": "a"
    }
   },
@@ -1997,28 +2017,68 @@
     "port": "out"
    },
    "to": {
-    "module": 44,
+    "module": 37,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 42,
+    "port": "out"
+   },
+   "to": {
+    "module": 37,
     "port": "b"
    }
   },
   {
    "from": {
-    "module": 44,
-    "port": "add"
+    "module": 43,
+    "port": "r"
    },
    "to": {
-    "module": 41,
+    "module": 37,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
+    "module": 40,
+    "port": "l"
+   },
+   "to": {
+    "module": 42,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 36,
+    "port": "sub"
+   },
+   "to": {
+    "module": 42,
     "port": "in"
    }
   },
   {
    "from": {
     "module": 41,
-    "port": "out"
+    "port": "r"
    },
    "to": {
-    "module": 46,
-    "port": "a"
+    "module": 43,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 36,
+    "port": "sub"
+   },
+   "to": {
+    "module": 43,
+    "port": "in"
    }
   },
   {
@@ -2027,53 +2087,93 @@
     "port": "out"
    },
    "to": {
+    "module": 47,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
     "module": 46,
+    "port": "out"
+   },
+   "to": {
+    "module": 47,
     "port": "b"
    }
   },
   {
    "from": {
-    "module": 39,
+    "module": 47,
+    "port": "add"
+   },
+   "to": {
+    "module": 44,
+    "port": "in"
+   }
+  },
+  {
+   "from": {
+    "module": 44,
     "port": "out"
    },
    "to": {
+    "module": 49,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 48,
+    "port": "out"
+   },
+   "to": {
+    "module": 49,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
     "module": 42,
+    "port": "out"
+   },
+   "to": {
+    "module": 45,
     "port": "in"
    }
   },
   {
    "from": {
-    "module": 34,
+    "module": 37,
     "port": "sub"
    },
    "to": {
-    "module": 42,
+    "module": 45,
     "port": "in"
    }
   },
   {
    "from": {
-    "module": 40,
+    "module": 43,
     "port": "r"
    },
    "to": {
-    "module": 43,
+    "module": 46,
     "port": "in"
    }
   },
   {
    "from": {
-    "module": 34,
+    "module": 37,
     "port": "sub"
    },
    "to": {
-    "module": 43,
+    "module": 46,
     "port": "in"
    }
   },
   {
    "from": {
-    "module": 42,
+    "module": 45,
     "port": "out"
    },
    "to": {
@@ -2083,7 +2183,7 @@
   },
   {
    "from": {
-    "module": 46,
+    "module": 49,
     "port": "mul"
    },
    "to": {
@@ -2093,7 +2193,7 @@
   },
   {
    "from": {
-    "module": 43,
+    "module": 46,
     "port": "out"
    },
    "to": {
@@ -2103,7 +2203,7 @@
   },
   {
    "from": {
-    "module": 46,
+    "module": 49,
     "port": "mul"
    },
    "to": {
@@ -2139,7 +2239,9 @@
     22,
     23,
     24,
-    25
+    25,
+    32,
+    33
    ],
    "inputs": [
     {
@@ -2206,6 +2308,11 @@
        "port": "pos"
       }
      ]
+    },
+    {
+     "module": 32,
+     "port": "in",
+     "label": "vel"
     }
    ],
    "outputs": [
@@ -2228,6 +2335,11 @@
      "module": 25,
      "port": "out",
      "label": "op 4"
+    },
+    {
+     "module": 33,
+     "port": "out",
+     "label": "out"
     }
    ],
    "params": [
@@ -2235,6 +2347,11 @@
      "module": 15,
      "param": "fb",
      "label": "feedback"
+    },
+    {
+     "module": 32,
+     "param": "gain",
+     "label": "velocity"
     },
     {
      "module": 5,
@@ -2401,7 +2518,8 @@
     19,
     26,
     27,
-    28
+    28,
+    31
    ],
    "inputs": [
     {
@@ -2447,6 +2565,11 @@
      "module": 26,
      "param": "l1",
      "label": "volume"
+    },
+    {
+     "module": 32,
+     "param": "gain",
+     "label": "velocity"
     },
     {
      "module": 6,
@@ -2661,74 +2784,74 @@
    "y": -485,
    "open": false,
    "modules": [
-    35,
-    36
+    38,
+    39
    ],
    "inputs": [
     {
-     "module": 35,
+     "module": 38,
      "port": "in",
      "label": "in"
     },
     {
-     "module": 36,
+     "module": 39,
      "port": "in",
      "label": "in 2"
     }
    ],
    "outputs": [
     {
-     "module": 35,
+     "module": 38,
      "port": "out",
      "label": "out"
     },
     {
-     "module": 36,
+     "module": 39,
      "port": "out",
      "label": "out 2"
     }
    ],
    "params": [
     {
-     "module": 35,
+     "module": 38,
      "param": "drive",
      "label": "drive",
      "also": [
       {
-       "module": 36,
+       "module": 39,
        "param": "drive"
       }
      ]
     },
     {
-     "module": 35,
+     "module": 38,
      "param": "mode",
      "label": "mode",
      "also": [
       {
-       "module": 36,
+       "module": 39,
        "param": "mode"
       }
      ]
     },
     {
-     "module": 35,
+     "module": 38,
      "param": "level",
      "label": "level",
      "also": [
       {
-       "module": 36,
+       "module": 39,
        "param": "level"
       }
      ]
     },
     {
-     "module": 35,
+     "module": 38,
      "param": "sym",
      "label": "sym",
      "also": [
       {
-       "module": 36,
+       "module": 39,
        "param": "sym"
       }
      ]
@@ -2756,41 +2879,41 @@
    "y": -485,
    "open": false,
    "modules": [
-    37,
-    38,
-    33
+    40,
+    41,
+    36
    ],
    "inputs": [
     {
-     "module": 37,
+     "module": 40,
      "port": "in",
      "label": "in"
     },
     {
-     "module": 38,
+     "module": 41,
      "port": "in",
      "label": "in 2"
     }
    ],
    "outputs": [
     {
-     "module": 37,
+     "module": 40,
      "port": "l",
      "label": "l 2",
      "also": [
       {
-       "module": 33,
+       "module": 36,
        "port": "sub"
       }
      ]
     },
     {
-     "module": 38,
+     "module": 41,
      "port": "r",
      "label": "r 2",
      "also": [
       {
-       "module": 33,
+       "module": 36,
        "port": "sub"
       }
      ]
@@ -2798,34 +2921,34 @@
    ],
    "params": [
     {
-     "module": 37,
+     "module": 40,
      "param": "rate",
      "label": "rate",
      "also": [
       {
-       "module": 38,
+       "module": 41,
        "param": "rate"
       }
      ]
     },
     {
-     "module": 37,
+     "module": 40,
      "param": "depth",
      "label": "depth",
      "also": [
       {
-       "module": 38,
+       "module": 41,
        "param": "depth"
       }
      ]
     },
     {
-     "module": 37,
+     "module": 40,
      "param": "mix",
      "label": "mix",
      "also": [
       {
-       "module": 38,
+       "module": 41,
        "param": "mix"
       }
      ]
@@ -2841,7 +2964,7 @@
      1
     ],
     "helpers": [
-     33
+     36
     ]
    },
    "bypass": true,
@@ -2856,41 +2979,41 @@
    "y": -485,
    "open": false,
    "modules": [
-    39,
-    40,
-    34
+    42,
+    43,
+    37
    ],
    "inputs": [
     {
-     "module": 39,
+     "module": 42,
      "port": "in",
      "label": "in"
     },
     {
-     "module": 40,
+     "module": 43,
      "port": "in",
      "label": "in 2"
     }
    ],
    "outputs": [
     {
-     "module": 39,
+     "module": 42,
      "port": "out",
      "label": "out 2",
      "also": [
       {
-       "module": 34,
+       "module": 37,
        "port": "sub"
       }
      ]
     },
     {
-     "module": 40,
+     "module": 43,
      "port": "r",
      "label": "r 2",
      "also": [
       {
-       "module": 34,
+       "module": 37,
        "port": "sub"
       }
      ]
@@ -2898,67 +3021,67 @@
    ],
    "params": [
     {
-     "module": 39,
+     "module": 42,
      "param": "time",
      "label": "time",
      "also": [
       {
-       "module": 40,
+       "module": 43,
        "param": "time"
       }
      ]
     },
     {
-     "module": 39,
+     "module": 42,
      "param": "fb",
      "label": "fb",
      "also": [
       {
-       "module": 40,
+       "module": 43,
        "param": "fb"
       }
      ]
     },
     {
-     "module": 39,
+     "module": 42,
      "param": "mix",
      "label": "mix",
      "also": [
       {
-       "module": 40,
+       "module": 43,
        "param": "mix"
       }
      ]
     },
     {
-     "module": 39,
+     "module": 42,
      "param": "sync",
      "label": "sync",
      "also": [
       {
-       "module": 40,
+       "module": 43,
        "param": "sync"
       }
      ]
     },
     {
-     "module": 39,
+     "module": 42,
      "param": "pingpong",
      "label": "pingpong",
      "also": [
       {
-       "module": 40,
+       "module": 43,
        "param": "pingpong"
       }
      ]
     },
     {
-     "module": 39,
+     "module": 42,
      "param": "note",
      "label": "note",
      "also": [
       {
-       "module": 40,
+       "module": 43,
        "param": "note"
       }
      ]
@@ -2974,7 +3097,7 @@
      1
     ],
     "helpers": [
-     34
+     37
     ]
    },
    "bypass": true,
@@ -2989,44 +3112,44 @@
    "y": -485,
    "open": false,
    "modules": [
-    41,
-    42,
-    43,
     44,
     45,
-    46
+    46,
+    47,
+    48,
+    49
    ],
    "inputs": [
     {
-     "module": 42,
+     "module": 45,
      "port": "in",
      "label": "in"
     },
     {
-     "module": 43,
+     "module": 46,
      "port": "in",
      "label": "in 2"
     }
    ],
    "outputs": [
     {
-     "module": 42,
+     "module": 45,
      "port": "out",
      "label": "out",
      "also": [
       {
-       "module": 46,
+       "module": 49,
        "port": "mul"
       }
      ]
     },
     {
-     "module": 43,
+     "module": 46,
      "port": "out",
      "label": "out 2",
      "also": [
       {
-       "module": 46,
+       "module": 49,
        "port": "mul"
       }
      ]
@@ -3034,32 +3157,32 @@
    ],
    "params": [
     {
-     "module": 41,
+     "module": 44,
      "param": "size",
      "label": "size"
     },
     {
-     "module": 41,
+     "module": 44,
      "param": "damp",
      "label": "damp"
     },
     {
-     "module": 45,
+     "module": 48,
      "param": "value",
      "label": "mix"
     },
     {
-     "module": 41,
+     "module": 44,
      "param": "pre",
      "label": "pre"
     },
     {
-     "module": 41,
+     "module": 44,
      "param": "mod",
      "label": "mod"
     },
     {
-     "module": 41,
+     "module": 44,
      "param": "freeze",
      "label": "freeze"
     }
@@ -3074,11 +3197,11 @@
      1
     ],
     "helpers": [
-     42,
-     43,
-     44,
      45,
-     46
+     46,
+     47,
+     48,
+     49
     ]
    },
    "bypass": true,

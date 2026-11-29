@@ -2792,7 +2792,7 @@
      "x": 3540,
      "y": 1740,
      "params": {
-      "pos": 1,
+      "pos": 2,
       "count": 2,
       "fade": 0,
       "v1": 1,
@@ -2823,7 +2823,7 @@
      "x": 2580,
      "y": 2300,
      "params": {
-      "pos": 1,
+      "pos": 2,
       "count": 2,
       "fade": 0,
       "v1": 1,
@@ -5753,7 +5753,7 @@
      "x": 20,
      "y": 1180,
      "params": {
-      "thresh": 0.9
+      "thresh": 0.79
      },
      "att": [
       1,
@@ -14782,6 +14782,66 @@
       "swing": 50
      },
      "bypass": true
+    },
+    {
+     "id": 31,
+     "type": "const",
+     "x": 1620,
+     "y": 1740,
+     "params": {
+      "value": -1
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "value"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 32,
+     "type": "scale",
+     "x": 1620,
+     "y": 1180,
+     "params": {
+      "gain": 0.5,
+      "offset": 1
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "gain"
+      ],
+      "p2": [
+       "offset"
+      ]
+     }
+    },
+    {
+     "id": 33,
+     "type": "vca",
+     "x": 1620,
+     "y": 620,
+     "params": {
+      "gain": 1
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "gain"
+      ],
+      "p2": []
+     }
     }
    ],
    "cables": [
@@ -15351,8 +15411,8 @@
       "port": "out"
      },
      "to": {
-      "module": 26,
-      "port": "in1"
+      "module": 33,
+      "port": "in"
      }
     },
     {
@@ -15361,8 +15421,8 @@
       "port": "out"
      },
      "to": {
-      "module": 26,
-      "port": "in1"
+      "module": 33,
+      "port": "in"
      }
     },
     {
@@ -15371,13 +15431,53 @@
       "port": "out"
      },
      "to": {
-      "module": 26,
-      "port": "in1"
+      "module": 33,
+      "port": "in"
      }
     },
     {
      "from": {
       "module": 25,
+      "port": "out"
+     },
+     "to": {
+      "module": 33,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "vel"
+     },
+     "to": {
+      "module": 32,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 31,
+      "port": "out"
+     },
+     "to": {
+      "module": 32,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 32,
+      "port": "out"
+     },
+     "to": {
+      "module": 33,
+      "port": "cv"
+     }
+    },
+    {
+     "from": {
+      "module": 33,
       "port": "out"
      },
      "to": {
@@ -15463,7 +15563,9 @@
       22,
       23,
       24,
-      25
+      25,
+      32,
+      33
      ],
      "inputs": [
       {
@@ -15530,6 +15632,11 @@
          "port": "pos"
         }
        ]
+      },
+      {
+       "module": 32,
+       "port": "in",
+       "label": "vel"
       }
      ],
      "outputs": [
@@ -15552,6 +15659,11 @@
        "module": 25,
        "port": "out",
        "label": "op 4"
+      },
+      {
+       "module": 33,
+       "port": "out",
+       "label": "out"
       }
      ],
      "params": [
@@ -15559,6 +15671,11 @@
        "module": 15,
        "param": "fb",
        "label": "feedback"
+      },
+      {
+       "module": 32,
+       "param": "gain",
+       "label": "velocity"
       },
       {
        "module": 5,
@@ -15725,7 +15842,8 @@
       19,
       26,
       27,
-      28
+      28,
+      31
      ],
      "inputs": [
       {
@@ -15771,6 +15889,11 @@
        "module": 26,
        "param": "l1",
        "label": "volume"
+      },
+      {
+       "module": 32,
+       "param": "gain",
+       "label": "velocity"
       },
       {
        "module": 6,
@@ -71724,7 +71847,7 @@
      "x": 340,
      "y": 5380,
      "params": {
-      "gain": 0,
+      "gain": 0.3,
       "offset": 0
      },
      "att": [
@@ -72285,7 +72408,7 @@
      "x": 980,
      "y": 5380,
      "params": {
-      "gain": 0,
+      "gain": 0.3,
       "offset": 0
      },
      "att": [

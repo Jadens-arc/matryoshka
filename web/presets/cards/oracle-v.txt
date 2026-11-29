@@ -53,8 +53,8 @@
 #   amp / s = 0.8                      0..1
 #   amp / r = 0.4 s                    0.001..8 s
 # velocity · aftertouch
-#   vel filter = OFF                   OFF, ON
-#   vel amp = OFF                      OFF, ON
+#   vel filter = ON                    OFF, ON
+#   vel amp = ON                       OFF, ON
 #   at filter = 0                      -4..4
 #   at lfo = 0                         -4..4
 # poly mod

@@ -10,6 +10,7 @@
 #   algorithm = 5                      1..8
 #   feedback = 0                       0..1
 #   volume = 0.7                       0..1
+#   velocity = 0.5                     -4..4
 # operator 1
 #   ratio 1 = 1.00                     0.50 .. 25.95: the DX100\'s 64 ratios
 #   detune 1 = 0                       -3, -2, -1, 0, +1, +2, +3

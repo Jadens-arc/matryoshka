@@ -29,13 +29,10 @@ export function sharedAlgoContours(source: Patch, operators: '4' | '3+4' = '3+4'
     guard.params.gain = 1;
     voice.modules.push(guard.id);
 
-    // Change only the heard sum. Operator VCAs and every PM feed stay local and
-    // untouched; operator 1 and operator 2 keep their original amplitude paths.
+    // Change only the heard sum (the heard Selector's one cable, into the velocity VCA, #1397). Operator VCAs and every
+    // PM feed stay local and untouched; operator 1 and operator 2 keep their original amplitude paths.
     for (const cable of p.cables) {
-      if (cable.from.module === selector && cable.from.port === 'out'
-        && cable.to.module === 26 && cable.to.port === 'in1') {
-        cable.from.module = guard.id;
-      }
+      if (cable.from.module === selector && cable.from.port === 'out') cable.from.module = guard.id;
     }
     p.cables.push(
       { from: { module: selector, port: 'out' }, to: { module: guard.id, port: 'in' } },

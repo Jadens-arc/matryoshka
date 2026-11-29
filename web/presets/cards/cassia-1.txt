@@ -64,12 +64,12 @@
 # touch
 #   dcw kf = -0.15                     -4..4
 #   dca kf = -0.1                      -4..4
-#   vel dcw = 0                        -4..4
+#   vel dcw = 0.3                      -4..4
 #   vel dca = 1                        -4..4
 #   vel dco = 0                        -4..4
 #   dcw kf 2 = -0.15                   -4..4
 #   dca kf 2 = -0.1                    -4..4
-#   vel dcw 2 = 0                      -4..4
+#   vel dcw 2 = 0.3                    -4..4
 #   vel dca 2 = 1                      -4..4
 #   vel dco 2 = 0                      -4..4
 #   level 1 = 1                        -4..4

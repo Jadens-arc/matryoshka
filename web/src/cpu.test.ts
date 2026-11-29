@@ -148,9 +148,15 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
 
 // Today's poly factory patches at several voice counts, as shipped ("NAME vN") and with every stage of their master FX
 // bus on ("NAME vN fx"), on the same build: the estimate follows the rig as voices are added (it read Expander S at
-// seven voices with every stage on 9.7 points over the rig before its voice factor came from the rig's rises, #782)
-describe('CPU estimate of the poly factory patches by voices (docs/measurements/cpu-survey-2026-11-28-rig-main-poly*.json)', () => {
-  const rig = steadyPeaks([readSurvey('cpu-survey-2026-11-28-rig-main-poly.json'), readSurvey('cpu-survey-2026-11-28-rig-main-poly-run.json')]);
+// seven voices with every stage on 9.7 points over the rig before its voice factor came from the rig's rises, #782).
+// Algo Four changed with velocity (#1397, a VCA per voice): its figures come from the same day's survey of the new patch
+// (docs/measurements/2026-11-28-rig-algo-velocity.md).
+describe('CPU estimate of the poly factory patches by voices (docs/measurements/cpu-survey-2026-11-28-rig-main-poly*.json, Algo Four cpu-survey-2026-11-28-rig-velocity*.json)', () => {
+  const algo = steadyPeaks([readSurvey('cpu-survey-2026-11-28-rig-velocity.json'), readSurvey('cpu-survey-2026-11-28-rig-velocity-run.json')]);
+  const rig = new Map([
+    ...steadyPeaks([readSurvey('cpu-survey-2026-11-28-rig-main-poly.json'), readSurvey('cpu-survey-2026-11-28-rig-main-poly-run.json')]),
+    ...[...algo].filter(([name]) => name.startsWith('Algo Four ')),
+  ]);
   for (const [name, us] of rig)
     it(`reads the rig plus the margin's point to 4 points over it: ${name}`, () => {
       const [, base, v, fx] = /^(.*) v(\d+)( fx)?$/.exec(name)!;

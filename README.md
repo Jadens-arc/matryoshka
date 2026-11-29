@@ -70,6 +70,31 @@ A patch is mono unless it has a **Voicing** module: Main's `keys` feed the Voici
 
 The firmware plays one patch at a time. See [D-202](docs/ledger/device-ui.md#D-202).
 
+### Velocity
+
+Velocity is how hard a key is played, 1 to 127. It reaches a patch unchanged from a MIDI keyboard over USB or the TRS jack, from Web MIDI into the editor, and from a Steps note. The FM-1's own keys cannot sense it: they play at full velocity ([D-465](docs/ledger/link-and-midi.md#D-465)).
+
+Most instruments the factory patches are built after had no velocity, so those patches play every key the same, as the originals did. These factory patches follow it (the level is a key at velocity 30 against one at 127, C4 held for a second):
+
+| Patch | What velocity changes | Velocity 30 against 127 |
+|---|---|---|
+| Oracle V | The filter envelope's amount and the level (`vel filter`, `vel amp`, each ON / OFF) | 13 dB quieter, darker |
+| Cassia 1 | Each line's level and brightness (`vel dca`, `vel dcw` and line 2's rows) | 10 dB quieter, darker |
+| Algo Four | The level of the operators you hear, not the ones that modulate (`velocity`, 0 for none, 1 for the most) | 4 dB quieter |
+| Silver Box | The accent, from velocity 101: a shorter, louder note with a filter sweep. A Steps step plays at 100 and an accented one at 127 | accented at 127, not at 30 |
+| 8 Lire | How far a plate opens | 3 dB quieter |
+| Meridian 8 | The gate's voltage | 4 dB quieter, darker |
+| Scrounge | The curve's height (POKE) | 12 dB quieter |
+| Verona Drum 1 | Each drum's level | 13 dB quieter |
+| 808 Kit, 909 Kit | Each drum's level by the `VELOCITY` row, which starts at 0; the AC row (808) and an accent (909) still accent | the same at `VELOCITY` 0 |
+
+Monolith D, Hera 6, Sallen 20, Expander S, Canvas, Wanderer, Briefcase 3, Io 4, Vernon 100, Elvira 2 and Shush 101 play every key the same.
+
+To make any patch follow velocity, cable the Voicing's `vel` output (0 to 1) to what it should move. In a factory instrument the Voicing is inside its card: open the card first. Inside a poly assembly each voice has its own velocity.
+
+- **Level:** put a VCA between the amplifier envelope and the amplifier. Take the envelope's cable off the amplifier's `cv`, then cable the envelope into the new VCA's `in`, `vel` into its `cv`, and its `out` into the amplifier's `cv`.
+- **Brightness:** do the same between the filter envelope and the filter's `cv`, or drag a cable from `vel` onto the filter's `cutoff` thumb and set the depth in its ⋮ menu.
+
 ## FM-1
 
 > **Coming from Felucca?** Matryoshka keeps its patches and its pattern store in flash sectors that Felucca uses for its projects, samples and user presets (0x97000, 0x98000, 0xA0000-0xDFFFF). Its first start writes the bundled factory patches into the bank there (that erases almost all of those sectors) and every SAVE writes there again, so the Felucca data in them is lost. Save them with Felucca before you install; the Flash tab asks again when the FM-1 reports a Felucca identity. Patches stored by the official M-VAVE firmware are not touched.

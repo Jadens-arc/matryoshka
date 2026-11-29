@@ -423,9 +423,9 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     expect(await palette.send(sounds(), { id: 'fx', name: 'Palette FX' })).toBe(true);
     await fm1.quiet();
     expect(fm1.entries.map((e) => e && fm1.slots[e.slot].name)).toEqual(['HERA 6', 'ORACLE V', 'BRIEFCASE 3', 'MONOLITH D MV', 'PADDING', 'HERA 6', 'WORKHORSE', 'STUB']);
-    expect(said.at(-1)).toBe('Palette FX is on the FM-1: 8 sounds (4 stored as new patches, 2 presets sent) · '
+    expect(said.at(-1)).toBe('Palette FX is on the FM-1: 8 sounds (4 stored as new patches, 3 presets sent) · '
       + '"Hera 6 DL" is palette 1: slot 4 · HERA 6 with preset Hera 6 DL (preset Hera 6 DL sent to the FM-1) · '
-      + '"Oracle V CO" is palette 2 · '
+      + '"Oracle V CO" is palette 2: slot 2 · ORACLE V with preset Oracle V CO (preset Oracle V CO sent to the FM-1) · '
       + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3 with preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
       + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb: a preset cannot add or move an effect) · '
       + '"Padding" is palette 5 (stored as a new patch in slot 23, as it changes settings no device preset holds: the FX button, Output level) · '
@@ -453,7 +453,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     const plan = await palette.planConsolidate();
     if (typeof plan === 'string') throw new Error(plan);
     expect(plan.items.map(({ step }) => [step.pos + 1, step.to.name, step.presets, step.adopts, step.off, step.widen])).toEqual([
-      [1, 'HERA 6', ['HERA 6 DL'], undefined, undefined, undefined], [2, 'ORACLE V', [], undefined, undefined, undefined], [3, 'BRIEFCASE 3', ['BRIEFCASE 3 B'], undefined, undefined, undefined],
+      [1, 'HERA 6', ['HERA 6 DL'], undefined, undefined, undefined], [2, 'ORACLE V', ['ORACLE V CO'], undefined, undefined, undefined], [3, 'BRIEFCASE 3', ['BRIEFCASE 3 B'], undefined, undefined, undefined],
       [5, 'HERA 6', ['PADDING'], ['FX button unassigned → gate', 'Output level 1.00 → 0.39'], undefined, undefined],
       // (#1408: Gauze, its Drive off, has the values of the preset step 1 makes, and its row names that one)
       [6, 'HERA 6', ['HERA 6 DL'], undefined, ['Drive'], undefined],
