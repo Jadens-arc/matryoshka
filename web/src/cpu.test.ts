@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cardCosts, cardCostText, CPU, cpuEstimate, runCost } from './cpu';
+import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost } from './cpu';
 import { allModules, assembliesOf, assemblyById, bypassAssembly, deviceModules, drawers, ownerOf, rackOf, type AssemblyInst } from './assembly';
 import { cpuChecks, looseModel } from './cpu-checks';
 import { DEFS } from './modules';
@@ -138,11 +138,11 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
   const rig = new Map([...steadyPeaks(files)].filter(([name]) => measuredPatches[name]));
   it('has a figure for every patch the rig measured', () => expect(rig.size).toBe(Object.keys(measuredPatches).length));
   for (const name of Object.keys(measuredPatches))
-    it.skipIf(!rig.has(name))(`reads the rig to 6 points over it: ${name}`, () => {
+    it.skipIf(!rig.has(name))(`reads the rig plus the margin's point to 6 points over it: ${name}`, () => {
       const device = (100 * rig.get(name)!) / CPU.blockUs;
       const est = 100 * cpuEstimate(measuredPatches[name]()).use;
-      expect(est).toBeGreaterThanOrEqual(device);
-      expect(est).toBeLessThanOrEqual(device + 6);
+      expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
+      expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 6);
     });
 });
 
@@ -152,15 +152,15 @@ describe('CPU estimate against the test rig (docs/measurements/cpu-survey-2026-1
 describe('CPU estimate of the poly factory patches by voices (docs/measurements/cpu-survey-2026-11-28-rig-main-poly*.json)', () => {
   const rig = steadyPeaks([readSurvey('cpu-survey-2026-11-28-rig-main-poly.json'), readSurvey('cpu-survey-2026-11-28-rig-main-poly-run.json')]);
   for (const [name, us] of rig)
-    it(`reads the rig to 4 points over it: ${name}`, () => {
+    it(`reads the rig plus the margin's point to 4 points over it: ${name}`, () => {
       const [, base, v, fx] = /^(.*) v(\d+)( fx)?$/.exec(name)!;
       const p = FM1_PRESETS[base]();
       const top = Math.max(...p.modules.filter((m) => m.type === 'alloc').map((m) => m.params.voices ?? 1));
       for (const m of p.modules) if (m.type === 'alloc' && (m.params.voices ?? 1) === top) m.params.voices = Number(v);
       if (fx) for (const e of rackOf(p).effects) bypassAssembly(p, assemblyById(p, e.asm)!, false);
       const device = (100 * us) / CPU.blockUs, est = 100 * cpuEstimate(p).use;
-      expect(est).toBeGreaterThanOrEqual(device);
-      expect(est).toBeLessThanOrEqual(device + 4);
+      expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);
+      expect(est).toBeLessThanOrEqual(device + 100 * CPU_MARGIN + 4);
     });
 });
 
