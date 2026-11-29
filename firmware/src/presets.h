@@ -63,7 +63,7 @@ static const struct { const char *name; const uint8_t *lz; uint16_t lz_len, len;
 #define N_RELEASED_SETS 26
 static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SETS] = {
     {0x000000u, 0x7ffffull},   /* v1.0.0 .. v1.6.0 */
-    {0x016bfbu, 0x1fffffull},   /* v1.31.0 */
+    {0x016bfbu, 0x1fffffull},   /* v1.31.0 .. v1.31.1 */
     {0x0187f5u, 0x1fffffull},   /* v1.27.0 .. v1.28.2 */
     {0x0971a5u, 0x1fffffull},   /* v1.20.2 .. v1.20.3 */
     {0x09c6ebu, 0x7ffffull},   /* v1.7.0 .. v1.8.1 */
