@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Fake FM-1s on fake Web MIDI ports, for the tests of Connect FM-1 and the Install panel with several FM-1s (D-965). Each
-// answers M-VAVE's identity handshake (the Install panel's), HELLO (INFO), DEVICE_SETTINGS and PRESET_GET (the test
-// rig's mark) as Matryoshka does, on the input's onmidimessage (the editor's link) and its listeners (the installer's).
+// answers M-VAVE's identity handshake (the Install panel's), HELLO (INFO), DEVICE_SETTINGS (and its longer read, D-1460)
+// and PRESET_GET (the test rig's mark) as Matryoshka does, on the input's onmidimessage (the editor's link) and its
+// listeners (the installer's).
 import { pack7 } from './flasher/fm1ota.js';
 import type { Ask } from './factory-content';
 import { CMD, FACT, FEATURE_DEVICE_SETTINGS, frame, parse } from './protocol';
@@ -38,11 +39,12 @@ function port(id: string, name: string): FakePort {
 
 /**
  * An FM-1 on ports `id` (input) and `id`.toUpperCase() (output) named `name`. `features`: INFO's feature bits; `name`
- * and `serial` (32 hexadecimal digits) what DEVICE_SETTINGS reads; `rig`: it carries the test rig's mark; `ignore`:
- * GLO > SYSTEM > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake (`ota-FM-1_700`: an update loader,
- * which answers nothing else).
+ * and `serial` (32 hexadecimal digits) what DEVICE_SETTINGS reads; `velLevel`: its VEL TO LEVEL, what DEVICE_SETTINGS'
+ * longer read adds (D-1460; without it a firmware from before that read, which refuses it); `rig`: it carries the test
+ * rig's mark; `ignore`: GLO > SYSTEM > EDITOR at IGNORE (#702); `identity`: its answer to M-VAVE's handshake
+ * (`ota-FM-1_700`: an update loader, which answers nothing else).
  */
-export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; rig?: boolean; ignore?: boolean; identity?: string } = {}): FakeFm1 {
+export function fakeFm1(id: string, o: { port?: string; features?: number; name?: string; serial?: string; velLevel?: number; rig?: boolean; ignore?: boolean; identity?: string } = {}): FakeFm1 {
   const portName = o.port ?? 'Matryoshka';
   const i = port(id, portName), out = port(id.toUpperCase(), portName);
   const deliver = (data: ArrayLike<number>): void => void setTimeout(() => (i as FakePort & { deliver: (d: Uint8Array) => void }).deliver(Uint8Array.from(data)), 1);
@@ -66,7 +68,8 @@ export function fakeFm1(id: string, o: { port?: string; features?: number; name?
     else if (p?.cmd === CMD.deviceSettings && features & FEATURE_DEVICE_SETTINGS) {
       const name = Array.from({ length: 16 }, (_, k) => o.name?.charCodeAt(k) ?? 0);
       const serial = Array.from({ length: 16 }, (_, k) => parseInt((o.serial ?? '0'.repeat(32)).slice(2 * k, 2 * k + 2), 16));
-      deliver(frame(CMD.deviceSettingsReply, [0, ...name, 50, ...serial]));
+      const more = p.payload.length === 1 && p.payload[0] === 1;
+      deliver(frame(CMD.deviceSettingsReply, [more && o.velLevel === undefined ? 1 : 0, ...name, 50, ...serial, ...(more && o.velLevel !== undefined ? [o.velLevel] : [])]));
     } else if (p?.cmd === CMD.presetGet && features & 128)
       deliver(frame(CMD.presetData, [...p.payload.slice(0, 20), ...(o.rig ? [1, 0, 0, 1, 0] : [0xff])]));
   };

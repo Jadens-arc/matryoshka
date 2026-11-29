@@ -35,8 +35,9 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay, mpe; } cfg;    /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404) */
+static struct { uint8_t clock_delay, mpe, vel_level; } cfg;   /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404; VEL TO LEVEL, D-1460) */
 #define CIN_DELAY_MAX 200u
+#define VEL_LEVEL_STEP 5u
 #include "../src/settings_ext.h"
 /* #1107: the settings extension lives beside the settings record, written with it; older firmware sees only the record */
 static void settings_ext_test(void)
@@ -57,7 +58,7 @@ static void settings_ext_test(void)
     pad_defaults(); sl_scan(); settings_ext_load();
     assert(pad_note[0] == 36 && pad_note[23] == 51 && pad_count() == 2 && !pad_on && !memcmp(meq, mine, 4));
     cfg.clock_delay = 70; settings_ext_pack(ext);               /* #870: CLOCK IN DELAY, after the pad map */
-    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 2u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
+    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 3u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
     assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
     cfg.clock_delay = 0; pad_defaults(); sl_scan(); settings_ext_load();
     assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4) && !cfg.mpe);
@@ -92,13 +93,40 @@ static void settings_ext_test(void)
         crc = m1_crc16(old, 2u + old[1]);
         old[2u + old[1]] = (uint8_t)crc;
         old[3u + old[1]] = (uint8_t)(crc >> 8);
-        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN - 1u) == 0);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN - 2u) == 0);
         sl_scan(); settings_ext_load();
-        assert(cfg.clock_delay == 0 && pad_note[23] == 51 && !memcmp(meq, mine, 4));
+        assert(cfg.clock_delay == 0 && !cfg.vel_level && pad_note[23] == 51 && !memcmp(meq, mine, 4));
         cfg.clock_delay = 250; settings_ext_pack(old);
         assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
         sl_scan(); settings_ext_load();
         assert(cfg.clock_delay == CIN_DELAY_MAX);
+    }
+    {   /* D-1460: VEL TO LEVEL, after MPE: kept across a power cycle; an extension from before it (MPE's, 31 bytes) keeps
+         * the delay and MPE and reads off; past 100 reads off, between the steps the step below */
+        uint8_t old[SET_EXT_LEN];
+        uint32_t crc;
+        cfg.clock_delay = 70; cfg.mpe = 1; cfg.vel_level = 35; settings_ext_pack(old);
+        assert(old[3 + MEQ_BYTES + PAD_BYTES] == 1 && old[4 + MEQ_BYTES + PAD_BYTES] == 35);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        cfg.vel_level = 0; cfg.mpe = 0; cfg.clock_delay = 0; sl_scan(); settings_ext_load();
+        assert(cfg.vel_level == 35 && cfg.mpe == 1 && cfg.clock_delay == 70 && pad_note[23] == 51);
+        old[1] = MEQ_BYTES + PAD_BYTES + 2u;
+        crc = m1_crc16(old, 2u + old[1]);
+        old[2u + old[1]] = (uint8_t)crc;
+        old[3u + old[1]] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN - 1u) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.vel_level && cfg.mpe == 1 && cfg.clock_delay == 70);
+        cfg.mpe = 0;
+        cfg.vel_level = 101; settings_ext_pack(old);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.vel_level);
+        cfg.vel_level = 37; settings_ext_pack(old);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN) == 0);
+        sl_scan(); settings_ext_load();
+        assert(cfg.vel_level == 35);
+        cfg.vel_level = 0;
     }
     {                                                           /* an extension from before the pad map (4 bytes): its EQ, the map empty */
         uint8_t old[8] = {SET_EXT_VERSION, MEQ_BYTES};
@@ -109,7 +137,7 @@ static void settings_ext_test(void)
         old[7] = (uint8_t)(crc >> 8);
         assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, 8) == 0);
         meq_defaults(); sl_scan(); settings_ext_load();
-        assert(!memcmp(meq, mine, 4) && !pad_count() && pad_on && !cfg.clock_delay);
+        assert(!memcmp(meq, mine, 4) && !pad_count() && pad_on && !cfg.clock_delay && !cfg.vel_level);
     }
     assert(!sl_head(SL_SETTINGS, &h, 1) && h.len == 16);        /* what an older firmware reads: the 16 bytes, their CRC */
     assert(!sl_read(SL_SETTINGS, read, &n, 0) && n == 16 && !memcmp(read, payload, 16));
@@ -157,7 +185,7 @@ int main(void) {
     sl_clear_all(); /* physical serial is outside the erased settings */
     for(unsigned i=0;i<16;i++) assert(di_serial[i]==i+1);
     memcpy(flash,saved,sizeof flash); sl_scan();
-    uint8_t request[17]={ 'R','I','G' }, reply[34]; request[16]=40;
+    uint8_t request[17]={ 'R','I','G' }, reply[35]; request[16]=40;
     memcpy(saved,flash,sizeof flash); boot_safe=1;
     assert(m1_device_settings(request,17,reply)==34 && reply[0]==6);
     assert(!memcmp(flash,saved,sizeof flash)); /* safe mode must never touch an unscanned bank */
@@ -169,6 +197,17 @@ int main(void) {
     cut=-1;
     assert(m1_device_settings(request,17,reply)==34 && reply[0]==0 && !strcmp(di_name,"RIG") && di_level==40);
     assert(!sl_head(SL_SETTINGS,&h,1) && di_unpack((uint8_t*)h.name) && !strcmp(di_name,"RIG"));
+    {   /* D-1460: the one-byte read (1) adds VEL TO LEVEL after the 34 bytes and writes nothing; any other one byte is refused */
+        uint8_t more=1, other=2;
+        memcpy(saved,flash,sizeof flash); cfg.vel_level=35; reply[34]=0xEE;
+        assert(m1_device_settings(&more,1,reply)==35 && reply[0]==0 && !strcmp((char *)reply+1,"RIG") && reply[17]==40 && reply[34]==35);
+        assert(reply[18]==1 && reply[33]==16 && !memcmp(flash,saved,sizeof flash));
+        cfg.vel_level=0;
+        assert(m1_device_settings(&more,1,reply)==35 && reply[34]==0);
+        reply[34]=0xEE;
+        assert(m1_device_settings(&other,1,reply)==34 && reply[0]==1 && reply[34]==0xEE && !memcmp(flash,saved,sizeof flash));
+        assert(m1_device_settings(request,0,reply)==34 && reply[0]==0 && reply[17]==40);
+    }
     puts("Device identity: legacy payload, CRC, atomic header persistence and reset passed");
     settings_ext_test();
 }

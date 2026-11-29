@@ -1604,6 +1604,90 @@ static uint16_t para_w(uint32_t m, uint32_t p)
     return (uint16_t)((65536u + f->ninst / 2u) / f->ninst);
 }
 
+/* The global velocity to level (D-1460; GLO > PANEL 2/2 > VEL TO LEVEL; engine.ts velLevel, the same rule): a setting of
+ * the FM-1, never of a patch. Amount a (Q16, 0 off): a part's gain is g = 1 - a (1 - vel), its velocity's (pv_t vel, Q16),
+ * on top of whatever the patch does with velocity. Built at load (vl_build):
+ *   - a poly patch (a group with a module besides its Part): each part's sound is scaled where it leaves its group, on every
+ *     audio output of a module of the group that a module outside the group reads (with a pair's right output read through
+ *     the cable, cab_rport), right after that part of the module renders (render_item: vl_part). More than VL_MAX such
+ *     outputs: nothing is scaled;
+ *   - a mono-only patch (every group is only its Part): the Output modules' sum by the gain of the part started last (the
+ *     highest on_stamp; none yet: 1), ramped over each block from the last block's gain (out_block_vel);
+ *   - no group: nothing.
+ * At a = 0 none of it runs (the mono gain, once back at 1), so the output is the same, bit for bit, as without it. */
+#define VL_MAX 16u
+static volatile int32_t vl_set;          /* the amount as set (eng_vel_level), Q16 0..ENG_ONE */
+static int32_t vl_pa;                    /* this block's amount for vl_part (render_voice): 0 unless a poly patch */
+static int32_t vl_g = ENG_ONE;           /* mono-only: the Output's gain at the end of the last block */
+static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs: module vl_m, output vl_p), 2 mono-only */
+static uint8_t vl_m[VL_MAX], vl_p[VL_MAX];
+static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so render_item calls vl_part for those only */
+#define VL_POLY 1u
+#define VL_MONO 2u
+void eng_vel_level(int32_t q16) { vl_set = clampi(q16, 0, ENG_ONE); }
+int32_t eng_vel_level_get(void) { return vl_set; }
+/* the patch just loaded: its mode and, poly, its outputs that leave their groups */
+static void vl_build(void)
+{
+    uint32_t i, c, k, poly = 0;
+    vl_mode = vl_n = 0;
+    vl_g = ENG_ONE;
+    for (i = 0; i < sizeof vl_mod; i++)
+        vl_mod[i] = 0;
+    for (i = 0; i < E.nmod; i++)
+        if (E.node[i].grp) {
+            vl_mode = VL_MONO;
+            if (E.node[i].type != T_PART)
+                poly = 1;
+        }
+    if (!poly)
+        return;
+    vl_mode = 0;
+    for (c = 0; c < E.ncab; c++) {
+        const uint32_t m = E.from_m[c];
+        const node_t *f = &E.node[m];
+        int32_t p = E.from_p[c], r = cab_rport(c);
+        if (!f->grp || E.node[E.to_m[c]].grp == f->grp)
+            continue;
+        for (;; p = r, r = -1) {
+            if (DEFS[f->type].aout & (1u << p)) {
+                for (k = 0; k < vl_n && (vl_m[k] != m || vl_p[k] != (uint32_t)p); k++)
+                    ;
+                if (k == vl_n) {
+                    if (vl_n == VL_MAX) {        /* (too many: the setting leaves this patch as it is) */
+                        vl_n = 0;
+                        return;
+                    }
+                    vl_m[vl_n] = (uint8_t)m;
+                    vl_p[vl_n++] = (uint8_t)p;
+                }
+            }
+            if (r < 0)
+                break;
+        }
+    }
+    for (k = 0; k < vl_n; k++)
+        vl_mod[vl_m[k] >> 3] |= (uint8_t)(1u << (vl_m[k] & 7u));
+    if (vl_n)
+        vl_mode = VL_POLY;
+}
+/* part v of module m (a group's, one of vl_m) just rendered n frames: its outputs that leave the group, by its part's gain.
+ * Not cold: with the setting on it runs for each such module and part every block (NOINIT has no room for it, FAST_TEXT) */
+static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n)
+{
+    const node_t *nd = &E.node[m];
+    const int32_t g = ENG_ONE - mul16(vl_pa, ENG_ONE - E.pv[E.grp[nd->grp].pv0 + v].vel);
+    uint32_t k, i;
+    if (g >= ENG_ONE)
+        return;
+    for (k = 0; k < vl_n; k++)
+        if (vl_m[k] == m) {
+            esig_t *o = inst_pool[nd->inst0 + v].out[vl_p[k]];
+            for (i = 0; i < n; i++)
+                o[i] = mul16(o[i], g);
+        }
+}
+
 static inline int32_t rd32(const uint8_t *p)
 {
     return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
@@ -3535,6 +3619,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.norder; i++)
         if (E.node[E.order[i]].type == T_OUTPUT)
             E.outputs[E.nout++] = E.order[i];
+    vl_build();                                  /* (the velocity to level's outputs, D-1460) */
     E.loaded = 1;
     E.format = p[1];
     for (i = 0; i < E.nmod; i++)                 /* a track that plays a Drum map is never shifted by a song (engine.ts) */
@@ -13404,6 +13489,8 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
         for (input = 0; input < DEFS[nd->type].nin; input++) it->in[input] = raw[input];
     } else
         process(nd, it, n);
+    if (ENG_RARELY(vl_pa) && (vl_mod[m >> 3] >> (m & 7u) & 1u))   /* the velocity to level (D-1460): the part's outputs that leave its group */
+        vl_part(m, v, n);
     ENG_PROF(3, m, v);
     ENG_ITEM_END(nd, it, t0);
 }
@@ -14008,6 +14095,40 @@ static __attribute__((noinline)) void out_block(int32_t *left, int32_t *right, u
             }
     }
 }
+/* out_block with the velocity to level of a mono-only patch (vl_build, D-1460): the Output modules' sum by the gain of the
+ * part started last, ramped from the last block's (vl_g) to this block's across the block, then clamped */
+ENG_RARE void out_block_vel(int32_t *left, int32_t *right, uint32_t n)
+{
+    uint32_t k, v, i, top = 0;
+    int32_t g1 = ENG_ONE, d;
+    for (k = 1; k <= E.ngrp; k++)
+        for (v = 0; v < E.grp[k].parts; v++) {
+            const pv_t *x = &E.pv[E.grp[k].pv0 + v];
+            if (x->on_stamp > top) {
+                top = x->on_stamp;
+                g1 = ENG_ONE - mul16(vl_set, ENG_ONE - x->vel);
+            }
+        }
+    d = ((g1 - vl_g) * 256) / (int32_t)n;       /* (the ramp's step, Q24) */
+    for (i = 0; i < n; i++)
+        left[i] = right[i] = 0;
+    for (k = 0; k < E.nout; k++) {
+        const node_t *o = &E.node[E.outputs[k]];
+        const inst_t *it = &inst_pool[o->inst0];
+        const int32_t lvl = it->eff[OUTPUT_P_LEVEL];
+        const esig_t *l = it->in[OUTPUT_I_L], *r = (o->conn & (1u << OUTPUT_I_R)) ? it->in[OUTPUT_I_R] : it->in[OUTPUT_I_L];
+        for (i = 0; i < n; i++) {
+            const int32_t lv = mul16(lvl, (vl_g * 256 + d * (int32_t)(i + 1u)) >> 8);
+            left[i] += mul16(l[i], lv);
+            right[i] += mul16(r[i], lv);
+        }
+    }
+    for (i = 0; i < n; i++) {
+        left[i] = clamp_one(left[i]);
+        right[i] = clamp_one(right[i]);
+    }
+    vl_g = g1;
+}
 static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the patch, clamped */
 {
     uint32_t off, i, k, v;
@@ -14231,6 +14352,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         }
         E.idle_blk = (uint8_t)((E.idle_blk + 1u) % IDLE_CHECK);
         ENG_TMARK(0);
+        vl_pa = vl_mode == VL_POLY ? vl_set : 0;   /* (the velocity to level's amount for this block's parts, D-1460) */
         render_sched(n);
         E.frames += n;
         ENG_TMARK(1);
@@ -14254,7 +14376,10 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         }
         group_cables();                                 /* (#681: after the triggers, so a regroup's restart is the next block's) */
         ENG_TMARK(2);
-        out_block(left + off, right + off, n);
+        if (ENG_RARELY(vl_mode == VL_MONO && (vl_set || vl_g != ENG_ONE)))
+            out_block_vel(left + off, right + off, n);   /* (a mono-only patch's velocity to level, D-1460) */
+        else
+            out_block(left + off, right + off, n);
         if (once_st == 2u)
             once_check();
         if (click_at >= 0 || click_k >= 0)

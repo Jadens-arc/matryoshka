@@ -128,7 +128,7 @@ int main(int argc, char **argv)
                 int b;
                 fscanf(ev, "%u %d", &note, &b);
             }
-            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange"))
+            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev"))
                 fscanf(ev, "%u", &note);
         }
         rewind(ev);
@@ -196,6 +196,11 @@ int main(int argc, char **argv)
             fscanf(ev, "%u", &note);
 #ifdef ENG_METER
             eng_meter(note);
+#endif
+        } else if (!strcmp(kind, "vlev")) {      /* (D-1460) the global velocity to level: n % */
+            fscanf(ev, "%u", &note);
+#ifdef ENG_VEL_LEVEL
+            eng_vel_level((int32_t)(note * 65536u / 100u));
 #endif
         } else if (!strcmp(kind, "ext") || !strcmp(kind, "int")) {
             eng_clock_external(!strcmp(kind, "ext"));

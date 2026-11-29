@@ -59,6 +59,16 @@ const MASTER_EQ = {
   bandUs: 39,
   survey: 'emulator timing model, CI run 44632186636 (firmware/src/master_eq.h): 909 Kit +108/+147/+188 us, Cassia 1 +110/+149/+188 us, Expander S +102/+140 us for 1/2/3 bands',
 };
+/** The velocity to level (GLO › PANEL 2/2 › VEL TO LEVEL, D-1460): a setting of the FM-1 that scales a poly patch's parts
+ * where they leave their group (engine.c vl_part, from the flash). Measured on the test rig at 100 % against OFF, the same
+ * session, OFF / 100 % / OFF / 100 %, stopped and running (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four at 8
+ * voices (4 modules leaving the group: 32 vl_parts a block; since #1427 its velocity VCA is the one: 8) up to +142 us,
+ * Oracle V at 5 (1 module: 5) up to +36 us stopped; fitted through both worst cases, so it reads at least either. */
+const VEL_LEVEL = {
+  fixedUs: 17,
+  partUs: 4,
+  survey: 'test rig 2026-11-28, #1419 CI runs 46208626627 and 46210665857 (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four v8 (+fx) +3.2..+4.9 points, Oracle V v5 (+fx) -0.3..+1.2 stopped',
+};
 /** Each factory engine's factor on its modules' cycles (src/cpu.ts CpuTable.rig), fitted by scripts/cpu-rig-fit.ts to the
  * test rig's surveys on main at d8054921 (2026-11-28, docs/measurements/2026-11-28-rig-survey.md; at SURVEY's scale):
  * the 1.14 bank, today's factory bank with every master FX stage on, and today's poly factory patches
@@ -570,6 +580,7 @@ const table: CpuTable = {
   cores: CORES,
   rig: RIG,
   masterEq: MASTER_EQ,
+  velLevel: VEL_LEVEL,
   blockUs: BLOCK_US,
   note: NOTE,
   ...loop,

@@ -16,7 +16,7 @@ import { assemblyOf, chainHelpers, rackOf } from './assembly';
 import { FEATURE_FX_PRESETS, FX_BYPASS_PARAM } from './protocol';
 import { applyImport, backupFile, backupKeys, collectKeys, importSummary, receiveMigration } from './migrate';
 import { moveOffer, onPagesDev } from './move-offer';
-import { cardCosts, cardCostTitle, CPU, CPU_WARN } from './cpu';
+import { cardCosts, cardCostTitle, CPU, CPU_WARN, cpuSettings, velLevelUse } from './cpu';
 import { closeFloat, openFloat, setupPopoverPositioning } from './popover';
 import { AudioHost } from './audio';
 import type { HostMsg } from './worklet';
@@ -376,6 +376,7 @@ device.onStatus = (msg) => {
   showPads();
   if (!device.connected) {
     clearDevicePatternOrigins(); installedLayout = null;
+    readFm1Vel();   // (reserved again: no FM-1)
     showBudget(); libraryDeviceChanged();
   }
 };
@@ -402,6 +403,24 @@ let palette: Palette | null = null;
 let palettesPane: PalettesSection | null = null;
 /** the FM-1's panel state as it last reported it (GUIDE_NOW, #549; the controls strip follows it, #554), null: not reported */
 let fm1Panel: PanelState | null = null;
+/** the connected FM-1's VEL TO LEVEL (GLO › PANEL 2/2, D-1460) as the CPU estimate counts it (D-1461): its % (0 off) as it
+ *  last reported it, 'old' when its firmware cannot report it, null when no FM-1 is connected or it has not answered. Unless
+ *  it is a number, the estimate reserves the cost (cpu.ts cpuSettings). No message says when it changes there: it is read
+ *  again on connect, when the FM-1 leaves its menu, when the budget opens and when the editor's own Velocity changes */
+let fm1Vel: number | 'old' | null = null;
+cpuSettings.velLevel = null;   // (no FM-1 yet: reserved)
+let fm1VelAsk = 0;
+function readFm1Vel(): void {
+  const ask = ++fm1VelAsk;
+  const set = (v: number | 'old' | null): void => {
+    if (ask !== fm1VelAsk || v === fm1Vel) return;
+    fm1Vel = v;
+    cpuSettings.velLevel = typeof v === 'number' ? v : null;
+    showBudget();
+  };
+  if (!device.connected) return set(null);
+  device.deviceVelLevel().then((v) => set(v ?? 'old'), () => set(null));
+}
 /** the reports are ignored, as from older firmware (the emulator scenarios' check of the old path) */
 let panelIgnored = false;
 /** the FM-1 tab's copy put back where the FM-1 is (#549): how often, and what differed the last time */
@@ -454,6 +473,7 @@ device.onEvent = (e) => {
     return;
   }
   if (e.kind === 'guide') {
+    if (fm1Panel?.page === 5 && e.state.page !== 5) readFm1Vel();   // (out of its menu: VEL TO LEVEL may have changed there)
     fm1Panel = e.state;
     alignSoon();
     return;
@@ -1566,6 +1586,19 @@ function budgetLine(name: string, frac: number, figure: string, title = '', warn
   return row;
 }
 
+/** the CPU list's VEL TO LEVEL line (D-1460, D-1461) for a patch it scales: what the estimate counts for the FM-1's own
+ *  setting (`us`, cpu.ts velLevelUs), and why */
+function velLevelLines(us: number): HTMLElement[] {
+  const use = velLevelUse(editor.patch);
+  if (!use) return [];
+  const knob = 'GLO › PANEL 2/2 › VEL TO LEVEL';
+  const mine = 'The editor’s own FM-1 & MIDI › Velocity plays only here and does not count.';
+  if (fm1Vel === 0) return [budgetLine('VEL TO LEVEL off on the FM-1', 0, '0 %', `The FM-1’s ${knob} is off, so the estimate leaves out the ${(100 * use).toFixed(1)} % it would cost this patch. ${mine}`, false)];
+  const pct = `+${(100 * us / CPU.blockUs).toFixed(1)} %`;
+  if (typeof fm1Vel === 'number') return [budgetLine('VEL TO LEVEL on the FM-1', us / CPU.blockUs, pct, `The FM-1’s ${knob} is at ${fm1Vel} %: it costs this patch about ${pct} of the FM-1’s CPU, counted in the figures above. ${mine}`, false)];
+  const why = !device.connected ? 'FM-1 not connected' : fm1Vel === 'old' ? 'its firmware cannot report it' : 'the FM-1 has not reported it';
+  return [budgetLine(`VEL TO LEVEL reserved: ${why}`, us / CPU.blockUs, pct, `The estimate counts the FM-1’s ${knob} as on (about ${pct} for this patch) until a connected FM-1 reports it off. ${mine}`, false)];
+}
 function showBudget(): void {
   const countChanged = editor.bufferAllocation !== device.bufferAllocation || budgetStore !== device.budgetStore;
   editor.bufferAllocation = device.bufferAllocation;
@@ -1658,6 +1691,7 @@ function showBudget(): void {
     // #271: the FM-1's second core takes the odd parts of each poly group; the figure above is core 0's
     ...(b.cpu.splitGroups ? [budgetLine('Second core: poly parts', (b.cpu.oneCoreUs - b.cpu.us) / CPU.blockUs, `−${Math.round(100 * (b.cpu.oneCoreUs - b.cpu.us) / CPU.blockUs)} %`,
       `On one core this patch would be about ${Math.round(100 * b.cpu.oneCoreUs / CPU.blockUs)} %`, false)] : []),
+    ...velLevelLines(b.cpu.velLevelUs),
     ...(b.over.some((i) => i.key === 'browser') ? [head('Browser only'), ...b.over.filter((i) => i.key === 'browser').map((i) => budgetLine(i.label, 1.01, 'over', '', false))] : []),
   );
   const note = document.createElement('p');
@@ -1703,6 +1737,7 @@ function placeBudget(): void {
 }
 budgetEl.addEventListener('toggle', () => {
   if (!budgetEl.open) return closeFloat(false, budgetEl);
+  readFm1Vel();   // (what the CPU estimate counts for VEL TO LEVEL, fresh while the card is open)
   openFloat(budgetEl.querySelector<HTMLElement>('.budget-list')!, { owner: budgetEl, anchor: budgetEl.querySelector('summary'), keep: true, onClose: () => { budgetEl.open = false; } });
   placeBudget();
 });
@@ -3529,6 +3564,7 @@ async function connectFm1(ask = false): Promise<void> {
   try {
     const info = await device.connect({ ask });
     showBudget();
+    readFm1Vel();
     const several = (device.identity?.count ?? 1) > 1 ? `; ${device.identity!.count} FM-1s answered, Choose FM-1… switches` : '';
     devStatus(`${fm1Name()} connected (protocol ${info.version}, up to ${info.maxModules} modules, flash ${info.flashOk ? 'ok' : 'not available'})${several}`);
     for (const id of ['dev-send', 'dev-store', 'dev-presets']) $<HTMLInputElement>(id).disabled = false;
@@ -4199,6 +4235,35 @@ try {
 showTempo();
 tempoBtn.onclick = () => tempo.set({ mode: tempo.global ? 'patch' : 'global' });
 meterSel.onchange = () => tempo.set({ meter: Number(meterSel.value) });
+
+// The editor's velocity to level (D-1460): FM-1 & MIDI > Velocity, Off (as made) or 5..100 %. Every patch with a Voicing gets
+// quieter the softer it is played, in the browser engine and the FM-1 engine here. This browser keeps it; the FM-1 has its
+// own (GLO > PANEL 2/2 > VEL TO LEVEL) and no message sets one from the other. The CPU estimate counts the FM-1's, read from
+// it (readFm1Vel, D-1461), not this one.
+const VEL_LEVEL = 'matryoshka.vel-level';
+const velSel = $<HTMLSelectElement>('vel-level-sel');
+velSel.append(...Array.from({ length: 21 }, (_, k) => new Option(k ? `${k * 5} %` : 'Off', String(k * 5))));
+const velLevel = ((): number => {
+  try {
+    const v = Number(localStorage.getItem(VEL_LEVEL) ?? 0);
+    return Number.isInteger(v) && v >= 0 && v <= 100 && v % 5 === 0 ? v : 0;
+  } catch {
+    return 0;   // (storage blocked: off)
+  }
+})();
+velSel.value = String(velLevel);
+host.velLevel(velLevel);
+velSel.onchange = () => {
+  const v = Number(velSel.value);
+  try {
+    if (v) localStorage.setItem(VEL_LEVEL, String(v));
+    else localStorage.removeItem(VEL_LEVEL);
+  } catch {
+    /* storage blocked: the setting lasts until the page is reloaded */
+  }
+  host.velLevel(v);
+  readFm1Vel();   // (a moment to look at the FM-1's again)
+};
 
 // MIDI clock out: on, the ticked MIDI outputs get clock at Main's tempo and Start / Stop with Play, so several FM-1s play in
 // time with this page and each other. An output nobody ticked or unticked is ticked when it looks like an FM-1. The switch

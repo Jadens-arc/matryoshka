@@ -15,6 +15,8 @@
   tools/m1_link.py cpu                    (the audio ISR's load: now, and the peak since the last cpu read)
   tools/m1_link.py meq [LOW MID HIGH [FREQ]]   (#1107, D-938: the master EQ, GLO > EQ: read it, or set the gains in dB
                                            (half-dB steps, +-12) and MID FREQ's index (0..38: 100 Hz x 2^(i/6), 20 = 1 kHz))
+  tools/m1_link.py settings               (DEVICE_SETTINGS' longer read: the name, USB return level and serial, and VEL
+                                           TO LEVEL, GLO > PANEL 2/2, D-1460; reads only)
   tools/m1_link.py palette [get | entry N | go N|cancel | put N SLOT NAME [PATTERN] | clear N | order F1..F8]
                                           (#1196: the palette: its 8 positions (1..8), one entry's bytes and presets, switch
                                            to N (stopped: at once; playing: at the next bar line), store slot SLOT (1..60)
@@ -655,6 +657,14 @@ def main():
         link.out.send(mido.Message("note_on", note=int(a[1]), velocity=100))
         time.sleep(float(a[2]) if len(a) > 2 else 1.0)
         link.out.send(mido.Message("note_off", note=int(a[1])))
+    elif a[0] == "settings":
+        p = link.ask(frame(0x3A, [1]), (0x59,))
+        name = bytes(p[1:17]).split(b"\0")[0].decode("ascii", "replace")
+        if len(p) < 35:
+            print(f"status {p[0]}: this firmware does not report VEL TO LEVEL (from before D-1460's longer read)")
+        else:
+            print(f"name {name!r}, USB return {p[17]} %, serial {bytes(p[18:34]).hex().upper()}, "
+                  f"VEL TO LEVEL {f'{p[34]} %' if p[34] else 'OFF'}")
     elif a[0] == "meq":
         set_ = []
         if len(a) > 1:

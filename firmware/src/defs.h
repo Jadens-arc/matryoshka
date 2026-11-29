@@ -2135,8 +2135,8 @@ static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 182, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 14, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116};
-#define DEF_TCOST_BYPASS 18u
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 52, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 182, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 14, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116};
+#define DEF_TCOST_BYPASS 19u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
 static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u};
 static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u};

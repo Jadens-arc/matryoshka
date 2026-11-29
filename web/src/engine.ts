@@ -197,6 +197,8 @@ const IDLE = 6 / 65536;
 const IDLE_CHECK = 32;
 /** groupOff's channel for a Steps track's note: the note on whichever channel (engine.c MPE_ANY) */
 const MPE_ANY = 255;
+/** the velocity to level's outputs a poly patch scales at most (engine.c VL_MAX): more, and the setting leaves it as it is */
+const VEL_OUTS_MAX = 16;
 
 const newVoice = (index: number, parts: number, seed: number): VoiceState => ({
   pitch: 0, gate: 0, velocity: 0, keyTrig: false, low: false, high: false, unison: false, clock: false, run: false, tick: -1, tickAt: -1, ticks: 0, tickLen: 0, buttons: 0, bend: 0, mod: 0, at: 0, breath: 0, sustain: 0, foot: 0, index, parts, legato: 0, jump: 0, flaw: 0,
@@ -246,6 +248,15 @@ export class Engine {
   /** the global time signature (#1011, tempo.ts; engine.c meter): an index into METERS, whose bar play once and REC count
    * in and the Arpeggiator's bar rates fill (4/4 until set) */
   meter = METER_DEFAULT;
+  /** the global velocity to level (D-1460; engine.c vl_*, the same rule): the amount, 0..1 (0 off, as made). A part's gain
+   * is 1 - amount (1 - velocity). A patch with a poly group (one with a module besides its Part) scales each part where it
+   * leaves the group: every audio output of a module of the group that a module outside it reads (velOuts; more than
+   * VEL_OUTS_MAX: none); a patch whose groups are only their Part scales the Output by the gain of the part started last,
+   * ramped across each block from the last block's (velGain); no group: nothing. At 0 none of it runs */
+  velLevel = 0;
+  private velMode = 0;
+  private velOuts = new Map<Node, string[]>();
+  private velGain = 1;
   /** MIDI clock: samples since its last tick, and per tick as last measured (0: not yet) */
   private extSince = 0;
   private extLen = 0;
@@ -495,6 +506,7 @@ export class Engine {
     const { order } = processingOrder(patch);
     this.order = order.map((id) => next.get(id)!);
     this.outputs = this.order.filter((n) => n.type === 'output');
+    this.velBuild();
     this.modeParts = this.order.filter((n) => n.type === 'part' && n.group >= 0 && VOICING_CABLE_INPUTS.some((port) => n.connected[port])).sort((a, b) => a.group - b.group);
     this.main = this.order.find((n) => n.type === 'fm1') ?? null;
     this.hasB = this.order.some((n) => n.paramsB);
@@ -1833,6 +1845,49 @@ export class Engine {
     if ((node.type === 'fm1' || node.type === 'part') && voice.retrig) out.gate[0] = 0; // one low sample: a taken-over part's envelopes see a new gate
   }
 
+  /** the patch just loaded: the velocity to level's mode and, poly, its outputs that leave their groups (engine.c vl_build) */
+  private velBuild(): void {
+    this.velOuts = new Map();
+    this.velGain = 1;
+    const grouped = [...this.nodes.values()].filter((n) => n.group >= 0);
+    this.velMode = grouped.length ? 2 : 0;
+    if (!grouped.some((n) => n.type !== 'part')) return;
+    this.velMode = 0;
+    let count = 0;
+    for (const node of this.nodes.values())
+      for (const s of node.sources) {
+        if (s.from.group < 0 || node.group === s.from.group) continue;
+        for (const port of s.rport ? [s.fromPort, s.rport] : [s.fromPort]) {
+          if (s.from.impl.def.outputs.find((o) => o.name === port)?.kind !== 'audio') continue;
+          const ports = this.velOuts.get(s.from) ?? [];
+          if (ports.includes(port)) continue;
+          if (++count > VEL_OUTS_MAX) return void (this.velOuts = new Map());
+          ports.push(port);
+          this.velOuts.set(s.from, ports);
+        }
+      }
+    if (count) this.velMode = 1;
+  }
+
+  /** a mono-only patch's velocity to level (engine.c out_block_vel): the gain of the part started last (none yet: 1) */
+  private velTarget(): number {
+    let top = 0, g = 1;
+    for (const grp of this.groups)
+      for (const x of grp.parts)
+        if (x.onStamp > top) (top = x.onStamp), (g = 1 - this.velLevel * (1 - x.velocity));
+    return g;
+  }
+
+  /** a part of a module of a poly group just ran: its outputs that leave the group by its gain g (engine.c vl_part) */
+  private velPart(node: Node, inst: Inst, g: number, n: number): void {
+    const ports = g < 1 ? this.velOuts.get(node) : undefined;
+    if (ports)
+      for (const port of ports) {
+        const o = inst.out[port];
+        for (let i = 0; i < n; i++) o[i] *= g;
+      }
+  }
+
   /** Render `left.length` frames (any length; processed in blocks of up to BLOCK). */
   /**
    * Is part v of poly group g idle (engine.c part_quiet, the same rule)? Its envelopes (ADSR / level envelope, at least one)
@@ -2059,6 +2114,7 @@ export class Engine {
       );
       this.idleBlk = (this.idleBlk + 1) % IDLE_CHECK;
       const kb = this.kb.parts[0];
+      const va = this.velMode === 1 ? this.velLevel : 0; // (the velocity to level's amount for this block's parts, D-1460)
       for (const node of this.order) {
         const parts = node.group >= 0 ? this.groups[node.group].parts : null;
         for (let v = 0; v < node.inst.length; v++) {
@@ -2068,6 +2124,7 @@ export class Engine {
           this.applyCv(node, inst, n);
           if (parts && node.flawParams.length) this.applyFlaws(node, inst, flawOf(this.groups[node.group].cfg, v));
           this.run(node, inst, parts ? parts[v] : kb, inst.out, n);
+          if (va > 0 && parts) this.velPart(node, inst, 1 - va * (1 - parts[v].velocity), n);
           this.guard(node, inst, n);
         }
         if (node.type === 'steps') this.locksStep(node);
@@ -2085,16 +2142,26 @@ export class Engine {
       for (const g of all) for (const x of g.parts) { x.retrig = false; x.keyTrig = false; }
       this.frames = (this.frames + n) >>> 0;
       if (this.modeParts.length) this.voicingCables();
+      const vm = this.velMode === 2 && (this.velLevel > 0 || this.velGain !== 1); // (a mono-only patch's velocity to level)
+      const g0 = this.velGain, g1 = vm ? this.velTarget() : 1;
       for (const o of this.outputs) {
         const inst = o.inst[0];
         const lvl = inst.eff.level ?? 1;
         const l = inst.inp.l;
         const r = o.connected.r ? inst.inp.r : inst.inp.l;
-        for (let i = 0; i < n; i++) {
-          left[off + i] += l[i] * lvl;
-          right[off + i] += r[i] * lvl;
-        }
+        if (vm)
+          for (let i = 0; i < n; i++) {
+            const lv = lvl * (g0 + ((g1 - g0) * (i + 1)) / n);
+            left[off + i] += l[i] * lv;
+            right[off + i] += r[i] * lv;
+          }
+        else
+          for (let i = 0; i < n; i++) {
+            left[off + i] += l[i] * lvl;
+            right[off + i] += r[i] * lvl;
+          }
       }
+      if (vm) this.velGain = g1;
       if (this.once === 2 && !this.tracks.some((t) => (t.inst[0].state as StepsState).once >= 2)) {
         this.onceEnd(); // (every track played its passes: the transport stops, from the next block)
         this.running = false;

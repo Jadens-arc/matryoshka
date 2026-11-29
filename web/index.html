@@ -199,6 +199,10 @@
         <!-- the time signature (main.ts, tempo.ts, #1011): global like the tempo, shared with a connected FM-1 (GLO > PANEL 2/2 > TIME SIG) -->
         <div class="row"><label for="meter-sel">Time signature</label><select id="meter-sel" aria-describedby="meter-note"></select></div>
         <p id="meter-note" class="muted">The bar for play once, REC’s count-in and the arpeggiator’s bar rates; the tempo counts quarter notes in every one. It belongs to this browser and the FM-1, not to a patch. A connected FM-1 shares it (GLO, PANEL, then ALGO to its second page). Older FM-1 firmware plays 4/4.</p>
+        <!-- the editor's velocity to level (main.ts, D-1460): this browser's own; the FM-1 keeps its own (GLO > PANEL 2/2 > VEL TO LEVEL) -->
+        <span class="menu-heading">Velocity</span>
+        <div class="row"><label for="vel-level-sel">Velocity to level</label><select id="vel-level-sel" aria-describedby="vel-level-note"></select></div>
+        <p id="vel-level-note" class="muted">Off as made. On, every patch with a Voicing gets quieter the softer you play: at 100 % a note’s level follows its velocity all the way, at 50 % it falls half as far, and a note played at full velocity always sounds as made. It adds to what the patch already does with velocity; drum kits and patches played straight from Main’s keys stay as they are. It belongs to this browser and plays in both engines here. The FM-1 has its own (GLO, PANEL, then ALGO to its second page, K2): neither changes the other.</p>
         <!-- MIDI clock out (main.ts, clock-out.ts): the ticked outputs get clock at Main's tempo and Start / Stop with Play -->
         <span class="menu-heading">MIDI clock out</span>
         <button id="clock-out-btn" type="button" aria-pressed="false">Send MIDI clock: off</button>

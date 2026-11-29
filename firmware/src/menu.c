@@ -118,6 +118,15 @@ static void menu_value(uint32_t row, char *out)
             }
         }
         break;
+    case MR_VEL_LEVEL:                           /* VEL TO LEVEL (D-1460): OFF, 5% .. 100% */
+        if (!cfg.vel_level) {
+            p = put(p, ONOFF[0]);
+            break;
+        }
+        fmt_int(p, cfg.vel_level);
+        p += str_len(p);
+        *p++ = '%';
+        break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
@@ -348,6 +357,12 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         break;
     }
     case MR_MPE: cfg.mpe = (uint8_t)up; break;          /* MPE (#1404, experimental): midi_input.h takes the zone at its next drain */
+    case MR_VEL_LEVEL: {                                /* VEL TO LEVEL (D-1460): VEL_LEVEL_STEP % a click, to the engine now */
+        int32_t v = (int32_t)cfg.vel_level + s * (int32_t)VEL_LEVEL_STEP;
+        cfg.vel_level = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
+        vel_level_apply();
+        break;
+    }
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
     case MR_OUTPUT: {                                   /* STEREO, MONO (the sum on both sides), MONO L (on the left only), #612 */
         int32_t v = (int32_t)out_mono + d;

@@ -984,8 +984,9 @@ export function panelOffBy(copy: PanelState, fm1: PanelState): string[] {
   if (copy.octave !== fm1.octave) off.push('octave');
   return off;
 }
-/** DEVICE_SETTINGS (feature bit 22): empty reads; name[16], level u8 writes.
- * Reply: status u8, name[16], level u8, physical serial[16]. */
+/** DEVICE_SETTINGS (feature bit 22): empty reads; name[16], level u8 writes; the one byte 1 reads with the settings that
+ * came later (deviceSettingsMoreFrame). Reply: status u8, name[16], level u8, physical serial[16]; to the one-byte read
+ * also VEL TO LEVEL u8 (D-1460). */
 export const FEATURE_DEVICE_SETTINGS = 1 << 22;
 export interface DeviceSettings { name: string; returnLevel: number; serial: string }
 export function deviceSettingsFrame(settings?: Pick<DeviceSettings, 'name' | 'returnLevel'>): Uint8Array {
@@ -1004,6 +1005,16 @@ export function parseDeviceSettings(p: Parsed | null): DeviceSettings {
   const nameBytes = p.payload.slice(1, 17);
   if (nameBytes.some((v) => v !== 0 && (v < 32 || v > 126)) || p.payload[17] > 100) throw new Error('The FM-1 sent invalid settings.');
   return { name: String.fromCharCode(...nameBytes).replace(/\0.*$/, ''), returnLevel: p.payload[17], serial: p.payload.slice(18).map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase() };
+}
+/** DEVICE_SETTINGS' longer read (D-1460): the 34 bytes, then VEL TO LEVEL in % (0 off). A firmware before it answers
+ * status 1 with the 34 bytes (parseDeviceSettingsMore: null) */
+export const deviceSettingsMoreFrame = (): Uint8Array => frame(CMD.deviceSettings, [1]);
+/** the longer read's reply: the settings and VEL TO LEVEL, or null from a firmware that cannot report it */
+export function parseDeviceSettingsMore(p: Parsed | null): (DeviceSettings & { velLevel: number }) | null {
+  if (p?.cmd === CMD.deviceSettingsReply && p.payload.length === 34 && p.payload[0] === 1) return null;
+  if (p?.cmd !== CMD.deviceSettingsReply || p.payload.length !== 35) throw new Error('The FM-1 sent an incomplete settings reply.');
+  if (p.payload[34] > 100) throw new Error('The FM-1 sent invalid settings.');
+  return { ...parseDeviceSettings({ ...p, payload: p.payload.slice(0, 34) }), velLevel: p.payload[34] };
 }
 
 // ---- the palette (#1196, feature bit 31): 8 entries, each a bank slot checked by name, its devices' presets and a pattern

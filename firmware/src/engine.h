@@ -828,6 +828,13 @@ void eng_meter(uint32_t m);
 uint32_t eng_meter_get(void);
 uint32_t eng_bar_ticks(void);             /* a bar of the meter in clock ticks (24 a quarter note) */
 uint32_t eng_beat_ticks(void);            /* a count-in click's ticks (METER_BEAT) */
+/* The global velocity to level (D-1460, GLO > PANEL 2/2 > VEL TO LEVEL; engine.ts velLevel): amount q16 (0..ENG_ONE, 0
+ * off, as made). On, a patch with a poly group scales each part's sound where it leaves the group by 1 - amount x
+ * (1 - velocity); a patch whose groups are only their Part scales the Output by the velocity of the note started last; a
+ * patch with no group plays as it is. At 0 every patch plays exactly as without it. Applied from the next block */
+#define ENG_VEL_LEVEL
+void eng_vel_level(int32_t q16);
+int32_t eng_vel_level_get(void);
 uint32_t eng_buttons_get(void);
 /* the patch buttons' LEDs (the FM-1, the EMU view): eng_buttons_get, but ARP as a Toggle of Arpeggiators is lit while
  * they play, not while they are bypassed (D-231; the editor: buttons.ts litWhileEnabled) */

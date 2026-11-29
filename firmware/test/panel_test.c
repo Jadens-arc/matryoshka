@@ -1980,8 +1980,10 @@ int main(void)
         {                                                   /* PANEL's second page: TIME SIG (#1011) */
             uint32_t told = host_tempo_told;
             enc(1, 1);
-            check("ALGO again: PANEL's second page, TIME SIG alone on K1, 4/4 as made (#1011)", menu_tab == MT_PANEL && menu_page2 && menu_page()
-                  && pages_now()->nrows == 1u && pages_now()->par[0] == MR_METER && on_screen("PANEL 2/2") && on_screen("TIME SIG") && on_screen("4/4")
+            check("ALGO again: PANEL's second page, TIME SIG on K1, 4/4 as made (#1011), VEL TO LEVEL on K2, OFF as made (D-1460)", menu_tab == MT_PANEL
+                  && menu_page2 && menu_page() && pages_now()->nrows == 2u && pages_now()->par[0] == MR_METER && pages_now()->par[1] == MR_VEL_LEVEL
+                  && on_screen("PANEL 2/2") && on_screen("TIME SIG") && on_screen("4/4") && on_screen("VEL TO LEVEL") && on_screen("OFF")
+                  && !cfg.vel_level && !eng_vel_level_get()
                   && gt_meter == METER_DEFAULT && setting_bar(MR_METER, 70u) == METER_DEFAULT * 70u / (METER_N - 1u));
             enc(2, 1);
             check("K1 right: 5/4, the editor told, kept 5 s later (#1011)", gt_meter == 3u && on_screen("5/4") && eng_meter_get() == 3u
@@ -1997,6 +1999,20 @@ int main(void)
                 enc(2, 1);
             check("  up to 12/8 and stays (no wrap)", gt_meter == METER_N - 1u && on_screen("12/8") && setting_bar(MR_METER, 70u) == 70u);
             gt_set_meter(METER_DEFAULT, fm1_ms);
+            enc(3, 1);
+            check("K2 right: VEL TO LEVEL 5%, the engine at once (D-1460)", cfg.vel_level == 5u && on_screen("5%")
+                  && eng_vel_level_get() == 5 * 65536 / 100 && setting_bar(MR_VEL_LEVEL, 100u) == 5u);
+            for (uint32_t k = 0; k < 25u; k++)
+                enc(3, 1);
+            check("  a step a click, up to 100% and stays", cfg.vel_level == 100u && on_screen("100%") && eng_vel_level_get() == 65536
+                  && setting_bar(MR_VEL_LEVEL, 70u) == 70u);
+            cfg_defaults();
+            check("  FACTORY RESET's defaults: VEL TO LEVEL OFF, the engine off", !cfg.vel_level && !eng_vel_level_get());
+            for (uint32_t k = 0; k < 25u; k++)
+                enc(3, 1);
+            for (uint32_t k = 0; k < 25u; k++)
+                enc(3, -1);
+            check("  and back to OFF, the engine off", !cfg.vel_level && on_screen("OFF") && !eng_vel_level_get());
             enc(1, -1);
             check("ALGO back: PANEL 1/2", menu_tab == MT_PANEL && !menu_page2 && pages_now()->par[3] == MR_TEMPO && on_screen("PANEL 1/2"));
             enc(1, 1);

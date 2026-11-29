@@ -203,6 +203,7 @@ export class AudioHost {
       this.send({ t: 'tempo', bpm: this.tempoOn });
       this.send({ t: 'meter', meter: this.meterOn });
       if (this.mpeOn) this.send({ t: 'mpe', on: true });
+      if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
       this.early = [];
@@ -299,6 +300,13 @@ export class AudioHost {
   mpe(on: boolean): void {
     this.mpeOn = on;
     this.send({ t: 'mpe', on });
+  }
+
+  /** the editor's velocity to level (D-1460, main.ts): 0..100 %, 0 off; kept for when the worklet starts */
+  private velOn = 0;
+  velLevel(pct: number): void {
+    this.velOn = pct;
+    this.send({ t: 'vlev', pct });
   }
 
   /** the outputs listened to instead of the Output (#939, listen.ts), null: the Output; kept for when the worklet starts */

@@ -46,8 +46,8 @@ mkdirSync(OUT, { recursive: true });
  * von: a note on channel 1 at velocity `ch` (1..127); at: channel aftertouch, `note` 0..127 (engine.ts aftertouch,
  * engine.c ENG_CTL_AT, #851); MPE (#1404, engine.ts mpe, engine.c eng_mpe): mpe: the lower zone's `note` member channels
  * (0 off), mrange: the member bend range in semitones, mbend / mpress / mtimbre: member channel `note`'s bend (-8192..8191)
- * / pressure / timbre (0..127) `ch` */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre', number, number?];
+ * / pressure / timbre (0..127) `ch`; vlev: the velocity to level, `note` % (D-1460) */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'vlev', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -1377,6 +1377,78 @@ polyAsm(tests['part-flaws'], flawParts, {
   ],
 });
 events['part-flaws'] = POLY_EVENTS;
+// the global velocity to level (D-1460, the 'vlev' events: the amount in %). A poly group: each part scaled by its own
+// velocity where it leaves the group (the VCA's audio; the envelope's control output, read outside too, is not scaled);
+// off, then 100 %, then 40 %
+const velPolyParts: number[] = [];
+kit('vel-level-poly', (add, wire) => {
+  add('fm1', 0, 0);
+  const pt = add('part', 0, 0);
+  const osc = add('osc', 0, 0, { wave: 2, level: 0.6 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.1 });
+  const vca = add('vca', 0, 0);
+  const out = add('output', 0, 0, { level: 0.6 });
+  wire(pt, 'pitch', osc, 'pitch');
+  wire(pt, 'gate', env, 'gate');
+  wire(osc, 'out', vca, 'in');
+  wire(env, 'env', vca, 'cv');
+  wire(vca, 'out', out, 'l');
+  wire(env, 'env', out, 'r');
+  velPolyParts.push(pt, osc, env, vca);
+});
+polyAsm(tests['vel-level-poly'], velPolyParts, { parts: 4 });
+events['vel-level-poly'] = [
+  [0, 'von', 60, 30], [128 * 5, 'von', 64, 127], [128 * 10, 'von', 67, 80], [128 * 30, 'off', 60], [128 * 30, 'off', 64], [128 * 30, 'off', 67],
+  [128 * 40, 'vlev', 100], [128 * 45, 'von', 60, 30], [128 * 50, 'von', 64, 127], [128 * 55, 'von', 67, 80], [128 * 60, 'von', 72, 1],
+  [128 * 90, 'vlev', 40], [128 * 120, 'off', 60], [128 * 120, 'off', 64], [128 * 120, 'off', 67], [128 * 120, 'off', 72],
+  [128 * 140, 'von', 55, 50], [128 * 170, 'off', 55],
+];
+ends['vel-level-poly'] = 128 * 200;
+// a mono-only patch (its group only the Part): the Output scaled by the velocity of the note started last, ramped across
+// each block; legato notes at other velocities, then off again (the gain ramps back to 1)
+const velMonoParts: number[] = [];
+kit('vel-level-mono', (add, wire) => {
+  add('fm1', 0, 0);
+  const pt = add('part', 0, 0);
+  const osc = add('osc', 0, 0, { wave: 2, level: 0.6 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.1 });
+  const vca = add('vca', 0, 0);
+  const out = add('output', 0, 0, { level: 0.6 });
+  wire(pt, 'pitch', osc, 'pitch');
+  wire(pt, 'gate', env, 'gate');
+  wire(osc, 'out', vca, 'in');
+  wire(env, 'env', vca, 'cv');
+  wire(vca, 'out', out, 'l');
+  velMonoParts.push(pt);
+});
+polyAsm(tests['vel-level-mono'], velMonoParts, { parts: 1, legato: 1 });
+events['vel-level-mono'] = [
+  [0, 'vlev', 100], [128 * 5, 'von', 60, 40], [128 * 30, 'von', 64, 120], [128 * 50, 'von', 67, 10], [128 * 70, 'off', 67],
+  [128 * 75, 'off', 64], [128 * 90, 'vlev', 55], [128 * 100, 'off', 60], [128 * 110, 'von', 62, 70], [128 * 130, 'vlev', 0],
+  [128 * 150, 'off', 62],
+];
+ends['vel-level-mono'] = 128 * 180;
+// more than 16 outputs leaving the poly group (17 oscillators, each its own): the setting leaves the patch as it is, in
+// both engines
+const velManyParts: number[] = [];
+kit('vel-level-many', (add, wire) => {
+  add('fm1', 0, 0);
+  const pt = add('part', 0, 0);
+  const out = add('output', 0, 0, { level: 0.5 }), sum = add('mixer', 0, 0, { l1: 1, l2: 1, l3: 1, l4: 1 });
+  const mixers = Array.from({ length: 5 }, () => add('mixer', 0, 0, { l1: 0.25, l2: 0.25, l3: 0.25, l4: 0.25 }));
+  velManyParts.push(pt);
+  for (let i = 0; i < 17; i++) {
+    const o = add('osc', 0, 0, { wave: 2, level: 0.2, coarse: i });
+    wire(pt, 'pitch', o, 'pitch');
+    wire(o, 'out', mixers[i >> 2], `in${(i & 3) + 1}`);
+    velManyParts.push(o);
+  }
+  mixers.forEach((m, i) => wire(m, 'out', i < 4 ? sum : out, i < 4 ? `in${i + 1}` : 'r'));
+  wire(sum, 'out', out, 'l');
+});
+polyAsm(tests['vel-level-many'], velManyParts, { parts: 2 });
+events['vel-level-many'] = [[0, 'vlev', 100], [128 * 5, 'von', 60, 20], [128 * 10, 'von', 67, 90], [128 * 40, 'off', 60], [128 * 40, 'off', 67]];
+ends['vel-level-many'] = 128 * 60;
 // unison: four voices on the one note the priority picks (high), legato off so every change of key restarts the envelopes
 // of all four; the voices are told apart by their detune flaws and by the index into the pulse width
 const unisonParts: number[] = [];
@@ -5055,6 +5127,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'once') e.playOnce();
     else if (kind === 'cin') e.countIn(note);
     else if (kind === 'meter') e.meter = note;
+    else if (kind === 'vlev') e.velLevel = note / 100;   // (D-1460: the velocity to level, %)
     else if (kind === 'fill') e.setFill(!!note);
     else e.transport(kind === 'run');
   }
@@ -5073,7 +5146,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

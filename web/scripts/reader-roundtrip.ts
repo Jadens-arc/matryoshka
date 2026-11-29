@@ -86,6 +86,7 @@ function play(p: Patch, evs: Ev[], end: number, ids: (sourceIndex: number) => nu
     else if (kind === 'once') e.playOnce();
     else if (kind === 'cin') e.countIn(note);
     else if (kind === 'meter') e.meter = note;
+    else if (kind === 'vlev') e.velLevel = note / 100;
     else if (kind === 'fill') e.setFill(!!note);
     else if (kind === 'run' || kind === 'stop') e.transport(kind === 'run');
     // (arms, armx and take need the kit's own bookkeeping: such kits render without them, both sides alike)

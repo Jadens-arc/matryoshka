@@ -95,6 +95,8 @@ To make any patch follow velocity, cable the Voicing's `vel` output (0 to 1) to 
 - **Level:** put a VCA between the amplifier envelope and the amplifier. Take the envelope's cable off the amplifier's `cv`, then cable the envelope into the new VCA's `in`, `vel` into its `cv`, and its `out` into the amplifier's `cv`.
 - **Brightness:** do the same between the filter envelope and the filter's `cv`, or drag a cable from `vel` onto the filter's `cutoff` thumb and set the depth in its ⋮ menu.
 
+Velocity to level, off as made, makes every patch with a Voicing quieter the softer you play, by an amount (5..100 %), on top of what the patch does with velocity. The editor has it in FM-1 & MIDI › Velocity, the FM-1 in GLO › PANEL 2/2 › VEL TO LEVEL; they are separate settings, and neither is saved in a patch. See [D-1460](docs/ledger/device-ui.md#D-1460).
+
 ## FM-1
 
 > **Coming from Felucca?** Matryoshka keeps its patches and its pattern store in flash sectors that Felucca uses for its projects, samples and user presets (0x97000, 0x98000, 0xA0000-0xDFFFF). Its first start writes the bundled factory patches into the bank there (that erases almost all of those sectors) and every SAVE writes there again, so the Felucca data in them is lost. Save them with Felucca before you install; the Flash tab asks again when the FM-1 reports a Felucca identity. Patches stored by the official M-VAVE firmware are not touched.

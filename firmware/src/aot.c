@@ -719,7 +719,7 @@ static int aot_owns(uint32_t k, uint32_t n)
     aot_x_t *x = &aot_x[(aot_slot[k] & 0x7Fu) - 1u];
     if (aot_slot[k] & 0x80u) {
         uint32_t i;
-        x->on = aot_enabled;
+        x->on = aot_enabled && !vl_pa;               /* (the velocity to level scales parts in render_item: D-1460) */
         for (i = 0; x->on && i < x->t->n; i++)       /* a member bypassed: the interpreter, this block */
             if (E.node[x->node[i]].bypass)
                 x->on = 0;
