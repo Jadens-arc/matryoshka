@@ -35,7 +35,7 @@ static void meq_pack(uint8_t *d) { memcpy(d, meq, 4); }
 static void meq_unpack(const uint8_t *d) { memcpy(meq, d, 4); }
 static void meq_defaults(void) { static const uint8_t flat[4] = {0, 0, 0, 20}; memcpy(meq, flat, 4); }
 #include "../src/pad_map.h"
-static struct { uint8_t clock_delay; } cfg;    /* (ui.c's: CLOCK IN DELAY, #870) */
+static struct { uint8_t clock_delay, mpe; } cfg;    /* (ui.c's: CLOCK IN DELAY, #870; MPE, #1404) */
 #define CIN_DELAY_MAX 200u
 #include "../src/settings_ext.h"
 /* #1107: the settings extension lives beside the settings record, written with it; older firmware sees only the record */
@@ -57,10 +57,27 @@ static void settings_ext_test(void)
     pad_defaults(); sl_scan(); settings_ext_load();
     assert(pad_note[0] == 36 && pad_note[23] == 51 && pad_count() == 2 && !pad_on && !memcmp(meq, mine, 4));
     cfg.clock_delay = 70; settings_ext_pack(ext);               /* #870: CLOCK IN DELAY, after the pad map */
-    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 1u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70);
+    assert(ext[1] == MEQ_BYTES + PAD_BYTES + 2u && ext[2 + MEQ_BYTES + PAD_BYTES] == 70 && ext[3 + MEQ_BYTES + PAD_BYTES] == 0);
     assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
     cfg.clock_delay = 0; pad_defaults(); sl_scan(); settings_ext_load();
-    assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4));
+    assert(cfg.clock_delay == 70 && pad_note[23] == 51 && pad_count() == 2 && !memcmp(meq, mine, 4) && !cfg.mpe);
+    cfg.mpe = 1; settings_ext_pack(ext);                        /* #1404: MPE, after CLOCK IN DELAY */
+    assert(ext[3 + MEQ_BYTES + PAD_BYTES] == 1);
+    assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, ext, SET_EXT_LEN) == 0);
+    cfg.mpe = 0; sl_scan(); settings_ext_load();
+    assert(cfg.mpe == 1 && cfg.clock_delay == 70);
+    {   /* an extension from before MPE (CLOCK IN DELAY's, 30 bytes): MPE off */
+        uint8_t old[SET_EXT_LEN];
+        uint32_t crc;
+        settings_ext_pack(old);
+        old[1] = MEQ_BYTES + PAD_BYTES + 1u;
+        crc = m1_crc16(old, 2u + old[1]);
+        old[2u + old[1]] = (uint8_t)crc;
+        old[3u + old[1]] = (uint8_t)(crc >> 8);
+        assert(sl_write_ext(SL_SETTINGS, 0, payload, 16, old, SET_EXT_LEN - 1u) == 0);
+        sl_scan(); settings_ext_load();
+        assert(!cfg.mpe && cfg.clock_delay == 70 && pad_note[23] == 51);
+    }
     {   /* what the firmware before it (the pad map's) reads of this extension: the CRC over the length byte's bytes holds,
          * and the EQ and the pad map sit where they did */
         uint32_t m = 2u + ext[1];

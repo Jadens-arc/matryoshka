@@ -44,8 +44,10 @@ mkdirSync(OUT, { recursive: true });
  * tracks (the editor's overdub, the panel's); kon / koff: a note the Harmonizers take as a root whatever it is (the FM-1's
  * keys: engine.ts noteOn root, engine.c eng_harm_zone); cbon / cboff: chord button `note` (engine.ts chordButton, #598);
  * von: a note on channel 1 at velocity `ch` (1..127); at: channel aftertouch, `note` 0..127 (engine.ts aftertouch,
- * engine.c ENG_CTL_AT, #851) */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter', number, number?];
+ * engine.c ENG_CTL_AT, #851); MPE (#1404, engine.ts mpe, engine.c eng_mpe): mpe: the lower zone's `note` member channels
+ * (0 off), mrange: the member bend range in semitones, mbend / mpress / mtimbre: member channel `note`'s bend (-8192..8191)
+ * / pressure / timbre (0..127) `ch` */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -1398,6 +1400,44 @@ polyAsm(tests['alloc-unison'], unisonParts, {
   flaws: [{ detune: 12, drift: 0, bright: 0, env: 0, level: 100 }, { detune: -9, drift: 0, bright: 0, env: 0, level: 100 }, { detune: 4, drift: 30, bright: 0, env: 0, level: 100 }],
 });
 events['alloc-unison'] = POLY_EVENTS;
+// MPE (#1404): Main follows the sounding note's member channel (pitch and at: the higher of the note's pressure and channel
+// aftertouch), a released note keeps its channel's values, the master's bend and aftertouch reach every note, RPN 0's range,
+// a note on the master channel has no member bend, then MPE off again: the member channels' values change nothing
+kit('mpe-mono', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 });
+  const o = add('osc', 0, 0, { wave: 2, level: 0.8 }), vca = add('vca', 0, 0);
+  const env = add('adsr', 0, 0, { a: 0.005, d: 0.1, s: 0.8, r: 0.2 });
+  wire(kb, 'pitch', o, 'pitch'); wire(o, 'out', out, 'l');
+  wire(kb, 'gate', env, 'gate'); wire(o, 'out', vca, 'in'); wire(kb, 'at', vca, 'cv'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'r');
+});
+events['mpe-mono'] = [
+  [0, 'mpe', 15], [0, 'mbend', 2, 1024], [0, 'on', 60, 2], [128 * 10, 'mbend', 2, 2048], [128 * 12, 'mpress', 2, 60],
+  [128 * 20, 'mbend', 3, -3000], [128 * 20, 'mpress', 3, 100], [128 * 20, 'on', 64, 3], [128 * 30, 'mbend', 3, -4096],
+  [128 * 34, 'at', 80], [128 * 40, 'off', 64, 3], [128 * 46, 'at', 0], [128 * 50, 'off', 60, 2], [128 * 52, 'mbend', 2, -8192],
+  [128 * 60, 'mrange', 12], [128 * 60, 'mbend', 4, 8191], [128 * 61, 'on', 67, 4], [128 * 70, 'on', 55, 1], [128 * 80, 'off', 55, 1],
+  [128 * 85, 'off', 67, 4], [128 * 100, 'mpe', 0], [128 * 100, 'mbend', 2, 4000], [128 * 101, 'on', 62, 2], [128 * 120, 'off', 62, 2],
+];
+// MPE poly: each part follows its own member channel; the same note on two channels plays two parts; more notes than parts
+// (the oldest taken over); a note-off lets go of its channel's part only; a released part keeps its channel's bend
+const mpeParts: number[] = [];
+kit('mpe-poly', (add, wire) => {
+  add('fm1', 0, 0);
+  const pt = add('part', 0, 0);
+  const osc = add('osc', 0, 0, { wave: 2, level: 0.3 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.1, s: 0.6, r: 0.15 });
+  const vca = add('vca', 0, 0);
+  const out = add('output', 0, 0, { level: 0.6 });
+  wire(pt, 'pitch', osc, 'pitch'); wire(pt, 'gate', env, 'gate');
+  wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+  mpeParts.push(pt, osc, env, vca);
+});
+polyAsm(tests['mpe-poly'], mpeParts, { parts: 4 });
+events['mpe-poly'] = [
+  [0, 'mpe', 15], [0, 'on', 60, 2], [0, 'on', 60, 3], [128 * 5, 'mbend', 2, 1500], [128 * 5, 'mbend', 3, -1500],
+  [128 * 10, 'on', 64, 4], [128 * 10, 'on', 67, 5], [128 * 20, 'mbend', 4, 700], [128 * 25, 'on', 71, 6], [128 * 30, 'mbend', 6, -700],
+  [128 * 40, 'off', 60, 3], [128 * 45, 'mbend', 3, 6000], [128 * 50, 'off', 64, 4], [128 * 52, 'mbend', 4, -6000], [128 * 60, 'on', 72, 7],
+  [128 * 70, 'off', 67, 5], [128 * 80, 'off', 71, 6], [128 * 90, 'off', 60, 2], [128 * 100, 'off', 72, 7],
+];
 // a paraphonic group (#125): three oscillator parts and no envelope of their own, summed into one filter and VCA that run
 // once; each part reaches them at a third (engine.ts paraMix, engine.c para_w), the Part's gate at full
 const paraParts: number[] = [];
@@ -4979,6 +5019,9 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'on') e.noteOn(note, 1, ch ?? 1);
     else if (kind === 'von') e.noteOn(note, (ch ?? 127) / 127, 1);
     else if (kind === 'at') e.aftertouch(note / 127);
+    else if (kind === 'mpe') e.mpe(note);
+    else if (kind === 'mrange') e.mpeBendRange(note);
+    else if (kind === 'mbend' || kind === 'mpress' || kind === 'mtimbre') e.mpeExpr(note, kind === 'mbend' ? 'bend' : kind === 'mpress' ? 'press' : 'timbre', ch ?? 0);
     else if (kind === 'off') e.noteOff(note, ch ?? 1);
     else if (kind === 'kon') e.noteOn(note, 1, 1, true);
     else if (kind === 'koff') e.noteOff(note, 1, true);
@@ -5007,7 +5050,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

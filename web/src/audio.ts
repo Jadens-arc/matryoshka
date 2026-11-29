@@ -202,6 +202,7 @@ export class AudioHost {
       this.send({ t: 'transport', on: this.transportOn });
       this.send({ t: 'tempo', bpm: this.tempoOn });
       this.send({ t: 'meter', meter: this.meterOn });
+      if (this.mpeOn) this.send({ t: 'mpe', on: true });
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
       this.early = [];
@@ -293,6 +294,13 @@ export class AudioHost {
     this.send({ t: 'meter', meter: m });
   }
 
+  /** MPE (#1404, experimental, mpe-input.ts): the browser engines take the lower zone; kept for when the worklet starts */
+  private mpeOn = false;
+  mpe(on: boolean): void {
+    this.mpeOn = on;
+    this.send({ t: 'mpe', on });
+  }
+
   /** the outputs listened to instead of the Output (#939, listen.ts), null: the Output; kept for when the worklet starts */
   private listenOn: ListenSource[] | null = null;
   listen(srcs: ListenSource[] | null): void {
@@ -320,7 +328,7 @@ export class AudioHost {
     if (msg.t === 'watch' || msg.t === 'view' || msg.t === 'envwatch') this.watches.set(msg.key, msg);
     else if (msg.t === 'unwatch' || msg.t === 'unview' || msg.t === 'unenvwatch') this.watches.delete(msg.key);
     if (this.node) this.node.port.postMessage(msg);
-    else if (this.ctx && !['patch', 'transport', 'tempo', 'listen'].includes(msg.t)) this.early.push(msg);
+    else if (this.ctx && !['patch', 'transport', 'tempo', 'listen', 'mpe'].includes(msg.t)) this.early.push(msg);
     if (this.node && this.fm1Started && this.pending && !this.fm1Queued) {
       // (a reload on its way takes the edit with the rest of the patch: the indices may be about to change)
       const ops = this.fm1.translate(this.pending, msg);

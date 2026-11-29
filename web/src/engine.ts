@@ -138,6 +138,12 @@ interface VoiceState extends Voice {
   skip?: boolean;
   /** the drift's random walk (driftSeed), stepped every block */
   walk: Walk;
+  /** MPE (#1404, mpe): the member channel of its note (0 none), and its channel's bend (-8192..8191), pressure and timbre
+   * (0..127) at its release (mpeLatch; engine.c pv_t ch, mbend, mpress, mtimbre) */
+  ch: number;
+  mbend: number;
+  mpress: number;
+  mtimbre: number;
 }
 
 /** an allocator and its parts: a poly assembly's, or the shared keyboard (one part, legato auto, last note) */
@@ -146,8 +152,8 @@ interface Group {
   key: string;
   cfg: PolyCfg;
   parts: VoiceState[];
-  /** the held keys, oldest first (one part: the sounding key is chosen among them) */
-  held: { note: number; vel: number }[];
+  /** the held keys, oldest first (one part: the sounding key is chosen among them); ch: the key's MPE member channel (0 none) */
+  held: { note: number; vel: number; ch: number }[];
   /** rotate: the part the next note tries first */
   rot: number;
   /** all held input keys, including keys whose voices were stolen or refused */
@@ -189,10 +195,12 @@ interface HarmRun {
  * is 0 (staggered, #434: parts that went idle together do not all run in one block) */
 const IDLE = 6 / 65536;
 const IDLE_CHECK = 32;
+/** groupOff's channel for a Steps track's note: the note on whichever channel (engine.c MPE_ANY) */
+const MPE_ANY = 255;
 
 const newVoice = (index: number, parts: number, seed: number): VoiceState => ({
   pitch: 0, gate: 0, velocity: 0, keyTrig: false, low: false, high: false, unison: false, clock: false, run: false, tick: -1, tickAt: -1, ticks: 0, tickLen: 0, buttons: 0, bend: 0, mod: 0, at: 0, breath: 0, sustain: 0, foot: 0, index, parts, legato: 0, jump: 0, flaw: 0,
-  note: -1, on: false, onStamp: 0, offStamp: 0, retrig: false, walk: walkInit(seed),
+  note: -1, on: false, onStamp: 0, offStamp: 0, retrig: false, walk: walkInit(seed), ch: 0, mbend: 0, mpress: 0, mtimbre: 64,
 });
 const KEYBOARD: PolyCfg = { parts: 1, assign: 0, legato: 0, priority: 0 };
 /** g: the poly group's index (its parts' drift seeds), -1 for the shared keyboard */
@@ -738,12 +746,12 @@ export class Engine {
         gs.forEach((g, gi) => {
           if (!(st.ev[i] & 0x80)) {
             const was = g.parts.map((x) => x.on);
-            this.groupOff(g, key);
+            this.groupOff(g, key, MPE_ANY);
             g.parts.forEach((x, v) => {
               if (was[v] && !x.on) freed[gi] |= 1 << v;
             });
           } else if (takesKey(g.cfg, key)) {
-            this.groupOn(g, key, st.ev[i + 1] / 127);
+            this.groupOn(g, key, st.ev[i + 1] / 127, this.mpeKey[key]); // (MPE: the key's channel, engine.c mpe_key_ch)
             g.parts.forEach((x, v) => {
               if (x.on && x.note === key && x.onStamp === this.stamp && (freed[gi] >> v) & 1) x.retrig = true;
             });
@@ -1103,7 +1111,8 @@ export class Engine {
    * of the seven under their split, else as a root; `root`: always as a root (the FM-1's keys, engine.c eng_harm_zone).
    */
   noteOn(note: number, velocity = 1, ch = 1, root = false): void {
-    for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && takesKey(g.cfg, note, ch, this.channel)) this.groupOn(g, note, velocity);
+    if (this.mpeN) this.mpeKey[note] = this.mpeCh(ch);
+    for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && this.takes(g.cfg, note, ch)) this.groupOn(g, note, velocity, this.mpeCh(ch));
     if (this.listens(ch)) for (const h of this.keyHarms()) if (!h.node.bypass) harmKey(h.st, note, true, this.harmParams(h), !root, (n) => this.harmOn(h, n, velocity), (n) => this.harmOff(h, n), notes => this.harmRoom(h, notes), 0, velocity);
     if (this.listens(ch)) for (const a of this.keyArps()) arpKeyOn(a.st, note, velocity, this.arpParams(a));
     if (this.listens(ch)) this.mapKeys(-1, note | 0x80, Math.max(1, Math.min(127, Math.round(velocity * 127))));
@@ -1112,7 +1121,8 @@ export class Engine {
   }
 
   noteOff(note: number, ch = 1, root = false): void {
-    for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && takesKey(g.cfg, note, ch, this.channel)) this.groupOff(g, note);
+    if (this.mpeN && this.mpeKey[note] === this.mpeCh(ch)) this.mpeKey[note] = 0;
+    for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && this.takes(g.cfg, note, ch)) this.groupOff(g, note, this.mpeCh(ch));
     if (this.listens(ch)) for (const h of this.keyHarms()) if (!h.node.bypass) harmKey(h.st, note, false, this.harmParams(h), !root, () => {}, (n) => this.harmOff(h, n), notes => this.harmRoom(h, notes));
     if (this.listens(ch)) for (const a of this.keyArps()) arpKeyOff(a.st, note, this.arpParams(a));
     if (this.listens(ch)) this.mapKeys(-1, note, 0);
@@ -1267,6 +1277,7 @@ export class Engine {
       g.held = [];
       g.down.fill(0);
       for (const x of g.parts) {
+        if (x.on) this.mpeLatch(x);
         x.on = false;
         x.gate = 0;
         x.retrig = false;
@@ -1276,9 +1287,58 @@ export class Engine {
   }
 
   /** the device's MIDI channel (1..16, 0 = every channel): the shared keyboard, the Arpeggiators and the allocators
-   * without a channel of their own play its keys (engine.c eng_midi_channel; MENU > MIDI CHANNEL on the FM-1) */
+   * without a channel of their own play its keys (engine.c eng_midi_channel; MENU > MIDI CHANNEL on the FM-1). With MPE,
+   * the zone's channels instead (#1404) */
   channel = 0;
-  private listens = (ch: number): boolean => !this.channel || this.channel === ch;
+  private listens = (ch: number): boolean => (this.mpeN ? ch >= 1 && ch <= 1 + this.mpeN : !this.channel || this.channel === ch);
+  /** takesKey with the device's channels (engine.c takes_key) */
+  private takes = (cfg: PolyCfg, note: number, ch: number): boolean =>
+    this.mpeN ? takesKey(cfg, note) && (cfg.channel ? cfg.channel === ch : this.listens(ch)) : takesKey(cfg, note, ch, this.channel);
+
+  /**
+   * MPE (MIDI Polyphonic Expression, #1404, experimental and opt-in; engine.c eng_mpe). The lower zone: master channel 1,
+   * member channels 2 .. 1 + `members` (1..15); 0 turns it off. A note on a member channel plays on its own part, which
+   * follows that channel's bend (mpeBendRange semitones, 48 as a zone starts), pressure and timbre (CC 74) while its key is
+   * held, and keeps what its channel had at its release. Main's pitch and at follow the note it sounds. A Steps track that
+   * plays the keys through hands each note-on its key's channel (mpeKey). A zone change lets go of every note and puts the
+   * values at rest. Off, nothing here is read. (The MIDI side, RPN 6 and RPN 0: mpe-input.ts; the FM-1's: midi_input.h)
+   */
+  mpe(members: number): void {
+    this.allNotesOff();
+    this.mpeN = Math.max(0, Math.min(15, members | 0));
+    this.mpeRange = 48;
+    this.mpeBend.fill(0);
+    this.mpePress.fill(0);
+    this.mpeTimbre.fill(64);
+    this.mpeKey.fill(0);
+    for (const g of [this.kb, ...this.groups]) for (const x of g.parts) Object.assign(x, { ch: 0, mbend: 0, mpress: 0, mtimbre: 64 });
+  }
+  /** member channel `ch`'s (2..16) bend (-8192..8191), pressure or timbre (0..127) */
+  mpeExpr(ch: number, kind: 'bend' | 'press' | 'timbre', v: number): void {
+    if (ch < 2 || ch > 16) return;
+    if (kind === 'bend') this.mpeBend[ch - 1] = Math.max(-8192, Math.min(8191, v | 0));
+    else (kind === 'press' ? this.mpePress : this.mpeTimbre)[ch - 1] = Math.max(0, Math.min(127, v | 0));
+  }
+  /** the member channels' bend range, semitones 0..96 (RPN 0 on a member channel) */
+  mpeBendRange(semis: number): void {
+    this.mpeRange = Math.max(0, Math.min(96, semis | 0));
+  }
+  private mpeN = 0;
+  private mpeRange = 48;
+  private readonly mpeBend = new Int16Array(16);
+  private readonly mpePress = new Uint8Array(16);
+  private readonly mpeTimbre = new Uint8Array(16).fill(64);
+  /** the member channel each held key came on (0 none, and always without MPE): a Steps track's note-on takes it */
+  private readonly mpeKey = new Uint8Array(128);
+  /** the part a note on MIDI channel ch plays gets: a member channel of the zone, else 0 (engine.c mpe_ch) */
+  private mpeCh = (ch: number): number => (this.mpeN && ch >= 2 && ch <= 1 + this.mpeN ? ch : 0);
+  /** a part lets go: it keeps its channel's values (engine.c mpe_latch) */
+  private mpeLatch(x: VoiceState): void {
+    if (!x.ch) return;
+    x.mbend = this.mpeBend[x.ch - 1];
+    x.mpress = this.mpePress[x.ch - 1];
+    x.mtimbre = this.mpeTimbre[x.ch - 1];
+  }
 
   /** an arpeggiator's note into its groups; a part it lands on restarts its envelopes (one note after another, also
    * at gate 100 %, where the next note follows the last in the same block) */
@@ -1298,20 +1358,20 @@ export class Engine {
    * one is taken over by priority (last: the oldest note; low / high: the highest / lowest note, only for a lower / higher
    * key; otherwise the key does not sound). A taken-over part restarts its envelopes unless legato is on.
    */
-  private groupOn(g: Group, note: number, velocity: number): void {
+  private groupOn(g: Group, note: number, velocity: number, ch = 0): void {
     if (g.cfg.assign === 3 && g.down.every((bits) => bits === 0)) g.rot = 0;
     g.down[note >>> 5] |= 1 << (note & 31);
     for (const x of g.parts) x.keyTrig = true;
     if (g.parts.length === 1 || g.cfg.unison) {
-      g.held = g.held.filter((h) => h.note !== note);
-      g.held.push({ note, vel: velocity });
+      g.held = g.held.filter((h) => h.note !== note || h.ch !== ch);
+      g.held.push({ note, vel: velocity, ch });
       this.monoUpdate(g);
       return;
     }
     const vs = g.parts;
     const n = vs.length;
-    const over = vs.some((x) => x.on && x.note !== note); // another key is down: this note overlaps it
-    let v = vs.findIndex((x) => x.on && x.note === note);
+    const over = vs.some((x) => x.on && (x.note !== note || x.ch !== ch)); // another key is down: this note overlaps it
+    let v = vs.findIndex((x) => x.on && x.note === note && x.ch === ch);
     if (v < 0) {
       const free = vs.map((x, i) => (x.on ? -1 : i)).filter((i) => i >= 0);
       if (free.length) {
@@ -1340,23 +1400,26 @@ export class Engine {
     x.note = note;
     x.pitch = (note - 60) / 12;
     x.velocity = velocity;
+    x.ch = ch;
     x.gate = 1;
     x.on = true;
     x.onStamp = ++this.stamp;
   }
 
-  private groupOff(g: Group, note: number): void {
+  /** ch: the key's member channel (0 without MPE); MPE_ANY: the note on whichever channel (a Steps track's) */
+  private groupOff(g: Group, note: number, ch = 0): void {
     g.down[note >>> 5] &= ~(1 << (note & 31));
     if (g.parts.length === 1 || g.cfg.unison) {
-      g.held = g.held.filter((h) => h.note !== note);
+      g.held = g.held.filter((h) => h.note !== note || (ch !== MPE_ANY && h.ch !== ch));
       this.monoUpdate(g);
       return;
     }
     for (const x of g.parts)
-      if (x.on && x.note === note) {
+      if (x.on && x.note === note && (x.ch === ch || ch === MPE_ANY)) {
         x.on = false;
         x.gate = 0;
         x.offStamp = ++this.stamp;
+        this.mpeLatch(x);
       }
   }
 
@@ -1488,6 +1551,7 @@ export class Engine {
       g.held = [];
       g.down.fill(0);
       for (const x of g.parts) {
+        if (x.on) this.mpeLatch(x);
         x.on = false;
         x.gate = 0;
         x.retrig = false;
@@ -1542,7 +1606,7 @@ export class Engine {
     if (!from) {
       g.held = [];
       for (const x of g.parts.filter((p) => p.on).sort((a, b) => a.onStamp - b.onStamp))
-        if (!g.held.some((h) => h.note === x.note)) g.held.push({ note: x.note, vel: x.velocity });
+        if (!g.held.some((h) => h.note === x.note)) g.held.push({ note: x.note, vel: x.velocity, ch: x.ch });
       this.monoUpdate(g);
     } else if (!unisonOf(g.cfg)) g.held = [];
     else this.monoUpdate(g);
@@ -1588,7 +1652,7 @@ export class Engine {
     this.stamp = after;
   }
 
-  private monoPart(x: VoiceState, top: { note: number; vel: number } | undefined, legato: number): void {
+  private monoPart(x: VoiceState, top: { note: number; vel: number; ch: number } | undefined, legato: number): void {
     if (top) {
       const p = (top.note - 60) / 12;
       if (!x.on || top.note !== x.note) {
@@ -1599,11 +1663,15 @@ export class Engine {
       }
       x.pitch = p;
       x.velocity = top.vel;
+      x.ch = top.ch;
       x.gate = 1;
       x.note = top.note;
       x.on = true;
     } else {
-      if (x.on) x.offStamp = ++this.stamp;
+      if (x.on) {
+        x.offStamp = ++this.stamp;
+        this.mpeLatch(x);
+      }
       x.gate = 0;
       x.on = false;
     }
@@ -1948,6 +2016,11 @@ export class Engine {
           x.bend = this.ctl.bend;
           x.mod = this.ctl.mod;
           x.at = this.ctl.at;
+          if (this.mpeN) { // MPE (#1404): the note's own bend on its pitch, the higher pressure on Main's at (engine.c m_fm1, m_part)
+            const own = x.on && x.ch;
+            x.mpeBend = Math.trunc(((own ? this.mpeBend[x.ch - 1] : x.mbend) * this.mpeRange * 2) / 3) / 65536;
+            x.at = Math.max(x.at, (own ? this.mpePress[x.ch - 1] : x.mpress) / 127);
+          } else x.mpeBend = 0;
           x.breath = this.ctl.breath;
           x.sustain = this.ctl.sustain;
           x.foot = this.ctl.foot;

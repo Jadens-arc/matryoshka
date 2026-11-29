@@ -366,9 +366,17 @@ The FM-1's own three-band equalizer on its speaker and headphone jack: a setting
 
 An editable assembly of ordinary modules between an instrument and Output, with one to four present stages in Drive, Chorus, Delay, Reverb order, found by its graph, grouping and control bindings. It is the shape of patches before format 66. The editor turns one into an [FX drawer](#fx-drawer) or the [Output drawer](#output-drawer) when it opens the patch, and the FM-1 still plays it in a format 55–65 patch.
 
+### Master channel
+
+In an [MPE zone](#mpe-zone), the channel whose pitch bend and controls apply to every note: MIDI channel 1 in the lower zone.
+
 ### Matrix pin
 
 One of the Matrix module's 16 amounts, from −1 to 1, that sets how much of one input goes to one output. Not a [Pin](#pin), the hidden parameter input p1 or p2 every module has.
+
+### Member channel
+
+In an [MPE zone](#mpe-zone), one of the channels a controller sends a single note on, so that the note's own pitch bend, pressure and timbre (CC 74) move only that note.
 
 ### Micro timing
 
@@ -381,6 +389,14 @@ Teaching a card row to follow one control of a MIDI controller: a control change
 ### MIDI profile
 
 A per-firmware table that turns a connected FM-1's MIDI messages into panel inputs, so the web app can follow any firmware.
+
+### MPE
+
+MIDI Polyphonic Expression: a way of sending MIDI where each held note gets its own channel, so each note can bend, swell and change tone on its own. Experimental and off by default on the FM-1 and in the editor.
+
+### MPE zone
+
+The channels an [MPE](#mpe) controller uses: one [master channel](#master-channel) and a range of [member channels](#member-channel). The lower zone has master channel 1 and member channels from 2 up.
 
 ### Not yet settled
 

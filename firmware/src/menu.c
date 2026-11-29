@@ -104,6 +104,20 @@ static void menu_value(uint32_t row, char *out)
         p += str_len(p);
         p = put(p, " MS");
         break;
+    case MR_MPE:                                 /* MPE (#1404): OFF; on, the zone's member channels (2-16), or NONE (RPN 6
+                                                  * cleared the zone); short, so the row's label EXPERIMENTAL shows whole */
+        if (!cfg.mpe) {
+            p = put(p, "OFF");
+        } else if (!mpe_zone_n) {
+            p = put(p, "NONE");
+        } else {
+            p = put(p, mpe_zone_n == 1u ? "CH 2" : "2-");
+            if (mpe_zone_n > 1u) {
+                fmt_int(p, 1 + (int32_t)mpe_zone_n);
+                p += str_len(p);
+            }
+        }
+        break;
     case MR_QUICK: p = put(p, ONOFF[cfg.quick]); break;
     case MR_OUTPUT: p = put(p, out_mono == 2u ? "MONO L" : out_mono ? "MONO" : "STEREO"); break;
     case MR_EDITOR: p = put(p, cfg.editor_ignore ? "IGNORE" : "ALLOW"); break;
@@ -333,6 +347,7 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         cfg.clock_delay = (uint8_t)(v < 0 ? 0 : v > (int32_t)CIN_DELAY_MAX ? (int32_t)CIN_DELAY_MAX : v);
         break;
     }
+    case MR_MPE: cfg.mpe = (uint8_t)up; break;          /* MPE (#1404, experimental): midi_input.h takes the zone at its next drain */
     case MR_QUICK: cfg.quick = (uint8_t)up; break;  /* the quick start after power-on (D-240, D-247) */
     case MR_OUTPUT: {                                   /* STEREO, MONO (the sum on both sides), MONO L (on the left only), #612 */
         int32_t v = (int32_t)out_mono + d;

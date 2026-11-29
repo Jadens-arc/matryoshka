@@ -37,13 +37,13 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_COUNT };
+       MR_MPE, MR_COUNT };
 /* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
  * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
 static uint8_t menu_tab;
 static uint8_t menu_page2;                      /* the tab's page past its first, 0 on the first (ALGO steps MIDI 1/4, 2/4: TRANSPORT
-                                                 * IN and OUT, #596, CLOCK IN DELAY, #870, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
+                                                 * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
                                                  * SIG, #1011; SYSTEM 1/2, 2/2: EDITOR, #702, 3.5MM OUT, #631) */
 static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI ? 4u : t <= MT_SYSTEM ? 2u : 1u; }   /* a tab's pages */
 static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
@@ -66,7 +66,10 @@ static struct {
     uint8_t transport_out;              /* PLAY's Start, Continue, Stop and Song Position go out (TRANSPORT OUT, #596) */
     uint8_t clock_delay;                /* CLOCK IN DELAY: MIDI clock in and transport in are followed this many ms later,
                                          * 0..CIN_DELAY_MAX (clock_in.h, #870); kept in the settings extension (settings_ext.h) */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0};
+    uint8_t mpe;                        /* MPE (#1404, experimental): 1 takes the lower zone (MIDI 2/4; midi_input.h follows it at
+                                         * its next drain); kept in the settings extension */
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0};
+static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 static uint8_t editor_info_due;         /* EDITOR changed (menu.c): INFO goes to an editor that said HELLO (main.c editor_poll, #702) */
 static void cfg_defaults(void)
@@ -83,6 +86,7 @@ static void cfg_defaults(void)
     out_off = 0;                        /* (and 3.5MM OUT ON, #631) */
     meq_defaults();                     /* (and the master EQ flat, #1107) */
     pad_defaults();                     /* (and the pad map empty, #1067) */
+    cfg.mpe = 0;                        /* (and MPE off, #1404) */
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

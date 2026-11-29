@@ -727,11 +727,16 @@ typedef struct {
                                         while sounding, this block's gate starts with one low sample */
     uint8_t key_trig;                /* a key press reached the allocator in this block */
     uint8_t legato;                  /* the note began over a held one (the Part module's legato output) */
+    uint8_t ch;                      /* MPE (#1404, eng_mpe): the member channel (2..16) of its note, 0 none (MPE off, or another
+                                      * channel); in the padding, as mpress, mtimbre and mbend: pv_t stays 56 bytes */
+    uint8_t mpress, mtimbre;         /* MPE: its channel's pressure and timbre (0..127) at its release (mpe_latch) */
     uint32_t on_stamp, off_stamp;
     walk_t dw;                       /* the drift's random walk (modules.ts driftSeed), stepped every block */
     int32_t flaw;                    /* the pitch flaw, octaves Q16: detune + drift (modules.ts flawQ16); the Part module adds it */
     uint8_t idle, skip;              /* idle: released and silent, its modules are skipped (part_idle); skip: this block */
+    int16_t mbend;                   /* MPE: its channel's bend (-8192..8191) at its release */
 } pv_t;
+_Static_assert(sizeof(pv_t) == 56, "pv_t: the MPE fields live in its padding (#1404)");
 
 /* an allocator and its parts (engine.ts Group): grp[0] is the shared keyboard (one part, legato auto, last note), grp[1..]
  * the poly groups of the patch binary. One part: the held keys, the sounding one chosen among them. */
@@ -938,6 +943,11 @@ typedef struct {
     uint8_t nharm;
     harm_t harm[ENG_MAX_HARMS];
     int32_t ctl[ENG_NCTL];           /* pitch bend, mod wheel, aftertouch (engine.h ENG_CTL_*), Q16 */
+    int16_t mpe_bend[16];            /* MPE (#1404, eng_mpe_expr): each channel's bend (-8192..8191), pressure and timbre */
+    uint8_t mpe_press[16], mpe_timbre[16];   /* (0..127), [channel - 1]; the master channel's stay at rest */
+    uint8_t mpe, mpe_range;          /* MPE: the lower zone's member channels (0 off), their bend range in semitones */
+    uint8_t mpe_key[64];             /* MPE: the member channel each held key came on (mpe_key_ch: a nibble a key, channel - 1,
+                                      * 0 none), for the notes a Steps track plays through from the keys (steps_keys) */
     uint8_t has_b;                   /* the patch carries a morph B set (PARB) */
     uint8_t nranges;
     range_t ranges[ENG_MAX_RANGES];
@@ -2296,6 +2306,7 @@ static void groups_reset(void)
         for (j = 0; j < sizeof E.pv[v]; j++)
             z[j] = 0;
         E.pv[v].note = 255u;
+        E.pv[v].mtimbre = 64u;           /* (MPE's timbre at rest, eng_mpe) */
     }
     for (g = 1; g <= E.ngrp; g++)                /* the drift walks: modules.ts driftSeed(g, part) */
         for (v = 0; v < E.grp[g].parts; v++)
@@ -4064,6 +4075,41 @@ static int32_t note_pitch(uint32_t note)
     return (v >= 0 ? v + 3 : v - 3) / 6;
 }
 
+/* MPE (#1404, engine.ts mpeBend / mpeLatch): a part's bend, pressure and timbre are its member channel's while its key is
+ * held, and what its channel had at its release after that (a release tail does not jump when the controller gives the
+ * channel to a new note). A part with no member channel (MPE off) keeps its rest values. */
+static int32_t mpe_bend_of(const pv_t *x) { return x->on && x->ch ? E.mpe_bend[x->ch - 1u] : x->mbend; }
+static uint32_t mpe_press_of(const pv_t *x) { return x->on && x->ch ? E.mpe_press[x->ch - 1u] : x->mpress; }
+static void mpe_latch(pv_t *x)
+{
+    if (!x->ch)
+        return;
+    x->mbend = E.mpe_bend[x->ch - 1u];
+    x->mpress = E.mpe_press[x->ch - 1u];
+    x->mtimbre = E.mpe_timbre[x->ch - 1u];
+}
+/* the member bend on a part's pitch, octaves Q16: bend / 8192 x range / 12 (0 with MPE off) */
+static int32_t mpe_pitch(const pv_t *x) { return E.mpe ? mpe_bend_of(x) * (int32_t)E.mpe_range * 2 / 3 : 0; }
+/* the channel a note on MIDI channel ch gives its part: a member channel of the zone, else 0 */
+static uint32_t mpe_ch(uint32_t ch) { return E.mpe && ch >= 2u && ch <= 1u + E.mpe ? ch : 0u; }
+/* the held list of one part keeps a key's member channel in its velocity's top byte (a velocity needs 17 bits): 0 with MPE off */
+#define HELD_VEL(w) ((w) & 0xFFFFFF)
+#define HELD_CH(w) ((uint32_t)(w) >> 24)
+/* group_off's channel for a note a Steps track hands on: the key's note on whichever channel (a track's keys are by note) */
+#define MPE_ANY 0xFFu
+/* the member channel a held key came on (0: none, or MPE off): a Steps track playing the keys through hands its note-on the
+ * key's channel (steps_keys; engine.ts keyCh). eng_note_on / eng_note_off keep it */
+static uint32_t mpe_key_ch(uint32_t note)
+{
+    uint32_t c = (E.mpe_key[note >> 1] >> (note & 1u ? 4u : 0u)) & 15u;
+    return E.mpe && c ? c + 1u : 0u;
+}
+static void mpe_key_set(uint32_t note, uint32_t ch)    /* ch: a member channel, or 0 */
+{
+    uint32_t s = note & 1u ? 4u : 0u;
+    E.mpe_key[note >> 1] = (uint8_t)((E.mpe_key[note >> 1] & ~(15u << s)) | (ch ? ch - 1u : 0u) << s);
+}
+
 /* one part: the gate stays up while any key is down; the sounding key is the last, lowest or highest held (priority). A
  * change of key while the gate is up is a legato transition: the legato output goes high and, with legato off (1), the
  * envelopes restart (one low gate sample); auto (0) and on (2) keep them running. Unison: every part the same way, with the
@@ -4132,13 +4178,16 @@ static void mono_part(const grp_t *g, pv_t *x, int k)
             x->on_stamp = ++E.stamp;
         }
         x->pitch = p;
-        x->vel = g->held_vel[k];
+        x->vel = HELD_VEL(g->held_vel[k]);
+        x->ch = (uint8_t)HELD_CH(g->held_vel[k]);
         x->gate = ENG_ONE;
         x->note = g->held_note[k];
         x->on = 1;
     } else {
-        if (x->on)
+        if (x->on) {
             x->off_stamp = ++E.stamp;
+            mpe_latch(x);
+        }
         x->gate = 0;
         x->on = 0;
     }
@@ -4172,7 +4221,7 @@ static void __attribute__((noinline)) unison_switch(grp_t *g, uint32_t u)
             if (j < g->nheld)
                 continue;
             g->held_note[g->nheld] = x->note;
-            g->held_vel[g->nheld++] = x->vel;
+            g->held_vel[g->nheld++] = x->vel | (int32_t)x->ch << 24;
         }
         mono_update(g);
     } else if (!u)
@@ -4217,42 +4266,51 @@ static void __attribute__((noinline)) group_cables(void)
     }
 }
 
-static void held_drop(grp_t *g, uint32_t note)
+/* The allocator in two forms (#1404): group_on / group_off as before MPE, for every note while MPE is off, and
+ * group_on_mpe / group_off_mpe (out of line) that also match the key's member channel. One body each (always inline,
+ * `mpe` a constant), so the form without MPE compiles to the code it was. ch: the key's member channel (mpe_ch); MPE_ANY:
+ * the note on any channel */
+#define ALLOC_T static inline __attribute__((always_inline))
+ALLOC_T void held_drop_t(grp_t *g, uint32_t note, uint32_t ch, int mpe)
 {
     uint32_t i, k = 0;
     for (i = 0; i < g->nheld; i++)
-        if (g->held_note[i] != note) {
+        if (g->held_note[i] != note || (mpe && ch != MPE_ANY && HELD_CH(g->held_vel[i]) != ch)) {
             g->held_note[k] = g->held_note[i];
             g->held_vel[k++] = g->held_vel[i];
         }
     g->nheld = (uint8_t)k;
 }
 
-static void group_off(grp_t *g, uint32_t note)
+ALLOC_T void group_off_t(grp_t *g, uint32_t note, uint32_t ch, int mpe)
 {
     uint32_t i;
     g->down[note >> 5] &= ~(1u << (note & 31u));
     if (g->parts == 1 || g->unison) {
-        held_drop(g, note);
+        held_drop_t(g, note, ch, mpe);
         mono_update(g);
         return;
     }
     for (i = 0; i < g->parts; i++) {
         pv_t *x = &E.pv[g->pv0 + i];
-        if (x->on && x->note == note) {
+        if (x->on && x->note == note && (!mpe || x->ch == ch || ch == MPE_ANY)) {
             x->on = 0;
             x->gate = 0;
             x->off_stamp = ++E.stamp;
+            if (mpe)
+                mpe_latch(x);
         }
     }
 }
+static void group_off(grp_t *g, uint32_t note) { group_off_t(g, note, 0u, 0); }
+static __attribute__((noinline)) void group_off_mpe(grp_t *g, uint32_t note, uint32_t ch) { group_off_t(g, note, ch, 1); }
 
-/* a note for one group (engine.ts groupOn). Several parts: the key already down on a part keeps it; else a free part by
+/* a note for one group (engine.ts groupOn), on member channel ch (group_on_mpe; mpe_ch). Several parts: the key already down on a part keeps it; else a free part by
  * the assign mode (rotate: the next in turn; lowest: the lowest-numbered; reuse: a free part whose last note was the key,
  * else the one free the longest); with none free one is taken over by priority (last: the oldest note; low / high: the
  * highest / lowest note, only for a lower / higher key; otherwise the key does not sound). A taken-over part restarts its
  * envelopes unless legato is on. */
-static void group_on(grp_t *g, uint32_t note, int32_t vel_q16)
+ALLOC_T void group_on_t(grp_t *g, uint32_t note, int32_t vel_q16, uint32_t ch, int mpe)
 {
     pv_t *vs = &E.pv[g->pv0], *x;
     uint32_t n = g->parts, i;
@@ -4262,7 +4320,7 @@ static void group_on(grp_t *g, uint32_t note, int32_t vel_q16)
     int v = -1, nfree = 0;
     uint8_t over = 0;                            /* another key is down: this note overlaps it */
     if (n == 1 || g->unison) {                   /* the key again: to the top (no update in between) */
-        held_drop(g, note);
+        held_drop_t(g, note, ch, mpe);
         if (g->nheld == MAX_HELD) {
             for (i = 1; i < MAX_HELD; i++) {
                 g->held_note[i - 1] = g->held_note[i];
@@ -4271,19 +4329,19 @@ static void group_on(grp_t *g, uint32_t note, int32_t vel_q16)
             g->nheld--;
         }
         g->held_note[g->nheld] = (uint8_t)note;
-        g->held_vel[g->nheld] = vel_q16;
+        g->held_vel[g->nheld] = mpe ? vel_q16 | (int32_t)ch << 24 : vel_q16;
         g->nheld++;
         mono_update(g);
         return;
     }
     for (i = 0; i < n; i++) {
-        if (vs[i].on && vs[i].note != note)
+        if (vs[i].on && (vs[i].note != note || (mpe && vs[i].ch != ch)))
             over = 1;
         if (!vs[i].on)
             nfree++;
     }
     for (i = 0; i < n && v < 0; i++)
-        if (vs[i].on && vs[i].note == note)
+        if (vs[i].on && vs[i].note == note && (!mpe || vs[i].ch == ch))
             v = (int)i;
     if (v < 0 && nfree) {
         if (g->assign == 0 || g->assign == 3) {
@@ -4321,9 +4379,16 @@ static void group_on(grp_t *g, uint32_t note, int32_t vel_q16)
     x->note = (uint8_t)note;
     x->pitch = note_pitch(note);
     x->vel = vel_q16;
+    if (mpe)
+        x->ch = (uint8_t)ch;
     x->gate = ENG_ONE;
     x->on = 1;
     x->on_stamp = ++E.stamp;
+}
+static void group_on(grp_t *g, uint32_t note, int32_t vel_q16) { group_on_t(g, note, vel_q16, 0u, 0); }
+static __attribute__((noinline)) void group_on_mpe(grp_t *g, uint32_t note, int32_t vel_q16, uint32_t ch)
+{
+    group_on_t(g, note, vel_q16, ch, 1);
 }
 
 /* ------------------------------------------------------------------ arpeggiator (web/src/arpeggiator.ts) */
@@ -4462,7 +4527,7 @@ static void arp_emit_on(const arp_t *a, uint32_t note, int32_t vel)
     dm_keys(2u + a->node, note | 0x80u, (uint32_t)clampi((int32_t)(((int64_t)vel * 127 + 32768) >> 16), 1, 127));
     for (g = 1; g <= E.ngrp; g++)
         if (E.grp[g].src == a->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi) {   /* the range judges the arpeggiator's notes */
-            group_on(&E.grp[g], note, vel);
+            E.mpe ? group_on_mpe(&E.grp[g], note, vel, 0u) : group_on(&E.grp[g], note, vel);
             for (v = 0; v < E.grp[g].parts; v++) {
                 pv_t *x = &E.pv[E.grp[g].pv0 + v];
                 if (x->on && x->note == note && x->on_stamp == E.stamp)
@@ -4477,7 +4542,7 @@ static void arp_emit_off(const arp_t *a, uint32_t note)
     dm_keys(2u + a->node, note, 0u);
     for (g = 1; g <= E.ngrp; g++)
         if (E.grp[g].src == a->node + 1u)
-            group_off(&E.grp[g], note);
+            E.mpe ? group_off_mpe(&E.grp[g], note, 0u) : group_off(&E.grp[g], note);
 }
 
 /* ------------------------------------------------------------------ harmonizer (web/src/harmonizer.ts, #598) */
@@ -4658,7 +4723,7 @@ static void harm_emit_on(const harm_t *h, uint32_t note, int32_t vel, int again)
     dm_keys(h->node + 2u, note | 128u, (uint32_t)(((int64_t)vel * 127 + 32768) >> 16));
     for (g = 1; g <= E.ngrp; g++)
         if (grp_src(g) == h->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi) {
-            group_on(&E.grp[g], note, vel);
+            E.mpe ? group_on_mpe(&E.grp[g], note, vel, 0u) : group_on(&E.grp[g], note, vel);
             for (v = 0; again && v < E.grp[g].parts; v++) {
                 pv_t *x = &E.pv[E.grp[g].pv0 + v];
                 if (x->on && x->note == note && x->on_stamp == E.stamp)
@@ -4673,7 +4738,7 @@ static void harm_emit_off(const harm_t *h, uint32_t note)
     dm_keys(h->node + 2u, note, 0);
     for (g = 1; g <= E.ngrp; g++)
         if (grp_src(g) == h->node + 1u)
-            group_off(&E.grp[g], note);
+            E.mpe ? group_off_mpe(&E.grp[g], note, 0u) : group_off(&E.grp[g], note);
 }
 
 /* a root let go: the notes no other held root sounds end */
@@ -5122,12 +5187,13 @@ static void steps_keys(void)
                 uint32_t was = 0;
                 for (v = 0; v < gr->parts; v++)
                     was |= (uint32_t)E.pv[gr->pv0 + v].on << v;
-                group_off(gr, key);
+                E.mpe ? group_off_mpe(gr, key, MPE_ANY) : group_off(gr, key);
                 for (v = 0; v < gr->parts; v++)
                     if ((was >> v & 1u) && !E.pv[gr->pv0 + v].on)
                         freed[g] |= (uint16_t)(1u << v);
             } else if (key >= gr->lo && key <= gr->hi) {
-                group_on(gr, key, (int32_t)(((uint32_t)E.kev[e][2] << 16) / 127u));
+                E.mpe ? group_on_mpe(gr, key, (int32_t)(((uint32_t)E.kev[e][2] << 16) / 127u), mpe_key_ch(key))
+                      : group_on(gr, key, (int32_t)(((uint32_t)E.kev[e][2] << 16) / 127u));
                 for (v = 0; v < gr->parts; v++) {
                     pv_t *x = &E.pv[gr->pv0 + v];
                     if (x->on && x->note == key && x->on_stamp == E.stamp && (freed[g] >> v & 1u))
@@ -5351,12 +5417,15 @@ static uint8_t dev_ch;               /* the device's MIDI channel, 0 = every cha
 
 void eng_midi_channel(uint32_t ch) { dev_ch = (uint8_t)(ch <= 16u ? ch : 0u); }
 
+/* the device hears MIDI channel ch (engine.ts listens): on its channel (0: every one) or, in MPE, on the zone's (#1404) */
+static int dev_hears(uint32_t ch) { return E.mpe ? ch >= 1u && ch <= 1u + E.mpe : !dev_ch || dev_ch == ch; }
+
 /* patch.ts takesKey: in the group's range, on its channel or, with none, on the device's */
 static int takes_key(const grp_t *g, uint32_t note, uint32_t ch)
 {
     if (note < g->lo || note > g->hi)
         return 0;
-    return g->ch ? g->ch == ch : !dev_ch || dev_ch == ch;
+    return g->ch ? g->ch == ch : dev_hears(ch);
 }
 
 /* a key into a track's keys in (module index, note | 0x80 with velocity 1..127, or note and 0), taken at the next block */
@@ -5429,10 +5498,12 @@ static int steps_control(uint32_t track, uint32_t note, int down)
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 {
     uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127);
+    if (E.mpe)
+        mpe_key_set(note, mpe_ch(ch));
     for (g = 0; g <= E.ngrp; g++)
         if ((E.grp[g].src ? grp_src(g) == 0u : hears_grp(g)) && takes_key(&E.grp[g], note, ch))
-            group_on(&E.grp[g], note, vel_q16);
-    if (!dev_ch || dev_ch == ch) {
+            E.mpe ? group_on_mpe(&E.grp[g], note, vel_q16, mpe_ch(ch)) : group_on(&E.grp[g], note, vel_q16);
+    if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)            /* (the Harmonizers' chords at once, before the arpeggiators: engine.ts noteOn) */
             if (harm_hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
                 harm_key(&E.harm[g], note, vel_q16, 1);
@@ -5449,10 +5520,12 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 void eng_note_off(uint32_t note, uint32_t ch)
 {
     uint32_t g;
+    if (E.mpe && mpe_key_ch(note) == mpe_ch(ch))
+        mpe_key_set(note, 0u);
     for (g = 0; g <= E.ngrp; g++)
         if ((E.grp[g].src ? grp_src(g) == 0u : hears_grp(g)) && takes_key(&E.grp[g], note, ch))
-            group_off(&E.grp[g], note);
-    if (!dev_ch || dev_ch == ch) {
+            E.mpe ? group_off_mpe(&E.grp[g], note, mpe_ch(ch)) : group_off(&E.grp[g], note);
+    if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)
             if (harm_hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
                 harm_key(&E.harm[g], note, 0, 0);
@@ -5486,6 +5559,8 @@ static void keys_off(void)
         E.grp[g].nheld = 0;
         E.grp[g].down[0] = E.grp[g].down[1] = E.grp[g].down[2] = E.grp[g].down[3] = 0;
         for (v = 0; v < E.grp[g].parts; v++) {
+            if (E.pv[E.grp[g].pv0 + v].on)
+                mpe_latch(&E.pv[E.grp[g].pv0 + v]);
             E.pv[E.grp[g].pv0 + v].on = 0;
             E.pv[E.grp[g].pv0 + v].gate = 0;
             E.pv[E.grp[g].pv0 + v].retrig = 0;
@@ -7013,6 +7088,8 @@ void eng_all_notes_off(void)
         E.grp[i].down[0] = E.grp[i].down[1] = E.grp[i].down[2] = E.grp[i].down[3] = 0;
     }
     for (i = 0; i < ENG_NPV; i++) {
+        if (E.pv[i].on)
+            mpe_latch(&E.pv[i]);
         E.pv[i].on = 0;
         E.pv[i].gate = 0;
         E.pv[i].retrig = 0;
@@ -7048,7 +7125,16 @@ static void fill(esig_t *o, int32_t v, uint32_t n)
         o[i] = v;
 }
 
-/* the Main module: the shared keyboard's note (pitch with the bend, gate, velocity), the knobs, the clock and the controls */
+/* MPE (#1404): Main's pitch and at again, following the sounding note's member channel (at: the higher of the two
+ * pressures); out of line, so Main without MPE runs as before */
+static __attribute__((noinline)) void mpe_main(const pv_t *x, inst_t *it, uint32_t n)
+{
+    int32_t p = (int32_t)(mpe_press_of(x) * 65536u / 127u);
+    fill(it->out[FM1_O_PITCH], x->pitch + mulq(E.ctl[ENG_CTL_BEND], 10923, 16) + mpe_pitch(x), n);
+    fill(it->out[FM1_O_AT], p > E.ctl[ENG_CTL_AT] ? p : E.ctl[ENG_CTL_AT], n);
+}
+/* the Main module: the shared keyboard's note (pitch with the bend, gate, velocity), the knobs, the clock and the controls.
+ * MPE (#1404): its pitch and at follow the sounding note's member channel too (at: the higher of the two pressures) */
 static void m_fm1(const node_t *nd, inst_t *it, uint32_t n)
 {
     const pv_t *x = IT_PV(nd, it);
@@ -7056,6 +7142,8 @@ static void m_fm1(const node_t *nd, inst_t *it, uint32_t n)
     fill(it->out[FM1_O_BEND], E.ctl[ENG_CTL_BEND], n);
     fill(it->out[FM1_O_MOD], E.ctl[ENG_CTL_MOD], n);
     fill(it->out[FM1_O_AT], E.ctl[ENG_CTL_AT], n);
+    if (ENG_RARELY(E.mpe))
+        mpe_main(x, it, n);
     fill(it->out[FM1_O_BREATH], E.ctl[ENG_CTL_BREATH], n);
     fill(it->out[FM1_O_SUSTAIN], E.ctl[ENG_CTL_SUSTAIN], n);
     fill(it->out[FM1_O_FOOT], E.ctl[ENG_CTL_FOOT], n);
@@ -7096,6 +7184,8 @@ static void m_part(const node_t *nd, inst_t *it, uint32_t n)
     const grp_t *g = IT_G(nd);
     int32_t np = g->parts;
     fill(it->out[PART_O_PITCH], x->pitch + mulq(E.ctl[ENG_CTL_BEND], 10923, 16) + x->flaw, n);
+    if (ENG_RARELY(E.mpe))
+        fill(it->out[PART_O_PITCH], x->pitch + mulq(E.ctl[ENG_CTL_BEND], 10923, 16) + x->flaw + mpe_pitch(x), n);
     fill(it->out[PART_O_GATE], x->gate, n);
     if (x->retrig)
         it->out[PART_O_GATE][0] = 0;
@@ -14174,3 +14264,40 @@ void eng_ctl(uint32_t which, int32_t q16)
     if (which < ENG_NCTL)
         E.ctl[which] = clampi(q16, which == ENG_CTL_BEND ? -ENG_ONE : 0, ENG_ONE);
 }
+
+/* MPE (#1404, engine.h; engine.ts mpe): a zone change lets go of every note (their parts may change channels), and puts the
+ * channels' values, the parts' kept values and the member bend range back at rest */
+void eng_mpe(uint32_t members)
+{
+    uint32_t i;
+    eng_all_notes_off();
+    E.mpe = (uint8_t)(members > 15u ? 15u : members);
+    E.mpe_range = 48u;
+    for (i = 0; i < 16u; i++) {
+        E.mpe_bend[i] = 0;
+        E.mpe_press[i] = 0;
+        E.mpe_timbre[i] = 64u;
+    }
+    for (i = 0; i < 64u; i++)
+        E.mpe_key[i] = 0;
+    for (i = 0; i < ENG_NPV; i++) {
+        E.pv[i].ch = 0;
+        E.pv[i].mbend = 0;
+        E.pv[i].mpress = 0;
+        E.pv[i].mtimbre = 64u;
+    }
+}
+
+void eng_mpe_expr(uint32_t ch, uint32_t kind, int32_t v)
+{
+    if (ch < 2u || ch > 16u)
+        return;
+    if (kind == ENG_MPE_BEND)
+        E.mpe_bend[ch - 1u] = (int16_t)clampi(v, -8192, 8191);
+    else if (kind == ENG_MPE_PRESS)
+        E.mpe_press[ch - 1u] = (uint8_t)clampi(v, 0, 127);
+    else if (kind == ENG_MPE_TIMBRE)
+        E.mpe_timbre[ch - 1u] = (uint8_t)clampi(v, 0, 127);
+}
+
+void eng_mpe_range(uint32_t semis) { E.mpe_range = (uint8_t)(semis > 96u ? 96u : semis); }

@@ -12,6 +12,7 @@ import { PhrasePlayer, type Phrase } from './phrases';
 import { ListenMix, type ListenSource } from './listen';
 import { KMeter } from './loudness';
 import { meterOf } from './modules';
+import { MpeInput } from './mpe-input';
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {
@@ -88,7 +89,9 @@ export type HostMsg =
   /** a message for the FM-1 engine by module index (fm1-engine-host.ts); a load is answered with { fm1load: its error, 0 none } */
   | { t: 'fm1'; o: Fm1Op }
   /** which engine is heard: the FM-1 engine (on) or the browser engine */
-  | { t: 'fm1use'; on: boolean };
+  | { t: 'fm1use'; on: boolean }
+  /** MPE (#1404, experimental, mpe-input.ts): the lower zone on, or off */
+  | { t: 'mpe'; on: boolean };
 
 /** blocks without MIDI clock after which it no longer drives the clock (about half a second) */
 const CLOCK_GONE = Math.round((0.5 * sampleRate) / 128);
@@ -160,6 +163,8 @@ class ModularProcessor extends AudioWorkletProcessor {
   }
   /** the signal listened to instead of the Output (#939) */
   private listen = new ListenMix(sampleRate);
+  /** MPE in (#1404): the zone, RPN 6 and RPN 0, the member channels' expression into the browser engine */
+  private mpeIn = new MpeInput();
   /** the Output's loudness (#940): K-weighted 100 ms steps of what the engine renders, before any listened signal */
   private meter = new KMeter(sampleRate);
   constructor() {
@@ -182,6 +187,11 @@ class ModularProcessor extends AudioWorkletProcessor {
           else this.applyFm1(m.o);
           return;
         }
+        if (m.t === 'mpe') {
+          this.mpeIn.enable(m.on, [this.engine]);
+          return;
+        }
+        if (this.mpeIn.take(m, [this.engine])) return;   // (a member channel's expression, an RPN the zone takes)
         if (m.t === 'fm1use') {
           this.useFm1 = m.on;
           return;

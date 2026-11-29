@@ -967,6 +967,19 @@ void eng_steps_overdub(uint32_t module, uint32_t word);
  * output), ENG_CTL_MOD (the mod wheel, 0..1, the mod output), ENG_CTL_AT (channel aftertouch), ENG_CTL_BREATH / SUSTAIN / FOOT (CC 2 / 64 / 65), all 0..1 */
 enum { ENG_CTL_BEND, ENG_CTL_MOD, ENG_CTL_AT, ENG_CTL_BREATH, ENG_CTL_SUSTAIN, ENG_CTL_FOOT, ENG_NCTL };
 void eng_ctl(uint32_t which, int32_t q16);
+/* MPE (MIDI Polyphonic Expression, #1404, experimental and opt-in: MENU > MIDI 2/4 > MPE; midi_input.h parses it). The
+ * lower zone: master channel 1, member channels 2 .. 1 + members (1..15); 0 turns it off. A note on a member channel plays
+ * on its own part, which follows that channel's bend, pressure and timbre while its key is held and keeps the values its
+ * channel had at the release (engine.ts mpe). Off, nothing here is read: the engine plays as without it. A zone change
+ * resets the channels' values and the member bend range (48 semitones) */
+void eng_mpe(uint32_t members);
+/* a member channel's value (2..16): ENG_MPE_BEND -8192..8191 (14-bit pitch bend - 8192), ENG_MPE_PRESS (channel pressure)
+ * and ENG_MPE_TIMBRE (CC 74) 0..127 */
+enum { ENG_MPE_BEND, ENG_MPE_PRESS, ENG_MPE_TIMBRE };
+void eng_mpe_expr(uint32_t ch, uint32_t kind, int32_t v);
+/* the member channels' bend range, semitones 0..96 (RPN 0 on a member channel) */
+void eng_mpe_range(uint32_t semis);
+#define ENG_MPE 1
 /* n frames of stereo, Q16, clamped to +-1.0; any n, processed in blocks of ENG_BLOCK */
 void eng_render(int32_t *l, int32_t *r, uint32_t n);
 /* overload: one part fewer in the poly group with the most (the audio ISR, before a render); 0 = none left to drop */

@@ -1901,10 +1901,10 @@ int main(void)
         check("  the header says MIDI 1/4 (#596, #1067)", on_screen("MIDI 1/4"));
         enc(1, 1);
         check("ALGO: MIDI's second page, TRANSPORT IN on K1, TRANSPORT OUT on K2, both ON as made (#596), CLOCK IN DELAY on K3 at 0 MS "
-              "(#870)", menu_tab == MT_MIDI && menu_page2 && menu_page() && pages_now()->nrows == 3u && pages_now()->par[0] == MR_TIN
-              && pages_now()->par[1] == MR_TOUT && pages_now()->par[2] == MR_CLK_DELAY && on_screen("MIDI 2/4") && on_screen("TRANSPORT IN")
-              && on_screen("TRANSPORT OUT") && on_screen("CLOCK IN DELAY") && on_screen("0 MS") && cfg.transport_in && cfg.transport_out
-              && cfg.clock_delay == 0u);
+              "(#870), MPE EXPERIMENTAL on K4, OFF as made (#1404)", menu_tab == MT_MIDI && menu_page2 && menu_page() && pages_now()->nrows == 4u && pages_now()->par[0] == MR_TIN
+              && pages_now()->par[1] == MR_TOUT && pages_now()->par[2] == MR_CLK_DELAY && pages_now()->par[3] == MR_MPE && on_screen("MIDI 2/4") && on_screen("TRANSPORT IN")
+              && on_screen("TRANSPORT OUT") && on_screen("CLOCK IN DELAY") && on_screen("0 MS") && on_screen("MPE EXPERIMENTAL") && cfg.transport_in && cfg.transport_out
+              && cfg.clock_delay == 0u && !cfg.mpe);
         enc(2, -1);
         check("  K1 left: TRANSPORT IN OFF", cfg.transport_in == 0u && on_screen("OFF"));
         enc(3, -1);

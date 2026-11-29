@@ -46,6 +46,9 @@ export interface Voice {
   bend: number;
   mod: number;
   at: number;
+  /** MPE (#1404, engine.ts mpe): the member bend on this part's note, octaves; absent or 0 without MPE. The Part's and Main's
+   * pitch add it; with MPE, `at` is the higher of channel aftertouch and the note's own pressure */
+  mpeBend?: number;
   /** MIDI CC 2, 64 and 65 as independent 0..1 patch controls */
   breath: number;
   sustain: number;
@@ -345,7 +348,8 @@ const fm1: ModuleImpl<null> = {
   },
   init: () => null,
   process(c) {
-    c.out.pitch.fill(c.voice.pitch + c.voice.bend * BEND_OCT, 0, c.n); // the bend is already in the pitch (+-2 st)
+    const p = c.voice.pitch + c.voice.bend * BEND_OCT; // the bend is already in the pitch (+-2 st)
+    c.out.pitch.fill(c.voice.mpeBend ? p + c.voice.mpeBend : p, 0, c.n); // (MPE: and the sounding note's own bend, #1404)
     c.out.gate.fill(c.voice.gate, 0, c.n);
     c.out.vel.fill(c.voice.velocity, 0, c.n);
     c.out.bend.fill(c.voice.bend, 0, c.n); // the raw wheel, for other uses
@@ -3479,7 +3483,8 @@ const part: ModuleImpl<null> = {
   init: () => null,
   process(c) {
     const v = c.voice;
-    c.out.pitch.fill(v.pitch + v.bend * BEND_OCT + v.flaw, 0, c.n);
+    const p = v.pitch + v.bend * BEND_OCT + v.flaw;
+    c.out.pitch.fill(v.mpeBend ? p + v.mpeBend : p, 0, c.n);
     c.out.gate.fill(v.gate, 0, c.n);
     c.out.vel.fill(v.velocity, 0, c.n);
     c.out.index.fill(v.parts > 1 ? (2 * v.index - (v.parts - 1)) / (v.parts - 1) : 0, 0, c.n);

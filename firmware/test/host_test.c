@@ -122,9 +122,13 @@ int main(int argc, char **argv)
                 unsigned long long m;
                 fscanf(ev, "%llu", &m);
             }
-            else if (!strcmp(kind, "rec") || !strcmp(kind, "cc") || !strcmp(kind, "thon") || !strcmp(kind, "thoff"))
+            else if (!strcmp(kind, "rec") || !strcmp(kind, "cc") || !strcmp(kind, "thon") || !strcmp(kind, "thoff") || !strcmp(kind, "mpress") || !strcmp(kind, "mtimbre"))
                 fscanf(ev, "%u %u", &note, &vel);
-            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at"))
+            else if (!strcmp(kind, "mbend")) {
+                int b;
+                fscanf(ev, "%u %d", &note, &b);
+            }
+            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange"))
                 fscanf(ev, "%u", &note);
         }
         rewind(ev);
@@ -225,6 +229,20 @@ int main(int argc, char **argv)
                     s = mset_flip(s, (uint32_t)b);
                 eng_arm_mask(s);
             }
+#endif
+        } else if (!strcmp(kind, "mpe") || !strcmp(kind, "mrange")) {   /* (#1404) MPE: the lower zone's members; the member bend range */
+            fscanf(ev, "%u", &note);
+#ifdef ENG_MPE /* engine_exact.sh also builds this harness with older engine headers */
+            if (!strcmp(kind, "mpe"))
+                eng_mpe(note);
+            else
+                eng_mpe_range(note);
+#endif
+        } else if (!strcmp(kind, "mbend") || !strcmp(kind, "mpress") || !strcmp(kind, "mtimbre")) {   /* (#1404) a member channel's value */
+            int v;
+            fscanf(ev, "%u %d", &note, &v);
+#ifdef ENG_MPE
+            eng_mpe_expr(note, !strcmp(kind, "mbend") ? ENG_MPE_BEND : !strcmp(kind, "mpress") ? ENG_MPE_PRESS : ENG_MPE_TIMBRE, v);
 #endif
         } else if (!strcmp(kind, "at")) {      /* (#851) channel aftertouch, 0..127 */
             fscanf(ev, "%u", &note);
