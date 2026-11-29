@@ -202,6 +202,14 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   falls behind under load), its MIDI on a CoreMIDI virtual source and destination named `NAME` (default `FM-1 (emu)`,
   which the editor's port match takes like a real FM-1), and a line protocol on stdin for the panel, the LCD and the
   audio (`tools/emu/src/serve.rs` lists it). `M1EMU_TRACE=1` prints every short message the FM-1 sends.
+- **The port's rate (issue #1388):** `m1emu serve` sends the FM-1's MIDI to its virtual source at 8 kB a second at
+  most, with bursts of 1 kB. macOS's MIDI server treats a virtual source that sends more than about 10 kB a second
+  for a few seconds as a feedback loop. It logs `feedback loop from MIDI source` (see it with `log show --predicate
+  'process == "MIDIServer"'`) and drops that source's messages for half a minute or more: SysEx is lost and MIDI
+  clock thins out. Before the limit, `paletteEditor` tripped it after the palette drop's preset reads (about 85 kB in
+  10 s), so the editor heard no answer to the ORDER or to the click while playing. A real FM-1 is a driver's endpoint,
+  which the guard leaves alone. What the limit holds back waits in the mailbox and the firmware's rings, as behind a
+  slow USB host. The guard counts bytes for each source on its own, so `--shards` runs are not affected.
 - **`cd web && npm run emu:scenarios [-- BIN] [--only NAME,..] [--shards N] [--list] [--headed]`:** builds m1emu and the panel WebAssembly,
   starts this checkout's dev server on a free port (with `MATRYOSHKA_BUNDLED_FIRMWARE=1`, so its Flash tab starts no
   `emu:smoke` of its own beside the run, issue #521; the rig scripts' and `demo.ts`'s dev servers do the same), starts `m1emu serve`, and drives the editor in Chrome (playwright-core

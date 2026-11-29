@@ -41,6 +41,18 @@ const RAM_LO: u32 = 0x01C0_0000;
 const RAM_HI: u32 = 0x01C8_0000;
 /// the audio kept for `peak` / `wav` (samples, stereo interleaved): 60 s
 const KEEP: usize = 60 * 44118 * 2;
+/// The most MIDI bytes a second the FM-1 sends to its CoreMIDI virtual source (#1388). macOS's MIDI server takes a
+/// virtual source that sends more than about 10 kB/s for several seconds for a feedback loop: it logs "feedback loop
+/// from MIDI source" (DeviceTable.cpp) and drops that source's messages for half a minute or more, MIDI clock thinned
+/// out, every SysEx lost. The editor then heard nothing from the emulated FM-1 (paletteEditor, after the palette
+/// drop's preset reads, about 85 kB in 10 s, and the ORDER's slot reads). Measured on this Mac (macOS 26.7): 9.5 kB/s
+/// for 15 s and 10.4 kB/s for 30 s pass, 11.3 kB/s trips after 13 s, 15 kB/s after 6 s; the guard counts bytes, not
+/// messages or calls, and each source on its own (four sources at 7.4 kB/s each pass together). A real FM-1 is a
+/// driver's endpoint, which it leaves alone. What the budget does not let out waits in the mailbox and the firmware's
+/// rings, which hold back as behind a slow USB host.
+const OUT_RATE: f64 = 8000.0;
+/// the burst: the longest reply (PRESET_DATA, about 840 bytes) goes out at once from a full budget
+const OUT_BURST: f64 = 1024.0;
 
 /// The mailbox's word offsets (usb.c: magic0, magic1, in_w, in_r, out_w, out_r, in[256], out[256])
 pub(crate) struct Mailbox {
@@ -85,6 +97,25 @@ impl Mailbox {
             or = or.wrapping_add(1);
         }
         m.soc.write32(self.w(5), or);
+    }
+    /// firmware -> host: the packets waiting, as many as `budget` (MIDI bytes) pays for; the rest waits in out[] and the
+    /// firmware's rings, as behind a USB host that takes nothing for a while
+    fn pull_within(&self, m: &mut Machine, out: &mut Vec<u32>, budget: &mut f64) {
+        let (ow, start) = (m.soc.read32(self.w(4)), m.soc.read32(self.w(5)));
+        let mut or = start;
+        while or != ow {
+            let p = m.soc.read32(self.w(6 + EMB_N + or % EMB_N));
+            let n = midi_len(p) as f64;
+            if n > *budget {
+                break;
+            }
+            *budget -= n;
+            out.push(p);
+            or = or.wrapping_add(1);
+        }
+        if or != start {
+            m.soc.write32(self.w(5), or);
+        }
     }
 }
 
@@ -182,17 +213,7 @@ impl ToBytes {
     pub(crate) fn feed(&mut self, p: u32, out: &mut Vec<Vec<u8>>) {
         let cin = p & 15;
         let b = [(p >> 8) as u8, (p >> 16) as u8, (p >> 24) as u8];
-        let n = match cin {
-            4 | 7 => 3,
-            6 => 2,
-            5 => 1,
-            8..=0xB | 0xE => 3,
-            0xC | 0xD => 2,
-            0xF => 1,
-            2 => 2,
-            3 => 3,
-            _ => 0,
-        };
+        let n = midi_len(p);
         let bytes = &b[..n];
         match cin {
             4..=7 => {
@@ -208,6 +229,21 @@ impl ToBytes {
             _ if n > 0 => out.push(bytes.to_vec()),
             _ => {}
         }
+    }
+}
+
+/// the MIDI bytes a USB-MIDI event packet carries (its code index number)
+fn midi_len(p: u32) -> usize {
+    match p & 15 {
+        4 | 7 => 3,
+        6 => 2,
+        5 => 1,
+        8..=0xB | 0xE => 3,
+        0xC | 0xD => 2,
+        0xF => 1,
+        2 => 2,
+        3 => 3,
+        _ => 0,
     }
 }
 
@@ -273,6 +309,8 @@ pub fn run(app: &[u8], flash: Option<&[u8]>, name: &str) -> std::process::ExitCo
     let trace = std::env::var_os("M1EMU_TRACE").is_some(); // short messages out, on stdout as comments
     let mut pending: Option<Pending> = None;
     let mut deaf = false; // the host takes nothing from the FM-1 (`deaf 1`)
+    // what the FM-1 may send to the port: OUT_RATE bytes a second, OUT_BURST at once (see OUT_RATE)
+    let (mut budget, mut paid) = (OUT_BURST, Instant::now());
 
     loop {
         // commands (none while a `wait` / `until` runs)
@@ -413,7 +451,10 @@ pub fn run(app: &[u8], flash: Option<&[u8]>, name: &str) -> std::process::ExitCo
             b.push(&mut m, &mut q_in);
             let mut pk = Vec::new();
             if !deaf {
-                b.pull(&mut m, &mut pk);
+                let at = Instant::now();
+                budget = (budget + at.duration_since(paid).as_secs_f64() * OUT_RATE).min(OUT_BURST);
+                paid = at;
+                b.pull_within(&mut m, &mut pk, &mut budget);
             }
             let mut msgs = Vec::new();
             let cut = to_by.cut;
