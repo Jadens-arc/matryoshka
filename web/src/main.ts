@@ -2661,6 +2661,9 @@ const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean;
   else if (how === 'added' && editor.snaps.id === prevSet) status.textContent = `"${editor.patch.name}" joins this patch's candidates as ${editor.snaps.current}`;
   else if (how !== 'fresh') status.textContent = `"${editor.patch.name}" opens with its ${n} candidates: you hear ${editor.snaps.current}`;
   if (how !== 'fresh') { audition.restart(); tutorial.flipped(); }
+  // a Voicing feeding plain modules: offered, never changed on its own (D-1270); the not-saved Undo below wins the one toast
+  const voices = o.quiet || o.palette ? null : editor.voicesOffer();
+  if (voices && (editor.snaps.id === prevSet || !(chained || losing))) showAction(voices.text, 'Make polyphonic', voices.run, 20000);
   if (o.quiet || o.palette || editor.snaps.id === prevSet || !(chained || losing)) return;
   const back = chained ?? { prev, prevFrom };
   const name = back.prev.name.trim() || 'Untitled';

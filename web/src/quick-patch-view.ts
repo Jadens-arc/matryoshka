@@ -298,7 +298,7 @@ export class QuickPatch {
     const [from, to] = held.port.dir === 'out' ? [{ card: held.card, port: held.port }, { card: at, port }] : [{ card: at, port }, { card: held.card, port: held.port }];
     if (alreadyWired(ed.patch, DEFS, from.port, to.port)) return this.fail('that cable is already there: pick another jack, or Backspace lets it go');
     this.startChange();
-    if (!ed.transact(() => wire(ed.patch, DEFS, from.port, to.port))) return;
+    if (!ed.cabling(() => wire(ed.patch, DEFS, from.port, to.port))) return;
     this.links.push({ from: from.card, fromPort: from.port.name, to: to.card, toPort: to.port.name });
     this.held = null;
     this.relay(from.card, to.card);
@@ -418,7 +418,7 @@ export class QuickPatch {
       return at;
     };
     let built: Built | null = null;
-    if (!ed.transact(() => { built = buildChain(ed.patch, DEFS, statements, cat, place, (c) => ed.cardRect(c)); })) return;
+    if (!ed.cabling(() => { built = buildChain(ed.patch, DEFS, statements, cat, place, (c) => ed.cardRect(c)); })) return;
     const b = built as Built | null;
     if (!b) return;
     this.lastChain = chainText(this.patch, DEFS, b.links, b.fresh) || text;
