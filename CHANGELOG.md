@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.31.1 — 2026-11-29
 
 - **A Voicing now gives a plain patch extra voices: cable it in and the editor makes the voices for you** ([D-1270](docs/ledger/modules.md#D-1270)). Before, a Voicing played more than one voice only inside a poly assembly you made and switched to Poly yourself; cabled into modules on the canvas it played them once, its voices summed. Now a cable from a Voicing onto a module on the canvas frames that module and everything it feeds as "voices ×N", up to the Output and the effects that play the mix (Reverb, Delay, Chorus, a drawer's effects and the like), which stay shared, as does an LFO that only modulates the voice from outside. The modules stay where they are, the frame stays open, and a notice says what happened, with Undo. A later cable from the same Voicing adds to the frame; drag a card in or out of it to change what plays per voice, or turn Poly off for one voice again. A patch that opens with a Voicing already feeding plain modules is asked "Make these N modules polyphonic?" and changes only if you say so. The FM-1's limit of 4 poly groups applies: past it the notice says why nothing was grouped.
 - `tools/m1_link.py bank` names the slots it writes as FACTORY RESET does ("ORACLE V", not "Oracle V"), so a later firmware's new factory content finds them by name ([D-887](docs/ledger/patches-and-presets.md#D-887)); issue #1439.

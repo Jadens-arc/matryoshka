@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "version": "1.31.1",
+  "kind": "web-only release (D-1160), cut from release/1.31.1 off v1.31.0 (D-1190, as D-1188)",
+  "firmware_product": "FM-1_7013100",
+  "source_commit": "726990f8cb9c9362d8158e6baffecf5091d50c00",
+  "source_branch": "release/1.31.1",
+  "source_tree": "6d4097616d3f751ec01c56cd3feea72a0637083a",
+  "tag_branch": "release/1.31.1: v1.31.0 + #1442, #1443, #1444 and #1445 cherry-picked + from #1441 only the released-set listing of v1.31.0 + the freeze (PR #1446, the frozen commit) + this record and its coverage (D-1190, D-1163). main's #1441 rebuilt the factory region image and the firmware tier, which this release does not ship",
+  "status": "automated checks passed; awaiting the owner's go for publication",
+  "release_approval": {
+    "status": "pending",
+    "scope": "Publication of v1.31.1 on 726990f8 + this record and its coverage, with v1.31.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1190",
+  "contents": [
+    "a Voicing cabled into plain modules on the canvas makes them its voices, an open frame \"voices ×N\" up to the Output and the mix effects, with Undo; a patch opening with one is only offered it (PR #1445, D-1270)",
+    "an effect of your own in an FX drawer says when it would go silent switched off ('silent when off') and fixes it in one click (Maths swapped for Attenuverters, else a pass-through Mixer); an assembly whose sound enters at a control input goes into a drawer as it is (PR #1444, D-1443, D-1436)",
+    "the CPU estimate's margin is 2.5 points (PR #1443, D-1123)",
+    "tools/m1_link.py bank writes the factory names FACTORY RESET writes (PR #1442, issue #1439)",
+    "v1.31.0 listed among the released factory sets: web/scripts/released-factory.json and firmware/src/presets.h's RELEASED_SETS row only (from PR #1441; the region and the firmware tier stay v1.31.0's)",
+    "freeze: version 1.31.1, CHANGELOG 1.31.1 section, a 1.31 What's new line, D-1190 (PR #1446, into release/1.31.1)"
+  ],
+  "bundled_firmware": {
+    "release": "v1.31.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610628,
+      "sha256": "a323db58e4a360f2bc1a4d07e1d9d9f1bc83626cf81c14f58b0dea48663d5c5e"
+    },
+    "check": "D-1160 check 1: every file in web/public/firmware/ of the tag commit is byte-identical to the v1.31.0 tag's: the package, its sidecar, the font (528f1926), the factory region v26 016bfb (57,794 bytes), factory-sets.json and the frozen older images. firmware/ equals v1.31.0's but for the FELUCCA_VERSION -DEV string and presets.h's v1.31.0 released-set row"
+  },
+  "factory_content": "unchanged from v1.31.0 (version 26, set 016bfb, layout 4, header format 71): the image is byte-identical",
+  "ci_runs": {
+    "web_rc": 46311399130,
+    "freeze_pr": 1446
+  },
+  "full_web": {
+    "rc_run": 46311399130,
+    "run_success": true,
+    "result": "D-1160 check 2: the editor suite in rc mode (test job, the slow-render jobs and the coverage seal, D-1157) passed on 726990f8",
+    "coverage_record": "release/coverage/v1.31.1: current, measured on 726990f8 (D-147)"
+  },
+  "full_scenarios": {
+    "passed": 631,
+    "failed": 0,
+    "seconds": 612,
+    "on_tree": "6d4097616d3f751ec01c56cd3feea72a0637083a",
+    "on_bridge_sha256": "d16b6624423f527c150bc63ac817e890c08e157f0aab9752f2ad7bd3db303f7d",
+    "note": "D-1160 check 3: the full emu:scenarios on v1.31.0's release bridge (release run 46250562917). Run on the freeze PR's head 8d9cc50b, whose tree is the frozen commit's (qual/scenarios.log). The web RC passed on attempt 3: attempts 1 and 2 timed out in vel-level.test.ts 'at 0 every factory patch…' (60 s limit under coverage; locally 24.8 s on both F and v1.31.0's tree, as on 1.31.0's own RC)."
+  },
+  "rig_scenarios": "not run: every change is in the editor (auto-voices, the drawer's pass-through check and fix, the CPU estimate) or tools/; a switched-off effect's pass-through is the firmware's unchanged m_bypass (D-1441's bit-exact TS/C renders, 2026-11-28), and fx-passthru.test.ts renders the fixed OTT on (unchanged) and off (the dry) in the editor's engine",
+  "owner_checks": {
+    "status": "pending",
+    "steps": "D-1160 check 4, short, editor only (build/design/crate/index.html, crate/v1311): auto-poly on a mono patch with Undo; his original OTT into an FX drawer, 'silent when off' swaps its two Maths for Attenuverters and it passes sound switched off; the CPU figure about 1.5 points above 1.31.0's"
+  }
+}
