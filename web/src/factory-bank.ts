@@ -15,7 +15,7 @@ import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
 import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
-import { addModule, connect, disconnect, removeModule, type Endpoint, type Patch } from './patch';
+import { addModule, connect, disconnect, removeModule, type Endpoint, type ModuleInst, type Patch } from './patch';
 
 /** Original card bindings, including selectors controlling an existing effect. Row indices are zero-based. */
 export const factoryFxAudit = AUDIT;
@@ -157,6 +157,26 @@ function removeHarmony(p: Patch): void {
   }
 }
 
+/** The keys path Main → Harmonizer → Steps → Arp (owner 2026-11-29: "harmonizer steps arp should be the signal chain"), so
+ * Steps records the chord the Harmonizer plays as notes (D-825, D-1228); the sources and the inserted Harmonizer come as Steps →
+ * Harmonizer → Arp. Only the keys cables between them change; every module keeps its id and values. */
+function harmonyBeforeSteps(p: Patch, harmony: ModuleInst): void {
+  const ins = p.cables.filter(c => c.to.module === harmony.id && c.to.port === 'keys');
+  const track = ins.length === 1 ? p.modules.find(m => m.id === ins[0].from.module && m.type === 'steps') : undefined;
+  if (!track) throw new Error(`${p.name}: the Harmonizer is not fed by one Steps`);
+  const feeds = p.cables.filter(c => c.to.module === track.id && c.to.port === 'keys');
+  const outs = p.cables.filter(c => c.from.module === harmony.id && c.from.port === 'keys');
+  if (feeds.length !== 1 || !outs.length || outs.some(c => c.to.port !== 'keys')) throw new Error(`${p.name}: unsupported Harmony keys route`);
+  const from = { ...feeds[0].from }, destinations = outs.map(c => ({ ...c.to }));
+  for (const c of [...feeds, ...ins, ...outs]) disconnect(p, c);
+  const wire = (a: Endpoint, b: Endpoint): void => {
+    if (!connect(p, DEFS, a, b)) throw new Error(`${p.name}: cannot wire Harmony keys`);
+  };
+  wire(from, { module: harmony.id, port: 'keys' });
+  wire({ module: harmony.id, port: 'keys' }, { module: track.id, port: 'keys' });
+  for (const to of destinations) wire({ module: track.id, port: 'keys' }, to);
+}
+
 /** Build unqualified candidates, optionally reducing polyphony or omitting additional new FX for measurement. */
 export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): FactoryCandidate[] {
   for (const name of Object.keys(profile)) {
@@ -214,6 +234,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
       connect(p, DEFS, { module: track.id, port: 'keys' }, { module: harmony.id, port: 'keys' });
       connect(p, DEFS, { module: harmony.id, port: 'keys' }, { module: arp.id, port: 'keys' });
     }
+    if (options?.harmonizer !== 'removed') harmonyBeforeSteps(p, harmony);
     harmony.bypass = true;
     arp.bypass = true;
     // Harmony vacates the prototype's EDIT binding.

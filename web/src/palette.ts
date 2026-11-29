@@ -22,7 +22,7 @@ import { deletePreset as dropUserPreset, rememberedPreset, replaceUserPresets, s
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
 import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
-import { addsToDrawer, applyEntry, asSlot, binCore, binLineage, binStructure, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type PresetFit } from './preset-fit';
+import { addsToDrawer, applyEntry, asSlot, binCore, binLineage, binStructure, bringToSlot, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import type { ConsolidateStep } from './consolidate-view';
@@ -579,11 +579,10 @@ export class Palette {
       if (seen.has(key)) continue;
       if (patchStructure(held) === shape) pairs.push({ held, bin, sound });
       else {
-        const w = core && binCore(bin) === core ? withSlotEffects(sound, held, encode) : null;
-        const up = w ? null : lineBin && binLineage(lineBin, bin) ? upgradeToSlot(sound, held, { sound: from }) : null;
-        if (w) pairs.push({ held, bin, sound: w.patch, off: w.off });
-        else if (up) pairs.push({ held, bin, sound: up.patch, takes: up.takes });
-        else continue;
+        const related = (core && binCore(bin) === core) || (lineBin && binLineage(lineBin, bin));
+        const r = related ? bringToSlot(sound, held, encode, { sound: from }) : null;
+        if (!r) continue;
+        pairs.push({ held, bin, sound: r.patch, ...(r.off ? { off: r.off } : {}), ...(r.takes ? { takes: r.takes } : {}) });
       }
       seen.add(key);
     }
@@ -613,19 +612,19 @@ export class Palette {
         if (!want || !mineBin || (!same && !later && binCore(there) !== core)) continue;
         const read = await readFm1Bin(d, there, s.name);
         if (!read) continue;
-        if (later) {
-          // (a later factory revision of the sound's engine: the sound, read back as the slot was, brought up to it, D-1227)
-          const back = from ? sound : (await readFm1Bin(d, mineBin, name))?.patch;
-          const up = back && upgradeToSlot(back, read.patch, { sound: lineBin ?? undefined, slot: there });
-          if (!up) continue;
-          [taken, takes] = [up.patch, up.takes];
-        } else if (!same) {
-          const w = withSlotEffects(sound, read.patch, encode);
-          if (!w) {
-            why ||= drawerDifference(mineBin, there, `slot ${s.slot + 1} · ${s.name}`);
+        if (!same) {
+          // (the slot's effects it lacks switched off, or a later factory revision of its patch, or both: brought up as
+          // the sound read back, as the slot was, D-1227)
+          let r: { patch: Patch; off?: string[]; takes?: string[] } | null = withSlotEffects(sound, read.patch, encode);
+          if (!r) {
+            const back = from ? sound : (await readFm1Bin(d, mineBin, name))?.patch;
+            r = back ? bringToSlot(back, read.patch, encode, { sound: lineBin ?? undefined, slot: there }) : null;
+          }
+          if (!r) {
+            if (!later) why ||= drawerDifference(mineBin, there, `slot ${s.slot + 1} · ${s.name}`);
             continue;
           }
-          [taken, off] = [w.patch, w.off];
+          [taken, off, takes] = [r.patch, r.off, r.takes];
         }
         const as = asSlot(taken, read.patch);
         if (!as) continue;
@@ -999,28 +998,26 @@ export class Palette {
       if (!x || !e || !key) continue;
       const mine = deviceName(x.name);
       const named = (s: SlotInfo): boolean => mine.startsWith(`${deviceName(s.name)} `) || isNumbered(mine, deviceName(s.name));
-      /** the slot the entry's was made from, by its structure (binStructure) or its devices (binCore, `core`) */
+      /** the slot the entry's was made from, by its structure (binStructure) or its devices (binCore, `core`); a slot that
+       *  holds a later factory revision of its patch (binLineage: an engine revised, or the keys path) counts as one of its
+       *  structure, presetPlace bringing the sound up to it (D-1227) */
+      const at = await this.readSlot(x, bins);
       const baseBy = async (core: boolean, k: string): Promise<SlotInfo | undefined> => {
         const same: SlotInfo[] = [];
         for (const s of used) {
-          if (s.slot !== x.slot && !deviceName(s.name).startsWith(`${mine} `) && (await this.slotStructure(s, bins, core)) === k) same.push(s);
+          if (s.slot === x.slot || deviceName(s.name).startsWith(`${mine} `)) continue;
+          if ((await this.slotStructure(s, bins, core)) === k) same.push(s);
+          else if (!core && at) {
+            const there = await this.readSlot(s, bins);
+            if (there && binLineage(at, there)) same.push(s);
+          }
         }
         return same.filter(named).sort((a, b) => b.name.length - a.name.length)[0] ?? same.find((s) => s.slot < x.slot);
       };
       // (no slot of its structure: one of its devices whose FX drawers hold more effects is its base too, presetPlace taking
-      // the sound with those effects off; one whose drawers hold others is left, said in `skipped`. Else one that holds a
-      // later factory revision of one of its engines, presetPlace bringing the sound up to it, D-1227)
-      const lineageBase = async (): Promise<SlotInfo | undefined> => {
-        const at = await this.readSlot(x, bins), same: SlotInfo[] = [];
-        for (const s of used) {
-          if (!at || s.slot === x.slot || deviceName(s.name).startsWith(`${mine} `)) continue;
-          const there = await this.readSlot(s, bins);
-          if (there && binLineage(at, there)) same.push(s);
-        }
-        return same.filter(named).sort((a, b) => b.name.length - a.name.length)[0] ?? same.find((s) => s.slot < x.slot);
-      };
+      // the sound with those effects off; one whose drawers hold others is left, said in `skipped`)
       const core = await this.slotStructure(x, bins, true);
-      const base = (await baseBy(false, key)) ?? (core ? await baseBy(true, core) : undefined) ?? (await lineageBase());
+      const base = (await baseBy(false, key)) ?? (core ? await baseBy(true, core) : undefined);
       if (!base) continue;
       const bin = await this.readSlot(x, bins);
       const read = bin && (await readFm1Bin(d, bin, x.name));

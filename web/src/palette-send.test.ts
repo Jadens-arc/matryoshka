@@ -402,7 +402,7 @@ describe('a palette saved before 1.30, sent to a factory-reset 1.30 FM-1 (owner 
     fm1.entries[0] = entryOf(hera.patch, 40, 'HERA 6 2');
     const plan = await palette.planConsolidate();
     if (typeof plan === 'string') throw new Error(plan);
-    expect(plan.items.map((i) => i.step)).toEqual([{ pos: 0, from: { slot: 40, name: 'HERA 6 2' }, to: { slot: 3, name: 'HERA 6' }, presets: ['HERA 6 2'], free: true }]);
+    expect(plan.items.map((i) => i.step)).toEqual([{ pos: 0, from: { slot: 40, name: 'HERA 6 2' }, to: { slot: 3, name: 'HERA 6' }, presets: ['HERA 6 2'], free: true, takes: ['Hera 6\'s new key order: Harmonizer before Steps'] }]);
     const r = await palette.consolidate(plan.items);
     await fm1.quiet();
     expect(r.line).toBe('Consolidated 1 onto slot 4 · HERA 6; slot 41 freed');
@@ -424,13 +424,14 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     await fm1.quiet();
     expect(fm1.entries.map((e) => e && fm1.slots[e.slot].name)).toEqual(['HERA 6', 'ORACLE V', 'BRIEFCASE 3', 'MONOLITH D MV', 'PADDING', 'HERA 6', 'WORKHORSE', 'STUB']);
     expect(said.at(-1)).toBe('Palette FX is on the FM-1: 8 sounds (4 stored as new patches, 3 presets sent) · '
-      + '"Hera 6 DL" is palette 1: slot 4 · HERA 6 with preset Hera 6 DL (preset Hera 6 DL sent to the FM-1) · '
-      + '"Oracle V CO" is palette 2: slot 2 · ORACLE V with preset Oracle V CO (preset Oracle V CO sent to the FM-1) · '
+      // (each of the 1.31 patches with the Harmonizer before Steps: the sound, saved with the keys as they were, takes them)
+      + '"Hera 6 DL" is palette 1: slot 4 · HERA 6 with preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; preset Hera 6 DL sent to the FM-1) · '
+      + '"Oracle V CO" is palette 2: slot 2 · ORACLE V with preset Oracle V CO (takes Oracle V\'s new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · '
       + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3 with preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
       + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb: a preset cannot add or move an effect) · '
       + '"Padding" is palette 5 (stored as a new patch in slot 23, as it changes settings no device preset holds: the FX button, Output level) · '
       // (Gauze plays Hera 6 DL's values: its Delay on, the Drive it lacks off)
-      + '"Gauze" is palette 6: slot 4 · HERA 6 with preset Hera 6 DL (Drive switched off, not in this sound) · '
+      + '"Gauze" is palette 6: slot 4 · HERA 6 with preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; Drive switched off, not in this sound) · '
       + '"Workhorse" is palette 7 (stored as a new patch in slot 24, as its FX drawer holds Drive and slot 20 · VERONA DRUM 1 has none: a preset cannot add or move an effect) · '
       + '"Stub" is palette 8 (stored as a new patch in slot 25, as it changes settings no device preset holds: Harmonizer switched on)');
   });
@@ -694,5 +695,77 @@ describe('a factory engine revised after its sound was saved (D-1227: "every sou
       await fm1.quiet();
       expect([r.line, fm1.entries[0]?.slot, fm1.slots[at].used]).toEqual([`Consolidated 1 onto slot 7 · ALGO FOUR; slot ${at + 1} freed`, ALGO, false]);
     });
+  });
+});
+
+describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the pages follow them (owner 2026-11-29; D-1228, D-1458, D-1227)', () => {
+  // (Library > Palettes files of the factory patches as the 1.30.1 editor ships them, web/presets at v1.30.1, each with a
+  // row of its engine moved: H1 and H2 the 11 patches whose keys ran Main → Steps → Harmonizer → Arp, H3 six whose Arp
+  // only moves up the pages, after Steps)
+  const rekeyed = (): PaletteSound[] => [...savedPalette('palette-harm-a-1.30.1'), ...savedPalette('palette-harm-b-1.30.1')].filter((s): s is PaletteSound => !!s);
+  const reordered = (): PaletteSound[] => savedPalette('palette-harm-c-1.30.1').filter((s): s is PaletteSound => !!s);
+  const factoryOf = (s: PaletteSound): string => s.name.replace(/ T$/, '');
+  const KEYS = 'new key order: Harmonizer before Steps';
+
+  it('Send: each sound saved by 1.30.1 goes in as a preset on its factory slot; the 11 take the new key order, and the line says so', async () => {
+    const all = rekeyed();
+    expect(all.map(factoryOf)).toEqual(['Monolith D', 'Oracle V', 'Silver Box', 'Hera 6', 'Expander S', 'Algo Four', 'Wanderer', 'Io 4', 'Vernon 100', 'Cassia 1', 'Shush 101']);
+    // (Algo Four's engine gained its velocity row in 1.31, and Silver Box's accent threshold moved, a setting no card row
+    // holds (#1397): each sound takes that too, the line says so)
+    const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
+    const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
+    for (const part of [all.slice(0, 8), all.slice(8), reordered()]) {
+      const { fm1, palette, said } = await reset();
+      expect(await palette.send(part, { id: 'h', name: 'Palette H' })).toBe(true);
+      await fm1.quiet();
+      expect(sentCmds(fm1)).not.toContain(CMD.slot);
+      expect(fm1.entries.slice(0, part.length).map((e) => e?.slot)).toEqual(part.map((s) => NAMES.indexOf(factoryOf(s))));
+      for (const [i, s] of part.entries()) {
+        const on = `"${s.name}" is palette ${i + 1}: slot ${NAMES.indexOf(factoryOf(s)) + 1} · ${deviceName(factoryOf(s))} with preset ${s.name} (`;
+        expect(said.at(-1)).toContain(all.includes(s) ? `${on}takes ${also[factoryOf(s)] ?? ''}${factoryOf(s)}'s ${KEYS}${after[factoryOf(s)] ?? ''}` : on);
+      }
+      if (part.every((s) => !all.includes(s))) expect(said.at(-1)).not.toContain('takes');
+    }
+  });
+
+  it('Consolidate: each stored whole as 1.30.0 sent it folds onto its factory slot, its row saying it takes the new key order', async () => {
+    const part = rekeyed().slice(0, 8);
+    const s0 = (pos: number): PaletteSound => part[pos];
+    const r = await reset();
+    part.forEach((s, pos) => {
+      const slot = NAMES.length + pos, name = deviceName(s.name), bin = r.link.encodeFor(s.patch);
+      r.fm1.slots[slot] = { slot, used: true, length: bin.length, name };
+      r.fm1.bins[slot] = bin;
+      r.fm1.entries[pos] = entryOf(s.patch, slot, name);
+    });
+    const plan = await r.palette.planConsolidate();
+    if (typeof plan === 'string') throw new Error(plan);
+    expect(plan.skipped).toEqual([]);
+    expect(plan.items.map(({ step }) => [step.to.slot, step.adopts, step.takes?.includes(`${factoryOf(s0(step.pos))}'s ${KEYS}`)])).toEqual(part.map((s) => [NAMES.indexOf(factoryOf(s)), undefined, true]));
+    expect(plan.items.find(({ step }) => step.pos === 2)?.step.takes?.at(-1)).toBe('Silver Box\'s new accent threshold: from velocity 101');
+    await r.palette.consolidate(plan.items);
+    await r.fm1.quiet();
+    expect(r.fm1.entries.slice(0, 8).map((e) => e?.slot)).toEqual(part.map((s) => NAMES.indexOf(factoryOf(s))));
+  });
+
+  it('a patch of the user\'s is never rewired: keys that run another way than the factory\'s ever did are stored, and upgradeToSlot refuses them', async () => {
+    const wanderer = rekeyed().find((s) => factoryOf(s) === 'Wanderer')!;
+    expect(upgradeToSlot(wanderer.patch, FM1_PRESETS['Wanderer']())?.takes).toEqual([`Wanderer's ${KEYS}`]);
+    // (Steps straight into the Voicing, the Arp left out of the keys)
+    const mine = structuredClone(wanderer.patch);
+    const steps = mine.modules.find((m) => m.type === 'steps')!, arp = mine.modules.find((m) => m.type === 'arp')!;
+    const out = mine.cables.filter((c) => c.from.module === arp.id && c.from.port === 'keys');
+    mine.cables = mine.cables.filter((c) => !(c.to.module === arp.id && c.to.port === 'keys') && !out.includes(c));
+    for (const c of out) mine.cables.push({ from: { module: steps.id, port: 'keys' }, to: c.to });
+    expect(upgradeToSlot(mine, FM1_PRESETS['Wanderer']())).toBeNull();
+    // (a Silver Box whose accent threshold is the user's own, neither the factory's old value nor its new one: kept)
+    const box = structuredClone(rekeyed().find((s) => factoryOf(s) === 'Silver Box')!.patch);
+    box.modules.find((m) => m.type === 'logic')!.params.thresh = 0.5;
+    const up = upgradeToSlot(box, FM1_PRESETS['Silver Box']())!;
+    expect([up.takes, up.patch.modules.find((m) => m.type === 'logic')!.params.thresh]).toEqual([[`Silver Box's ${KEYS}`], 0.5]);
+    const { fm1, palette } = await reset();
+    expect(await palette.send([{ name: 'My Wanderer', patch: mine, presets: [] }], { id: 'u', name: 'Mine' })).toBe(true);
+    await fm1.quiet();
+    expect([sentCmds(fm1).includes(CMD.slot), fm1.entries[0]?.slot]).toEqual([true, NAMES.length]);
   });
 });

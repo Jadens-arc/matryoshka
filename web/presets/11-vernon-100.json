@@ -1467,7 +1467,7 @@
   {
    "id": 61,
    "type": "steps",
-   "x": 20,
+   "x": 322,
    "y": 20,
    "params": {
     "len": 16,
@@ -1508,7 +1508,7 @@
   {
    "id": 63,
    "type": "harm",
-   "x": 322,
+   "x": 20,
    "y": 97,
    "params": {
     "type": 0,
@@ -2814,16 +2814,6 @@
   },
   {
    "from": {
-    "module": 1,
-    "port": "keys"
-   },
-   "to": {
-    "module": 61,
-    "port": "keys"
-   }
-  },
-  {
-   "from": {
     "module": 62,
     "port": "keys"
    },
@@ -2844,7 +2834,7 @@
   },
   {
    "from": {
-    "module": 61,
+    "module": 1,
     "port": "keys"
    },
    "to": {
@@ -2855,6 +2845,16 @@
   {
    "from": {
     "module": 63,
+    "port": "keys"
+   },
+   "to": {
+    "module": 61,
+    "port": "keys"
+   }
+  },
+  {
+   "from": {
+    "module": 61,
     "port": "keys"
    },
    "to": {

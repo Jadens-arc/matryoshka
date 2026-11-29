@@ -330,6 +330,45 @@ export function addsToDrawer(slot: Patch, wide: Patch): string | null {
  *  (preset-lineage.json, its moves preset-migrations.json, written from the factory engines' history) */
 const laterInLineage = (s: string, t: string): boolean => s !== t && PRESET_MIGRATIONS[s]?.to === t;
 
+/** the factory's revisions of its patches' keys path, the lineage of a rewiring no engine's structure records (D-1227):
+ *  a factory patch whose engine (its definition's name) is one of `engines` ran its keys through the modules `was` (by type,
+ *  from Main on) up to `since`, and through `now` from it. 1.31: the Harmonizer before Steps, so Steps records the chord
+ *  (owner 2026-11-29, D-1228) */
+export const KEY_ORDER_REVISIONS: readonly { since: string; engines: readonly string[]; was: readonly string[]; now: readonly string[]; says: string }[] = [
+  {
+    since: '1.31.0',
+    engines: ['Monolith D', 'Oracle V', 'Silver Box', 'Hera 4', 'Expander S', 'Algo Four', 'Wanderer', 'Io 4', 'Vernon 100', 'Cassia 1', 'Shush 101'],
+    was: ['fm1', 'steps', 'harm', 'arp'],
+    now: ['fm1', 'harm', 'steps', 'arp'],
+    says: 'new key order: Harmonizer before Steps',
+  },
+];
+/** the factory's revisions of a setting no card row holds, the lineage of a value no preset can carry (D-1227): from
+ *  `since`, the factory patch whose engine (its definition's name) is `engine` sets parameter `param` of its `type`
+ *  module to `now` where it had `was`. 1.31: Silver Box's accent from velocity 101 (#1397, the Logic's threshold) */
+export const VALUE_REVISIONS: readonly { since: string; engine: string; type: string; param: string; was: number; now: number; says: string }[] = [
+  { since: '1.31.0', engine: 'Silver Box', type: 'logic', param: 'thresh', was: 0.9, now: 0.79, says: 'new accent threshold: from velocity 101' },
+];
+/** the module types a keys-path revision rewires among */
+const KEY_CHAIN = new Set(KEY_ORDER_REVISIONS.flatMap((r) => r.now));
+/** a keys cable between two modules of KEY_CHAIN */
+const chainCable = (p: Patch, c: Patch['cables'][number]): boolean => {
+  const type = (id: number): string => p.modules.find((m) => m.id === id)?.type ?? '';
+  return c.from.port === 'keys' && c.to.port === 'keys' && KEY_CHAIN.has(type(c.from.module)) && KEY_CHAIN.has(type(c.to.module));
+};
+/** the modules a patch's keys run through from Main among KEY_CHAIN, by type; null when they branch */
+function keyChain(p: Patch): string[] | null {
+  let at = p.modules.find((m) => m.type === 'fm1');
+  const out: string[] = [];
+  while (at && out.length <= KEY_CHAIN.size) {
+    out.push(at.type);
+    const id = at.id, next = p.cables.filter((c) => c.from.module === id && chainCable(p, c));
+    if (next.length > 1) return null;
+    at = next.length ? p.modules.find((m) => m.id === next[0].to.module) : undefined;
+  }
+  return out;
+}
+
 /**
  * `sound` brought up to `slot`'s patch when the slot holds a later factory revision of an engine the sound has: the slot's
  * patch with everything the sound had, at the sound's values, and what the revision added at the slot's (the owner's
@@ -339,10 +378,13 @@ const laterInLineage = (s: string, t: string): boolean => s !== t && PRESET_MIGR
  * every other device, module and cable the same. Each of the sound's modules is paired with the slot's (devices in turn,
  * an assembly's modules in their order, the rest by type) and takes the sound's settings whole (values, switches, data,
  * the panel's targets and pages, notes and patterns); a module the revision added keeps the slot's. `takes` names what
- * the sound takes ("Algo Four's new velocity row"). Null when no engine is a later revision, or the revision takes
- * something out or rewires what lies outside the engine. `bins`: the binaries the sound and the slot's patch were read
- * back from (patch-reader.ts), whose devices' structures count: the reader keeps a card whose definition this browser
- * does not have (an earlier revision) as rebuilt from its pages, so its structure worked out again is not the factory's.
+ * the sound takes ("Algo Four's new velocity row"). A factory revision of the keys path (KEY_ORDER_REVISIONS) is a step
+ * too: the sound's keys run as the factory's did, the slot's as they do now, every other cable the same; the sound takes
+ * the slot's ("Wanderer's new key order: Harmonizer before Steps"). Null when no engine is a later revision and no keys
+ * revision fits, or the revision takes something out or rewires what lies outside the engine. `bins`: the binaries the
+ * sound and the slot's patch were read back from (patch-reader.ts), whose devices' structures count: the reader keeps a
+ * card whose definition this browser does not have (an earlier revision) as rebuilt from its pages, so its structure
+ * worked out again is not the factory's.
  */
 export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; takes: string[] } | null {
   const mine = layout(sound).devs, theirs = layout(slot).devs;
@@ -406,8 +448,8 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
     if (!pairAsm(a, b, later)) return null;
     if (later) changed.push([a, b]);
   }
-  if (!changed.length) return null;
-  // (the FX drawers by their owners; then every other module by its type, the revised engines' new ones aside)
+  // (the FX drawers by their owners; then every other module by its type, the revised engines' new ones aside. With no
+  // engine revised, the keys path may still be: the cables say, below)
   for (const d of drawers(sound)) {
     const o = ownerOf(sound, d);
     const t = drawers(slot).find((x) => { const to = ownerOf(slot, x); return o === 'output' ? to === 'output' : to !== 'output' && asms.get(o.id) === to.id; });
@@ -436,7 +478,35 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
   const key = (c: Patch['cables'][number], f: (id: number) => number | undefined): string => `${f(c.from.module)}.${c.from.port}>${f(c.to.module)}.${c.to.port}${c.side ?? ''}`;
   const outMine = sound.cables.filter((c) => !inMine(c)).map((c) => key(c, (id) => mods.get(id))).sort();
   const outTheirs = slot.cables.filter((c) => !inTheirs(c)).map((c) => key(c, (id) => id)).sort();
-  if (JSON.stringify(outMine) !== JSON.stringify(outTheirs)) return null;
+  let rekeyed: string | null = null;
+  if (JSON.stringify(outMine) !== JSON.stringify(outTheirs)) {
+    // (only the keys path rewired, as the factory did: the rest the same)
+    const rest = (p: Patch, inside: (c: Patch['cables'][number]) => boolean, f: (id: number) => number | undefined): string =>
+      JSON.stringify(p.cables.filter((c) => !inside(c) && !chainCable(p, c)).map((c) => key(c, f)).sort());
+    if (rest(sound, inMine, (id) => mods.get(id)) !== rest(slot, inTheirs, (id) => id)) return null;
+    const was = JSON.stringify(keyChain(sound)), now = JSON.stringify(keyChain(slot)), pairedT = new Set(asms.values());
+    for (const r of KEY_ORDER_REVISIONS) {
+      const engine = slot.assemblies?.find((a) => pairedT.has(a.id) && r.engines.includes(a.name));
+      if (engine && was === JSON.stringify(r.was) && now === JSON.stringify(r.now)) rekeyed = `${engine.label || engine.name}'s ${r.says}`;
+    }
+    if (!rekeyed) return null;
+  }
+  // (a setting no card row holds that the factory revised, VALUE_REVISIONS: the sound has the earlier value, the slot the
+  // new one; Q16 in a binary read back, so near is enough)
+  const near = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < 1e-4;
+  const revalued: { id: number; param: string; now: number; says: string }[] = [];
+  const pairedAsms = new Set(asms.values());
+  for (const r of VALUE_REVISIONS) {
+    const engine = slot.assemblies?.find((a) => pairedAsms.has(a.id) && a.name === r.engine);
+    if (!engine) continue;
+    const inside = new Set(deviceModules(slot, engine));
+    for (const [sid, tid] of mods) {
+      const s = sound.modules.find((m) => m.id === sid), t = slot.modules.find((m) => m.id === tid);
+      if (s?.type === r.type && t && inside.has(tid) && near(s.params[r.param], r.was) && near(t.params[r.param], r.now))
+        revalued.push({ id: tid, param: r.param, now: t.params[r.param], says: `${engine.label || engine.name}'s ${r.says}` });
+    }
+  }
+  if (!changed.length && !rekeyed && !revalued.length) return null;
   // (the slot's patch with the sound's settings on the modules it had, in the slot's places)
   const out = structuredClone(slot);
   const ref = (key: string): string => {
@@ -468,18 +538,20 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
   }
   if (sound.midiLearn?.length) out.midiLearn = sound.midiLearn.map((x) => ({ ...x, module: mods.get(x.module) ?? x.module }));
   else delete out.midiLearn;
+  for (const v of revalued) out.modules.find((m) => m.id === v.id)!.params[v.param] = v.now;
   out.name = sound.name;
   const takes = changed.map(([, b]) => {
     const fresh = b.params.filter((r) => !paired.has(r.module) && added.has(r.module) && !EDITOR_ONLY.has(typeOf(slot, r.module) ?? '')).map((r) => r.label || r.param);
     const label = b.label || b.name;
     return fresh.length ? `${label}'s new ${fresh.join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
   });
-  return { patch: out, takes };
+  return { patch: out, takes: [...takes, ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
 }
 
 /** the patch of binary `bin` has an engine of which binary `slot`'s patch holds a later factory revision, each of its
- *  other devices' structures being one the slot has too: worth reading both back to bring the one up to the other
- *  (upgradeToSlot) */
+ *  other devices' structures being one the slot has too; or both hold the same devices and modules and differ only in
+ *  cables among KEY_CHAIN's modules (a factory revision of the keys path, KEY_ORDER_REVISIONS): worth reading both back
+ *  to bring the one up to the other (upgradeToSlot) */
 export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boolean {
   const a = parseBinary(bin), b = parseBinary(slot);
   if (!a || !b) return false;
@@ -492,7 +564,26 @@ export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boo
     if (!theirs.some((t) => laterInLineage(s, t))) return false;
     later = true;
   }
-  return later;
+  if (later) return true;
+  // (devices in any order: the order is where the cards sit, D-1458, and a rewiring moves them)
+  const types = (x: BinPatch): string => JSON.stringify([x.modules.map((m) => m.type), x.extras.map((e) => e.structure).sort()]);
+  if (types(a) !== types(b)) return false;
+  const rest = (x: BinPatch, chain: boolean): string =>
+    JSON.stringify(x.cables.filter((c) => (KEY_CHAIN.has(x.modules[c.from]?.type) && KEY_CHAIN.has(x.modules[c.to]?.type)) === chain).map((c) => JSON.stringify(c)).sort());
+  return rest(a, false) === rest(b, false) && rest(a, true) !== rest(b, true);
+}
+
+/** `sound` taken as `slot`'s patch, when it is not of its structure: with the slot's effects it lacks switched off
+ *  (withSlotEffects), or brought up to a later factory revision (upgradeToSlot), or both: brought up to the slot narrowed
+ *  to its effects (narrowTo), then taken with the others off. `off` and `takes` say what it got; null when neither fits */
+export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; off?: string[]; takes?: string[] } | null {
+  const w = withSlotEffects(sound, slot, encode);
+  if (w) return w;
+  const up = upgradeToSlot(sound, slot, bins);
+  if (up) return { patch: up.patch, takes: up.takes };
+  const narrow = narrowTo(sound, slot), both = narrow && upgradeToSlot(sound, narrow.patch, { sound: bins.sound });
+  const off = both && withSlotEffects(both.patch, slot, encode);
+  return off ? { ...off, takes: both.takes } : null;
 }
 
 /** two patch binaries hold the same modules and cables (bin-parse.ts): what no device preset changes */

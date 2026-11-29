@@ -70,12 +70,13 @@ const VEL_LEVEL = {
   survey: 'test rig 2026-11-28, #1419 CI runs 46208626627 and 46210665857 (docs/measurements/2026-11-28-rig-vel-level.md): Algo Four v8 (+fx) +3.2..+4.9 points, Oracle V v5 (+fx) -0.3..+1.2 stopped',
 };
 /** Each factory engine's factor on its modules' cycles (src/cpu.ts CpuTable.rig), fitted by scripts/cpu-rig-fit.ts to the
- * test rig's surveys on main at d8054921 (2026-11-28, docs/measurements/2026-11-28-rig-survey.md; at SURVEY's scale):
+ * test rig's surveys of the 1.31 candidate's own build (#1434 on main at bdae1314, 2026-11-29,
+ * docs/measurements/2026-11-29-rig-survey.md; at SURVEY's scale):
  * the 1.14 bank, today's factory bank with every master FX stage on, and today's poly factory patches
  * at several voice counts, as shipped and with every stage on, transport stopped and running. A single-count engine's
  * factor is the smallest that makes the estimate read at least the rig's steady peak. The counted engine misses what the
  * FM-1 spends beyond its instructions (its caches and memory, the hardware's own timing, how the two cores share the
- * block), and that differs from engine to engine: the factors run from 0.41 to 1.04. A poly engine the rig measured at
+ * block), and that differs from engine to engine: the factors run from 0.42 to 1.11. A poly engine the rig measured at
  * several voice counts (Oracle V, Cassia 1, Algo Four, Expander S, Hera, Io 4) has its factor from the rig's rise from one
  * count to the next (least squares; `voices`, the same in `engines`), and its own time a block (`blockUs`), the least
  * that reads at least the rig at every count: the smallest pair that read at least the rig climbed faster than the rig
@@ -85,18 +86,18 @@ const VEL_LEVEL = {
  * factors of the 2026-11-09 survey. */
 const RIG = {
   engines: {
-    '8 Lire': 0.54, '808 kit': 0.88, '909 kit': 0.74, 'Algo Four': 0.52, 'Briefcase 3': 0.67,
-    'Canvas': 0.73, 'Cassia 1': 0.53, 'Elvira 2': 0.83, 'Expander S': 0.56,
-    'Hera 4': 0.52, 'Io 4': 0.41, 'Meridian 8': 0.74, 'Monolith D': 0.75,
-    'Oracle V': 0.64, 'Perun 4': 0.74, 'Sallen 20': 0.96, 'Scrounge': 0.75, 'Shush 101': 1.04,
-    'Silver Box': 0.95, 'Spokes 6': 0.77, 'Vernon 100': 0.59, 'Verona Drum 1': 0.8,
-    'Wanderer': 1.04, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
+    '8 Lire': 0.57, '808 kit': 0.89, '909 kit': 0.68, 'Algo Four': 0.49, 'Briefcase 3': 0.68,
+    'Canvas': 0.76, 'Cassia 1': 0.5, 'Elvira 2': 0.83, 'Expander S': 0.57,
+    'Hera 4': 0.5, 'Io 4': 0.42, 'Meridian 8': 0.77, 'Monolith D': 0.85,
+    'Oracle V': 0.6, 'Perun 4': 0.72, 'Sallen 20': 1, 'Scrounge': 0.83, 'Shush 101': 1.1,
+    'Silver Box': 1, 'Spokes 6': 0.74, 'Vernon 100': 0.64, 'Verona Drum 1': 0.76,
+    'Wanderer': 1.11, 'basic poly': 0.92, 'drift poly': 0.92, 'mono lead': 1.28,
     'supersaw stack': 0.88,
   } as Record<string, number>,
-  voices: { 'Algo Four': 0.52, 'Cassia 1': 0.53, 'Expander S': 0.56, 'Hera 4': 0.52, 'Io 4': 0.41, 'Oracle V': 0.64 } as Record<string, number>,
-  blockUs: { 'Algo Four': 80, 'Cassia 1': 183, 'Expander S': 218, 'Hera 4': 255, 'Io 4': 433, 'Oracle V': 163 } as Record<string, number>,
-  fx: 0.57,
-  survey: 'docs/measurements/cpu-survey-2026-11-28-rig-main-bank114.json, -voices114.json, -factoryfx.json, -poly.json and their -run.json (main at d8054921, firmware CI run 46203249314: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on)',
+  voices: { 'Algo Four': 0.49, 'Cassia 1': 0.5, 'Expander S': 0.57, 'Hera 4': 0.5, 'Io 4': 0.42, 'Oracle V': 0.6 } as Record<string, number>,
+  blockUs: { 'Algo Four': 192, 'Cassia 1': 320, 'Expander S': 277, 'Hera 4': 337, 'Io 4': 478, 'Oracle V': 284 } as Record<string, number>,
+  fx: 0.53,
+  survey: 'docs/measurements/cpu-survey-2026-11-29-rig-bank114.json, -voices114.json, -factoryfx.json, -poly.json, -final-recheck.json and their -run.json (#1434, the 1.31 candidate, on main at bdae1314, firmware CI run 46240542445: the 22 patches of the 1.14 bank and its poly patches at more voices; the 21 factory patches with every master FX stage on; the 6 poly factory patches at 2 to 8 voices, as shipped and with every stage on; the 11 closest and highest again on CI run 46243552037, the same code with the refit\'s DEF_TCOST)',
 };
 const BLOCKS = 24;
 const SKIP = 3; // blocks before the maximum is taken for a module kit (the first notes, envelopes starting)

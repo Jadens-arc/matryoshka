@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { keyReach } from './key-routing';
+import { keyFeed, keyReach } from './key-routing';
 // Devices and their pages: what the FM-1 lets you play with K1..K4, and what Main's knobs in the editor's dock turn.
 //
 // Every top-level thing on the canvas, a module or an assembly, is a device (docs/ledger/vocabulary.md "Device"), unless it is editor-only
 // (a Scope) or a Part; one with no rows is left out too. Devices come in the environment's grouped order (#196): Main
-// first; then each Steps track (its page: LEN RATE SWING GATE) followed by the devices it drives (a cable from it, or from
-// an Arpeggiator it plays through, into them); an assembly with a Steps track inside (the kits' DRUMS) is that track's
-// device: it stands where a track does, driven by its own track, and its card's rows are its pages. Then the others (an
-// Arpeggiator among them, never where a patch opens); the Output last. Tracks and the rest go in the canvas's reading order (columns from the left,
+// first; then each Steps track's key chain in signal order (the Harmonizer or Arpeggiator that feeds its keys, the track
+// with its page LEN RATE SWING GATE, the Harmonizer or Arpeggiator it plays through), followed by the devices it drives
+// (a cable from it, or from an Arpeggiator it plays through, into them); an assembly with a Steps track inside (the kits'
+// DRUMS) is that track's device: it stands where a track does, driven by its own track, and its card's rows are its pages.
+// Then the others (an Arpeggiator on no track's keys among them, never where a patch opens); the Output last. Tracks and the rest go in the canvas's reading order (columns from the left,
 // a card within half a card of a column's first card in it, each column from the top). A device's rows are the rows
 // of its collapsed card: an assembly's promoted parameters, a plain module's every parameter. A heading starts a section;
 // a section holds groups of at most PAGE_ROWS rows (`groupStarts`), and each group is one page ("Filter 2/2" = the
@@ -332,9 +333,24 @@ export function devicesOf(p: Patch, defs: Record<string, ModuleDef>): Device[] {
   // (a card with its own track is its track's device, never driven by another track)
   const tracks = reading.filter((d) => d.kind === 'steps' || (d.asm !== undefined && d.track !== undefined));
   for (const t of tracks) {
-    out.push(t);
-    placed.add(t);
     const track = t.module ?? t.track!;
+    // (the track's key chain in signal order: the note processors that feed it, the track, those it plays through; owner
+    // 2026-11-29, D-1458)
+    const proc = (d: Device | undefined): d is Device => !!d && (d.kind === 'harm' || d.kind === 'arp') && !placed.has(d);
+    const up: Device[] = [], seen = new Set([track]);   // (bounded even for unvalidated input, as keyReach is)
+    for (let f = keyFeed(p, { id: track }); f && !seen.has(f.id); f = keyFeed(p, f)) {
+      seen.add(f.id);
+      const d = deviceOf.get(f.id);
+      if (proc(d)) up.unshift(d);
+    }
+    const down = [...keyReach(p, track)].map((id) => deviceOf.get(id)).filter(proc);
+    for (const d of new Set([...up, t, ...down])) {
+      // (an Arpeggiator the track plays through is fed by it: the FM-1's ENV page indents it under the track, owner
+      // 2026-11-29, D-1228)
+      if (d.kind === 'arp' && down.includes(d)) d.track = track;
+      out.push(d);
+      placed.add(d);
+    }
     // (a cable from it, or from an Arpeggiator it plays through)
     const from = new Set([...keyReach(p, track)].filter(id => ['steps', 'harm', 'arp'].includes(p.modules.find(m => m.id === id)?.type ?? '')));
     const direct = (d: Device): boolean => p.cables.some((c) => from.has(c.from.module) && deviceOf.get(c.to.module) === d);

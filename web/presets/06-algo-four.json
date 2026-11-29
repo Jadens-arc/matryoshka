@@ -838,7 +838,7 @@
   {
    "id": 34,
    "type": "steps",
-   "x": 20,
+   "x": 322,
    "y": 20,
    "params": {
     "len": 16,
@@ -865,7 +865,7 @@
   {
    "id": 35,
    "type": "harm",
-   "x": 322,
+   "x": 20,
    "y": 97,
    "params": {
     "type": 0,
@@ -1897,23 +1897,23 @@
     "port": "keys"
    },
    "to": {
-    "module": 34,
+    "module": 35,
     "port": "keys"
    }
   },
   {
    "from": {
-    "module": 34,
+    "module": 35,
     "port": "keys"
    },
    "to": {
-    "module": 35,
+    "module": 34,
     "port": "keys"
    }
   },
   {
    "from": {
-    "module": 35,
+    "module": 34,
     "port": "keys"
    },
    "to": {

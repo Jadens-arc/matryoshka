@@ -21,6 +21,25 @@ describe('device pages', () => {
     expect(devicesOf(p, DEFS).find((d) => d.asm === a.id)!.track).toBe(track.id);
     expect(patternDriver(p, a, DEFS)).toBeUndefined();
   });
+  it('a Steps track\'s key chain comes right after Main in signal order, wherever its cards sit; an Arpeggiator on no track\'s keys stays among the rest (D-1458, D-230)', () => {
+    const p = emptyPatch();
+    const main = addModule(p, DEFS.fm1, 0, 400);
+    // (cards placed against the signal order: the Arp first, the Harmonizer last)
+    const arp = addModule(p, DEFS.arp, 0, 0), osc = addModule(p, DEFS.osc, 300, 0), track = addModule(p, DEFS.steps, 600, 0);
+    const harm = addModule(p, DEFS.harm, 900, 0), lone = addModule(p, DEFS.arp, 1200, 0);
+    connect(p, DEFS, { module: main.id, port: 'keys' }, { module: harm.id, port: 'keys' });
+    connect(p, DEFS, { module: harm.id, port: 'keys' }, { module: track.id, port: 'keys' });
+    connect(p, DEFS, { module: track.id, port: 'keys' }, { module: arp.id, port: 'keys' });
+    const order = devicesOf(p, DEFS).map((d) => d.module).filter((id) => id !== undefined);
+    const at = (id: number): number => order.indexOf(id);
+    expect([at(main.id), at(harm.id), at(track.id), at(arp.id)]).toEqual([0, 1, 2, 3]);
+    expect(at(osc.id)).toBeGreaterThan(3);
+    expect(at(lone.id)).toBeGreaterThan(at(osc.id));
+    // (the Arp the track plays through carries the track's link, so the FM-1's ENV page indents it; the Harmonizer that
+    // feeds the track and the lone Arp carry none: D-1228)
+    const linkOf = (id: number): number | undefined => devicesOf(p, DEFS).find((d) => d.module === id)?.track;
+    expect([linkOf(arp.id), linkOf(harm.id), linkOf(lone.id)]).toEqual([track.id, undefined, undefined]);
+  });
   it('808: the kit card with DRUMS and its Drum maps inside is DRUMS\' device (#1202 K2); a Drum map outside follows it, and DRUMS outside comes first', () => {
     const p = PRESETS['808 Kit']();
     // (an effect of an FX drawer is its own device, D-945: 'fx')
