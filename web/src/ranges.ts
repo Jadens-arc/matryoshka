@@ -43,6 +43,9 @@ const VOICE: Record<string, Range> = {
   low: `${GATE} (1 while this voice plays the lowest held note)`,
   high: `${GATE} (1 while this voice plays the highest held note)`,
   unison: `${GATE} (1 while unison is on)`,
+  bend: `${BIPOLAR} (MPE: this note's own pitch bend; else the bend wheel)`,
+  pressure: `${UNIT} (MPE: this note's own pressure; else channel aftertouch)`,
+  timbre: `${UNIT} (MPE: this note's own CC 74; else 0.5)`,
 };
 
 /** the interval Math's a' = a × ka + off and b' = b × kb cover for inputs of −1..1 */

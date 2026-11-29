@@ -12,7 +12,7 @@ import { PhrasePlayer, type Phrase } from './phrases';
 import { ListenMix, type ListenSource } from './listen';
 import { KMeter } from './loudness';
 import { meterOf } from './modules';
-import { MpeInput } from './mpe-input';
+import { MpeInput, type MpeSink } from './mpe-input';
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {
@@ -156,6 +156,11 @@ class ModularProcessor extends AudioWorkletProcessor {
     this.fm1.hear({ t: 'meter', meter: this.engine.meter });
     if (this.sinceClock <= CLOCK_GONE) this.fm1.clockExternal(true);
     for (const o of waiting) this.applyFm1(o);
+    this.mpeIn.replay(this.fm1);
+  }
+  /** the engines MPE plays into: the browser engine, and the FM-1 engine once it runs */
+  private mpeSinks(): MpeSink[] {
+    return this.fm1 ? [this.engine, this.fm1] : [this.engine];
   }
   private applyFm1(o: Fm1Op): void {
     const err = this.fm1?.apply(o) ?? -1;
@@ -188,10 +193,10 @@ class ModularProcessor extends AudioWorkletProcessor {
           return;
         }
         if (m.t === 'mpe') {
-          this.mpeIn.enable(m.on, [this.engine]);
+          this.mpeIn.enable(m.on, this.mpeSinks());
           return;
         }
-        if (this.mpeIn.take(m, [this.engine])) return;   // (a member channel's expression, an RPN the zone takes)
+        if (this.mpeIn.take(m, this.mpeSinks())) return;   // (a member channel's expression, an RPN the zone takes)
         if (m.t === 'fm1use') {
           this.useFm1 = m.on;
           return;

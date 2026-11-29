@@ -741,8 +741,11 @@ enum {
 #define PART_O_LOW 7
 #define PART_O_HIGH 8
 #define PART_O_UNISON 9
+#define PART_O_BEND 10
+#define PART_O_PRESSURE 11
+#define PART_O_TIMBRE 12
 #define PART_NIN 3
-#define PART_NOUT 10
+#define PART_NOUT 13
 #define PART_NPAR 0
 #define PART_CVBASE -1
 #define PART_NDATA 0
@@ -776,6 +779,9 @@ enum {
 #define ALLOC_O_LOW 7
 #define ALLOC_O_HIGH 8
 #define ALLOC_O_UNISON 9
+#define ALLOC_O_BEND 10
+#define ALLOC_O_PRESSURE 11
+#define ALLOC_O_TIMBRE 12
 #define ALLOC_P_VOICES 0
 #define ALLOC_P_ASSIGN 1
 #define ALLOC_P_LEGATO 2
@@ -787,7 +793,7 @@ enum {
 #define ALLOC_P_STEAL 8
 #define ALLOC_P_STACK 9
 #define ALLOC_NIN 4
-#define ALLOC_NOUT 10
+#define ALLOC_NOUT 13
 #define ALLOC_NPAR 10
 #define ALLOC_CVBASE -1
 #define ALLOC_NDATA 0

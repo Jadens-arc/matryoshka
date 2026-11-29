@@ -93,6 +93,11 @@ WASM_EXPORT("fm1e_ctl") void fm1e_ctl(uint32_t which, int32_t q16)
     if (which < ENG_NCTL)
         eng_ctl(which, q16);
 }
+/* MPE (#1404, experimental; mpe-input.ts parses it as midi_input.h does): the lower zone's member count (0 off), a member
+ * channel's bend / pressure / timbre, the member bend range */
+WASM_EXPORT("fm1e_mpe") void fm1e_mpe(uint32_t members) { eng_mpe(members); }
+WASM_EXPORT("fm1e_mpe_expr") void fm1e_mpe_expr(uint32_t ch, uint32_t kind, int32_t v) { eng_mpe_expr(ch, kind, v); }
+WASM_EXPORT("fm1e_mpe_range") void fm1e_mpe_range(uint32_t semis) { eng_mpe_range(semis); }
 /* MIDI CC 22: Main's MORPH, as midi_input.h */
 WASM_EXPORT("fm1e_morph") void fm1e_morph(int32_t q16)
 {

@@ -1438,6 +1438,29 @@ events['mpe-poly'] = [
   [128 * 40, 'off', 60, 3], [128 * 45, 'mbend', 3, 6000], [128 * 50, 'off', 64, 4], [128 * 52, 'mbend', 4, -6000], [128 * 60, 'on', 72, 7],
   [128 * 70, 'off', 67, 5], [128 * 80, 'off', 71, 6], [128 * 90, 'off', 60, 2], [128 * 100, 'off', 72, 7],
 ];
+// the Voicing's bend / pressure / timbre outputs (format 72, #1404): each part's pressure opens its VCA, its timbre opens its
+// filter, its bend moves its filter's morph; a released part keeps its channel's values; then MPE off: the outputs carry
+// channel aftertouch (pressure), the wheel (bend, at rest) and CC 74's rest (timbre)
+const exprParts: number[] = [];
+kit('mpe-expr', (add, wire) => {
+  add('fm1', 0, 0);
+  const pt = add('part', 0, 0);
+  const osc = add('osc', 0, 0, { wave: 3, level: 0.4 });
+  const flt = add('filter', 0, 0, { cutoff: 400, res: 0.3 });
+  const vca = add('vca', 0, 0);
+  const out = add('output', 0, 0, { level: 0.6 });
+  wire(pt, 'pitch', osc, 'pitch'); wire(pt, 'bend', flt, 'morph');
+  wire(osc, 'out', flt, 'in'); wire(pt, 'timbre', flt, 'cv'); wire(flt, 'lp12', vca, 'in');
+  wire(pt, 'pressure', vca, 'cv'); wire(vca, 'out', out, 'l');
+  exprParts.push(pt, osc, flt, vca);
+});
+polyAsm(tests['mpe-expr'], exprParts, { parts: 4 });
+events['mpe-expr'] = [
+  [0, 'mpe', 15], [0, 'mpress', 2, 40], [0, 'mtimbre', 2, 20], [0, 'on', 60, 2], [128 * 5, 'mpress', 3, 100], [128 * 5, 'on', 67, 3],
+  [128 * 10, 'mtimbre', 2, 110], [128 * 15, 'mbend', 3, 4000], [128 * 20, 'mpress', 2, 127], [128 * 25, 'off', 67, 3],
+  [128 * 27, 'mpress', 3, 0], [128 * 27, 'mtimbre', 3, 127], [128 * 35, 'off', 60, 2], [128 * 50, 'mpe', 0],
+  [128 * 52, 'at', 90], [128 * 52, 'on', 64, 1], [128 * 60, 'at', 30], [128 * 70, 'off', 64, 1],
+];
 // a paraphonic group (#125): three oscillator parts and no envelope of their own, summed into one filter and VCA that run
 // once; each part reaches them at a third (engine.ts paraMix, engine.c para_w), the Part's gate at full
 const paraParts: number[] = [];

@@ -117,6 +117,20 @@ it('bends as a 14-bit MIDI bend reaches the FM-1', () => {
   expect(measure(frames((l, r) => fm1.render(l, r), SR / 2).subarray(SR / 10)).hz).toBeCloseTo(440 * 2 ** (2 / 12), -1);
 });
 
+it("bends a member channel's note by its own bend with MPE on (#1404), and not with it off", () => {
+  const fm1 = new Fm1Engine(module, SR);
+  fm1.apply(new Fm1Bridge().load(sinePatch().patch));
+  fm1.mpe(15);
+  fm1.mpeBendRange(12);
+  fm1.mpeExpr(2, 'bend', 4096);   // (half the range up: 6 semitones)
+  fm1.hear({ t: 'on', note: 69, vel: 1, ch: 2 });
+  expect(measure(frames((l, r) => fm1.render(l, r), SR / 2).subarray(SR / 10)).hz).toBeCloseTo(440 * 2 ** (6 / 12), -1);
+  fm1.mpe(0);
+  fm1.mpeExpr(2, 'bend', 4096);
+  fm1.hear({ t: 'on', note: 69, vel: 1, ch: 2 });
+  expect(measure(frames((l, r) => fm1.render(l, r), SR / 2).subarray(SR / 10)).hz).toBeCloseTo(440, 0);
+});
+
 /** Main's keys through an Arpeggiator on ARP (a switching Toggle) into one voice of a sine; `bypassed`: ARP engaged, the
  *  arpeggiator off */
 function arpPatch(bypassed: boolean): Patch {

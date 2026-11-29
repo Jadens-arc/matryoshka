@@ -135,6 +135,26 @@ describe('binary patch format', () => {
     expect(encodePatch(p)[1]).toBe(FORMAT_1_29);
   });
 
+  it("writes format 72 only for a patch that cables a Voicing's bend, pressure or timbre (#1404)", () => {
+    const p = emptyPatch();
+    const kb = addModule(p, DEFS.fm1, 0, 0);
+    const al = addModule(p, DEFS.alloc, 0, 0);
+    const o = addModule(p, DEFS.osc, 0, 0);
+    const v = addModule(p, DEFS.vca, 0, 0);
+    const out = addModule(p, DEFS.output, 0, 0);
+    connect(p, DEFS, { module: kb.id, port: 'keys' }, { module: al.id, port: 'keys' });
+    connect(p, DEFS, { module: al.id, port: 'pitch' }, { module: o.id, port: 'pitch' });
+    connect(p, DEFS, { module: o.id, port: 'out' }, { module: v.id, port: 'in' });
+    connect(p, DEFS, { module: al.id, port: 'gate' }, { module: v.id, port: 'cv' });
+    connect(p, DEFS, { module: v.id, port: 'out' }, { module: out.id, port: 'l' });
+    // appended after unison: the older outputs keep their indices
+    expect(DEFS.alloc.outputs.slice(9).map((q) => q.name)).toEqual(['unison', 'bend', 'pressure', 'timbre']);
+    expect(DEFS.part.outputs.slice(9).map((q) => q.name)).toEqual(['unison', 'bend', 'pressure', 'timbre']);
+    expect(formatOf(p)).toBeLessThan(VERSION);
+    connect(p, DEFS, { module: al.id, port: 'pressure' }, { module: v.id, port: 'cv' });
+    expect(formatOf(p)).toBe(VERSION);
+  });
+
   it('writes format 71 for a patch with a DX7, its voice as the record\'s data, and reads the voice back (#1338)', () => {
     const p = emptyPatch();
     const kb = addModule(p, DEFS.fm1, 0, 0);

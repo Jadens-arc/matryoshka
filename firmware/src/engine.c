@@ -7194,6 +7194,15 @@ static void m_part(const node_t *nd, inst_t *it, uint32_t n)
     fill(it->out[PART_O_LEGATO], x->legato ? ENG_ONE : 0, n);
     fill(it->out[PART_O_JUMP], x->jump, n);
     if (!IS_DUMMY(it->out[PART_O_UNISON])) fill(it->out[PART_O_UNISON], g->unison ? ENG_ONE : 0, n);
+    if (!IS_DUMMY(it->out[PART_O_BEND]) || !IS_DUMMY(it->out[PART_O_PRESSURE]) || !IS_DUMMY(it->out[PART_O_TIMBRE])) {
+        /* the note's bend (-1..1), pressure and timbre (0..1), Q16 (modules.ts NOTE_EXPR, engine.ts noteBend): a member
+         * channel's note its channel's pitch bend, channel pressure and CC 74; any other note the pitch bend, channel
+         * aftertouch and CC 74's rest (64) */
+        int own = E.mpe && x->ch;
+        fill(it->out[PART_O_BEND], own ? mpe_bend_of(x) * 8 : E.ctl[ENG_CTL_BEND], n);
+        fill(it->out[PART_O_PRESSURE], own ? (int32_t)(mpe_press_of(x) * 65536u / 127u) : E.ctl[ENG_CTL_AT], n);
+        fill(it->out[PART_O_TIMBRE], (int32_t)((own ? (x->on ? E.mpe_timbre[x->ch - 1u] : x->mtimbre) : 64u) * 65536u / 127u), n);
+    }
     if (!IS_DUMMY(it->out[PART_O_TRIG])) {
         fill(it->out[PART_O_TRIG], 0, n);
         if (x->key_trig) it->out[PART_O_TRIG][0] = ENG_ONE;

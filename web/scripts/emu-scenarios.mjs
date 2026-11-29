@@ -1175,6 +1175,45 @@ async function main() {
       await emu.tap(B.glo);
       await check('clock: GLO again: the device page', await emu.waitOwnPage(3000));
     },
+    async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXPERIMENTAL, the zone over USB MIDI (RPN 6, RPN 0), a
+                    // member channel's note under a dense stream of its expression (coalesced, D-1360), then off again.
+                    // The stream goes through the emulator's virtual port, which paces to 8 kB/s (#1418): about 1.1 s here
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      const rpn = (ch, lsb, v) => [[0xb0 + ch - 1, 101, 0], [0xb0 + ch - 1, 100, lsb], [0xb0 + ch - 1, 6, v]];
+      await emu.tap(B.glo);
+      await emu.waitText('CLOCK OUT', 3000);
+      await emu.turn(ENC.algo, 1);
+      await check('mpe: GLO > MIDI 2/4 shows the row MPE EXPERIMENTAL, OFF as made', await emu.waitText('EXPERIMENTAL', 3000) && await emu.text('OFF'));
+      await emu.turn(ENC.k4, 1);
+      await check('mpe: K4 turns it on: the whole lower zone, member channels 2-16', await emu.waitText('2-16', 3000));
+      await midi(rpn(1, 6, 3));
+      await check('mpe: RPN 6 on channel 1 sets three member channels (2-4)', await emu.waitText('2-4', 3000));
+      await midi(rpn(1, 6, 0));
+      await check('mpe: RPN 6 = 0 removes the zone (NONE)', await emu.waitText('NONE', 3000));
+      await midi([...rpn(1, 6, 15), ...rpn(2, 0, 12)]);
+      await check('mpe: RPN 6 = 15 brings the whole zone back', await emu.waitText('2-16', 3000));
+      // a note on member channel 2 under 120 rounds of bend, pressure and CC 74 on channels 2..5 (1,440 messages)
+      const stream = [];
+      for (let i = 0; i < 120; i++) for (let ch = 2; ch <= 5; ch++) {
+        const b = (i * 137 + ch * 1000) & 0x3fff;
+        stream.push([0xe0 + ch - 1, b & 0x7f, b >> 7], [0xd0 + ch - 1, (i + ch) & 0x7f], [0xb0 + ch - 1, 74, (i * 3 + ch) & 0x7f]);
+      }
+      const m = await emu.mark();
+      await midi([[0x91, 60, 100], ...stream]);
+      await emu.elapse(1500);
+      const p = await emu.peak(m);
+      await midi([[0x81, 60, 0]]);
+      await emu.elapse(400);
+      await loudCheck('mpe: a member channel\'s note sounds under a dense stream of member expression', p, p > LOUD, `peak ${p}`);
+      await check('mpe: the menu still shows the whole zone after the stream', await emu.waitText('2-16', 3000));
+      await emu.turn(ENC.k4, -1);
+      await check('mpe: K4 back: OFF', await emu.waitText('OFF', 3000));
+      await emu.tap(B.glo);
+      await check('mpe: GLO again: the device page', await emu.waitOwnPage(3000));
+    },
     async patterns() {   // #375: a pattern or song chosen on the FM-1 reaches the editor, the editor's reaches the FM-1;
                          // Silver Box ships without them: the editor opens it with the patterns it shipped with up to 1.24.1
       const patterned = (name) => page.evaluate(async (n) => {

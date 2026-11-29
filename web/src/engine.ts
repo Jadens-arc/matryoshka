@@ -2016,10 +2016,21 @@ export class Engine {
           x.bend = this.ctl.bend;
           x.mod = this.ctl.mod;
           x.at = this.ctl.at;
+          // the Part's bend / pressure / timbre outputs (engine.c m_part): a member channel's note its channel's, else the
+          // performance controls (no timbre without MPE: CC 74's rest, 64)
+          x.noteBend = this.ctl.bend;
+          x.notePress = this.ctl.at;
+          x.noteTimbre = 64 / 127;
           if (this.mpeN) { // MPE (#1404): the note's own bend on its pitch, the higher pressure on Main's at (engine.c m_fm1, m_part)
             const own = x.on && x.ch;
-            x.mpeBend = Math.trunc(((own ? this.mpeBend[x.ch - 1] : x.mbend) * this.mpeRange * 2) / 3) / 65536;
-            x.at = Math.max(x.at, (own ? this.mpePress[x.ch - 1] : x.mpress) / 127);
+            const bend = own ? this.mpeBend[x.ch - 1] : x.mbend, press = own ? this.mpePress[x.ch - 1] : x.mpress;
+            x.mpeBend = Math.trunc((bend * this.mpeRange * 2) / 3) / 65536;
+            x.at = Math.max(x.at, press / 127);
+            if (x.ch) {
+              x.noteBend = bend / 8192;
+              x.notePress = press / 127;
+              x.noteTimbre = (own ? this.mpeTimbre[x.ch - 1] : x.mtimbre) / 127;
+            }
           } else x.mpeBend = 0;
           x.breath = this.ctl.breath;
           x.sustain = this.ctl.sustain;

@@ -6,6 +6,7 @@
 // clock and the performance controls quantized as they arrive over MIDI (midi_input.h).
 import { Resampler } from './resample';
 import type { HostMsg } from './worklet';
+import type { MpeKind } from './mpe-input';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -42,6 +43,9 @@ interface Exports {
   fm1e_track(mod: number, pat: number, n: number): number;
   fm1e_thru(mod: number, note: number, vel: number): void;
   fm1e_arm(...w: number[]): void;   // 8 words (ENG_MSET_WORDS, patch.ts ARM_WORDS)
+  fm1e_mpe(members: number): void;
+  fm1e_mpe_expr(ch: number, kind: number, v: number): void;
+  fm1e_mpe_range(semis: number): void;
 }
 
 /** what the page sends the FM-1 engine by module index in the binary, as the device link does (fm1-engine-host.ts) */
@@ -163,5 +167,16 @@ export class Fm1Engine {
   /** MIDI clock drives the clock (on) or the Main module's tempo does again (off) */
   clockExternal(on: boolean): void {
     this.x.fm1e_clock_external(on ? 1 : 0);
+  }
+
+  /** MPE (#1404, mpe-input.ts MpeSink): engine.h eng_mpe, eng_mpe_expr (ENG_MPE_BEND / PRESS / TIMBRE), eng_mpe_range */
+  mpe(members: number): void {
+    this.x.fm1e_mpe(members);
+  }
+  mpeExpr(ch: number, kind: MpeKind, v: number): void {
+    this.x.fm1e_mpe_expr(ch, kind === 'bend' ? 0 : kind === 'press' ? 1 : 2, v);
+  }
+  mpeBendRange(semis: number): void {
+    this.x.fm1e_mpe_range(semis);
   }
 }

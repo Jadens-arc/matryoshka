@@ -177,6 +177,9 @@
         <span id="dev-status" class="muted" role="status"></span>
         <span class="menu-heading">MIDI keyboard</span>
         <button id="dev-release" title="Release MIDI ports by reloading the page. Use before unplugging or flashing the FM-1.">Release MIDI</button>
+        <!-- MPE (#1404, D-1358, experimental and opt-in: main.ts setMpe, mpe-input.ts) -->
+        <button id="mpe-btn" type="button" aria-pressed="false" title="Play an MPE controller: each note bends, swells and changes timbre on its own channel">MPE (experimental): off</button>
+        <p class="muted">For MPE controllers (lower zone: master channel 1, notes on channels 2 and up). Each note follows its own channel’s pitch bend (±48 semitones unless the controller sets another range), pressure and CC 74, on the Voicing’s bend, pressure and timbre outputs; Main’s pitch and aftertouch follow the note that sounds. Controls on other channels are ignored while it is on. The FM-1 has its own switch: MENU, MIDI 2/4, MPE EXPERIMENTAL. Experimental: please send feedback.</p>
         <!-- MIDI learn (#1067, midi-learn.ts): this patch's learned sources, each with its range and Remove (main.ts showLearned) -->
         <span class="menu-heading">MIDI learn (this patch)</span>
         <div id="midi-learn-list" class="midi-learn-list" role="group" aria-label="MIDI controls learned by this patch"></div>

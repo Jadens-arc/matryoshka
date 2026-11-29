@@ -49,6 +49,12 @@ export interface Voice {
   /** MPE (#1404, engine.ts mpe): the member bend on this part's note, octaves; absent or 0 without MPE. The Part's and Main's
    * pitch add it; with MPE, `at` is the higher of channel aftertouch and the note's own pressure */
   mpeBend?: number;
+  /** the Part's `bend` (-1..1), `pressure` and `timbre` (0..1) outputs (engine.ts): with MPE, a member channel's note
+   * follows its channel's pitch bend, channel pressure and CC 74; any other note the pitch bend, channel aftertouch and
+   * CC 74's rest (64 / 127). Absent: those rest values */
+  noteBend?: number;
+  notePress?: number;
+  noteTimbre?: number;
   /** MIDI CC 2, 64 and 65 as independent 0..1 patch controls */
   breath: number;
   sustain: number;
@@ -3465,6 +3471,11 @@ const crush: ModuleImpl<{ held: number; cnt: number } & OsState> = {
   },
 };
 
+/** the Voicing's (and its Part's) outputs appended in format 72 (#1404): each note's bend -1..1, pressure and timbre 0..1,
+ * its MPE member channel's pitch bend, channel pressure and CC 74 (Voice noteBend); a patch that cables one is written in
+ * format 72 (PortDef.since, cabledSince) */
+const NOTE_EXPR: PortDef[] = [{ ...control('bend'), since: 72 }, { ...control('pressure'), since: 72 }, { ...control('timbre'), since: 72 }];
+
 /**
  * The engine's form of a Voice allocator (poly.ts deviceView puts one in every poly group, as the FM-1 runs it; patches
  * do not hold it any more: old ones get an allocator instead). A poly assembly's own keyboard: the note its part plays (pitch with the bend and the part's detune / drift flaw, gate, velocity), the part's place among
@@ -3477,7 +3488,7 @@ const part: ModuleImpl<null> = {
     type: 'part',
     label: 'Part',
     inputs: [control('assign'), control('unison'), control('priority')],
-    outputs: [control('pitch'), gate('gate'), control('vel'), control('index'), gate('legato'), control('jump'), gate('trig'), gate('low'), gate('high'), gate('unison')],
+    outputs: [control('pitch'), gate('gate'), control('vel'), control('index'), gate('legato'), control('jump'), gate('trig'), gate('low'), gate('high'), gate('unison'), ...NOTE_EXPR],
     params: [],
   },
   init: () => null,
@@ -3495,6 +3506,10 @@ const part: ModuleImpl<null> = {
     c.out.low.fill(v.low ? 1 : 0, 0, c.n);
     c.out.high.fill(v.high ? 1 : 0, 0, c.n);
     c.out.unison.fill(v.unison ? 1 : 0, 0, c.n);
+    // MPE (#1404): the note's own bend, pressure and timbre (Voice noteBend ...), filled only when cabled
+    if (c.used?.bend !== false) c.out.bend.fill(v.noteBend ?? v.bend, 0, c.n);
+    if (c.used?.pressure !== false) c.out.pressure.fill(v.notePress ?? v.at, 0, c.n);
+    if (c.used?.timbre !== false) c.out.timbre.fill(v.noteTimbre ?? 64 / 127, 0, c.n);
   },
 };
 
@@ -3561,7 +3576,7 @@ const alloc: ModuleImpl<null> = {
     type: 'alloc',
     label: 'Voicing',
     inputs: [keys('keys'), control('assign'), control('unison'), control('priority')],
-    outputs: [control('pitch'), gate('gate'), control('vel'), control('index'), gate('legato'), control('jump'), gate('trig'), gate('low'), gate('high'), gate('unison')],
+    outputs: [control('pitch'), gate('gate'), control('vel'), control('index'), gate('legato'), control('jump'), gate('trig'), gate('low'), gate('high'), gate('unison'), ...NOTE_EXPR],
     params: [
       param('voices', 1, 16, 4, { step: 1 }),
       param('assign', 0, 2, 0, { step: 1, choices: ASSIGN_MODES, top: 3, input: 'assign', rest: (p, cv) => voicingSetting(p.assign ?? 0, cv, 3) }),

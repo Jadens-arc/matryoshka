@@ -4140,6 +4140,24 @@ $('dev-release').onclick = () => {
   location.reload();
 };
 
+// MPE (#1404, D-1358: experimental, opt-in, off as made; mpe-input.ts): the browser engines take an MPE controller's lower
+// zone. This browser keeps the choice; the FM-1's own is MENU > MIDI 2/4 > MPE EXPERIMENTAL.
+const MPE_KEY = 'matryoshka.mpe';
+const mpeBtn = $('mpe-btn');
+const setMpe = (on: boolean): void => {
+  host.mpe(on);
+  mpeBtn.setAttribute('aria-pressed', String(on));
+  mpeBtn.textContent = `MPE (experimental): ${on ? 'on' : 'off'}`;
+  try {
+    if (on) localStorage.setItem(MPE_KEY, '1');
+    else localStorage.removeItem(MPE_KEY);
+  } catch {
+    /* storage blocked: the setting lasts until the page is reloaded */
+  }
+};
+mpeBtn.onclick = () => setMpe(mpeBtn.getAttribute('aria-pressed') !== 'true');
+if (localStorage.getItem(MPE_KEY) === '1') setMpe(true);
+
 // The global tempo (D-907, tempo.ts): FM-1 & MIDI > Tempo, Global (as made) or Patch. This browser keeps it while no FM-1
 // is connected; a connected FM-1 that shares it (feature bit 16) says its own at HELLO (TEMPO_NOW) and gets every change.
 // The browser engine, the FM-1 tab and MIDI clock out play it; Main's tempo row and the knobs set it (editor.ts).
