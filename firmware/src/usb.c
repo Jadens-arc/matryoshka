@@ -878,7 +878,7 @@ static void ur_service(void)
         sie_wr(S_RXCSR1, 0x10);
     }
 }
-static int uac_play_mix(int32_t *out, uint32_t n)
+static int uac_play_mix(int32_t *out, uint32_t n, uint32_t master)
 {
     if (!usb.up || !usb.config || usb.suspended) {
         ur_r = ur_w; ur_playing = 0;
@@ -887,8 +887,9 @@ static int uac_play_mix(int32_t *out, uint32_t n)
 #if FELUCCA_DEVICE_IDENTITY
     ur_level = di_level;
 #endif
+    ur_master = master;                     /* MASTER scales the return as it does the synth (D-930) */
     ur_mix(out, n);
-    return ur_playing && ur_level;
+    return ur_playing && ur_level && ur_master;
 }
 #endif
 

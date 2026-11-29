@@ -15,7 +15,9 @@ static volatile uint32_t ur_w, ur_r, ur_epoch;
 static volatile uint8_t ur_alt;
 static uint32_t ur_seen;
 static uint8_t ur_playing;
-static volatile uint8_t ur_level = 50;  /* percent, independent of MASTER */
+static volatile uint8_t ur_level = 50;  /* percent: USB RETURN, the balance against the synth (D-930) */
+static volatile uint32_t ur_master = 4096; /* MASTER, Q12 (audio.c master_q12, smoothed as the synth's): scales the
+                                          * return in what you hear as it does the synth; the recording never has it */
 static int32_t ur_fill_q8;
 static uint32_t ur_underruns, ur_overruns;
 
@@ -65,13 +67,14 @@ static void ur_mix(int32_t *out, uint32_t n)
         if (ur_w-r < UR_PRIME) return;
         ur_playing = 1;
     }
-    int32_t gain = ((int32_t)ur_level * 256) / 100;
+    /* return x USB RETURN x MASTER: Q6 over the 16-bit sample, 16384 = 100 % at MASTER 4096 (24 bit full scale) */
+    int32_t gain = (int32_t)(((uint32_t)ur_level * ur_master) / 25u);
     for (uint32_t i = 0; i < n; i++) {
         if (ur_epoch != epoch || !ur_alt) { ur_playing = 0; ur_r = ur_w; return; }
         if (r == ur_w) { ur_playing = 0; ur_underruns++; break; }
         uint32_t s = ur_ring[r & (UR_N-1u)];
-        out[2*i] = ur_clip(out[2*i] + (int16_t)s * gain);
-        out[2*i+1] = ur_clip(out[2*i+1] + (int16_t)(s>>16) * gain);
+        out[2*i] = ur_clip(out[2*i] + (((int16_t)s * gain) >> 6));
+        out[2*i+1] = ur_clip(out[2*i+1] + (((int16_t)(s>>16) * gain) >> 6));
         r++;
         RING_PUBLISH();
         ur_r = r;

@@ -346,22 +346,22 @@ static void test_return_driver(void)
     usb.up=usb.config=usb_uac_on=1; usb.suspended=0;
     CHECK(setup(1,11,1,2,0)==0x48 && ur_alt==1, "playback alternate setting starts independently");
     CHECK(setup(0x81,10,0,2,1)==0x0a && ep0_sent[0]==1, "GET_INTERFACE reports playback alt");
-    uac_play_mix(out,128);
+    uac_play_mix(out,128,4096);
     for (unsigned packet=0;packet<8;packet++) {
         for(unsigned i=0;i<180;i+=4) { ur_rx[i]=1; ur_rx[i+1]=0; ur_rx[i+2]=2; ur_rx[i+3]=0; }
         rxcsr2=1; rxcount2=180; ur_service();
         CHECK(rxcsr2==0, "USB playback DMA packet released");
     }
     CHECK(feedback_sent >= UR_NOMINAL-8192 && feedback_sent <= UR_NOMINAL+8192, "10.14 feedback packet sent");
-    uac_play_mix(out,128);
+    uac_play_mix(out,128,4096);
     CHECK(out[0]==128 && out[1]==256, "USB playback reaches stereo analog mix at default 50 percent");
     uint32_t before=ur_w;
     rxcsr2=5; rxcount2=180; ur_service();
     CHECK(ur_w==before && !rxcsr2, "USB receive error discarded and released");
     usb.suspended=1; ur_service();
-    memset(out,0,sizeof out); uac_play_mix(out,128);
+    memset(out,0,sizeof out); uac_play_mix(out,128,4096);
     CHECK(out[0]==0 && ur_alt==1, "suspend silences playback while retaining alternate setting");
-    usb.suspended=0; ur_service(); uac_play_mix(out,128);
+    usb.suspended=0; ur_service(); uac_play_mix(out,128,4096);
     CHECK(!ur_playing, "resume reprimes without stale audio");
     CHECK(setup(1,11,0,2,0)==0x48 && !ur_alt, "playback stop");
     CHECK(setup(1,11,2,2,0)==0x60, "invalid playback alternate setting stalls");

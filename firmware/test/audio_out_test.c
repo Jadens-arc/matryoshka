@@ -83,8 +83,11 @@ static int32_t eng_tick_fell(int32_t t) { (void)t; return -1; }
 #include "../src/audio.c"
 static int32_t usb[256];
 static int return_on;
-static int uac_play_mix(int32_t *out, uint32_t n) {
-    if(return_on) for(uint32_t i=0;i<n;i++) { out[2*i]+=1024; out[2*i+1]-=2048; }
+static uint32_t return_master;                         /* the MASTER the ISR passed with the return */
+static int uac_play_mix(int32_t *out, uint32_t n, uint32_t master) {
+    int32_t g = (int32_t)master / 2;                   /* (as usb_return.h: in proportion to MASTER, 1024 at 2048) */
+    return_master = master;
+    if(return_on) for(uint32_t i=0;i<n;i++) { out[2*i]+=g; out[2*i+1]-=2*g; }
     return return_on;
 }
 static void uac_render_start(void) {}
@@ -334,6 +337,13 @@ int main(void)
     CHECK(with_return[0]==abuf[0]+1024 && with_return[1]==abuf[1]-2048, "return mixed after count-in rewrite, stereo");
     return_on=1; out_off=1; fm1_alnk0_irq();
     CHECK(silent(abuf), "analog OFF silences USB return too");
+    out_off=0; master_q12=1024; return_on=1; fm1_alnk0_irq(); usb_words(wusb,1024);
+    CHECK(return_master==1024 && !memcmp(usb,wusb,sizeof wusb), "the return gets MASTER, USB recording still without it");
+    memcpy(with_return,abuf,sizeof abuf/2); return_on=0; fm1_alnk0_irq();
+    CHECK(with_return[0]==abuf[0]+512 && with_return[1]==abuf[1]-1024, "return heard at MASTER's level");
+    usb_fixed=1; return_on=1; fm1_alnk0_irq(); usb_fixed=0;
+    CHECK(return_master==1024, "the test mode's fixed USB level leaves the return on the knob");
+    master_q12=2048;
     eng_run=0; out_off=0; out_mono=2; fm1_alnk0_irq();
     CHECK(abuf[0]==-512 && abuf[1]==0 && silent(usb), "return works with engine stopped, and follows analog MONO L");
     {                                                   /* the palette's switch at once (pal_fade.h NOW, #1196) */
