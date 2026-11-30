@@ -26,7 +26,7 @@ import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PR
 import { FEATURE25_VOICE, parseVoiceNow, VOICE, voiceFrame } from './protocol';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
-import { FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
+import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { factoryInfo, installFactory } from './factory-content';
 import { installFont } from './font-content';
 import { drawerPresetInfo, fxPresetInfo } from './fx-preset-format';
@@ -983,6 +983,12 @@ export class DeviceLink {
   /** the firmware keeps presets (#195, INFO feature bit 7) */
   get hasPresets(): boolean {
     return !!(this.info && this.info.features & 128);
+  }
+
+  /** a user preset of a factory preset's name wins over the factory one on this FM-1 (INFO byte 25 bit 6, D-1235): the
+   *  editor sends such a preset there; older firmware plays the factory one by that name, so it stays in the browser */
+  get presetsOverFactory(): boolean {
+    return !!((this.info?.features25 ?? 0) & FEATURE25_PRESET_OVER_FACTORY);
   }
 
   /** the firmware stores a preset of up to 176 values (two store slots, INFO feature bit 17, #485); older keeps 88 */

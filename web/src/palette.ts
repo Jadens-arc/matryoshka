@@ -18,7 +18,8 @@
 import { assemblyById } from './assembly';
 import { binLength, deviceName, knownCopy, readFm1Bin, readFm1Slot, type Candidate, type KnownCopy } from './bank';
 import { readLabel } from './patch-reader';
-import { deletePreset as dropUserPreset, rememberedPreset, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
+import { forgetReplaced, keepUserPresets, markSent, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
+import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
 import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
@@ -208,6 +209,8 @@ export interface PalettePorts {
     getPreset(structure: string, name: string): Promise<number[] | null>;
     putPreset(structure: string, name: string, values: number[]): Promise<void>;
     deletePreset(structure: string, name: string): Promise<void>;
+    /** a user preset of a factory preset's name wins over the factory one there (D-1235, INFO byte 25 bit 6) */
+    readonly presetsOverFactory: boolean;
   };
   /** this browser's patches that can be an entry's copy (bank.ts bankCandidates) */
   candidates(): Candidate[];
@@ -231,6 +234,9 @@ export interface PalettePorts {
   /** Add to palette found no empty position: say `text` where the chips are, offering `replace` (the same sound into
    *  the position picked) (#1258) */
   full(text: string, replace: (pos: number) => void): void;
+  /** an add replaced something (the sound at its position, a preset of a name it gave, D-1229): say `line` with Undo,
+   *  which puts them back and says what it did */
+  undoable?(line: string, undo: () => Promise<string>): void;
   /** a sound was stored into an FM-1 slot on its way into the palette: the Library's FM-1 column reads the bank again */
   banked?(): void;
   /** the editor's bank list (Send bank) has a patch of slot name `name`: Consolidate never frees its slot */
@@ -442,7 +448,9 @@ export class Palette {
    * for that preset) is left out of that entry: the slot's patch carries its values. `slot`: an FM-1 slot dragged from
    * the FM-1 column, pointed at as it is; `patch` null: one this browser has no copy of (its entry keeps no presets,
    * pattern 1). A failure takes back what was stored for it and says so. False when nothing was added. `presets`: a
-   * saved sound's own presets, looked up after this browser's; one the entry uses joins this browser's presets.
+   * saved sound's own presets, looked up after this browser's; one the entry uses joins this browser's presets. What it
+   * replaced (the sound at `pos`, a preset of the browser's or the FM-1's of a name it gives, D-1229) comes back with the
+   * Undo it offers (ports.undoable).
    */
   async add(name: string, patch: Patch | null, o: { pos?: number; slot?: { slot: number; name: string }; presets?: Preset[] } = {}): Promise<boolean> {
     const why = this.blocked();
@@ -450,15 +458,28 @@ export class Palette {
     const pos = o.pos ?? this.firstEmpty();
     if (pos === null) return this.ports.full(PALETTE_FULL, (at) => void this.add(name, patch, { ...o, pos: at })), false;
     if (!patch && !o.slot) return false;
-    const r = await this.place(name, patch, { ...o, pos });
+    const d = this.ports.device;
+    const prev = this.now?.positions[pos]?.state ? this.entries[pos] ?? (await d.readPaletteEntry(pos).catch(() => null)) : null;
+    const prevName = this.now?.positions[pos]?.name || 'its sound';
+    const back: (() => Promise<unknown>)[] = [];
+    const r = await this.place(name, patch, { ...o, pos, back });
     this.ports.say(r.line);
+    if (r.ok && prev) back.unshift(() => d.putPaletteEntry(pos, prev));
+    if (r.ok && back.length) {
+      const was = prev ? `palette ${pos + 1} holds ${prevName} again` : '';
+      this.ports.undoable?.(r.line, async () => {
+        for (const b of [...back].reverse()) await b();
+        this.ports.changed();
+        return [was, back.length > (prev ? 1 : 0) ? 'the presets it replaced are back' : ''].filter(Boolean).join('; ');
+      });
+    }
     return r.ok;
   }
 
   /** add's work at position `pos` (not blocked, a patch or a slot given): the line it says, whether it was added, whether
    *  it stored a patch, and how many presets it sent or updated on the FM-1. Progress goes to ports.say */
-  private async place(name: string, patch: Patch | null, o: { pos: number; slot?: { slot: number; name: string }; presets?: Preset[] }): Promise<{ ok: boolean; line: string; stored: boolean; sent: number }> {
-    const pos = o.pos, d = this.ports.device;
+  private async place(name: string, patch: Patch | null, o: { pos: number; slot?: { slot: number; name: string }; presets?: Preset[]; back?: (() => Promise<unknown>)[] }): Promise<{ ok: boolean; line: string; stored: boolean; sent: number }> {
+    const pos = o.pos, d = this.ports.device, back = o.back ?? [];
     /** what was written to the FM-1 for this sound (and to this browser's presets), to take back on a failure */
     const undo: (() => Promise<unknown>)[] = [];
     let erased = false;
@@ -468,7 +489,7 @@ export class Palette {
       const bank = o.slot ? null : await d.readBank();
       if (patch && bank) {
         const fit = await this.presetPlace(patch, name, bank, o.presets);
-        const done = 'why' in fit ? fit.why : await this.addOnSlot(pos, name, fit, undo);
+        const done = 'why' in fit ? fit.why : await this.addOnSlot(pos, name, fit, undo, back);
         if (typeof done !== 'string') return { ok: true, stored: false, ...done };
         patchWhy = done;
       }
@@ -478,13 +499,15 @@ export class Palette {
       // left out, and so is its preset)
       const told = patch && truePresetNames(patch, o.presets);
       const want = told ? entryPresets(told, o.presets) : [];
-      const presets = await this.sendPresets(want, undo);
+      const presets = await this.sendPresets(want, undo, back);
       const lost = new Set(presets.lost.map((x) => x.name));
       // (a saved sound's own preset the entry names joins this browser's presets, as a made one does)
       const join = [...new Set(want.filter((w) => o.presets?.includes(w.preset) && !lost.has(w.name)).map((w) => w.preset))];
       if (join.length) {
-        replaceUserPresets(join, join);
-        undo.push(async () => join.forEach((p) => dropUserPreset(p.structure, p.name)));
+        const since = Date.now(), was = keepUserPresets(join);
+        const restore = async (): Promise<void> => { replaceUserPresets(join, was); forgetReplaced(join, since); };
+        undo.push(restore);
+        if (was.length) back.push(restore);
       }
       if (where.store) {
         this.ports.say(`Storing "${name}" into FM-1 slot ${where.slot + 1}…`);
@@ -494,12 +517,14 @@ export class Palette {
       }
       const entry: PaletteEntry = told ? entryOf(told, where.slot, where.label) : { slot: where.slot, pattern: 0, name: where.label, devices: [] };
       entry.devices = entry.devices.filter((x) => !lost.has(x.name));
+      const uses = entry.devices.map((x) => x.name);
       this.byHash.set(paletteHash(entry), entry);
       await d.putPaletteEntry(pos, entry);
       // (the sound as this browser put it there: a switch to it opens it whatever the editor shows by then; a slot dragged
       // from the FM-1 column holds what it holds, its copy found by name and length)
       if (patch && !o.slot) this.keepCopy(where.slot, where.label, patch);
       const notes = [
+        ...(uses.length ? [`uses ${presetWord(uses)}`] : []),
         ...(where.store && patchWhy ? [`stored as a new patch in slot ${where.slot + 1}, as ${patchWhy}`] : []),
         ...(presets.sent.length ? [`${presetWord(presets.sent)} sent to the FM-1`] : []),
         ...(presets.updated.length ? [`${presetWord(presets.updated)} updated on the FM-1`] : []),
@@ -644,7 +669,7 @@ export class Palette {
       }
       const theirs = onFm1.get(taken) ?? (await fm1Presets(taken, d));
       onFm1.set(taken, theirs);
-      const fit = presetFit(taken, held, name, encode, theirs, extra);
+      const fit = presetFit(taken, held, name, encode, theirs, extra, { overFactory: d.presetsOverFactory });
       if (!('why' in fit)) return { ...fit, slot: s.slot, label: s.name, held, known: [...theirs, ...extra], ...(off ? { off } : {}), ...(takes ? { takes } : {}) };
       why ||= fit.why;
     }
@@ -677,18 +702,21 @@ export class Palette {
    *  Mine: the entry opens here as the FM-1 plays it). Its line and how many presets it sent or updated when added; a
    *  preset the FM-1 cannot take makes it take back what it sent and return why the sound needs a patch; any other
    *  failure throws (each write's undo is on `undo`) */
-  private async addOnSlot(pos: number, name: string, fit: Placed, undo: (() => Promise<unknown>)[]): Promise<{ line: string; sent: number } | string> {
+  private async addOnSlot(pos: number, name: string, fit: Placed, undo: (() => Promise<unknown>)[], back: (() => Promise<unknown>)[] = []): Promise<{ line: string; sent: number } | string> {
     const send = fit.picks.filter((p) => p.from === 'browser' || p.from === 'sound' || p.from === 'new').map((p) => ({ name: p.preset.name, preset: p.preset }));
-    const mark = undo.length;
-    const presets = await this.sendPresets(send, undo);
+    const mark = undo.length, markBack = back.length;
+    const presets = await this.sendPresets(send, undo, back);
     if (presets.lost.length) {
-      for (const back of undo.splice(mark).reverse()) await back();
+      back.splice(markBack);
+      for (const b of undo.splice(mark).reverse()) await b();
       return `the FM-1 could not take ${presets.lost.map((x) => `preset ${x.name} (${x.why})`).join(', ')}`;
     }
     const keep = fit.picks.filter((p) => p.from === 'new' || p.from === 'sound' || p.from === 'fm1').map((p) => p.preset);
     if (keep.length) {
-      replaceUserPresets(keep, keep);
-      undo.push(async () => keep.forEach((p) => dropUserPreset(p.structure, p.name)));
+      const since = Date.now(), was = keepUserPresets(keep);
+      const restore = async (): Promise<void> => { replaceUserPresets(keep, was); forgetReplaced(keep, since); };
+      undo.push(restore);
+      if (was.length) back.push(restore);
     }
     const entry = this.fitEntry(fit);
     this.byHash.set(paletteHash(entry), entry);
@@ -701,7 +729,7 @@ export class Palette {
       ...(presets.sent.length ? [`${presetWord(presets.sent)} sent to the FM-1`] : []),
       ...(presets.updated.length ? [`${presetWord(presets.updated)} updated on the FM-1`] : []),
     ];
-    const line = `"${name}" is palette ${pos + 1}${names.length ? `: slot ${fit.slot + 1} · ${fit.label} with ${presetWord(names)}` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}${fit.plays ? `. It plays the ${fit.plays} of slot ${fit.slot + 1}` : ''}`;
+    const line = `"${name}" is palette ${pos + 1}${names.length ? `: slot ${fit.slot + 1} · ${fit.label}, uses ${presetWord(names)}` : ''}${notes.length ? ` (${notes.join('; ')})` : ''}${fit.plays ? `. It plays the ${fit.plays} of slot ${fit.slot + 1}` : ''}`;
     return { line, sent: presets.sent.length + presets.updated.length };
   }
 
@@ -718,15 +746,19 @@ export class Palette {
   }
 
   /** send the FM-1 the user presets `want` (each under the name the entry gives it) that it has not got, or has with
-   *  other values (compared in Q16, as it keeps them); each write's undo goes onto `undo`. A preset it cannot take (its
-   *  store full, firmware without presets or too old for it) is `lost`, with why; any other failure throws */
-  private async sendPresets(want: { name: string; preset: Preset }[], undo: (() => Promise<unknown>)[]): Promise<{ sent: string[]; updated: string[]; lost: { name: string; why: string }[] }> {
+   *  other values (compared in Q16, as it keeps them): each one it replaces there goes onto the replaced presets (D-1230),
+   *  and each write's undo onto `undo`. A preset the FM-1 cannot take (its store full, firmware without presets or too old
+   *  for it) is `lost`, with why; a user preset in a factory one's place its firmware would not recall stays in this
+   *  browser (the entry's slot carries its values, D-1229); any other failure throws */
+  private async sendPresets(want: { name: string; preset: Preset }[], undo: (() => Promise<unknown>)[], back: (() => Promise<unknown>)[] = []): Promise<{ sent: string[]; updated: string[]; lost: { name: string; why: string }[] }> {
     const d = this.ports.device;
     const out = { sent: [] as string[], updated: [] as string[], lost: [] as { name: string; why: string }[] };
+    want = want.filter((w) => fm1Takes(w.preset, d));
     if (!want.length) return out;
     if (!d.hasPresets) return { ...out, lost: want.map((w) => ({ name: w.name, why: 'update the FM-1 to store presets on it' })) };
     const on = await d.listPresets();
     const done = new Set<string>();
+    const since = Date.now();
     for (const { name, preset } of want) {
       const key = `${preset.structure}/${devicePresetName(preset.name).toLowerCase()}`;
       if (done.has(key)) continue;
@@ -737,7 +769,10 @@ export class Palette {
       }
       const there = on.some((e) => e.structure === preset.structure && devicePresetName(e.name).toLowerCase() === devicePresetName(preset.name).toLowerCase());
       const old = there ? await d.getPreset(preset.structure, preset.name) : null;
-      if (old && old.length === preset.values.length && old.every((v, i) => q16(v) === q16(preset.values[i]))) continue;
+      if (old && old.length === preset.values.length && old.every((v, i) => q16(v) === q16(preset.values[i]))) {
+        markSent(preset.structure, preset.name);
+        continue;
+      }
       try {
         await d.putPreset(preset.structure, preset.name, preset.values);
       } catch (e) {
@@ -745,7 +780,11 @@ export class Palette {
         out.lost.push({ name, why: 'its preset store is full' });
         continue;
       }
-      undo.push(old ? () => d.putPreset(preset.structure, preset.name, old) : () => d.deletePreset(preset.structure, preset.name));
+      markSent(preset.structure, preset.name);
+      if (old) rememberFm1Replaced(preset.structure, preset.name, old, since);
+      const restore = old ? () => d.putPreset(preset.structure, preset.name, old) : () => d.deletePreset(preset.structure, preset.name);
+      undo.push(restore);
+      if (old) back.push(restore);
       (old ? out.updated : out.sent).push(name);
     }
     return out;
@@ -1105,7 +1144,7 @@ export class Palette {
     const budget = deviceBudget(w.patch);
     if (!budget.fits) return { why: `with ${effectsSaid(w.off)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
     const onFm1 = await fm1Presets(sound, d);
-    const fit = presetFit(sound, w.patch, name, encode, onFm1, extra);
+    const fit = presetFit(sound, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory });
     if ('why' in fit) return fit;
     return { fit: { ...fit, slot: base.slot, label: base.name, held: w.patch, known: [...onFm1, ...extra] }, bin, was, adds: w.off };
   }

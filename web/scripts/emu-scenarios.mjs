@@ -3484,9 +3484,11 @@ async function main() {
         await page.mouse.up();
         return true;
       };
-      /** every add from the editor asks for the name first (owner 2026-11-24): the automatic name, accepted with Enter */
-      const acceptName = async () => {
-        await page.waitForSelector('.name-prompt input', { timeout: 4000 }).catch(() => {});
+      /** an add from the editor asks for a name only for an edited sound (owner 2026-11-30, D-1233: a sound that is exactly
+       *  presets goes in with no question): the prompt, when it comes, answered with `name`, or its filled-in name with Enter */
+      const acceptName = async (name) => {
+        if (!(await page.waitForSelector('.name-prompt input', { timeout: 1500 }).catch(() => null))) return;
+        if (name) await page.fill('.name-prompt input', name);
         await page.keyboard.press('Enter');
       };
       await check('palette editor: Silver Box opens, synced', await openSynced('Silver Box'));
@@ -3624,8 +3626,9 @@ async function main() {
       await page.waitForSelector('#commands[open]', { timeout: 3000 }).catch(() => {});
       await page.fill('#commands-input', 'add to palette');
       await page.keyboard.press('Enter');
-      await acceptName();
       const cName = `${base} C`;
+      // (C is edited: the prompt holds the preset it was loaded from, which would save over that preset; given C's name)
+      await acceptName(cName);
       /** chip `c` holds the sound heard as `name`: stored as a patch of that name, or on its slot with a preset of that name
        *  (a candidate that differs only in device preset values, owner 2026-11-24) */
       const holds = (c, name) => !!c && (c.name === name || c.presets.some((p) => p.toUpperCase() === name));
@@ -4022,6 +4025,90 @@ async function main() {
       console.log(`  timing: ${timing.used} of ${timing.slots} slots read back, ${timing.bytes} bytes in ${timing.frames} SLOT_GET frames, ${timing.ms} ms (${per.toFixed(1)} ms a slot, ${(timing.ms / Math.max(1, timing.frames)).toFixed(1)} ms a frame; 48 slots ≈ ${Math.round(per * 48)} ms)`);
       if (timing.failed.length) console.log(`  note: slots that sent no binary back: ${timing.failed.join(', ')}`);
       await check(`palette structure: the used slots read back (${timing.used} slots, ${timing.ms} ms)`, timing.used > timing.failed.length, JSON.stringify(timing));
+      await openSynced('Init');
+    },
+    async presetSaves() {   // owner 2026-11-30 (D-1231, D-1233): Save preset writes the FM-1's copy too and Undo puts it back; a sound that is exactly a preset goes into the palette with no question, one only this browser has sent first under its own name
+      const SUFFIX = Date.now() % 10000, PAD = `SF Pad ${SUFFIX}`, ONLY = `SF Only ${SUFFIX}`;   // (names no earlier run left on the FM-1)
+      const pal = async () => (await T()).palette;
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const sentSince = (t) => page.evaluate((t0) => window.__sent.filter((s) => s[0] >= t0).map((s) => s[1]), t);
+      const now = () => page.evaluate(() => Math.round(performance.now()));
+      /** the instrument's first card row (its module, param and range) and the instrument's structure and values now */
+      const engine = () => page.evaluate(async () => {
+        const { rowOrder, structureOf } = await import('/src/structure.ts');
+        const { currentValues } = await import('/src/device-presets.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => x.name === 'Hera 4');
+        const r = rowOrder(p, a)[0];
+        const pd = DEFS[p.modules.find((m) => m.id === r.module).type].params.find((d) => d.name === r.param);
+        return { module: r.module, param: r.param, min: pd.min, max: pd.max, structure: structureOf(p, a), values: currentValues(p, a) };
+      });
+      /** the first card row set to `k` tenths of its range */
+      const setRow = async (k) => {
+        const e = await engine();
+        await page.evaluate(([id, n, v]) => window.__m1test.param(id, n, v), [e.module, e.param, e.min + ((e.max - e.min) * k) / 10]);
+        await until(async () => Math.abs((await engine()).values[0] - (e.min + ((e.max - e.min) * k) / 10)) < 1e-6, 2000);
+        return engine();
+      };
+      const onFm1 = async (structure, name) => page.evaluate(([s, n]) => window.__m1test.fm1Preset(s, n), [structure, name]);
+      const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+      const addInCommands = async () => {
+        await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+        await page.waitForSelector('#commands[open]', { timeout: 3000 }).catch(() => {});
+        await page.fill('#commands-input', 'add to palette');
+        await page.keyboard.press('Enter');
+        return !!(await page.waitForSelector('.name-prompt input', { timeout: 1500 }).catch(() => null));
+      };
+      await check('preset saves: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await check('preset saves: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+      // (two empty positions for the adds below)
+      for (const pos of [6, 7]) {
+        await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
+        await until(async () => (await pal()).chips[pos]?.state === 'empty', 4000);
+      }
+      // Q12: Save as… a new name with the FM-1 linked: the preset is on the FM-1 too
+      /** this browser's preset `n` (the instrument with its FX drawer, as Save preset captures it) */
+      const mine = (n) => page.evaluate(async (x) => (await import('/src/device-presets.ts')).userPresets().find((p) => p.name === x) ?? null, n);
+      await setRow(3);
+      await page.click('.snap-preset-as');
+      await page.waitForSelector('dialog[open] input', { timeout: 3000 });
+      await page.fill('dialog[open] input', PAD);
+      await page.keyboard.press('Enter');
+      const p1 = await until(() => mine(PAD), 3000);
+      await check(`preset saves: Save as… ${PAD}: on the FM-1 too, its values the editor's`, !!p1 && !!(await until(async () => same(await onFm1(p1.structure, PAD), p1.values), 6000)) && (await statusText()).includes('on the FM-1 too'), await statusText());
+      await check('preset saves: Save preset reads Saved, greyed out', await page.evaluate(() => { const b = document.querySelector('.snap-preset.main'); return !!b && b.disabled && b.textContent.trim() === 'Saved'; }));
+      // Q4, Q5: Save over it: both copies replaced; Undo puts both back
+      await setRow(6);
+      await page.click('.snap-preset.main');
+      const p2 = await until(async () => { const p = await mine(PAD); return p && !same(p.values, p1?.values) ? p : null; }, 3000);
+      await check(`preset saves: Save preset saves over ${PAD} on the FM-1 too, with Undo`, !!p2 && !!(await until(async () => same(await onFm1(p2.structure, PAD), p2.values), 6000)) && (await statusText()).startsWith(`Saved over preset ${PAD}`), await statusText());
+      await page.locator('.toast button', { hasText: /^Undo$/i }).click({ timeout: 3000 }).catch(() => {});
+      await check(`preset saves: Undo puts ${PAD} back in this browser and on the FM-1`, !!p1 && !!(await until(async () => same(await onFm1(p1.structure, PAD), p1.values), 6000)) && same((await mine(PAD))?.values, p1.values), await statusText());
+      // Q1: exactly a preset the FM-1 has: no question, no preset sent, the line says it uses it
+      await setRow(3);
+      const t0 = await now();
+      const asked1 = await addInCommands();
+      await check('preset saves: Add to palette of a sound that is exactly a preset asks nothing', !asked1);
+      await check(`preset saves: it uses preset ${PAD}, sends no preset`, !!(await until(async () => (await pal()).chips.some((c) => c.presets.includes(PAD)), 10000)) && (await statusText()).includes(`uses preset ${PAD}`) && !(await sentSince(t0)).includes(0x2f), JSON.stringify([await statusText(), (await pal()).chips.map((c) => [c.name, c.presets])]));
+      // Q2: exactly a preset only this browser has: no question, sent to the FM-1 under its own name first
+      await setRow(8);
+      // (stored in this browser as Save preset captures it, the instrument with its drawer, and kept off the FM-1)
+      const v3 = await page.evaluate(async (n) => {
+        const { addUserPreset, capturePreset } = await import('/src/device-presets.ts');
+        const p = JSON.parse(window.__m1test.patchJson());
+        const c = capturePreset(p, p.assemblies.find((x) => x.name === 'Hera 4'), n);
+        addUserPreset(c.structure, n, c.values);
+        return { structure: c.structure, values: c.values };
+      }, ONLY);
+      await check(`preset saves: ${ONLY} is in this browser only`, !(await onFm1(v3.structure, ONLY)));
+      const t1 = await now();
+      const asked2 = await addInCommands();
+      await check(`preset saves: Add to palette of ${ONLY} asks nothing`, !asked2);
+      await check(`preset saves: ${ONLY} sent to the FM-1 under its own name (one PRESET_PUT), the entry names it`, !!(await until(async () => (await pal()).chips.some((c) => c.presets.includes(ONLY)), 10000)) && same(await onFm1(v3.structure, ONLY), v3.values) && (await sentSince(t1)).filter((c) => c === 0x2f).length === 1, JSON.stringify([await statusText(), (await pal()).chips.map((c) => [c.name, c.presets])]));
+      await check(`preset saves: never "${ONLY} 2"`, !(await pal()).chips.some((c) => c.presets.includes(`${ONLY} 2`)));
+      await shot('preset-saves');
+      for (const pos of [6, 7]) await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
       await openSynced('Init');
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why

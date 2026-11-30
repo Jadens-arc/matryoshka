@@ -39,7 +39,7 @@ describe('factory presets (#193)', () => {
     expect(new Set(FACTORY_PRESETS.map((p) => `${p.structure}/${p.name}`)).size).toBe(FACTORY_PRESETS.length);
   });
 
-  it('load on an inserted engine; read-only; storing over one makes a new one', () => {
+  it('load on an inserted engine; read-only; saving under one\'s name makes a user preset in its place (D-1229)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, FACTORY.find((d) => d.name === 'Hera 4')!, 0, 0);
     const list = presetsOf(p, a);
@@ -47,7 +47,10 @@ describe('factory presets (#193)', () => {
     expect(applyPreset(p, a, list[1])).toBe(true);
     expect(renamePreset(list[0].structure, 'Init', 'x')).toBe(false);
     expect(deletePreset(list[0].structure, 'Brass')).toBe(false);
-    expect(storePreset(p, a, 'Brass')).toBe('Brass 2');
+    expect(storePreset(p, a, 'Brass')).toBe('Brass');
+    expect(presetsOf(p, a).filter((x) => x.name === 'Brass').map((x) => !!x.factory)).toEqual([false]);
+    expect(deletePreset(list[0].structure, 'Brass')).toBe(true);
+    expect(presetsOf(p, a).filter((x) => x.name === 'Brass').map((x) => !!x.factory)).toEqual([true]);
   });
 
   it('ships the melodic sounds through normal defaults and the ROM providers without user presets', () => {

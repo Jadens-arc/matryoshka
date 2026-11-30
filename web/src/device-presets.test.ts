@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FACTORY } from './assemblies';
 import { insertAssembly, promote, toDef, type AssemblyDef } from './assembly';
-import { addUserPreset, applyPreset, currentValues, deletePreset, exportPresets, importPresets, matchesPreset, nextPresetName, presetsOf, renamePreset, setFactoryPresets, stepPreset, storePreset, userPresets } from './device-presets';
+import { addUserPreset, applyPreset, currentValues, deletePreset, exportPresets, factoryShadowed, importPresets, markSent, matchesPreset, presetsOf, renamePreset, REPLACED_MAX, replacedPresets, restoreFactory, restoreReplaced, setFactoryPresets, stepPreset, storePreset, storePresetOf, userPresets } from './device-presets';
 import { DEFS } from './modules';
 import { connect, newPatch, validatePatch } from './patch';
 import { defStructure, rowOrder, structureOf } from './structure';
@@ -113,20 +113,21 @@ describe('presets (#192)', () => {
     expect(applyPreset(p, o, userPresets()[0])).toBe(false);
   });
 
-  it('overwrite, rename, delete, step; factory ones are read-only and storing over one makes a new one', () => {
+  it('overwrite, rename, delete, step; a name in use is replaced, never numbered, and a factory one\'s takes its place (D-1229)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
     const s = structureOf(p, a);
     setFactoryPresets([{ structure: s, name: 'Init', values: currentValues(p, a) }]);
-    expect(storePreset(p, a, 'Init')).toBe('Init 2');
+    expect(storePreset(p, a, 'Init')).toBe('Init');
+    expect(presetsOf(p, a).map((x) => [x.name, !!x.factory])).toEqual([['Init', false]]);   // (in the factory one's place)
     storePreset(p, a, 'Pad');
-    storePreset(p, a, 'Pad'); // overwrite: still one
-    expect(presetsOf(p, a).map((x) => x.name)).toEqual(['Init', 'Init 2', 'Pad']);
-    expect(renamePreset(s, 'Init', 'Mine')).toBe(false); // factory
-    expect(renamePreset(s, 'Pad', 'Init 2')).toBe(false); // taken
-    expect(renamePreset(s, 'Pad', 'Strings')).toBe(true);
+    expect(storePresetOf(p, a, 'pad').replaced.map((x) => x.name)).toEqual(['Pad']);   // overwrite, in any case: still one
+    expect(presetsOf(p, a).map((x) => x.name)).toEqual(['Init', 'pad']);
+    expect(renamePreset(s, 'pad', 'Init')).toBe(false); // taken
+    expect(renamePreset(s, 'pad', 'Strings')).toBe(true);
+    expect(deletePreset(s, 'Init')).toBe(true);           // the user's Init: the factory one is listed again
+    expect(presetsOf(p, a).map((x) => [x.name, !!x.factory])).toEqual([['Init', true], ['Strings', false]]);
     expect(deletePreset(s, 'Init')).toBe(false);
-    expect(deletePreset(s, 'Init 2')).toBe(true);
     a.preset = 'Init';
     expect(stepPreset(p, a, 1)!.name).toBe('Strings');
     expect(stepPreset(p, a, -1)!.name).toBe('Strings');
@@ -152,16 +153,57 @@ describe('presets (#192)', () => {
     expect(stepPreset(p, a, -1)!.name).toBe('Bright');
   });
 
-  it('a new preset\'s default name: the one it is based on and the next free number, as the FM-1 names it', () => {
+  it('keeps the last REPLACED_MAX presets saves replaced, newest first, in localStorage, and restores one (D-1230)', () => {
     const p = newPatch(DEFS);
     const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
-    setFactoryPresets([{ structure: structureOf(p, a), name: 'Init', values: currentValues(p, a) }, { structure: structureOf(p, a), name: 'Bright', values: currentValues(p, a) }]);
-    expect(nextPresetName(p, a)).toBe('Init 2');                 // none remembered: the first of its list
+    const row = rowOrder(p, a)[0];
+    const m = p.modules.find((x) => x.id === row.module)!;
+    const base = m.params[row.param];
+    const stored: number[][] = [];
+    for (let k = 0; k <= REPLACED_MAX + 1; k++) {
+      m.params[row.param] = base + k * 0.001;
+      storePreset(p, a, 'Pad');
+      stored.push(currentValues(p, a));
+    }
+    storePreset(p, a, 'Pad');                                     // the same values again: nothing replaced
+    const kept = replacedPresets();
+    expect(kept).toHaveLength(REPLACED_MAX);
+    expect(kept[0].preset.values).toEqual(stored[REPLACED_MAX]);
+    expect(kept.every((r) => r.browser && r.preset.name === 'Pad')).toBe(true);
+    expect(JSON.parse(mem.get('matryoshka.presets.replaced')!)).toHaveLength(REPLACED_MAX);   // (a reload reads it back)
+    const back = restoreReplaced(2)!;
+    expect(back.values).toEqual(stored[REPLACED_MAX - 2]);
+    expect(userPresets().find((x) => x.name === 'Pad')!.values).toEqual(back.values);
+    expect(replacedPresets()[0].preset.values).toEqual(stored[REPLACED_MAX + 1]);   // the one it replaced
+    expect(replacedPresets()).toHaveLength(REPLACED_MAX);
+    expect(restoreReplaced(99)).toBeNull();
+  });
+
+  it('a user preset in a factory one\'s place: Restore factory takes it out (onto the replaced list) (D-1229)', () => {
+    const p = newPatch(DEFS);
+    const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
+    const s = structureOf(p, a);
+    const other = currentValues(p, a).map((x, i) => (i === 0 ? x + 1 : x));
+    setFactoryPresets([{ structure: s, name: 'Init', values: other }, { structure: s, name: 'Bright', values: other }]);
     a.preset = 'Bright';
-    expect(nextPresetName(p, a)).toBe('Bright 2');
-    storePreset(p, a, 'Bright 2');
-    expect(nextPresetName(p, a)).toBe('Bright 3');               // based on Bright 2: its number is replaced
-    expect(a.preset).toBe('Bright 2');
+    const { put, factory } = storePresetOf(p, a, 'Bright');
+    expect(factory?.name).toBe('Bright');
+    expect(factoryShadowed(put)?.factory).toBe(true);
+    expect(matchesPreset(p, a)).toBe(true);
+    expect(restoreFactory(put)?.name).toBe('Bright');
+    expect(presetsOf(p, a).map((x) => [x.name, !!x.factory])).toEqual([['Init', true], ['Bright', true]]);
+    expect(replacedPresets()[0].preset.name).toBe('Bright');
+    expect(restoreFactory({ ...put, name: 'Nothing' })).toBeNull();
+  });
+
+  it('a preset saved is marked unsent until it reaches the FM-1; a file never carries the mark (D-1231)', () => {
+    const p = newPatch(DEFS);
+    const a = insertAssembly(p, DEFS, named('Hera 4'), 0, 0);
+    storePreset(p, a, 'Pad');
+    expect(userPresets()[0].unsent).toBe(true);
+    expect(exportPresets().presets[0].unsent).toBeUndefined();
+    markSent(structureOf(p, a), 'PAD');
+    expect(userPresets()[0].unsent).toBeUndefined();
   });
 
   it('names are one name in any case: the FM-1\'s capitals meet the editor\'s spelling', () => {
@@ -174,7 +216,7 @@ describe('presets (#192)', () => {
     const v = currentValues(p, a).map((x, i) => (i === 0 ? x + 1 : x));
     expect(addUserPreset(s, 'BRIGHT 2', v)).toBe('Bright 2');                       // over the one you have, its spelling kept
     expect(presetsOf(p, a).map((x) => x.name)).toEqual(['Init', 'Bright 2', 'Init 2']);
-    expect(addUserPreset(s, 'INIT', v)).toBe(false);                                // a factory one's name
+    expect(addUserPreset(s, '', v)).toBe(false);                                    // no name
     a.preset = 'BRIGHT 2';                                                          // as a patch from the FM-1 remembers it
     expect(stepPreset(p, a, 1)!.name).toBe('Init 2');
     expect(storePreset(p, a, 'bright 2')).toBe('bright 2');

@@ -168,8 +168,10 @@ export interface SideView {
   picks: readonly string[];
   /** Recently deleted, newest first */
   deleted: readonly Deleted[];
-  /** the engines Save preset lists (0: no Save preset button; 1: it opens the Store dialog, no ▾) */
+  /** the engines Save preset saves (0: no Save preset button) */
   engines: number;
+  /** every engine plays its preset as stored: Save preset reads "Saved" and is off (D-1232) */
+  saved: boolean;
   /** a Generate round that renders by ear (a category, #1033): found so far of the round's count, and how many were
    *  rendered of the most it renders; null when none runs */
   round: { found: number; of: number; rendered: number; most: number } | null;
@@ -191,7 +193,10 @@ export interface SideActions {
   putBack(i: number): void;
   /** the 'revert' link next to 'tweaked' (on any tweaked row; the integrator makes that candidate current, then reverts) */
   revert(letter: string): void;
-  savePreset(anchor: HTMLElement): void;
+  /** Save preset: over each edited engine's preset */
+  savePreset(): void;
+  /** Save preset as… (the ▾ beside it): one engine's Save dialog, or the list of engines by `anchor` */
+  savePresetAs(anchor: HTMLElement): void;
   /** Add to palette: the default (the FM-1's palette when one is linked, else the choice of a saved palette) by `anchor` */
   addToPalette(anchor: HTMLElement): void;
   /** the candidate's menu (right-click, double-click, ⋯) */
@@ -289,8 +294,10 @@ export function renderList(strip: HTMLElement, v: SideView, act: SideActions): v
     if (shown) {
       const acts = el('div', 'snap-acts');
       if (v.engines > 0) {
-        acts.append(button('snap-preset main', v.engines === 1 ? 'Save preset' : 'Save preset ▾',
-          v.engines === 1 ? 'Save its instrument, with its FX drawer, as a preset' : 'Save one of its instruments, with its FX drawer, as a preset', (b) => act.savePreset(b)));
+        const save = button('snap-preset main', v.saved ? 'Saved' : 'Save preset',
+          v.saved ? 'Saved: it plays its presets as stored' : 'Save over the preset it was loaded from (Undo after); ▾ has Save as…', () => act.savePreset());
+        save.disabled = v.saved;
+        acts.append(save, button('snap-preset-as', '▾', v.engines === 1 ? 'Save preset as… a new name, or one in use to replace it' : 'Save preset as… for one of its instruments', (b) => act.savePresetAs(b)));
       }
       acts.append(button('snap-palette main', 'Add to palette', 'Add it to the FM-1’s palette (with no FM-1: to a saved palette); ⋯ has the choice', (b) => act.addToPalette(b)),
         button('snap-more', '⋯', 'More: also on a right-click or double-click of a row', (b) => act.more(s, b)),
@@ -380,7 +387,7 @@ export function renderRail(body: HTMLElement, v: SideView, act: SideActions): vo
     dots,
     button('snap-rail-step', '▼', 'The next (Alt+J)', () => act.step(1)),
     el('div', 'snap-rail-sep'),
-    button('snap-rail-btn', 'PRE', v.engines ? 'Save preset: its instrument, with its FX drawer' : 'Save preset: this patch has no instrument', (b) => act.savePreset(b), !v.engines),
+    button('snap-rail-btn', 'PRE', !v.engines ? 'Save preset: this patch has no instrument' : v.saved ? 'Saved: it plays its presets as stored' : 'Save preset: over the preset it was loaded from', () => act.savePreset(), !v.engines || v.saved),
     button('snap-rail-btn', 'PAL', 'Add to palette: the one you hear', (b) => act.addToPalette(b)),
     button('snap-rail-btn', '✕', only ? ONLY_ONE : `Delete ${s.letter}, the one you hear (Alt+X)`, () => act.remove(s.letter), only),
     button('snap-rail-btn generate', `+${v.count}`, `Generate ${v.count} candidates (Alt+N)`, () => act.generate()));

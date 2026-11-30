@@ -40,7 +40,7 @@ describe('Save… on a candidate (owner 2026-11-24: "if it can be saved as an ex
     tweak(sound, synth(sound));
     const r = saveCandidate(sound, base, 'Monolith D C', encode);
     const scope = drawerScope(sound, synth(sound))!;
-    expect(r).toEqual({ kind: 'presets', line: 'Saved preset Monolith D C on Monolith D', made: [expect.objectContaining({ structure: scope.structure, name: 'Monolith D C' })] });
+    expect(r).toEqual({ kind: 'presets', line: 'Saved preset Monolith D C on Monolith D', made: [{ put: expect.objectContaining({ structure: scope.structure, name: 'Monolith D C' }), replaced: [] }] });
     expect(userPresets().map((x) => [x.structure, x.name, x.values])).toEqual([[scope.structure, 'Monolith D C', capturePreset(sound, synth(sound), '').values]]);
   });
   it('the same tweak saved twice reuses the preset it made', () => {

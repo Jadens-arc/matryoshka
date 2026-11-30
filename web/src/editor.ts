@@ -85,7 +85,8 @@ import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, pattern
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { addPresetOf, applyPreset, capturePreset, deletePreset, drawerChangeText, matchesPreset, nextPresetName, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePreset, type EffectChange, type Preset, type PresetDiff } from './device-presets';
+import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, matchesPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
+import type { SavedPreset } from './preset-sync';
 import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
 import { effectAmount, planTab, TAB_FOOT, TAB_HEAD, TAB_W } from './fx-tab';
@@ -270,6 +271,11 @@ export interface EditorEvents {
   onAddEffect?(drawerId: number, at: number): void;
   /** a message for the status line */
   onError(msg: string): void;
+  /** presets were saved (Save, Save as…, a card's preset menu) from `since` (Date.now() before): main.ts sends them to a
+   *  linked FM-1 and offers Undo (preset-sync.ts presetsSaved) */
+  onPresetsSaved?(saved: SavedPreset[], since: number): void;
+  /** Restore factory took user preset `was` out at `since` (it is on the replaced presets' list): main.ts offers Undo */
+  onFactoryRestored?(was: Preset, factory: Preset, since: number): void;
   /** "save" on an assembly: put this definition into the library */
   onSaveAssembly(def: AssemblyDef): void;
   /** an assembly's Use as an effect… set `mode` (null: no longer an effect); the library's copy of that name follows (main.ts) */
@@ -4876,10 +4882,55 @@ export class Editor {
     return true;
   }
 
-  /** Save preset (D-325) on engine `asmId` of the patch heard: its Store dialog */
-  savePreset(asmId: number): void {
+  /** Save preset (owner 2026-11-30, D-1232) on engines `ids` of the patch heard: each one edited (it holds no preset's
+   *  values, heldPreset) is saved over the preset it remembers (a factory one: a user preset of its name takes its place,
+   *  D-1229), one step; an edited one that remembers none opens Save as… instead. False when none was edited ("Saved") */
+  savePresets(ids: readonly number[]): boolean {
+    const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
+    if (!edited.length) return false;
+    const over = edited.filter((a) => a.preset);
+    if (over.length) this.storePresets(over.map((a) => ({ a, name: rememberedPreset(this.patch, a)?.name ?? a.preset! })));
+    const unnamed = edited.find((a) => !a.preset);
+    if (unnamed) this.storePresetDialog(unnamed);
+    return true;
+  }
+
+  /** Save as… on engine `asmId` of the patch heard: the Save dialog (a new name, or one in use to replace that preset) */
+  savePresetAs(asmId: number): void {
     const a = assemblyById(this.patch, asmId);
     if (a) this.storePresetDialog(a);
+  }
+
+  /** Add to palette's edited sound (D-1233): each of engines `ids` edited since its preset is saved as preset `name`,
+   *  one step, over a preset of that name. What it saved and from when, for main.ts to send on (no onPresetsSaved); null
+   *  when none was edited or the store failed */
+  savePresetsNamed(ids: readonly number[], name: string): { saved: SavedPreset[]; since: number } | null {
+    const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
+    return edited.length ? this.storePresets(edited.map((a) => ({ a, name })), false) : null;
+  }
+
+  /** store each assembly's values as its preset `name`, one undo step (a store that fails takes back the presets this one
+   *  wrote), then (`tell`) tell main.ts (onPresetsSaved: the FM-1, the status line and its Undo). What it saved, or null */
+  private storePresets(list: readonly { a: AssemblyInst; name: string }[], tell = true): { saved: SavedPreset[]; since: number } | null {
+    const since = Date.now();
+    const saved: SavedPreset[] = [];
+    let threw = false;
+    this.change(() => {
+      try {
+        for (const { a, name } of list) {
+          const loaded = rememberedPreset(this.patch, a)?.name ?? a.preset;
+          saved.push({ ...storePresetOf(this.patch, a, name), ...(loaded ? { loaded } : {}) });
+        }
+      } catch (e) {
+        threw = true;
+        for (const s of [...saved].reverse()) replaceUserPresets([s.put, ...s.replaced], s.replaced);
+        throw e;
+      }
+    });
+    if (threw || !saved.length) return null;
+    this.chipsSoon();
+    if (tell) this.ev.onPresetsSaved?.(saved, since);
+    return { saved, since };
   }
 
   /**
@@ -6083,7 +6134,8 @@ export class Editor {
     }
   }
 
-  /** the presets menu of an assembly device: load one, store, rename, delete. An instrument with an FX drawer lists its
+  /** the presets menu of an assembly device: load one, Save over the one it remembers, Save as…, rename, delete (or
+   *  Restore factory for a user preset in a factory one's place, D-1229). An instrument with an FX drawer lists its
    *  presets with the chain each holds and what loading it adds to or removes from the drawer; instrument-only ones are
    *  tagged "no FX"; one whose effects cannot be found says why and is not loaded. */
   private presetItems(a: AssemblyInst): MenuItem[] {
@@ -6100,26 +6152,33 @@ export class Editor {
         ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}) };
     });
     for (const u of unloadable) items.push({ text: `${u.preset.name} · cannot be loaded`, run: () => this.ev.onError(`${a.label}: preset "${u.preset.name}" cannot be loaded. ${u.reason}.`) });
-    items.push({ text: cur && !cur.factory ? `Store over "${cur.name}"` : 'Store preset…', rule: list.length + unloadable.length > 0, run: () => {
-      if (cur && !cur.factory) this.change(() => storePreset(this.patch, a, cur.name));
-      else this.storePresetDialog(a);
-    } });
+    const edited = !heldPreset(this.patch, a);
+    if (cur && edited) items.push({ text: `Save over "${cur.name}"`, rule: list.length + unloadable.length > 0, run: () => this.storePresets([{ a, name: cur.name }]) });
+    items.push({ text: 'Save as…', rule: !(cur && edited) && list.length + unloadable.length > 0, run: () => this.storePresetDialog(a) });
     if (cur && !cur.factory) {
-      items.push({ text: 'Store as a new preset…', run: () => this.storePresetDialog(a) });
       items.push({ text: 'Rename preset…', run: () => {
         const n = window.prompt('Rename the preset', cur.name)?.trim();
         if (n && n !== cur.name && renamePreset(cur.structure, cur.name, n)) this.change(() => (a.preset = n));
       } });
-      items.push({ text: `Delete preset "${cur.name}"`, danger: true, run: () => {
+      const factory = factoryShadowed(cur);
+      if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
+        const since = Date.now();
+        if (!restoreFactory(cur)) return;
+        this.change(() => applyPreset(this.patch, a, factory, true));
+        this.ev.onFactoryRestored?.(cur, factory, since);
+      } });
+      else items.push({ text: `Delete preset "${cur.name}"`, danger: true, run: () => {
         if (deletePreset(cur.structure, cur.name)) this.change(() => delete a.preset);
       } });
     }
     return items;
   }
 
-  /** The Store dialog: the preset's name, and what it holds. An instrument with an FX drawer: the instrument and its
-   *  chain as one sound, with the count of values against the 176 a preset holds; the Output drawer belongs to the patch
-   *  and is not stored. An effect: its own controls, loadable onto any copy of it. */
+  /** The Save dialog (Save as…): the preset's name, the one the assembly remembers to start with (owner 2026-11-30: a
+   *  name in use replaces that preset, with Undo; a factory one's takes its place, D-1229), and what it holds. An
+   *  instrument with an FX drawer: the instrument and its chain as one sound, with the count of values against the 176 a
+   *  preset holds; the Output drawer belongs to the patch and is not stored. An effect: its own controls, loadable onto
+   *  any copy of it. */
   storePresetDialog(a: AssemblyInst): void {
     const p = this.patch;
     const scope = drawerScope(p, a);
@@ -6131,11 +6190,12 @@ export class Editor {
       return e;
     };
     const dlg = el('dialog', '', 'help sync-ask preset-store');
-    dlg.setAttribute('aria-label', `Store preset · ${a.label}`);
+    dlg.setAttribute('aria-label', `Save preset · ${a.label}`);
     const form = el('form', '', 'sync-ask-body');
     form.method = 'dialog';
     const input = el('input');
-    input.value = nextPresetName(p, a);
+    const { list, unloadable } = presetChoices(p, a);
+    input.value = rememberedPreset(p, a, list)?.name ?? a.preset ?? heldPreset(p, a)?.name ?? a.label;
     input.maxLength = PRESET_NAME_MAX;
     input.setAttribute('aria-label', a.chain ? 'Effect preset name' : 'Preset name');
     const field = el('label', 'Name ');
@@ -6154,20 +6214,32 @@ export class Editor {
     } else {
       what.push(el('p', `${a.label}’s controls.`));
     }
-    const store = el('button', 'Store', 'primary');
+    const store = el('button', 'Save', 'primary');
     store.value = 'store';
     store.disabled = tooMany;
+    const note = el('p', '', 'muted preset-store-note');
+    /** the button and the note follow the name: a new preset, or the one of that name it replaces */
+    const follow = (): void => {
+      const n = input.value.trim();
+      const mine = [...list, ...unloadable.map((u) => u.preset)].find((x) => !x.factory && sameName(x.name, n));
+      const factory = list.find((x) => x.factory && sameName(x.name, n));
+      store.textContent = mine ? `Replace "${mine.name}"` : 'Save';
+      note.textContent = mine ? `Saves over your preset "${mine.name}": Undo is offered, and Library › Presets keeps the one replaced.`
+        : factory ? `Takes the factory "${factory.name}"’s place in the lists: its menu then has Restore factory.` : '';
+    };
+    input.oninput = follow;
+    follow();
     const cancel = el('button', 'Cancel');
     cancel.value = '';
     const actions = el('div', '', 'sync-ask-actions');
     actions.append(store, cancel);
-    form.append(el('h2', `Store preset · ${a.label}`), field, ...what, actions);
+    form.append(el('h2', `Save preset · ${a.label}`), field, note, ...what, actions);
     dlg.append(form);
     document.body.append(dlg);
     dlg.addEventListener('close', () => {
       const name = input.value.trim();
       dlg.remove();
-      if (dlg.returnValue === 'store' && name) this.change(() => storePreset(this.patch, a, name));
+      if (dlg.returnValue === 'store' && name) this.storePresets([{ a, name }]);
     }, { once: true });
     dlg.showModal();
     input.select();

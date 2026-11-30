@@ -8,7 +8,7 @@ import { FACTORY } from './assemblies';
 import { drawers, effectsOf, insertAssembly, type AssemblyInst } from './assembly';
 import { binLength, deviceName, readFm1Bin, type Candidate } from './bank';
 import { DeviceLink } from './device';
-import { addUserPreset, applyPreset, currentValues, presetsOf, replaceUserPresets, setFactoryPresets, userPresets } from './device-presets';
+import { addUserPreset, applyPreset, capturePreset, currentValues, presetsOf, replacedPresets, replaceUserPresets, setFactoryPresets, userPresets } from './device-presets';
 import { DEFS } from './modules';
 import { addModule, connect, newPatch, validatePatch, type Patch } from './patch';
 import { Palette, PALETTE_FROM, type PalettePorts } from './palette';
@@ -86,6 +86,8 @@ async function linked(o: { features25?: number; candidates?: Candidate[] } = {})
   const link = new DeviceLink();
   await link.connect();
   const said: string[] = [];
+  /** the Undo each add that replaced something offered (ports.undoable) */
+  const undos: (() => Promise<string>)[] = [];
   const ports: PalettePorts = {
     device: link,
     candidates: () => o.candidates ?? [],
@@ -98,6 +100,7 @@ async function linked(o: { features25?: number; candidates?: Candidate[] } = {})
     say: (t) => void said.push(t),
     full: () => {},
     changed: () => {},
+    undoable: (_line, undo) => void undos.push(undo),
   };
   const palette = new Palette(ports, storage);
   link.onEvent = (e) => {
@@ -106,7 +109,7 @@ async function linked(o: { features25?: number; candidates?: Candidate[] } = {})
     if (e.kind === 'slot') palette.slotNow();
   };
   await palette.connected();
-  return { fm1, link, palette, said, ports };
+  return { fm1, link, palette, said, ports, undos };
 }
 
 /** a palette with no FM-1 connected, on the same storage: any call to the device counts (none should happen) */
@@ -145,7 +148,7 @@ describe('Send to FM-1 (#1236)', () => {
     await fm1.quiet();
     expect(fm1.entries.map((e) => e?.name ?? null)).toEqual(['MY PAD', null, 'SECOND', null, null, null, null, null]);
     expect(palette.chips().map((c) => c.name)).toEqual(['MY PAD', '', 'SECOND', '', '', '', '', '']);
-    expect(said.at(-1)).toMatch(/^Palette 3 is on the FM-1: 2 sounds \(2 stored as new patches, 1 preset sent\) · "My Pad" is palette 1 \(stored as a new patch/);
+    expect(said.at(-1)).toMatch(/^Palette 3 is on the FM-1: 2 sounds \(2 stored as new patches, 1 preset sent\) · "My Pad" is palette 1 \(uses preset Warm1; stored as a new patch/);
   });
   it('a sound that differs from a slot\'s patch in card values only goes in as a preset on that slot: no slot written', async () => {
     const { p, a } = padPatch();
@@ -179,7 +182,7 @@ describe('Send to FM-1 (#1236)', () => {
     await fm1.quiet();
     expect(fm1.slots[1]).toMatchObject({ used: true, name: 'MY PAD' });
     expect(fm1.entries[0]).toMatchObject({ slot: 1, name: 'MY PAD' });
-    expect(said.at(-1)).toContain(`"My Pad" is palette 1 (stored as a new patch in slot 2, as ${NO_SAME_STRUCTURE}`);
+    expect(said.at(-1)).toContain(`"My Pad" is palette 1 (uses preset Warm1; stored as a new patch in slot 2, as ${NO_SAME_STRUCTURE}`);
   });
   it('the same sound twice stores one patch', async () => {
     const { fm1, palette } = await linked();
@@ -319,18 +322,28 @@ describe('Save from FM-1: the FM-1\'s palette as sounds (#1236)', () => {
 });
 
 describe('the name an add is given names what it makes (owner 2026-11-24)', () => {
-  it('a card-value tweak makes a preset of that name, a second tweak the name numbered', async () => {
+  it('a card-value tweak makes a preset of that name; a second tweak under that name replaces it, never numbered, with Undo (D-1229)', async () => {
     const { p, a } = padPatch();
-    const { fm1, link, palette } = await linked({ candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
+    const { fm1, link, palette, undos } = await linked({ candidates: [{ name: 'My Pad', patch: () => structuredClone(p) }] });
     fm1.slots[5] = { slot: 5, used: true, length: binLength(p), name: 'MY PAD' };
     fm1.bins[5] = link.encodeFor(p);
     expect(await palette.add('My Name', tweaked(p, a, 0.01))).toBe(true);
     await fm1.quiet();
+    const first = [...fm1.presets[0].q16];
+    expect(undos).toHaveLength(0);
     expect(await palette.add('My Name', tweaked(p, a, 0.02), { pos: 1 })).toBe(true);
     await fm1.quiet();
     expect(sentCmds(fm1)).not.toContain(CMD.slot);
-    expect(fm1.entries.slice(0, 2)).toMatchObject([{ slot: 5, devices: [{ name: 'My Name' }] }, { slot: 5, devices: [{ name: 'My Name 2' }] }]);
-    expect(fm1.presets.map((x) => x.name)).toEqual(['My Name', 'My Name 2']);
+    expect(fm1.entries.slice(0, 2)).toMatchObject([{ slot: 5, devices: [{ name: 'My Name' }] }, { slot: 5, devices: [{ name: 'My Name' }] }]);
+    expect(fm1.presets.map((x) => x.name)).toEqual(['My Name']);
+    expect(fm1.presets[0].q16).not.toEqual(first);
+    expect(userPresets().filter((x) => x.name === 'My Name')).toHaveLength(1);
+    expect(replacedPresets().map((r) => r.preset.name)).toContain('My Name');
+    // Undo: the FM-1's My Name is the first tweak's again
+    expect(undos).toHaveLength(1);
+    await undos[0]();
+    await fm1.quiet();
+    expect(fm1.presets[0].q16).toEqual(first);
   });
   it('a new patch goes to a slot of that name, numbered when a slot of that name holds another patch', async () => {
     const { fm1, palette } = await linked();
@@ -425,13 +438,13 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
     expect(fm1.entries.map((e) => e && fm1.slots[e.slot].name)).toEqual(['HERA 6', 'ORACLE V', 'BRIEFCASE 3', 'MONOLITH D MV', 'PADDING', 'HERA 6', 'WORKHORSE', 'STUB']);
     expect(said.at(-1)).toBe('Palette FX is on the FM-1: 8 sounds (4 stored as new patches, 3 presets sent) · '
       // (each of the 1.31 patches with the Harmonizer before Steps: the sound, saved with the keys as they were, takes them)
-      + '"Hera 6 DL" is palette 1: slot 4 · HERA 6 with preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; preset Hera 6 DL sent to the FM-1) · '
-      + '"Oracle V CO" is palette 2: slot 2 · ORACLE V with preset Oracle V CO (takes Oracle V\'s new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · '
-      + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3 with preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
+      + '"Hera 6 DL" is palette 1: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; preset Hera 6 DL sent to the FM-1) · '
+      + '"Oracle V CO" is palette 2: slot 2 · ORACLE V, uses preset Oracle V CO (takes Oracle V\'s new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · '
+      + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3, uses preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
       + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb: a preset cannot add or move an effect) · '
       + '"Padding" is palette 5 (stored as a new patch in slot 23, as it changes settings no device preset holds: the FX button, Output level) · '
       // (Gauze plays Hera 6 DL's values: its Delay on, the Drive it lacks off)
-      + '"Gauze" is palette 6: slot 4 · HERA 6 with preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; Drive switched off, not in this sound) · '
+      + '"Gauze" is palette 6: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; Drive switched off, not in this sound) · '
       + '"Workhorse" is palette 7 (stored as a new patch in slot 24, as its FX drawer holds Drive and slot 20 · VERONA DRUM 1 has none: a preset cannot add or move an effect) · '
       + '"Stub" is palette 8 (stored as a new patch in slot 25, as it changes settings no device preset holds: Harmonizer switched on)');
   });
@@ -668,7 +681,7 @@ describe('a factory engine revised after its sound was saved (D-1227: "every sou
       fm1.bins[ALGO] = bin;
       expect(await palette.send([{ name: 'Algo Four T', patch: sound(), presets: [] }], { id: 'rev', name: 'Palette R' })).toBe(true);
       await fm1.quiet();
-      expect(said.at(-1)).toBe('Palette R is on the FM-1: 1 sound (1 preset sent) · "Algo Four T" is palette 1: slot 7 · ALGO FOUR with preset Algo Four T (takes Algo Four\'s new velocity row; preset Algo Four T sent to the FM-1)');
+      expect(said.at(-1)).toBe('Palette R is on the FM-1: 1 sound (1 preset sent) · "Algo Four T" is palette 1: slot 7 · ALGO FOUR, uses preset Algo Four T (takes Algo Four\'s new velocity row; preset Algo Four T sent to the FM-1)');
       expect(sentCmds(fm1)).not.toContain(CMD.slot);
       const plays = structuredClone(slot), up = upgradeToSlot(sound(), slot)!.patch;
       applyEntry(plays, fm1.entries[0]!);
@@ -721,7 +734,7 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
       expect(sentCmds(fm1)).not.toContain(CMD.slot);
       expect(fm1.entries.slice(0, part.length).map((e) => e?.slot)).toEqual(part.map((s) => NAMES.indexOf(factoryOf(s))));
       for (const [i, s] of part.entries()) {
-        const on = `"${s.name}" is palette ${i + 1}: slot ${NAMES.indexOf(factoryOf(s)) + 1} · ${deviceName(factoryOf(s))} with preset ${s.name} (`;
+        const on = `"${s.name}" is palette ${i + 1}: slot ${NAMES.indexOf(factoryOf(s)) + 1} · ${deviceName(factoryOf(s))}, uses preset ${s.name} (`;
         expect(said.at(-1)).toContain(all.includes(s) ? `${on}takes ${also[factoryOf(s)] ?? ''}${factoryOf(s)}'s ${KEYS}${after[factoryOf(s)] ?? ''}` : on);
       }
       // (of the six whose keys stay, only Meridian 8 takes something: 1.32's CV mute rows, with the NOON's patch points,

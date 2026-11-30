@@ -21,7 +21,7 @@ import { browserLibrary } from './assembly-match';
 import { chipMeta } from './palette-view';
 import { FM1_PRESETS } from './presets';
 import { invalidatePresetPatterns } from './preset-patterns';
-import { CMD, FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS, PALETTE, type PaletteEntry } from './protocol';
+import { CMD, FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS, PALETTE, type PaletteEntry } from './protocol';
 import { rowOrder, structureOf } from './structure';
 import { PaletteFm1 } from './test-palette-fm1';
 
@@ -104,6 +104,7 @@ async function linked(o: { features?: number; features25?: number; presetRoom?: 
   const link = new DeviceLink();
   await link.connect();
   const said: string[] = [], opened: { patch: Patch; adopt: boolean; from: string }[] = [], off: string[] = [], full: { text: string; replace: (pos: number) => void }[] = [];
+  const undos: (() => Promise<string>)[] = [];
   let live = o.live ?? false, kept = 0;
   const ports: PalettePorts = {
     device: link,
@@ -118,6 +119,7 @@ async function linked(o: { features?: number; features25?: number; presetRoom?: 
     full: (text, replace) => void full.push({ text, replace }),
     changed: () => {},
     inBank: o.inBank,
+    undoable: (_line, undo) => void undos.push(undo),
   };
   const palette = new Palette(ports, storage);
   link.onEvent = (e) => {
@@ -126,7 +128,7 @@ async function linked(o: { features?: number; features25?: number; presetRoom?: 
     if (e.kind === 'slot') { palette.slotNow(); o.onSlot?.(); }   // (as main.ts: then the editor drops its pattern origins)
   };
   await palette.connected();
-  return { fm1, link, palette, said, opened, off, full, kept: () => kept, live: () => live };
+  return { fm1, link, palette, said, opened, off, full, undos, kept: () => kept, live: () => live };
 }
 
 describe('the palette over the link (#1196)', () => {
@@ -139,7 +141,7 @@ describe('the palette over the link (#1196)', () => {
     expect(fm1.slots[1]).toMatchObject({ used: true, name: 'MY PAD', length: binLength(p) });
     expect(fm1.entries[0]).toMatchObject({ slot: 1, name: 'MY PAD', devices: [{ name: 'Warm1' }] });
     expect(palette.chips()[0]).toMatchObject({ state: 'ok', name: 'MY PAD', presets: ['Warm1'] });
-    expect(said.at(-1)).toBe(`"My Pad" is palette 1 (stored as a new patch in slot 2, as ${NO_SAME_STRUCTURE}; preset Warm1 sent to the FM-1)`);
+    expect(said.at(-1)).toBe(`"My Pad" is palette 1 (uses preset Warm1; stored as a new patch in slot 2, as ${NO_SAME_STRUCTURE}; preset Warm1 sent to the FM-1)`);
     expect(fm1.ops.filter((op) => op === PALETTE.entryGet)).toEqual([]);   // (its hash was known: no ENTRY_GET)
   });
   it('points at a slot that holds the same patch, byte for byte, under the slot\'s own name, and at a dragged FM-1 slot', async () => {
@@ -435,7 +437,7 @@ describe('adding to the palette saves what the FM-1 needs to play the sound (own
     expect(fm1.entries[0]).toMatchObject({ devices: [{ name: 'Warm1' }] });
     const cmds = sentCmds(fm1);
     expect(cmds.indexOf(CMD.presetPut)).toBeLessThan(cmds.indexOf(PALETTE.cmd, cmds.indexOf(CMD.presetPut)));
-    expect(said.at(-1)).toBe(`"My Pad" is palette 1 (stored as a new patch in slot 1, as ${NO_SAME_STRUCTURE}; preset Warm1 sent to the FM-1)`);
+    expect(said.at(-1)).toBe(`"My Pad" is palette 1 (uses preset Warm1; stored as a new patch in slot 1, as ${NO_SAME_STRUCTURE}; preset Warm1 sent to the FM-1)`);
   });
   it('replaces an FM-1 preset of that name whose values differ, and leaves one that agrees', async () => {
     const { fm1, palette, said } = await linked();
@@ -446,7 +448,7 @@ describe('adding to the palette saves what the FM-1 needs to play the sound (own
     await fm1.quiet();
     expect(fm1.presets).toHaveLength(1);
     expect(fm1.findPreset(s, 'Warm1')?.q16).toEqual(now);
-    expect(said.at(-1)).toBe(`"My Pad" is palette 1 (stored as a new patch in slot 1, as ${NO_SAME_STRUCTURE}; preset Warm1 updated on the FM-1)`);
+    expect(said.at(-1)).toBe(`"My Pad" is palette 1 (uses preset Warm1; stored as a new patch in slot 1, as ${NO_SAME_STRUCTURE}; preset Warm1 updated on the FM-1)`);
     const puts = sentCmds(fm1).filter((c) => c === CMD.presetPut).length;
     await palette.add('My Pad', p, { pos: 1 });
     await fm1.quiet();
@@ -479,7 +481,7 @@ describe('adding to the palette saves what the FM-1 needs to play the sound (own
     await fm1.quiet();
     expect(fm1.slots[1].used).toBe(false);
     expect(fm1.entries[0]).toMatchObject({ slot: 0, name: 'MY PAD', devices: [{ name: 'My Pad' }] });
-    expect(said.at(-1)).toBe('"My Pad" is palette 1: slot 1 · MY PAD with preset My Pad (preset My Pad sent to the FM-1)');
+    expect(said.at(-1)).toBe('"My Pad" is palette 1: slot 1 · MY PAD, uses preset My Pad (preset My Pad sent to the FM-1)');
     older.modules.find((m) => m.type === 'output')!.params.level = 0.33;
     fm1.bins[0] = link.encodeFor(older);
     expect(await palette.add('My Pad', p, { pos: 1 })).toBe(true);
@@ -487,7 +489,7 @@ describe('adding to the palette saves what the FM-1 needs to play the sound (own
     expect(fm1.slots[1]).toMatchObject({ used: true, name: 'MY PAD 2' });
     expect(fm1.bins[1]).toEqual(link.encodeFor(p));
     expect(fm1.entries[1]).toMatchObject({ slot: 1, name: 'MY PAD 2' });
-    expect(said.at(-1)).toBe('"My Pad" is palette 2 (stored as a new patch in slot 2, as slot 1 · MY PAD differs from it in settings no device preset holds: Output level; preset Warm1 sent to the FM-1; slot 1 holds another "MY PAD", so it is stored as "MY PAD 2")');
+    expect(said.at(-1)).toBe('"My Pad" is palette 2 (uses preset Warm1; stored as a new patch in slot 2, as slot 1 · MY PAD differs from it in settings no device preset holds: Output level; preset Warm1 sent to the FM-1; slot 1 holds another "MY PAD", so it is stored as "MY PAD 2")');
   });
   it('finds this browser\'s copy of a numbered slot by the name before the number', async () => {
     const { p } = padPatch();
@@ -637,9 +639,9 @@ describe('this browser\'s copy of each sound it put into the palette (owner 2026
 describe('a sound the FM-1 reaches with device presets takes no new slot (owner 2026-11-24: "adding a candidate to palette should only send a patch to the fm1 if the current sound doesn\'t fit as a preset on an instrument the fm1 already has")', () => {
   /** the FM-1 with factory Monolith D in slot 1 as the firmware writes it, its presets and FX drawer presets, and this
    *  browser's factory copy of it */
-  async function monolith(o: { features?: number; presetRoom?: number } = {}) {
+  async function monolith(o: { features?: number; presetRoom?: number; features25?: number } = {}) {
     const factory = (): Patch => FM1_PRESETS['Monolith D']();
-    const r = await linked({ ...o, features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS, candidates: [{ name: 'Monolith D', patch: factory, factory: true }] });
+    const r = await linked({ ...o, features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS | (o.features25 ?? 0), candidates: [{ name: 'Monolith D', patch: factory, factory: true }] });
     const held = factory(), bin = r.link.encodeFor(held);
     r.fm1.slots[0] = { slot: 0, used: true, length: bin.length, name: 'Monolith D' };
     r.fm1.bins[0] = bin;
@@ -668,7 +670,7 @@ describe('a sound the FM-1 reaches with device presets takes no new slot (owner 
     expect(fm1.presets).toEqual([{ structure: scope.structure, name: 'Monolith D C', q16: q16(capturePreset(sound, synth(sound), '').values) }]);
     expect(fm1.entries[0]).toMatchObject({ slot: 0, name: 'Monolith D', devices: [{ name: 'Monolith D C' }] });
     expect(userPresets().map((x) => [x.structure, x.name, !!drawerPresetInfo(x)])).toEqual([[scope.structure, 'Monolith D C', true]]);
-    expect(said.at(-1)).toBe('"Monolith D C" is palette 1: slot 1 · Monolith D with preset Monolith D C (preset Monolith D C sent to the FM-1)');
+    expect(said.at(-1)).toBe('"Monolith D C" is palette 1: slot 1 · Monolith D, uses preset Monolith D C (preset Monolith D C sent to the FM-1)');
     // (what the FM-1 plays is the sound, its device under the preset's name; a click opens the same)
     const named = structuredClone(sound);
     synth(named).preset = 'Monolith D C';
@@ -687,7 +689,7 @@ describe('a sound the FM-1 reaches with device presets takes no new slot (owner 
     await fm1.quiet();
     expect([puts(), slotWrites(), userPresets().length]).toEqual([1, 0, 1]);
     expect(fm1.entries[1]).toMatchObject({ slot: 0, devices: [{ name: 'Monolith D C' }] });
-    expect(said.at(-1)).toBe('"Monolith D E" is palette 2: slot 1 · Monolith D with preset Monolith D C');
+    expect(said.at(-1)).toBe('"Monolith D E" is palette 2: slot 1 · Monolith D, uses preset Monolith D C');
   });
   it('a sound equal to a preset there already uploads nothing: a factory one, the user\'s, one only the FM-1 has', async () => {
     const { fm1, palette, held, synth, puts, slotWrites } = await monolith();
@@ -704,6 +706,47 @@ describe('a sound the FM-1 reaches with device presets takes no new slot (owner 
     expect([puts(), slotWrites()]).toEqual([0, 0]);
     expect(fm1.entries.slice(0, 3).map((e) => [e?.slot, e?.devices.map((x) => x.name)])).toEqual([[0, ['Lead']], [0, ['Mine 1']], [0, ['THEIRS']]]);
     expect(userPresets().map((x) => x.name).sort()).toEqual(['Mine 1', 'THEIRS']);   // (the FM-1's own joins this browser's)
+  });
+  it('a drop on a position holding a sound replaces it, with Undo putting that sound back (owner 2026-11-30, D-1233)', async () => {
+    const { fm1, palette, held, synth, undos } = await monolith();
+    const one = structuredClone(held), two = structuredClone(held);
+    tweak(one, synth(one));
+    tweak(two, synth(two), 1);
+    expect(await palette.add('One', one, { pos: 3 })).toBe(true);
+    await fm1.quiet();
+    expect(undos).toHaveLength(0);   // (an empty position: nothing replaced)
+    const was = structuredClone(fm1.entries[3]);
+    expect(await palette.add('Two', two, { pos: 3 })).toBe(true);
+    await fm1.quiet();
+    expect(fm1.entries[3]?.devices.map((d) => d.name)).toEqual(['Two']);
+    expect(undos).toHaveLength(1);
+    expect(await undos[0]()).toMatch(/palette 4 holds .* again/);
+    await fm1.quiet();
+    expect(fm1.entries[3]).toEqual(was);
+  });
+  it('a user preset in a factory one\'s place (D-1235): this FM-1 recalls the factory one, so its values must be the factory\'s, else the patch is stored; firmware with bit 6 takes it', async () => {
+    const base = drawerScope(FM1_PRESETS['Monolith D'](), FM1_PRESETS['Monolith D']().assemblies!.find((a) => a.name === 'Monolith D')!)!.base;
+    for (const over of [false, true]) {
+      mem.clear();
+      const { fm1, palette, held, synth, said } = await monolith({ features25: over ? FEATURE25_PRESET_OVER_FACTORY : 0 });
+      const sound = structuredClone(held);
+      tweak(sound, synth(sound));
+      const lead = { ...capturePreset(held, synth(held), 'Lead'), factory: true as const };
+      setFactoryPresets([], (b) => (b === base ? [lead] : []));
+      replaceUserPresets([], [capturePreset(sound, synth(sound), 'Lead')]);   // ("Lead" saved over with the tweak)
+      synth(sound).preset = 'Lead';
+      expect(await palette.add('Lead', sound)).toBe(true);
+      await fm1.quiet();
+      if (over) {
+        expect(fm1.entries[0]).toMatchObject({ slot: 0, devices: [{ name: 'Lead' }] });
+        expect(fm1.presets.map((x) => x.name)).toEqual(['Lead']);
+      } else {
+        expect(fm1.entries[0]?.slot).not.toBe(0);   // (a patch of its own carries the values)
+        expect(fm1.presets).toEqual([]);
+        expect(said.at(-1)).toContain('this FM-1 plays the factory one by that name');
+      }
+    }
+    setFactoryPresets([]);
   });
   it('a tweak of a drawer effect makes one preset of the instrument with its drawer', async () => {
     const { fm1, palette, held, synth, puts } = await monolith();
@@ -741,7 +784,7 @@ describe('a sound the FM-1 reaches with device presets takes no new slot (owner 
     expect(await palette.add('My Mono', sound)).toBe(true);
     await fm1.quiet();
     expect([fm1.entries[0]?.slot, fm1.slots[1].used, puts(), slotWrites()]).toEqual([0, false, 1, 0]);
-    expect(said.at(-1)).toBe('"My Mono" is palette 1: slot 1 · Monolith D with preset My Mono (preset My Mono sent to the FM-1)');
+    expect(said.at(-1)).toBe('"My Mono" is palette 1: slot 1 · Monolith D, uses preset My Mono (preset My Mono sent to the FM-1)');
   });
   it('an instrument with a drawer whose card names a preset of the instrument alone with exactly its values: the entry names it (D-1226)', async () => {
     const { fm1, palette, held, synth, slotWrites } = await monolith();
@@ -845,7 +888,7 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
     await fm1.quiet();
     expect([puts(), slotWrites(), fm1.slots[23].used]).toEqual([1, 0, false]);
     expect(fm1.entries[0]).toMatchObject({ slot: 22, name: 'HERA 6', devices: [{ name: 'Hera 6 pluckpad' }] });
-    expect(said.at(-1)).toBe('"Hera 6 pluckpad" is palette 1: slot 23 · HERA 6 with preset Hera 6 pluckpad (preset Hera 6 pluckpad sent to the FM-1)');
+    expect(said.at(-1)).toBe('"Hera 6 pluckpad" is palette 1: slot 23 · HERA 6, uses preset Hera 6 pluckpad (preset Hera 6 pluckpad sent to the FM-1)');
     expect(fm1.bins[22]).toEqual(bin);   // (the slot as it was)
     // (the FM-1 plays the sound, its device under the preset's name; the copy kept is the slot's patch, so a click opens it)
     await palette.click(0);
@@ -879,7 +922,7 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
     expect(await palette.add('Hera 6 B', moved(hera(), 0))).toBe(true);
     await fm1.quiet();
     expect([fm1.entries[0]?.slot, slotWrites()]).toEqual([22, 0]);
-    expect(said.at(-1)).toBe('"Hera 6 B" is palette 1: slot 23 · MY HERA with preset Hera 6 B (preset Hera 6 B sent to the FM-1)');
+    expect(said.at(-1)).toBe('"Hera 6 B" is palette 1: slot 23 · MY HERA, uses preset Hera 6 B (preset Hera 6 B sent to the FM-1)');
   });
   it('a sound saved as an extra patch (the old bug) goes in on its real base patch, a slot of its patch\'s name first (owner 2026-11-27: "recognize the actual patch it belongs to rather than the patch it\'s saved with")', async () => {
     const sound = moved(hera(), 0);   // (the patch is Hera 6; the user named the sound "Hera 6 pluckpad")

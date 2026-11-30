@@ -3,8 +3,8 @@
 // stores its drawer with it, always (FXD1, fx-preset.ts): the effects in order, their on/off and card values; loading one
 // in the editor rebuilds the drawer to match. Older instrument-only presets ("no FX") load the instrument and leave its
 // drawer as it is. An effect has presets of its own (its card values), loadable onto any copy. A plain module never has
-// any. User presets live in localStorage `matryoshka.presets`; factory ones (#193) come with the app, read-only (storing
-// over one makes a new one). A patch remembers which preset each assembly was set to (AssemblyInst.preset), for display
+// any. User presets live in localStorage `matryoshka.presets`; factory ones (#193) come with the app, read-only (a user
+// preset saved under one's name takes its place in the lists, D-1229; the presets saves replaced are kept to restore, D-1230). A patch remembers which preset each assembly was set to (AssemblyInst.preset), for display
 // only: the patch plays its own values. Not the A/B snapshot, not a patch (a patch is the whole stored thing).
 import { type AssemblyDef, type AssemblyInst } from './assembly';
 import { DEFS } from './modules';
@@ -35,11 +35,18 @@ export interface Preset {
   fx?: PresetEffect[];
   /** shipped with the app: read-only */
   factory?: true;
+  /** saved in this browser while no FM-1 was linked (or the FM-1 did not take it): Library › Presets marks it "not on the
+   *  FM-1", and the editor offers to send it when an FM-1 connects (D-1231) */
+  unsent?: true;
 }
 
 /** the file format of an exported library */
 export const PRESETS_FORMAT = 'matryoshka-presets';
 const STORE = 'matryoshka.presets';
+/** the user presets that saves replaced, newest first (D-1230) */
+const REPLACED_STORE = 'matryoshka.presets.replaced';
+/** how many replaced presets Library › Presets keeps to restore */
+export const REPLACED_MAX = 10;
 /** a preset name's length at most (the FM-1 shows 8 characters of it) */
 export const PRESET_NAME_MAX = 24;
 
@@ -95,7 +102,8 @@ export function fixPreset(raw: unknown): Preset | null {
   const values = o.values.map(Number);
   if (values.some((v) => !Number.isFinite(v))) return null;
   const fx = Array.isArray(o.fx) && o.fx.every(isEffect) ? (o.fx as PresetEffect[]) : undefined;
-  return fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values });
+  const read = fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values });
+  return o.unsent === true ? { ...read, unsent: true } : read;
 }
 
 /** a factory engine's Init values for a structure, if it has them */
@@ -146,7 +154,7 @@ export function userPresets(): Preset[] {
 
 function writeUser(list: readonly Preset[]): void {
   try {
-    localStorage.setItem(STORE, JSON.stringify(list.map(({ structure, name, values, fx }) => (fx ? { structure, name, values, fx } : { structure, name, values }))));
+    localStorage.setItem(STORE, JSON.stringify(list.map(({ structure, name, values, fx, unsent }) => ({ structure, name, values, ...(fx ? { fx } : {}), ...(unsent ? { unsent } : {}) }))));
   } catch {
     // storage full or blocked: the library stays as it was
   }
@@ -154,9 +162,21 @@ function writeUser(list: readonly Preset[]): void {
 
 const byName = (a: Preset, b: Preset): number => a.name.localeCompare(b.name, undefined, { numeric: true });
 
-/** the presets of a structure: factory first (in their own order, Init first), then the user's by name */
+/** `list` without the factory presets whose name one of its user presets has: a user preset saved under a factory
+ *  preset's name takes its place (D-1229) */
+const unshadowed = (list: Preset[]): Preset[] => list.filter((f) => !f.factory || !list.some((u) => !u.factory && sameName(u.name, f.name)));
+
+/** the presets of a structure: factory first (in their own order, Init first), then the user's by name; a factory one
+ *  whose name a user preset of the structure has is left out (that one takes its place) */
 export function presetsFor(structure: string): Preset[] {
-  return [...factoryFor(structure), ...userPresets().filter((p) => p.structure === structure).sort(byName)];
+  return unshadowed([...factoryFor(structure), ...userPresets().filter((p) => p.structure === structure).sort(byName)]);
+}
+
+/** the factory preset user preset `u` takes the place of (one of its instrument's with its name), if any (D-1229) */
+export function factoryShadowed(u: Preset): Preset | undefined {
+  const base = drawerPresetInfo(u)?.baseStructure;
+  const pool = [...factoryFor(u.structure), ...factoryDrawerPresets(u.structure), ...(base ? [...factoryDrawerPresets(base), ...factoryFor(base)] : [])];
+  return pool.find((f) => sameName(f.name, u.name));
 }
 
 /** Values as this card can play them. Keep stored factory/user values intact for wider copies. */
@@ -202,7 +222,7 @@ export function presetChoices(p: Patch, a: AssemblyInst): { list: Preset[]; unlo
     list = [...fx.filter((preset) => preset.factory), ...list.filter((preset) => !preset.factory || !authored), ...fx.filter((preset) => !preset.factory)];
   }
   return {
-    list: list.map((preset) => {
+    list: unshadowed(list).map((preset) => {
       const values = boundedValues(p, a, rows, preset.values);
       return values === preset.values ? preset : { ...preset, values };
     }),
@@ -389,33 +409,55 @@ export function matchesPreset(p: Patch, a: AssemblyInst): boolean {
   return !!pr && agreesWithPreset(p, a, pr);
 }
 
-/** store the assembly's values as a user preset under `name` (a user preset of that name for the structure is
- * overwritten; a factory one's name gets a new name: "<name> 2"); the assembly remembers it. Returns the name used. */
-export function storePreset(p: Patch, a: AssemblyInst, name: string): string {
-  const { put } = addPresetOf(p, a, capturePreset(p, a, name));
-  a.preset = put.name;
-  recalledStructures.set(a, put.structure);
-  clearPresetPattern(p, a);
-  return put.name;
+/** the preset whose values the assembly holds: the one it remembers when it still matches, else the first of its list
+ *  that does (a fresh factory engine holds Init); undefined when it holds none (edited) */
+export function heldPreset(p: Patch, a: AssemblyInst): Preset | undefined {
+  const list = presetsOf(p, a);
+  const known = rememberedPreset(p, a, list);
+  return known && agreesWithPreset(p, a, known) ? known : list.find((pr) => agreesWithPreset(p, a, pr));
 }
 
-/** store `preset` (values captured from the assembly `a` of `p`, or from a version of `p`: a snapshot, #1031) as a user
- * preset of `a`, named as storePreset names one; `fresh`: a name any of the assembly's presets has takes the next number
- * instead of storing over a user preset. The assembly is left as it is. What it stored, and the user preset it replaced */
-export function addPresetOf(p: Patch, a: AssemblyInst, preset: Preset, fresh = false): { put: Preset; was?: Preset } {
+/** what a save stored: the user preset, the user presets of the assembly's instrument it replaced (that name, any of its
+ *  structures, D-1229), and the factory preset whose place it takes, if any */
+export interface StoredPreset { put: Preset; replaced: Preset[]; factory?: Preset }
+
+/** store the assembly's values as a user preset under `name` (addPresetOf); the assembly remembers it. Returns the name */
+export function storePreset(p: Patch, a: AssemblyInst, name: string): string {
+  return storePresetOf(p, a, name).put.name;
+}
+
+/** storePreset, with what it stored and replaced */
+export function storePresetOf(p: Patch, a: AssemblyInst, name: string): StoredPreset {
+  const out = addPresetOf(p, a, capturePreset(p, a, name));
+  a.preset = out.put.name;
+  recalledStructures.set(a, out.put.structure);
+  clearPresetPattern(p, a);
+  return out;
+}
+
+/** Store `preset` (values captured from the assembly `a` of `p`, or from a version of `p`: a snapshot, #1031) as a user
+ *  preset of `a` under its own name, never numbered (owner 2026-11-30, D-1229): a user preset of that name the assembly
+ *  can load (its structure or another of its instrument's: with or without its FX drawer) is replaced, and goes to the
+ *  replaced presets (replacedPresets); a factory preset of that name stays, and the user preset takes its place in the
+ *  lists. It is marked unsent until it reaches the FM-1 (markSent). The assembly is left as it is. */
+export function addPresetOf(p: Patch, a: AssemblyInst, preset: Preset): StoredPreset {
   const structure = preset.structure;
   if (drawerPresetInfo(preset) && preset.values.length > PRESET_VALUES_MAX)
     throw new Error(`${a.label} with its FX drawer needs ${preset.values.length} preset values, and a preset holds ${PRESET_VALUES_MAX} at most. Take an effect out of the drawer to store it.`);
-  let n = fixName(preset.name) || 'preset';
-  const available = presetsOf(p, a);
-  const taken = (x: string): boolean => available.some(f => (fresh || f.factory || f.structure !== structure) && sameName(f.name, x));
-  for (let k = 2; taken(n); k++) n = `${fixName(preset.name).slice(0, PRESET_NAME_MAX - 3)} ${k}`;
+  const name = fixName(preset.name) || 'Preset';
+  const { list, unloadable } = presetChoices(p, a);
+  const mine = [...list, ...unloadable.map((u) => u.preset)].filter((x) => !x.factory && sameName(x.name, name));
   const users = userPresets();
-  const was = users.find((x) => x.structure === structure && sameName(x.name, n));
-  const put: Preset = { structure, name: n, values: [...preset.values], ...(preset.fx ? { fx: preset.fx } : {}) };
-  writeUser([...users.filter((x) => x !== was), put]);
-  return was ? { put, was } : { put };
+  const replaced = users.filter((x) => sameName(x.name, name) && (x.structure === structure || mine.some((m) => m.structure === x.structure)));
+  const put: Preset = { structure, name, values: [...preset.values], ...(preset.fx ? { fx: preset.fx } : {}), unsent: true };
+  writeUser([...users.filter((x) => !replaced.includes(x)), put]);
+  rememberReplaced(replaced.filter((x) => !samePresetValues(x, put)));
+  const factory = factoryShadowed(put);
+  return { put, replaced, ...(factory ? { factory } : {}) };
 }
+
+/** two presets hold the same values (and structure) */
+const samePresetValues = (x: Preset, y: Preset): boolean => x.structure === y.structure && x.values.length === y.values.length && x.values.every((v, i) => Math.abs(v - y.values[i]) < 1e-9);
 
 /** take the user presets of these structures and names out of the library, then add `add` (an undo step's presets, #1031) */
 export function replaceUserPresets(drop: readonly { structure: string; name: string }[], add: readonly Preset[]): void {
@@ -423,21 +465,119 @@ export function replaceUserPresets(drop: readonly { structure: string; name: str
   writeUser([...userPresets().filter((x) => !gone(x)), ...add.map((x) => ({ ...x, values: [...x.values] }))]);
 }
 
+/** keep `add` in the library over the user presets of their structures and names (a palette add's presets): each one
+ *  replaced with other values goes to the replaced presets. The ones replaced */
+export function keepUserPresets(add: readonly Preset[]): Preset[] {
+  const replaced = userPresets().filter((x) => add.some((y) => y.structure === x.structure && sameName(y.name, x.name)));
+  replaceUserPresets(add, add);
+  rememberReplaced(replaced.filter((x) => !add.some((y) => sameName(y.name, x.name) && samePresetValues(x, y))));
+  return replaced;
+}
+
+/** the user preset of this structure and name reached the FM-1: no longer marked unsent */
+export function markSent(structure: string, name: string): void {
+  const list = userPresets();
+  const pr = list.find((x) => x.structure === structure && sameName(x.name, name));
+  if (!pr?.unsent) return;
+  delete pr.unsent;
+  writeUser(list);
+}
+
+/** a preset a save replaced (D-1230): as it was (`browser`: this browser's copy; else only the FM-1 had it, with these
+ *  values), when, and the FM-1's values it replaced on the FM-1 at the same time, if any */
+export interface ReplacedPreset { preset: Preset; at: number; browser: boolean; fm1?: number[] }
+
+/** the presets saves replaced, newest first, REPLACED_MAX at most: Library › Presets restores them, across reloads */
+export function replacedPresets(): ReplacedPreset[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REPLACED_STORE) ?? '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((x: Partial<ReplacedPreset>) => {
+      const preset = fixPreset(x?.preset);
+      if (!preset || typeof x.at !== 'number') return [];
+      const fm1 = Array.isArray(x.fm1) && x.fm1.every((v) => Number.isFinite(v)) ? { fm1: x.fm1 } : {};
+      return [{ preset, at: x.at, browser: x.browser !== false, ...fm1 }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function writeReplaced(list: readonly ReplacedPreset[]): void {
+  try {
+    localStorage.setItem(REPLACED_STORE, JSON.stringify(list.slice(0, REPLACED_MAX).map((r) => ({ ...r, preset: { ...r.preset, unsent: undefined } }))));
+  } catch {
+    // storage full or blocked: the history stays as it was
+  }
+}
+
+/** browser presets a save replaced, onto the history (newest first) */
+function rememberReplaced(list: readonly Preset[]): void {
+  if (!list.length) return;
+  const at = Date.now();
+  writeReplaced([...list.map((preset) => ({ preset: { ...preset, values: [...preset.values] }, at, browser: true })), ...replacedPresets()]);
+}
+
+/** a save replaced the FM-1's preset of this structure and name, which held `values`: onto the newest history entry of
+ *  that preset from this save, or a new entry of its own (only the FM-1 had it, or with other values) */
+export function rememberFm1Replaced(structure: string, name: string, values: number[], since: number): void {
+  const list = replacedPresets();
+  const mine = list.find((r) => r.at >= since && r.preset.structure === structure && sameName(r.preset.name, name) && r.fm1 === undefined);
+  if (mine) mine.fm1 = [...values];
+  else list.unshift({ preset: { structure, name, values: [...values] }, at: Date.now(), browser: false, fm1: [...values] });
+  writeReplaced(list);
+}
+
+/** the history entries of these presets made since `since` taken out (a save's Undo put them back) */
+export function forgetReplaced(presets: readonly { structure: string; name: string }[], since: number): void {
+  writeReplaced(replacedPresets().filter((r) => !(r.at >= since && presets.some((x) => x.structure === r.preset.structure && sameName(x.name, r.preset.name)))));
+}
+
+/** history entry `i` back as the user preset of its name (Library › Presets, Restore): the one it replaces goes onto the
+ *  history in its turn. The preset restored (marked unsent: a linked FM-1 is sent it next), or null */
+export function restoreReplaced(i: number): Preset | null {
+  const list = replacedPresets();
+  const r = list[i];
+  if (!r) return null;
+  writeReplaced(list.filter((_, k) => k !== i));
+  const users = userPresets();
+  const was = users.filter((x) => x.structure === r.preset.structure && sameName(x.name, r.preset.name));
+  const put: Preset = { ...r.preset, values: [...r.preset.values], unsent: true };
+  writeUser([...users.filter((x) => !was.includes(x)), put]);
+  rememberReplaced(was.filter((x) => !samePresetValues(x, put)));
+  return put;
+}
+
+/** Restore factory (D-1229): user preset `u`, which takes a factory preset's place, out of the library (onto the
+ *  history), so the factory one is listed again. That factory preset, or null when `u` takes none's place */
+export function restoreFactory(u: Preset): Preset | null {
+  const f = factoryShadowed(u);
+  const users = userPresets();
+  const gone = users.filter((x) => x.structure === u.structure && sameName(x.name, u.name));
+  if (!f || !gone.length) return null;
+  writeUser(users.filter((x) => !gone.includes(x)));
+  rememberReplaced(gone);
+  return f;
+}
+
 /** a user preset from elsewhere (the FM-1, #195): stored under its name, over one of the same structure and name in any
- * case (which keeps its own spelling); a name in capitals only, as the FM-1 writes them, otherwise takes the editor's
- * style (INIT 2 -> Init 2). One of an earlier structure of a factory engine moves to today's (D-865); an old "+ FX" one
- * (FXP1) becomes an FX drawer preset. False when a factory one has that name. Returns the name it is stored under */
+ * case (which keeps its own spelling, and goes to the replaced presets when its values differ); a name in capitals only,
+ * as the FM-1 writes them, otherwise takes the editor's style (INIT 2 -> Init 2). One of an earlier structure of a factory
+ * engine moves to today's (D-865); an old "+ FX" one (FXP1) becomes an FX drawer preset. One with a factory preset's name
+ * takes its place (D-1229). False for an empty name. Returns the name it is stored under */
 export function addUserPreset(structure: string, name: string, values: number[]): string | false {
   let n = fixName(name);
   const m = movedPreset(structure, n, values);   // (an FM-1 keeps such presets as they are from firmware 1.29, D-865)
   if (m) ({ structure, values } = m);
   const read = fxp1ToFxd1({ structure, name: n, values });
-  if (!n || factoryFor(read.structure).some((f) => sameName(f.name, n))) return false;
+  if (!n) return false;
   const users = userPresets();
   const had = users.find((x) => x.structure === read.structure && sameName(x.name, n));
   if (had) n = had.name;
   else if (n === n.toUpperCase() && /[A-Z]/.test(n)) n = n.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
-  writeUser([...users.filter((x) => !(x.structure === read.structure && sameName(x.name, n))), { ...read, name: n, values: [...read.values] }]);
+  const put = { ...read, name: n, values: [...read.values] };
+  writeUser([...users.filter((x) => x !== had), put]);
+  if (had && !samePresetValues(had, put)) rememberReplaced([had]);
   return n;
 }
 
@@ -462,7 +602,7 @@ export function deletePreset(structure: string, name: string): boolean {
 }
 
 /** the user's library as a file */
-export const exportPresets = (): { format: string; presets: Preset[] } => ({ format: PRESETS_FORMAT, presets: userPresets() });
+export const exportPresets = (): { format: string; presets: Preset[] } => ({ format: PRESETS_FORMAT, presets: userPresets().map(({ unsent: _, ...p }) => p) });
 
 /** a library file's presets merged into the user's (same structure and name: the file's wins; one of an earlier structure
  * of a factory engine moves to today's, D-865); null when it is not one */
@@ -475,18 +615,6 @@ export function importPresets(raw: unknown): number | null {
   for (const x of incoming) have.set(key(x), x);
   writeUser([...have.values()]);
   return incoming.length;
-}
-
-/** the name a new preset of the assembly gets by default (the FM-1's ENV + SAVE names it the same way, pages_ui.c
- * dp_store): the preset it is based on (the one it remembers; none: the first of its list, a factory engine's Init; none
- * either: "Preset") with the next free number; a number already at its end is replaced ("Bright 2" -> "Bright 3") */
-export function nextPresetName(p: Patch, a: AssemblyInst): string {
-  const list = presetsOf(p, a);
-  const base = (a.preset ?? list[0]?.name ?? 'Preset').replace(/ \d+$/, '').slice(0, PRESET_NAME_MAX - 3) || 'Preset';
-  const taken = new Set(list.map((x) => x.name.toLowerCase()));
-  let k = 2;
-  while (taken.has(`${base} ${k}`.toLowerCase())) k++;
-  return `${base} ${k}`;
 }
 
 /** step from the assembly's remembered preset to the next (dir 1) or previous (-1) one, round; null when it has none. One

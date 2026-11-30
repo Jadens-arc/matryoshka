@@ -47,7 +47,7 @@ it.each([
   { partial: true, sendAll: true },
   { partial: false, sendAll: false },
   { partial: false, sendAll: true },
-])('refreshes an open Library after patch transfer (partial=$partial) before replacement (all=$sendAll)', async ({ partial, sendAll }) => {
+])('refreshes an open Library after patch transfer (partial=$partial), then sends over the FM-1\'s at once with Undo (all=$sendAll, D-1231)', async ({ partial, sendAll }) => {
   const patch = newPatch(DEFS);
   const assembly = insertAssembly(patch, DEFS, FACTORY.find((d) => d.name === 'supersaw stack')!, 0, 0);
   storePreset(patch, assembly, 'My Stack');
@@ -57,13 +57,16 @@ it.each([
     if (partial && name === 'Second') throw new Error('FM-1: full');
     stored.push({ structure, name, index: stored.length, count: 1, n: values.length });
   });
-  const device = { connected: true, hasPresets: true, presetFits: () => true,
-    listPresets: async () => [...stored], putPreset } as unknown as DeviceLink;
+  const deletePreset = vi.fn(async () => {});
+  // (the FM-1's copies hold other values: a send replaces them)
+  const device = { connected: true, hasPresets: true, presetsOverFactory: false, presetFits: () => true,
+    listPresets: async () => [...stored], getPreset: async (_s: string, name: string) => (stored.some((e) => e.name === name) ? [0.5] : null), putPreset, deletePreset } as unknown as DeviceLink;
   const root = document.createElement('div');
   const section = buildPresetsSection(root, device, { changed() {} });
   section.enter();
   await flush();
   expect(root.querySelector('.lib-state')!.textContent).toBe('On the FM-1 · 0 presets');
+  expect([...root.querySelectorAll('.lib-away')]).toHaveLength(2);   // (saved here only)
   const button = document.createElement('button');
   const status = document.createElement('p');
   bindPatchPresetTransfer(button, () => patch, device, (message) => { status.textContent = message; }, () => section.deviceChanged(true));
@@ -83,8 +86,14 @@ it.each([
   expect(send.disabled).toBe(false);
   send.click();
   await flush();
-  expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('My Stack'));
-  expect(putPreset).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(putPreset).toHaveBeenCalledWith(expect.any(String), 'My Stack', expect.any(Array));
+  expect(root.querySelector('.lib-status')!.textContent).toContain('replaced its My Stack');
+  // Undo puts the FM-1's own back
+  putPreset.mockClear();
+  document.querySelector<HTMLButtonElement>('.toast button')!.click();
+  await flush();
+  expect(putPreset).toHaveBeenCalledWith(expect.any(String), 'My Stack', [0.5]);
 });
 
 /** a factory patch as the editor opens it and its one instrument (the drawer's effects are devices, not instruments) */

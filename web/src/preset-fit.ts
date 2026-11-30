@@ -9,14 +9,14 @@ import { removeEffect } from './fx-drawer';
 import { deviceName } from './bank';
 import { KIND_LABEL, type ButtonKind } from './buttons';
 import type { DeviceLink } from './device';
-import { applyPreset, capturePreset, currentValues, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
+import { applyPreset, capturePreset, currentValues, factoryShadowed, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
 import { drawerScope, setEffectEnabled } from './fx-preset';
 import { DEFS } from './modules';
 import { EDITOR_ONLY, type Patch } from './patch';
 import { placeOf } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
-import { devicePresetName, PALETTE_DEVS, PRESET_NAME_BYTES, PRESET_VALUES_MAX, type PaletteDevice, type PaletteEntry } from './protocol';
+import { devicePresetName, PALETTE_DEVS, PRESET_VALUES_MAX, type PaletteDevice, type PaletteEntry } from './protocol';
 import { structureAndRows, structureOf } from './structure';
 import { fixSeq } from './track';
 
@@ -787,14 +787,21 @@ function drawersAsPlayed(p: Patch): Patch {
  * assembly; an instrument with an FX drawer with its drawer, FXD1) whose card
  * values differ from the slot's takes a preset of exactly those values: one this browser has (factory or the user's, the
  * one the device remembers first), else one of `extra` (a saved sound's own presets), else one of `onFm1` (the FM-1's
- * own user presets), else a new one named `name` (the name the sound is added under, numbered when taken). A device
- * whose values agree keeps the slot's preset name, which the FM-1 leaves
+ * own user presets), else a new one named `name` (the name the sound is added under). A name in use is never numbered
+ * (owner 2026-11-30, D-1229): the new preset replaces the browser's and the FM-1's of that name; but the slot's own
+ * device preset name cannot (the FM-1 recalls a preset only by a name the slot's device is not on), and that is a reason
+ * to store the patch. A user preset in a factory preset's place reaches the FM-1 only when `o.overFactory` (its firmware
+ * lets it win, INFO byte 25 bit 6); else the factory preset is named when it has exactly those values, and otherwise it
+ * is a reason to store the patch. A device whose values agree keeps the slot's preset name, which the FM-1 leaves
  * as it is. Then the entry applied to `slot` (applyEntry) must give the sound byte for byte as `encode` writes it,
  * tempo and patterns aside (the entry plays the slot's, with the sound's selected pattern): anything else (a module's
  * setting outside its card, a device past PRESET_VALUES_MAX values, the panel, names) is a reason to store the patch.
  * Both are taken as the FM-1 plays their FX drawers (drawersAsPlayed).
  */
-export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], extra: readonly Preset[] = []): PresetFit | { why: string } {
+export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: Patch) => Uint8Array, onFm1: readonly Preset[] = [], extra: readonly Preset[] = [], o: { overFactory?: boolean } = {}): PresetFit | { why: string } {
+  /** a preset the FM-1 recalls as this browser holds it: not a user preset in a factory one's place on firmware that
+   *  plays the factory one by that name */
+  const recalled = (p: Preset): boolean => !!o.overFactory || p.factory || !factoryShadowed(p);
   if (patchStructure(sound) !== patchStructure(slot)) return { why: NO_SAME_STRUCTURE };
   const named = structuredClone(drawersAsPlayed(sound)), held = drawersAsPlayed(slot);
   // (its cards where the slot's are: they set the device order the binary lists, D-1458)
@@ -822,7 +829,7 @@ export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: P
       const mine = presetsOf(named, a), alone = { structure: structureOf(named, a), values: currentValues(named, a) };
       const truth = (p: Preset): boolean => sameName(p.name, a.preset) && (p.structure === want.structure ? same(p.values)
         : p.structure === alone.structure && p.values.length === alone.values.length && p.values.every((v, i) => q16(v) === q16(alone.values[i])));
-      const own = a.preset && !samePreset(h.preset, a.preset) ? mine.find(truth) ?? extra.find(truth) ?? onFm1.find(truth) : undefined;
+      const own = a.preset && !samePreset(h.preset, a.preset) ? [...mine, ...extra, ...onFm1].find((p) => truth(p) && (!mine.includes(p) || recalled(p))) : undefined;
       if (!own) { keep(h.preset); continue; }
       const from = mine.includes(own) ? (own.factory ? 'factory' : 'browser') : extra.includes(own) ? 'sound' : 'fm1';
       const preset = from === 'fm1' ? { ...own, name: devicePresetName(own.name) } : own;
@@ -838,17 +845,22 @@ export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: P
     const mine = [...known, ...extra.filter((p) => p.structure === want.structure && !known.some((x) => x.structure === p.structure && sameName(x.name, p.name)))];
     const theirs = onFm1.filter((p) => usable(p) && !mine.some((x) => x.structure === p.structure && sameName(x.name, p.name)));
     const found = mine.filter((p) => usable(p) && sameValues(p.values, want.values));
-    const own = found.find((p) => sameName(p.name, a.preset)) ?? found[0];
-    const there = own ? undefined : theirs.find((p) => p.values.length === want.values.length && p.values.every((v, i) => q16(v) === q16(want.values[i])));
+    const own = found.find((p) => recalled(p) && sameName(p.name, a.preset)) ?? found.find(recalled);
+    // (a user preset in a factory one's place this FM-1 would not recall: the factory one when it has these values)
+    const stand = own ? undefined : found.find((p) => !recalled(p));
+    const factory = stand && factoryShadowed(stand);
+    if (stand && !(factory && usable(factory) && sameValues(factory.values, want.values)))
+      return { why: `${label} is on preset ${stand.name}, which takes the factory ${stand.name}'s place in this browser, and this FM-1 plays the factory one by that name: update the FM-1` };
+    const there = own || factory ? undefined : theirs.find((p) => p.values.length === want.values.length && p.values.every((v, i) => q16(v) === q16(want.values[i])));
     let pick: PresetPick;
     if (own) pick = { preset: own, from: own.factory ? 'factory' : known.includes(own) ? 'browser' : 'sound', asm: a.id };
+    else if (factory) pick = { preset: factory, from: 'factory', asm: a.id };
     else if (there) pick = { preset: { ...want, name: devicePresetName(there.name) }, from: 'fm1', asm: a.id };
     else {
-      const taken = (n: string): boolean => samePreset(h.preset, n) || [...mine, ...onFm1.filter((p) => p.structure === want.structure)].some((p) => sameName(p.name, n));
-      let n = base;
-      const room = samePreset(h.preset, base) ? BIN_PRESET_CHARS : PRESET_NAME_BYTES;
-      for (let k = 2; taken(n) && k < 1000; k++) n = `${base.slice(0, room - 1 - String(k).length).trim()} ${k}`;
-      pick = { preset: { ...want, name: n }, from: 'new', asm: a.id };
+      // (never numbered: a preset of that name, the browser's or the FM-1's, is replaced, D-1229)
+      if (samePreset(h.preset, base)) return { why: `the slot's ${label} is on preset ${base} already, and the FM-1 recalls a preset only by a name the slot's device is not on` };
+      if (!recalled({ ...want, name: base })) return { why: `preset ${base} would take the factory ${base}'s place, and this FM-1 plays the factory one by that name: update the FM-1` };
+      pick = { preset: { ...want, name: base }, from: 'new', asm: a.id };
     }
     keep(pick.preset.name);
     picks.push(pick);

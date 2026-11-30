@@ -85,7 +85,8 @@ describe('USER presets with a factory sound’s name', () => {
     const sounds = presetsOf(patch, assembly);
     const init = sounds.find((p) => p.factory && p.name === 'Init')!;
     const electro = sounds.find((p) => p.factory && p.name === 'Electro Snap')!;
-    // Keep both public stepping directions deterministic: Init, factory Electro Snap, USER Electro Snap.
+    // Init and factory Electro Snap; the USER Electro Snap shadows the factory one (owner 2026-11-30 Q9), so both
+    // stepping directions from Init land on it.
     setFactoryPresets([init, electro]);
     const values = [...init.values];
     expect(values).not.toEqual(electro.values);
@@ -101,7 +102,7 @@ describe('USER presets with a factory sound’s name', () => {
       // drawer stays" for these instrument-only presets; FX drawer spec §5, the menu row says what loading adds/removes)
       const label = (b: HTMLButtonElement): string | undefined => b.textContent?.replace(/^● /, '').replace(/ · .*$/, '');
       const labels = items.map(label);
-      expect(labels).toContain('Electro Snap (factory)');
+      expect(labels).not.toContain('Electro Snap (factory)');
       expect(labels).toContain('Electro Snap');
       const item = items.find((b) => label(b) === name);
       expect(item, `preset menu entry ${name}`).toBeDefined();
@@ -109,7 +110,6 @@ describe('USER presets with a factory sound’s name', () => {
     };
 
     expect(track.factoryPatterns?.ids[0]).toBe(presetPattern(electro.structure, 'Init')!.id);
-    if (action === 'next') choose('Electro Snap (factory)');
     const notes = structuredClone(track.notes);
     if (action === 'menu') {
       choose('Electro Snap');
@@ -121,5 +121,28 @@ describe('USER presets with a factory sound’s name', () => {
     expect(currentValues(editor.patch, card)).toEqual(values);
     expect(track.notes).toEqual(notes);
     expect(track.factoryPatterns).toBeUndefined();
+  });
+
+  it('the card\'s preset menu has Restore factory for the USER one in its place, which loads the factory values (D-1229)', () => {
+    const patch = factoryWithPatterns('808 Kit');
+    const assembly = patch.assemblies!.find((a) => a.name === '808 kit')!;
+    const sounds = presetsOf(patch, assembly);
+    const init = sounds.find((p) => p.factory && p.name === 'Init')!;
+    const electro = sounds.find((p) => p.factory && p.name === 'Electro Snap')!;
+    setFactoryPresets([init, electro]);
+    importPresets({ format: PRESETS_FORMAT, presets: [{ structure: electro.structure, name: electro.name, values: [...init.values] }] });
+    const { editor } = editorOn('808 Kit', () => factoryWithPatterns('808 Kit'));
+    const card = editor.patch.assemblies!.find((a) => a.name === '808 kit')!;
+    const menu = (): HTMLButtonElement[] => {
+      document.querySelector<HTMLButtonElement>(`[data-asm="${card.id}"] .preset-chip .preset-name`)!.click();
+      return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    };
+    menu().find((b) => b.textContent?.replace(/^● /, '').startsWith('Electro Snap'))!.click();
+    const items = menu();
+    expect(items.some((b) => b.textContent?.startsWith('Delete preset'))).toBe(false);
+    items.find((b) => b.textContent === 'Restore factory "Electro Snap"')!.click();
+    expect(currentValues(editor.patch, card)).toEqual(electro.values);
+    expect(presetsOf(editor.patch, card).filter((p) => p.name === 'Electro Snap').map((p) => !!p.factory)).toEqual([true]);
+    expect(JSON.parse(localStorage.getItem('matryoshka.presets.replaced')!)[0].preset.name).toBe('Electro Snap');
   });
 });

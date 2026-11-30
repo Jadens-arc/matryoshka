@@ -243,26 +243,40 @@ export class SavedPaletteStore {
     return this.palettes.get(id);
   }
 
+  /** the palette the last create or rename replaced (owner 2026-11-30, D-1234: saving under a name in use replaces that
+   *  palette; it went to Recently deleted, and putBack brings it back), or null */
+  replaced: SavedPalette | null = null;
+
   /** a new palette named `name` (trimmed; none or empty: the next free "Palette N") holding copies of `sounds` (cut or
-   *  padded to PALETTE_SLOTS) */
+   *  padded to PALETTE_SLOTS); another palette of that name is replaced (`replaced`) */
   create(name?: string, sounds: readonly (PaletteSound | null)[] = []): SavedPalette {
     const now = Date.now();
     const p: SavedPalette = {
       id: newSetId(), name: name?.trim() || nextPaletteName(this.all().map((x) => x.name)),
       sounds: slots(structuredClone(sounds.slice(0, PALETTE_SLOTS))), made: now, changed: now, presetNames: 'true',
     };
+    this.replaced = this.takeName(p.name, p.id);
     this.palettes.set(p.id, p);
     this.changed(p, false);
     return p;
   }
 
-  /** rename (trimmed); false when there is no such palette or the name is empty (it keeps its name) */
+  /** rename (trimmed); false when there is no such palette or the name is empty (it keeps its name). Another palette of
+   *  that name is replaced (`replaced`) */
   rename(id: string, name: string): boolean {
     const p = this.palettes.get(id), n = name.trim();
+    this.replaced = null;
     if (!p || !n) return false;
+    this.replaced = this.takeName(n, id);
     p.name = n;
     this.changed(p);
     return true;
+  }
+
+  /** the palette other than `id` named `name` (case aside) to Recently deleted; it, or null */
+  private takeName(name: string, id: string): SavedPalette | null {
+    const other = [...this.palettes.values()].find((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase());
+    return other && this.remove(other.id) ? other : null;
   }
 
   /** position `pos` holds a copy of `s`, or is emptied (null); false when there is no such palette or position */

@@ -40,11 +40,11 @@ async function rig(seed: SavedPalette[] = []) {
   await store.ready;
   const s = {
     linked: false,
-    answer: (initial: string): string | null => initial,
     cands: { patchName: 'NIGHT BUS', rows: [] as { letter: string; name?: string; item: PatchDragItem }[] },
     heard: [] as { s: PaletteSound; p: SavedPalette; pos: number }[],
     sent: [] as string[], saved: 0, exported: [] as string[], imported: 0, deleted: [] as string[],
-    asked: [] as { initial: string; anchor: HTMLElement }[], opened: [] as (string | null)[], said: [] as string[],
+    dropped: [] as { id: string; pos: number; name: string; anchor: HTMLElement }[], renamed: [] as { id: string; was: string; replaced: string }[],
+    opened: [] as (string | null)[], said: [] as string[],
   };
   const ev: PalettesEvents = {
     store,
@@ -55,14 +55,15 @@ async function rig(seed: SavedPalette[] = []) {
     exportFile: (p) => void s.exported.push(p.id),
     importFile: () => void s.imported++,
     deleted: (p) => void s.deleted.push(p.id),
-    askName: async (initial, anchor) => { s.asked.push({ initial, anchor }); return s.answer(initial); },
+    dropSound: (id, pos, it, anchor) => void s.dropped.push({ id, pos, name: it.name, anchor }),
+    renamed: (p, was, replaced) => void s.renamed.push({ id: p.id, was, replaced: replaced.id }),
     candidates: () => s.cands,
     opened: (id) => void s.opened.push(id),
     say: (t) => void s.said.push(t),
   };
   const section: PalettesSection = buildPalettesSection(root, ev);
   store.onChange = () => section.refresh();   // (as main.ts)
-  /** `it` dragged from a candidate row onto chip `pos`, the name asked and answered */
+  /** `it` dragged from a candidate row onto chip `pos` */
   const drop = async (pos: number, it: PatchDragItem): Promise<void> => {
     s.cands = { patchName: 'NIGHT BUS', rows: [{ letter: 'B', item: it }] };
     section.refresh();
@@ -82,8 +83,7 @@ const chip = (pos: number): HTMLElement => document.querySelector<HTMLElement>(`
 const nameInput = (): HTMLInputElement => document.querySelector<HTMLInputElement>('input[aria-label="Palette name"]')!;
 const key = (el: HTMLElement, k: string): void => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const names = (p: SavedPalette | undefined): (string | null)[] => p!.sounds.map((x) => x?.name ?? null);
-/** the drop runs (on the timeout that ends the release's click swallow, patch-drag.ts), then its microtasks (askName's
- *  answer, then the store) */
+/** the drop runs (on the timeout that ends the release's click swallow, patch-drag.ts), then its microtasks */
 const settle = async (): Promise<void> => { await new Promise((r) => setTimeout(r)); for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 /** a pointer drag: `press` pressed, moved, released over `target` */
@@ -222,34 +222,22 @@ describe('a palette open', () => {
     expect(nameInput().value).toBe('Palette 1');
   });
 
-  it('a patch dropped on chip 3 goes there under the name given', async () => {
-    const { store, section, s, drop } = await rig([pal('a', 'Palette 1', 1000)]);
+  it('a patch dropped on chip 3 goes to main with that chip (main names it and replaces what is there, D-1233)', async () => {
+    const { section, s, drop } = await rig([pal('a', 'Palette 1', 1000)]);
     section.open('a');
-    s.answer = () => 'Warm pad';
     await drop(2, item('NIGHT BUS B'));
-    expect(s.asked.map((a) => a.initial)).toEqual(['NIGHT BUS B']);
-    expect(s.asked[0].anchor.dataset.pos).toBe('2');
-    expect(names(store.get('a'))).toEqual([null, null, 'Warm pad', null, null, null, null, null]);
-    expect(store.get('a')!.sounds[2]!.patch.name).toBe('NIGHT BUS B');
-    expect(chip(2).querySelector('.pal-name')!.textContent).toBe('Warm pad');
+    expect(s.dropped.map((d) => [d.id, d.pos, d.name, d.anchor.dataset.pos])).toEqual([['a', 2, 'NIGHT BUS B', '2']]);
   });
 
-  it('a cancelled name stores nothing', async () => {
-    const { store, section, s, drop } = await rig([pal('a', 'Palette 1', 1000)]);
+  it('a name another palette has replaces that palette, and main is told (D-1234)', async () => {
+    const { store, section, s } = await rig([pal('a', 'Palette 1', 1000), pal('b', 'Pads', 900)]);
     section.open('a');
-    s.answer = () => null;
-    await drop(2, item('NIGHT BUS B'));
-    expect(s.asked).toHaveLength(1);
-    expect(names(store.get('a')).every((n) => n === null)).toBe(true);
-  });
-
-  it('a patch with no copy in this browser says so and stores nothing', async () => {
-    const { store, section, s, drop } = await rig([pal('a', 'Palette 1', 1000)]);
-    section.open('a');
-    await drop(2, item('FAR AWAY', null));
-    expect(s.said).toEqual(['No copy of "FAR AWAY" in this browser: it cannot go into a saved palette']);
-    expect(s.asked).toHaveLength(0);
-    expect(names(store.get('a')).every((n) => n === null)).toBe(true);
+    nameInput().value = 'pads';
+    key(nameInput(), 'Enter');
+    expect(store.get('a')!.name).toBe('pads');
+    expect(store.get('b')).toBeUndefined();
+    expect(store.deleted()[0].palette.id).toBe('b');
+    expect(s.renamed).toEqual([{ id: 'a', was: 'Palette 1', replaced: 'b' }]);
   });
 
   it('× empties a chip', async () => {
@@ -312,7 +300,7 @@ describe('a palette open', () => {
     expect(cands.every((c) => c.classList.contains('patch-drag-source'))).toBe(true);
     drag(cands[1], chip(4));
     await settle();
-    expect(names(store.get('a'))[4]).toBe('NIGHT BUS warm');
+    expect(s.dropped.map((d) => [d.pos, d.name])).toEqual([[4, 'NIGHT BUS warm']]);
     s.cands = { patchName: 'DAWN', rows: [] };
     section.refresh();
     expect(document.querySelector('.lpal-cands h3')!.textContent).toBe('Drag in: candidates of DAWN');

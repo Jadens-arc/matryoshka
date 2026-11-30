@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Library > Presets (#218): two columns. "In this browser" lists the user's presets (device-presets.ts; the factory ones
-// ship with the app and are not listed), each with → (to the FM-1), Rename and Delete (at once, with Undo). "FM-1" lists the
-// FM-1's own presets (#195: its store, separate from the editor's), read on connect and on entering the section, each with
-// ← (into this browser) and Delete (on the FM-1, asks first). Moving is explicit: nothing syncs here (D-325).
+// ship with the app and are not listed), each with → (to the FM-1), Rename and Delete (at once, with Undo; one in a factory
+// preset's place has Restore factory instead, D-1229), one saved while no FM-1 was linked marked "not on the FM-1"
+// (D-1231), and under them the last presets saves replaced, each with Restore (D-1230). "FM-1" lists the FM-1's own
+// presets (#195: its store, separate from the editor's), read on connect and on entering the section, each with ← (into
+// this browser) and Delete (on the FM-1, asks first). → and Send all write over the FM-1's preset of that name at once,
+// with Undo. Nothing syncs by itself when an FM-1 connects: the user chooses (D-1231).
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { FACTORY } from './assemblies';
-import { addUserPreset, deletePreset, factoryDrawerPresets, importPresets, presetsFor, PRESETS_FORMAT, renamePreset, sameName, shortPresetText, userPresets, type Preset } from './device-presets';
+import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, forgetReplaced, importPresets, presetsFor, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type Preset } from './device-presets';
 import { devicePresetName, type DevicePresetEntry } from './protocol';
 import { defStructure, structureOf } from './structure';
 import { showUndo } from './toast';
+import { fm1Takes, restoreFromHistory, sendToFm1 } from './preset-sync';
 import type { LibrarySection } from './bank';
 import { drawerPresetInfo } from './fx-preset-format';
 import { FM1_PRESETS } from './presets';
@@ -74,7 +78,9 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
   const fm1El = el('div', { class: 'bank-list' });
   const stateEl = el('span', { class: 'lib-state' });
   const status = el('p', { class: 'muted lib-status' });
-  const sendAll = el('button', { class: 'primary', textContent: 'Send all to FM-1', title: 'Send every preset in this browser to the FM-1 (asks first when one replaces the FM-1’s)' });
+  const replacedHead = el('h3', { class: 'lib-sub', textContent: `Replaced (the last ${REPLACED_MAX})`, title: 'Presets that saves wrote over: Restore puts one back as it was' });
+  const replacedEl = el('div', { class: 'bank-list' });
+  const sendAll = el('button', { class: 'primary', textContent: 'Send all to FM-1', title: 'Send every preset in this browser to the FM-1, over its presets of those names (you can undo it)' });
   const readBtn = el('button', { textContent: 'Read again', title: 'Read the FM-1’s presets again' });
 
   const ready = (): boolean => device.connected && device.hasPresets && !busy && !!onFm1;
@@ -111,42 +117,84 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
     refresh();
   };
 
+  /** send `list` to the FM-1 over its presets of those names, at once, with Undo (D-1231) */
+  const send = (list: Preset[]): void => void run('Sending', async () => {
+    const r = await sendToFm1(list, device);
+    onFm1 = await device.listPresets();
+    status.textContent = r.line;
+    ev.changed();
+    showUndo(r.line, () => void r.undo().then(async (t) => {
+      status.textContent = t;
+      onFm1 = device.connected && device.hasPresets ? await device.listPresets().catch(() => onFm1) : onFm1;
+      ev.changed();
+      refresh();
+    }));
+  });
+  /** "x min ago" */
+  const ago = (at: number): string => {
+    const m = Math.round((Date.now() - at) / 60000);
+    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+  };
   const refresh = (): void => {
     const by = (a: Preset, b: Preset): number => label(a.structure, a.values).localeCompare(label(b.structure, b.values)) || a.name.localeCompare(b.name, undefined, { numeric: true });
     const mine = userPresets().sort(by);
     mineCount.textContent = `${mine.length} preset${mine.length === 1 ? '' : 's'}`;
-    mineEl.replaceChildren(...(mine.length ? mine.map((p) => el('div', { class: 'bank-row' },
-      el('span', { class: 'grow', textContent: p.name }),
-      el('span', { class: 'muted', textContent: label(p.structure, p.values) }),
-      el('button', { textContent: 'Rename', title: `rename "${p.name}"`, onclick: () => {
-        const to = window.prompt(`Rename the preset "${p.name}" to:`, p.name)?.trim();
-        if (!to || to === p.name) return;
-        status.textContent = renamePreset(p.structure, p.name, to) ? `"${p.name}" is now "${to}"` : `"${to}" is taken for this ${label(p.structure, p.values)}`;
-        ev.changed();
-        refresh();
-      } }),
-      el('button', { class: 'delete', textContent: 'Delete', title: `delete "${p.name}" from this browser (you can undo it; the FM-1's copy stays)`, onclick: () => {
-        if (!deletePreset(p.structure, p.name)) return;
-        ev.changed();
-        refresh();
-        showUndo(`Preset "${p.name}" deleted`, () => putBack(p));
-      } }),
-      el('button', { class: 'lib-move', textContent: '→', ariaLabel: `send "${p.name}" to the FM-1`, disabled: !ready(),
-        title: !device.connected ? 'Connect an FM-1 first' : !device.hasPresets ? 'This firmware keeps no presets: update it' : onDevice(p) ? 'Send it to the FM-1, replacing the FM-1’s preset of that name (asks first)' : 'Send it to the FM-1',
-        onclick: () => {
-          if (!device.presetFits(p.values.length, p)) {
-            status.textContent = PRESET_NEEDS_UPDATE;
-            return;
-          }
-          const had = onDevice(p);
-          if (had && !window.confirm(`The FM-1 has a preset "${had.name}" for ${label(p.structure, p.values)}. Replace it with this browser's?`)) return;
-          void run('Sending', async () => {
-            await device.putPreset(p.structure, p.name, p.values);
-            onFm1 = await device.listPresets();
-            status.textContent = `"${p.name}" is on the FM-1`;
-          });
+    mineEl.replaceChildren(...(mine.length ? mine.map((p) => {
+      const factory = factoryShadowed(p);
+      const away = p.unsent || (ready() && !onDevice(p));
+      return el('div', { class: 'bank-row' },
+        el('span', { class: 'grow', textContent: p.name }),
+        ...(factory ? [el('span', { class: 'muted', textContent: 'in place of the factory one', title: `This preset takes the factory "${factory.name}"'s place in the lists. Restore factory brings the factory one back.` })] : []),
+        ...(away ? [el('span', { class: 'lib-away', textContent: 'not on the FM-1', title: fm1Takes(p, device) || !device.connected ? 'Saved here only: → sends it to the FM-1' : 'This FM-1 plays its factory preset of that name: update its firmware to send it' })] : []),
+        el('span', { class: 'muted', textContent: label(p.structure, p.values) }),
+        el('button', { textContent: 'Rename', title: `rename "${p.name}"`, onclick: () => {
+          const to = window.prompt(`Rename the preset "${p.name}" to:`, p.name)?.trim();
+          if (!to || to === p.name) return;
+          status.textContent = renamePreset(p.structure, p.name, to) ? `"${p.name}" is now "${to}"` : `"${to}" is taken for this ${label(p.structure, p.values)}`;
+          ev.changed();
+          refresh();
         } }),
-    )) : [el('p', { class: 'muted', textContent: 'None yet. Store one from an assembly card’s preset chip (factory presets come with the app and are not listed).' })]));
+        factory
+          ? el('button', { class: 'delete', textContent: 'Restore factory', title: `the factory "${factory.name}" back in its place (yours goes under Replaced; you can undo it)`, onclick: () => {
+            const since = Date.now();
+            if (!restoreFactory(p)) return;
+            ev.changed();
+            refresh();
+            showUndo(`The factory ${factory.name} is back in its place`, () => {
+              replaceUserPresets([p], [p]);
+              forgetReplaced([p], since);
+              ev.changed();
+              refresh();
+            });
+          } })
+          : el('button', { class: 'delete', textContent: 'Delete', title: `delete "${p.name}" from this browser (you can undo it; the FM-1's copy stays)`, onclick: () => {
+            if (!deletePreset(p.structure, p.name)) return;
+            ev.changed();
+            refresh();
+            showUndo(`Preset "${p.name}" deleted`, () => putBack(p));
+          } }),
+        el('button', { class: 'lib-move', textContent: '→', ariaLabel: `send "${p.name}" to the FM-1`, disabled: !ready(),
+          title: !device.connected ? 'Connect an FM-1 first' : !device.hasPresets ? 'This firmware keeps no presets: update it' : onDevice(p) ? 'Send it to the FM-1, over the FM-1’s preset of that name (you can undo it)' : 'Send it to the FM-1',
+          onclick: () => {
+            if (!device.presetFits(p.values.length, p)) {
+              status.textContent = PRESET_NEEDS_UPDATE;
+              return;
+            }
+            send([p]);
+          } }),
+      );
+    }) : [el('p', { class: 'muted', textContent: 'None yet. Save one with Save preset, or from an assembly card’s preset chip (factory presets come with the app and are not listed).' })]));
+    const gone = replacedPresets();
+    replacedHead.hidden = replacedEl.hidden = !gone.length;
+    replacedEl.replaceChildren(...gone.map((r, i) => el('div', { class: 'bank-row' },
+      el('span', { class: 'grow', textContent: r.preset.name }),
+      el('span', { class: 'muted', textContent: `${label(r.preset.structure, r.preset.values)} · replaced ${ago(r.at)}${!r.browser ? ' on the FM-1' : ''}` }),
+      el('button', { textContent: 'Restore', title: `"${r.preset.name}" as it was, back in this browser (and on a linked FM-1); the one of that name now goes into this list`, disabled: busy, onclick: () => void run('Restoring', async () => {
+        status.textContent = await restoreFromHistory(i, device);
+        if (device.connected && device.hasPresets) onFm1 = await device.listPresets();
+        ev.changed();
+      }) }),
+    )));
 
     stateEl.textContent = !device.connected ? 'Not connected' : !device.hasPresets ? 'Keeps no presets' : !onFm1 ? 'Connected · reading…' : `On the FM-1 · ${onFm1.length} preset${onFm1.length === 1 ? '' : 's'}`;
     stateEl.className = `lib-state${ready() || (busy && onFm1) ? ' live' : ''}`;
@@ -180,18 +228,7 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
     )) : [el('p', { class: 'muted', textContent: !device.connected ? 'Connect an FM-1 to see its presets (ENV held + SAVE stores one there).' : !device.hasPresets ? 'This firmware keeps no presets: update it.' : onFm1 ? 'None yet. ENV held + SAVE on the FM-1 stores one.' : 'Reading…' })]));
   };
 
-  sendAll.onclick = () => {
-    const mine = userPresets();
-    const replaced = mine.filter((p) => onDevice(p));
-    if (replaced.length && !window.confirm(`Sending replaces ${replaced.length} preset${replaced.length === 1 ? '' : 's'} on the FM-1 (${replaced.slice(0, 6).map((p) => p.name).join(', ')}${replaced.length > 6 ? ', …' : ''}). Send all?`)) return;
-    void run('Send presets', async () => {
-      const fit = mine.filter(x => device.presetFits(x.values.length, x));
-      for (const x of fit) await device.putPreset(x.structure, x.name, x.values);
-      onFm1 = await device.listPresets();
-      const left = mine.length - fit.length;
-      status.textContent = `${fit.length} preset${fit.length === 1 ? '' : 's'} sent; ${onFm1.length} on the FM-1${left ? `. ${left} not sent: ${PRESET_NEEDS_UPDATE}` : ''}`;
-    });
-  };
+  sendAll.onclick = () => send(userPresets());
   readBtn.onclick = () => void readDevice();
 
   root.append(
@@ -200,10 +237,12 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
         el('h2', {}, el('span', { class: 'mtag src', textContent: 'MINE' }), 'In this browser', mineCount),
         el('p', { class: 'muted', textContent: 'Your saved sounds. A preset of an instrument with an FX drawer holds the drawer too: its effects in order, their controls and whether each is on. The FM-1 offers one only where the instrument and its drawer match.' }),
         mineEl,
+        replacedHead,
+        replacedEl,
       ),
       el('section', { class: 'card lib-col', ariaLabel: 'FM-1' },
         el('h2', {}, el('span', { class: 'mtag util', textContent: 'FM-1' }), 'FM-1', stateEl),
-        el('p', { class: 'muted', textContent: 'The FM-1 keeps its own presets. Move them with → and ←: nothing syncs by itself (under Live a preset stored on the FM-1 comes over).' }),
+        el('p', { class: 'muted', textContent: 'The FM-1 keeps its own presets. Save preset writes both while an FM-1 is linked; otherwise move them with → and ←: nothing syncs by itself when it connects (under Live a preset stored on the FM-1 comes over).' }),
         el('div', { class: 'toolbar' }, sendAll, readBtn),
         fm1El,
         status,

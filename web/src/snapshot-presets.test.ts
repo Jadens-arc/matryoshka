@@ -6,14 +6,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FACTORY } from './assemblies';
 import { assembliesOf, insertAssembly, parentOf, type AssemblyInst } from './assembly';
-import { capturePreset, currentValues, setFactoryPresets, userPresets } from './device-presets';
+import { capturePreset, currentValues, replacedPresets, setFactoryPresets, userPresets } from './device-presets';
 import { buildSelectedFactoryBank } from './factory-bank';
 import { drawerScope } from './fx-preset';
 import { drawerPresetInfo } from './fx-preset-format';
 import { Editor, type EditorEvents } from './editor';
 import { DEFS } from './modules';
 import { newPatch, validatePatch, type Patch } from './patch';
-import { presetEngines } from './snapshot-presets';
+import { presetEngines, presetsSaved, soundName } from './snapshot-presets';
+import type { SavedPreset } from './preset-sync';
 import { rowOrder, structureOf } from './structure';
 
 vi.hoisted(() => {
@@ -37,7 +38,7 @@ function rig(start?: { patch: Patch; engine: number }): { editor: Editor; a: Ass
   document.body.innerHTML = '<div id="canvas"><div id="canvas-space"><div id="patch-world"><svg id="cables"></svg><div id="modules"></div><svg id="cable-glow"></svg><svg id="patch-preview"></svg></div></div></div>';
   const ev: EditorEvents = {
     onStructure() {}, onParam() {}, onAtt() {}, onBypass() {}, onRange() {}, onTrack() {}, onTransport() {},
-    onLayout() {}, onError() {}, onSaveAssembly() {},
+    onLayout() {}, onError() {}, onSaveAssembly() {}, onPresetsSaved: (s) => void told.push(s),
   };
   const editor = new Editor(document.getElementById('canvas')!, copy(p), ev);
   return { editor, a: editor.patch.assemblies!.find((x) => x.id === a.id)! };
@@ -56,16 +57,29 @@ function version(editor: Editor, a: AssemblyInst, by: number): Patch {
 
 const valuesOf = (p: Patch, id: number): number[] => currentValues(p, p.assemblies!.find((x) => x.id === id)!);
 
-/** Save preset on engine `id` of the patch heard, the Store dialog answered with `name` */
+/** what the editor told main.ts it saved (onPresetsSaved), each save's presets */
+let told: SavedPreset[][] = [];
+
+/** Save preset as… on engine `id` of the patch heard, the Save dialog answered with `name` */
 function savePreset(editor: Editor, id: number, name: string): void {
-  editor.savePreset(id);
+  editor.savePresetAs(id);
   const dlg = document.querySelector<HTMLDialogElement>('dialog.preset-store')!;
   dlg.querySelector('input')!.value = name;
   dlg.returnValue = 'store';
   dlg.dispatchEvent(new Event('close'));
 }
 
-beforeEach(() => localStorage.clear());
+/** engine `a`'s first card row moved by `by` in the editor (an edit) */
+function nudge(editor: Editor, a: AssemblyInst, by = 0.01): void {
+  const r = rowOrder(editor.patch, a)[0];
+  const m = editor.patch.modules.find((x) => x.id === r.module)!;
+  editor.setParam(r.module, r.param, m.params[r.param] + by);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  told = [];
+});
 
 describe('Save preset on the candidate heard (D-1426)', () => {
   it('offers one item per top-level engine with presets', () => {
@@ -115,5 +129,70 @@ describe('Save preset on the candidate heard (D-1426)', () => {
     expect(drawerPresetInfo(preset)).toBeFalsy();
     expect(preset.values).toHaveLength(rowOrder(editor.patch, a).length);
     expect(editor.tweaked(editor.snaps.shown)).toBe(false);   // (the card names the preset now; the sound is as made)
+  });
+});
+
+describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1232, D-1229)', () => {
+  it('reads "Saved" while every engine plays a preset; Save does nothing then', () => {
+    const { editor } = rig();
+    expect(presetsSaved(editor.patch)).toBe(true);   // (a fresh engine holds its Init)
+    expect(editor.savePresets(presetEngines(editor.patch).map((x) => x.id))).toBe(false);
+    expect(told).toEqual([]);
+  });
+
+  it('Save writes over the preset the engine was loaded from, no question, and tells main what it replaced', () => {
+    const { editor, a } = rig();
+    savePreset(editor, a.id, 'Pad');
+    nudge(editor, a);
+    expect(presetsSaved(editor.patch)).toBe(false);
+    expect(document.querySelector('dialog.preset-store')).toBeNull();
+    expect(editor.savePresets([a.id])).toBe(true);
+    expect(document.querySelector('dialog.preset-store')).toBeNull();   // (no question)
+    expect(userPresets().filter((x) => x.name === 'Pad').map((x) => x.values)).toEqual([valuesOf(editor.patch, a.id)]);
+    expect(told[1].map((s) => [s.put.name, s.loaded, s.replaced.length])).toEqual([['Pad', 'Pad', 1]]);
+    expect(replacedPresets().map((r) => r.preset.name)).toEqual(['Pad']);
+    expect(presetsSaved(editor.patch)).toBe(true);
+  });
+
+  it('Save on a factory preset makes a user preset of its name in its place, never "<name> 2"', () => {
+    const { editor, a } = rig();
+    nudge(editor, a);
+    editor.patch.assemblies!.find((x) => x.id === a.id)!.preset = 'Init';
+    editor.savePresets([a.id]);
+    expect(userPresets().map((x) => x.name)).toEqual(['Init']);
+    expect(told[0][0].factory?.name).toBe('Init');
+  });
+
+  it('Save as… starts from the preset it was loaded from; that name replaces it, and the button says so', () => {
+    const { editor, a } = rig();
+    savePreset(editor, a.id, 'Pad');
+    nudge(editor, a);
+    editor.savePresetAs(a.id);
+    const dlg = document.querySelector<HTMLDialogElement>('dialog.preset-store')!;
+    const input = dlg.querySelector('input')!;
+    expect(input.value).toBe('Pad');
+    expect(dlg.querySelector<HTMLButtonElement>('button.primary')!.textContent).toBe('Replace "Pad"');
+    input.value = 'Lead';
+    input.dispatchEvent(new Event('input'));
+    expect(dlg.querySelector<HTMLButtonElement>('button.primary')!.textContent).toBe('Save');
+    dlg.returnValue = 'store';
+    dlg.dispatchEvent(new Event('close'));
+    expect(userPresets().map((x) => x.name).sort()).toEqual(['Lead', 'Pad']);
+  });
+
+  it('Add to palette\'s name (D-1233): exactly presets, no question and their names; edited, the preset it was loaded from', () => {
+    const { editor, a } = rig();
+    expect(soundName(editor.patch, 'Untitled B')).toEqual({ ask: false, name: 'Init', uses: ['Init'] });
+    savePreset(editor, a.id, 'Pad');
+    expect(soundName(editor.patch, 'Untitled B')).toEqual({ ask: false, name: 'Pad', uses: ['Pad'] });
+    nudge(editor, a);
+    expect(soundName(editor.patch, 'Untitled B')).toEqual({ ask: true, initial: 'Pad' });
+    // (exactly a preset only the FM-1 has: no question either)
+    const theirs = { ...capturePreset(editor.patch, a, 'THEIRS'), name: 'THEIRS' };
+    expect(soundName(editor.patch, 'Untitled B', [theirs])).toEqual({ ask: false, name: 'THEIRS', uses: ['THEIRS'] });
+    // (the edited engines take presets of the name given: Pad, over Pad)
+    expect(editor.savePresetsNamed([a.id], 'Pad')!.saved.map((s) => s.put.name)).toEqual(['Pad']);
+    expect(soundName(editor.patch, 'x')).toEqual({ ask: false, name: 'Pad', uses: ['Pad'] });
+    expect(told).toHaveLength(1);   // (savePresetsNamed leaves the telling to its caller)
   });
 });

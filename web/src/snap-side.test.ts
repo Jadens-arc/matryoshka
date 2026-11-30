@@ -26,13 +26,13 @@ function make(): { side: SnapSidebar; root: HTMLElement; menu: HTMLElement[] } {
 
 const cand = (letter: string, more: Partial<Snapshot> = {}): Snapshot => ({ letter, patch: '{}', original: '{}', ...more });
 const view = (list: Snapshot[], current: string, more: Partial<SideView> = {}): SideView => ({
-  list, current, tweaked: () => false, changes: () => 3, picks: [], deleted: [], engines: 2, round: null, count: 4, playing: false, ...more,
+  list, current, tweaked: () => false, changes: () => 3, picks: [], deleted: [], engines: 2, saved: false, round: null, count: 4, playing: false, ...more,
 });
 function actions(): SideActions & { calls: string[] } {
   const calls: string[] = [];
   const log = (name: string) => (...args: unknown[]) => void calls.push(`${name} ${args.filter((a) => typeof a !== 'object').join(' ')}`.trim());
   return {
-    calls, hear: log('hear'), pick: log('pick'), remove: log('remove'), putBack: log('putBack'), revert: log('revert'), savePreset: log('savePreset'),
+    calls, hear: log('hear'), pick: log('pick'), remove: log('remove'), putBack: log('putBack'), revert: log('revert'), savePreset: log('savePreset'), savePresetAs: log('savePresetAs'),
     addToPalette: log('addToPalette'), more: log('more'), drag: log('drag'), step: log('step'), generate: log('generate'), play: log('play'),
   };
 }
@@ -107,12 +107,13 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     expect(rows.map((r) => r.classList.contains('shown'))).toEqual([false, false, true, false]);
     expect(s.querySelector('.current')).toBeNull();   // (no special row)
     expect(rows.filter((r) => r.querySelector('.snap-acts')).map((r) => r.dataset.letter)).toEqual(['C']);
-    expect(acts(rows[2])).toEqual(['Save preset ▾', 'Add to palette', '⋯', '✕']);
+    expect(acts(rows[2])).toEqual(['Save preset', '▾', 'Add to palette', '⋯', '✕']);
     expect(rows.map((r) => r.querySelector('.snap-ch')?.textContent ?? null)).toEqual(['3', '3', null, '=']);
     expect(rows.map((r) => !!r.querySelector('.snap-x'))).toEqual([true, true, false, true]);
     for (const r of rows) expect(r.title).not.toMatch(/Keep|Use|Nominate|changed since|A, the current patch/);
     // the buttons: none of them switches or drags
     rows[2].querySelector<HTMLButtonElement>('.snap-preset')!.click();
+    rows[2].querySelector<HTMLButtonElement>('.snap-preset-as')!.click();
     rows[2].querySelector<HTMLButtonElement>('.snap-palette')!.click();
     rows[2].querySelector<HTMLButtonElement>('.snap-more')!.click();
     rows[2].querySelector<HTMLButtonElement>('.snap-remove')!.click();
@@ -120,14 +121,19 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     rows[0].click();
     rows[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     rows[3].dispatchEvent(new MouseEvent('contextmenu', { cancelable: true }));
-    expect(act.calls).toEqual(['savePreset', 'addToPalette', 'more', 'remove C', 'remove D', 'hear A', 'hear B', 'more']);
+    expect(act.calls).toEqual(['savePreset', 'savePresetAs', 'addToPalette', 'more', 'remove C', 'remove D', 'hear A', 'hear B', 'more']);
   });
 
-  it('Save preset: with one engine it opens the Store dialog (no ▾); with none it is not there', () => {
+  it('Save preset: "Save preset" while edited, "Saved" and off when nothing changed (D-1232), ▾ Save as…; with no engine it is not there', () => {
     const s = strip();
     const list = [cand('A'), cand('B')];
     renderList(s, view(list, 'B', { engines: 1 }), actions());
-    expect(acts(s.querySelector('.snap.shown')!)).toEqual(['Save preset', 'Add to palette', '⋯', '✕']);
+    expect(acts(s.querySelector('.snap.shown')!)).toEqual(['Save preset', '▾', 'Add to palette', '⋯', '✕']);
+    expect(s.querySelector<HTMLButtonElement>('.snap-preset')!.disabled).toBe(false);
+    renderList(s, view(list, 'B', { engines: 1, saved: true }), actions());
+    expect(acts(s.querySelector('.snap.shown')!)).toEqual(['Saved', '▾', 'Add to palette', '⋯', '✕']);
+    expect(s.querySelector<HTMLButtonElement>('.snap-preset')!.disabled).toBe(true);
+    expect(s.querySelector<HTMLButtonElement>('.snap-preset-as')!.disabled).toBe(false);
     renderList(s, view(list, 'B', { engines: 0 }), actions());
     expect(acts(s.querySelector('.snap.shown')!)).toEqual(['Add to palette', '⋯', '✕']);
   });
@@ -226,6 +232,9 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     renderRail(body, view([cand('A')], 'A', { engines: 0 }), act);
     expect(body.querySelector('.snap-rail-pos')!.textContent).toBe('1 / 1');
     expect([...body.querySelectorAll<HTMLButtonElement>('.snap-rail-btn')].map((b) => b.disabled)).toEqual([true, false, true, false]);
+    // nothing changed: PRE is off
+    renderRail(body, view(list, 'B', { saved: true }), act);
+    expect(body.querySelector<HTMLButtonElement>('.snap-rail-btn')!.disabled).toBe(true);
   });
 
   it('the footer and head texts: Generate, Generate from D, Breed B × D; N of 32', () => {

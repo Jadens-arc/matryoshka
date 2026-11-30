@@ -8,7 +8,7 @@
 import type { LibrarySection } from './bank';
 import { PaletteView } from './palette-view';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
-import { PALETTE_SLOTS, soundChip, soundOf, type PaletteSound, type SavedPalette, type SavedPaletteStore } from './saved-palettes';
+import { PALETTE_SLOTS, soundChip, type PaletteSound, type SavedPalette, type SavedPaletteStore } from './saved-palettes';
 
 export interface PalettesEvents {
   store: SavedPaletteStore;
@@ -23,8 +23,11 @@ export interface PalettesEvents {
   importFile(): void;
   /** after store.remove: main offers Undo */
   deleted(p: SavedPalette): void;
-  /** the name a sound goes in under, asked at `anchor` (`initial` offered); null: cancelled */
-  askName(initial: string, anchor: HTMLElement): Promise<string | null>;
+  /** a patch dropped on chip `pos` of palette `id` (main names it as Add to palette does and replaces what is there, with
+   *  Undo, D-1233); `anchor` the chip */
+  dropSound(id: string, pos: number, item: PatchDragItem, anchor: HTMLElement): void;
+  /** palette `p` was renamed from `was` over `replaced`, a palette of that name (D-1234): main offers Undo */
+  renamed(p: SavedPalette, was: string, replaced: SavedPalette): void;
   /** the open patch's candidates, as drag sources */
   candidates(): { patchName: string; rows: { letter: string; name?: string; item: PatchDragItem }[] };
   /** the open palette changed (main's Library dock follows) */
@@ -105,7 +108,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     },
     remove(pos) { if (openId) store.setSound(openId, pos, null); },
     move(from, to) { if (openId) store.move(openId, from, to); },
-    drop(pos, item) { void dropOn(pos, item); },
+    drop(pos, item) { dropOn(pos, item); },
   }, 'lpal-chips');
   const candHead = el('h3', { class: 'lpal-sub' });
   const candRows = el('div', { class: 'lpal-cand-list' });
@@ -133,25 +136,17 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     return openId ? store.get(openId) : undefined;
   }
 
-  /** a patch dropped on chip `pos`: it goes there under the name the user gives */
-  async function dropOn(pos: number, item: PatchDragItem): Promise<void> {
-    const id = openId;
-    if (!id) return;
-    const patch = item.patch();
-    if (!patch) {
-      ev.say(`No copy of "${item.name}" in this browser: it cannot go into a saved palette`);
-      return;
-    }
-    const chip = view.el.querySelector<HTMLElement>(`.pal-chip[data-pos="${pos}"]`) ?? view.el;
-    const name = await ev.askName(item.name, chip);
-    if (name === null) return;
-    store.setSound(id, pos, soundOf(name.trim() || item.name, patch));
+  /** a patch dropped on chip `pos`: main puts it there (ev.dropSound) */
+  function dropOn(pos: number, item: PatchDragItem): void {
+    if (!openId) return;
+    ev.dropSound(openId, pos, item, view.el.querySelector<HTMLElement>(`.pal-chip[data-pos="${pos}"]`) ?? view.el);
   }
 
   const commitName = (): void => {
     const p = current();
     if (!p) return;
-    if (nameEl.value.trim() && nameEl.value.trim() !== p.name) store.rename(p.id, nameEl.value);
+    const was = p.name;
+    if (nameEl.value.trim() && nameEl.value.trim() !== p.name && store.rename(p.id, nameEl.value) && store.replaced) ev.renamed(p, was, store.replaced);
     nameEl.value = store.get(p.id)?.name ?? p.name;
   };
   nameEl.onkeydown = (e) => {

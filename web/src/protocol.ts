@@ -556,6 +556,9 @@ export const FEATURE25_PATTERNS_STORED = 2;
 /** INFO byte 25 bit 2 (1.26, #1202 G8): SLOT_GET reads a slot's binary back, and PAT's flags bit 1 marks a kept copy (the
  *  Flash tab's backup before older firmware takes every slot and kept copy from the FM-1 itself) */
 export const FEATURE25_SLOT_GET = 4;
+/** INFO byte 25 bit 6 (1.33, D-1235): a user preset of a factory preset's name wins over the factory one, on the FM-1's
+ *  own lists, in ENV held + SAVE and in a palette entry's recall (pages_ui.c pb_preset), so the editor sends it there */
+export const FEATURE25_PRESET_OVER_FACTORY = 64;
 /** INFO byte 25 bit 3 (Info.features25; 1.26.3, #1214): the FM-1 reads format 66's FX rack (effects and FX drawers) and
  *  the FX drawer presets (FXD1); firmware/src/proto.c M1_FEATURES5 */
 export const FEATURE5_FX_DRAWERS = 8;
