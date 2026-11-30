@@ -58,11 +58,12 @@ export const EFFECTS = [
   'editor', 'analog_out', 'chord_button', 'fx_open',
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
+  'live_lock', 'live_erase',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
 /** the conditions a row can show under (help_ui.c hc_<name>); '!name': when it is false */
-export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_system', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv'] as const;
+export const CONDITIONS = ['list', 'dev_presets', 'dev_store', 'dev_keys', 'long_track', 'tracks', 'menu_guide', 'menu_page', 'menu_system', 'roll', 'harm', 'roll_preview', 'roll_silent', 'fx_rack', 'pattern_store', 'oct_banks', 'drum_banks', 'learning', 'fx_effect', 'harm_inv', 'live_rec'] as const;
 export type Condition = (typeof CONDITIONS)[number];
 
 export interface ControlRow {
@@ -173,6 +174,10 @@ export const CONTROLS: ControlRow[] = [
     help: 'the focused device’s presets, loaded as it turns (a module on its own has none)' },
   { id: 'adjust', gesture: { do: [K('1234')] }, does: 'adjust values', when: '!learning', sheet: { device: 30 }, effect: 'param',
     help: 'the four rows of the page in focus (on a Matrix’s page: the framed column’s pins, in 1..in 4)' },
+  { id: 'rec-lock', gesture: { do: [K('1234')] }, does: 'REC: lock the step', plain: 'while REC records, lock the value on the step playing', when: 'live_rec', sheet: { device: 32 }, effect: 'live_lock',
+    help: 'while REC records and an armed Steps track drives the device on screen: the knob locks its row on the step the track plays (a P-lock), from that step’s lock or the row’s value, and the row’s own value stays. For a quarter of a second after each click every step the playhead reaches gets the same value, so a sweep locks each step it crosses. A step already locked on that row takes the new value; other rows and steps keep theirs. Turned back to the row’s own value, the lock goes. A full pattern (64 locks) or patch (256 locks, 32 rows) says NO ROOM FOR MORE LOCKS and changes nothing' },
+  { id: 'rec-erase', gesture: { hold: 'SEQ', do: [K('1234')] }, does: 'REC: erase locks', plain: 'while REC records, erase the row’s locks on the steps it passes', when: 'live_rec', sheet: { device: 33 }, effect: 'live_erase',
+    help: 'while REC records: SEQ held + a knob erases its row’s P-locks on the step playing and on each step the playhead reaches for a quarter of a second after each click; SEQ’s release then does not open the SEQ page' },
   { id: 'learn-row', gesture: { do: [K('1234')] }, does: 'pick row to learn', when: 'learning', sheet: { device: 31 }, effect: 'learn_row',
     help: 'MIDI learn mode: the knob’s row waits for a MIDI control and does not move; the first control to send three different values (two for a switch), or the first note played, moves it from then on and does nothing else in this patch. That ends learn mode, as do HOME, another patch or 30 s without a step' },
   { id: 'learn-mode', gesture: { hold: 'HOME', do: [B('SEL')] }, does: 'MIDI learn', when: '!learning', sheet: { device: 45 }, effect: 'learn_mode',
@@ -361,6 +366,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   // a device page
   'list-home': "leave {list}'s pages, back where you were", 'list-pages': "flip through {list}'s pages",
   adjust: 'turn the four values on this page', fine: 'turn a value in its smallest steps',
+  'rec-lock': 'while recording, lock this value on each step it plays over', 'rec-erase': "while recording, erase this value's locks on the steps it passes",
   'arm-device': 'play only this device from the keys (again: stop)',
   'arm-several': 'open the environment to arm several devices at once (a layer)', 'device-pages': "flip through this device's pages",
   'device-presets': "load this device's presets as you turn", devices: 'move to the next or previous device in the patch',
@@ -538,6 +544,7 @@ export const CONDITION_TEXT: Record<Condition, string> = {
   fx_rack: 'a patch with an effect or an FX drawer', pattern_store: 'while the pattern store is on',
   oct_banks: 'the keys on a drum track of more than 11 rows', drum_banks: 'a drum track of more than 8 rows',
   learning: 'while MIDI learn mode waits for a knob or a drum key (HOME + SEL)', fx_effect: 'an effect, in an FX drawer or on the canvas',
+  live_rec: 'while REC records and an armed track drives the device',
 };
 
 /** a gesture in words: "HOME held + PRESET", "a held step + K2", "OCT- / OCT+" */

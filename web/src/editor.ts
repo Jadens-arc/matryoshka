@@ -87,6 +87,8 @@ import { patternStrip, type PatternStrip } from './pattern-strip';
 import { SongView } from './song';
 import type { PatternView } from './engine';
 import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, patternLocks as patternLocksOf, patternOf, SONGS_MAX, type Pattern, type PatternLink, type SeqState, type SongEntry, type StepLock, type StepNote } from './track';
+import { liveLock, LIVE_LOCK_MS } from './live-locks';
+import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
@@ -323,6 +325,9 @@ const MARK_GAP = 12;
 const TYPE_GAP_MS = 400;
 /** a gesture made without a pointer (arrow keys, the wheel) ends this long after its last change */
 const GESTURE_IDLE_MS = 600;
+/** a live P-lock recording sweep (#519 Q2, Editor.liveLock): the track, the row, the value it locks, the step it last
+ * wrote, the timer that ends it (LIVE_LOCK_MS after its last change), what puts the row's control back */
+type Sweep = { id: number; module: number; param: string; value: number; step: number; timer: number; done?: () => void };
 type Pt = { x: number; y: number };
 /** where a card's menu opens: a canvas point (a right-click's), or under the button that opened it (`from`: its next press
  *  closes it; `end`: the menu's right edge on the button's) */
@@ -1645,6 +1650,69 @@ export class Editor {
       for (const t of pats.tracks) for (const s of this.strips.get(t.id) ?? []) s.show(t.pat, t.queued);
       this.songView?.showLive(pats.song, pats.tracks.map((t) => t.entry));
     }
+    for (const v of view) this.stepsAt.set(v.id, { pos: v.pos, pat: pats?.tracks.find((t) => t.id === v.id)?.pat ?? this.stepsAt.get(v.id)?.pat ?? 0 });
+    for (const [key, s] of this.sweeps) {   // (live P-lock recording: each step the playhead reaches while the knob moves)
+      const at = this.stepsAt.get(s.id);
+      if (!this.recOn || this.armedTrack !== s.id || !at || at.pos < 0) this.endSweep(key);
+      else if (at.pos !== s.step) this.sweepWrite(s, at.pos, at.pat);
+    }
+  }
+
+  /** each track's step playing (-1 none) and the pattern it plays, as showSteps last heard */
+  private stepsAt = new Map<number, { pos: number; pat: number }>();
+  /** live P-lock recording's sweeps (#519 Q2, live-locks.ts), by row (`module/param`): the track, the value it locks, the
+   * step it last wrote, the timer that ends it, what puts the row's control back on its normal value */
+  private sweeps = new Map<string, Sweep>();
+
+  /** a row's control turned to `v` (`done` puts it back on the row's normal value when the sweep ends): true when live
+   * P-lock recording took it, so the normal value stays. It does while REC records, the armed track plays, and the row is
+   * on a device the track drives (lockRows) */
+  private liveLock(module: number, param: string, v: number, done?: () => void): boolean {
+    const id = this.armedTrack;
+    const at = id === null ? undefined : this.stepsAt.get(id);
+    if (!this.recOn || id === null || !at || at.pos < 0) return false;
+    const key = `${module}/${param}`;
+    let s = this.sweeps.get(key);
+    if (!s || s.id !== id) {
+      if (!this.lockRows(id).some((r) => r.module === module && r.param === param)) return false;
+      s = { id, module, param, value: v, step: -1, timer: 0 };
+      this.sweeps.set(key, s);
+    }
+    s.value = v;
+    if (done) s.done = done;
+    window.clearTimeout(s.timer);
+    s.timer = window.setTimeout(() => this.endSweep(key), LIVE_LOCK_MS);
+    this.sweepWrite(s, at.pos, at.pat);
+    return true;
+  }
+  /** a sweep's value locked on step `step` of pattern `pat` (an undo step with the gesture), or refused with a note */
+  private sweepWrite(s: Sweep, step: number, pat: number): void {
+    s.step = step;
+    const t = this.patch.modules.find((x) => x.id === s.id && x.type === 'steps');
+    const target = this.patch.modules.find((x) => x.id === s.module);
+    const pd = target && DEFS[target.type]?.params.find((q) => q.name === s.param);
+    if (!t || !target || !pd) return;
+    const r = liveLock(this.patch, t, pat, step, s.module, s.param, lockValue(pd, s.value), target.params[s.param] ?? pd.default);
+    if (!r) return;
+    if ('refused' in r) {
+      showToast(r.refused, 3000);
+      return;
+    }
+    this.touch();
+    this.setLocks(t, r.locks, pat);
+    this.ev.onStructure(this.patch);
+    this.stepGrids.get(t.id)?.refresh();
+  }
+  private endSweep(key: string): void {
+    const s = this.sweeps.get(key);
+    if (!s) return;
+    window.clearTimeout(s.timer);
+    this.sweeps.delete(key);
+    s.done?.();
+  }
+  /** a knob of the deck turned a row (K1..K4 and the wheel): a live P-lock while REC records (liveLock), else its value */
+  private turnRow(id: number, name: string, v: number): void {
+    if (!this.liveLock(id, name, v, () => this.syncDials())) this.setParam(id, name, v);
   }
 
   /** the pattern strips drawn (a card's, the roll's), by module id */
@@ -2237,7 +2305,10 @@ export class Editor {
     if (this.armedTrack === null) on = false;
     if (on === this.recOn) return;
     this.recOn = on;
-    if (!on) this.endPass();
+    if (!on) {
+      this.endPass();
+      for (const key of [...this.sweeps.keys()]) this.endSweep(key);   // (live P-lock recording ends with REC)
+    }
     const id = this.armedTrack;
     if (id === null) return;
     this.stepGrids.get(id)?.rec(on);
@@ -2838,6 +2909,12 @@ export class Editor {
         input.value = String(at);
         if (v === m.params[pd.name]) return;
       }
+      // REC records and the armed track drives this row (#519 Q2): a P-lock on the step playing, the base kept; the thumb
+      // goes back to the base when the sweep ends
+      if (this.liveLock(m.id, pd.name, v, () => { input.value = String(posOf(m.params[pd.name]) + offset); show(m.params[pd.name]); })) {
+        show(v);
+        return;
+      }
       if (m.params[pd.name] !== v) this.touch();
       m.params[pd.name] = v;
       // the text follows the thumb: the base itself, or with modulation the live value the drag holds under the pointer
@@ -2859,6 +2936,10 @@ export class Editor {
       input.checked = m.params[pd.name] >= 0.5;
       input.oninput = () => {
         const v = input.checked ? 1 : 0;
+        if (this.liveLock(m.id, pd.name, v, () => { input.checked = m.params[pd.name] >= 0.5; show(m.params[pd.name]); })) {   // (#519 Q2)
+          show(v);
+          return;
+        }
         this.touch();
         m.params[pd.name] = v;
         show(v);
@@ -8766,7 +8847,7 @@ export class Editor {
       const f = formatValue(v, pd.unit, pd.min < 0);
       return f.unit ? `${f.num} ${f.unit}` : f.num;
     };
-    const c = dragControl(dial, `K${i + 1}: ${r.label}`, 0, 1, unitOf(this.shownParam(m, r.param)), (u, fine) => this.setParam(m.id, r.param, valueOf(u, fine)), {
+    const c = dragControl(dial, `K${i + 1}: ${r.label}`, 0, 1, unitOf(this.shownParam(m, r.param)), (u, fine) => this.turnRow(m.id, r.param, valueOf(u, fine)), {
       reset: unitOf(pd.default),
       text: (u) => text(valueOf(u)),
       nudge: (notches, fine) => this.nudgeKnob(i, notches, fine),
@@ -8860,10 +8941,10 @@ export class Editor {
     const m = r && this.patch.modules.find((x) => x.id === r.module);
     const pd = m && DEFS[m.type].params.find((q) => q.name === r!.param);
     if (!r || !m || !pd) return false;
-    const v = this.shownParam(m, r.param);
+    const v = this.sweeps.get(`${m.id}/${r.param}`)?.value ?? this.shownParam(m, r.param);   // (a live P-lock sweep: from its value)
     const rd = rowRange(m.type, m.params, pd);   // (a Selector's positions in use, #358)
     const w = fine ? v + notches * stepOf(pd) * FINE : fromUnit(rd, Math.min(1, Math.max(0, toUnit(rd, v) + notches / 100)));
-    this.setParam(m.id, r.param, pd.toggle ? (notches > 0 ? 1 : 0)
+    this.turnRow(m.id, r.param, pd.toggle ? (notches > 0 ? 1 : 0)
       : pd.choices ? Math.min(pd.choices.length - 1, Math.max(0, Math.round(v) + Math.sign(notches)))
       : stepToward(rd, v, w, { fine, atLeastOne: true, hi: fine ? topOf(rd) : Math.max(rd.max, Math.min(topOf(rd), v)) }));
     return true;

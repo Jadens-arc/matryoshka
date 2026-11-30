@@ -3013,6 +3013,72 @@ async function main() {
       await check('909 velocity: back to 0', !!(await until(async () => ((await value()) === 0 ? 1 : null), 3000)), `value ${await value()}`);
       await emu.elapse(800);
     },
+    // #519 Q2: live P-lock recording from the FM-1's panel. The 808 Kit armed and REC recording: K1 on the kit's page locks
+    // its row on the step playing (LOCK and the value), a slow sweep locks each step it crosses, the row's own value stays,
+    // and the editor gets the locks when the sweep ends (LOCKS_NOW)
+    async liveLock() {
+      await check('live lock: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      const drums = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps');
+      const before = JSON.parse(await patchJson());
+      await emu.tap(B.scl);
+      await check('live lock: SEL arms the kit with DRUMS', await emu.waitText('808 KIT ARMED', 1500));
+      await emu.elapse(1300);
+      await emu.tap(B.rec);                         // (stopped: REC starts the transport; COUNT-IN OFF, so it records at once)
+      await emu.elapse(600);
+      let said = false;
+      for (let i = 0; i < 10; i++) {                // (a slow sweep: a click every 100 ms, inside LREC_MS)
+        await emu.turn(ENC.k1, 1);
+        said ||= await emu.text('LOCK ');
+        await emu.elapse(100);
+      }
+      await check('live lock: K1 while REC records says LOCK and its value', said);
+      const locks = await until(async () => { const d = await drums(); return d?.locks?.length >= 2 ? d.locks : null; }, 4000);
+      await check('live lock: the editor gets the locks of the steps the sweep crossed (LOCKS_NOW)', !!locks, JSON.stringify((await drums())?.locks ?? []));
+      const after = JSON.parse(await patchJson());
+      const kept = [...new Set((locks ?? []).map((l) => l.module))].every((id) =>
+        JSON.stringify(after.modules.find((m) => m.id === id)?.params) === JSON.stringify(before.modules.find((m) => m.id === id)?.params));
+      await check('live lock: the locked row keeps its own value', !!locks && kept);
+      await emu.tap(B.rec);
+      await emu.tap(B.play);
+      await emu.elapse(500);
+    },
+    // #519 Q2: SEQ held + a knob while REC records erases its row's locks on the steps it crosses, and SEQ's release opens
+    // no SEQ page
+    async liveLockErase() {
+      await check('live erase: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      const drums = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps');
+      const P = () => page.evaluate(() => window.__m1test.panel());
+      await emu.tap(B.scl);
+      await check('live erase: SEL arms the kit with DRUMS', await emu.waitText('808 KIT ARMED', 1500));
+      await emu.elapse(1300);
+      await emu.tap(B.rec);
+      await emu.elapse(600);
+      for (let i = 0; i < 16; i++) {                // (locks on the steps of about a bar and a half)
+        await emu.turn(ENC.k1, 1);
+        await emu.elapse(100);
+      }
+      const n0 = (await until(async () => { const d = await drums(); return d?.locks?.length >= 4 ? d.locks.length : null; }, 4000)) ?? 0;
+      await check('live erase: a sweep left locks to erase', n0 >= 4, `${n0} locks`);
+      await emu.elapse(400);
+      await emu.key(B.seq, true);
+      await emu.elapse(100);
+      let said = false;
+      for (let i = 0; i < 10; i++) {
+        await emu.turn(ENC.k1, 1);
+        said ||= await emu.text('LOCKS');
+        await emu.elapse(100);
+      }
+      await emu.key(B.seq, false);
+      await emu.elapse(300);
+      await check('live erase: SEQ held + K1 says ERASE ... LOCKS', said);
+      const n1 = await until(async () => { const d = await drums(); const n = d?.locks?.length ?? 0; return n < n0 ? n : null; }, 4000);
+      await check('live erase: the editor has fewer locks (LOCKS_NOW)', n1 !== null, `${n0} -> ${(await drums())?.locks?.length ?? 0}`);
+      const p = await until(async () => { const x = await P(); return x.fm1 ? x : null; }, 1500);
+      await check('live erase: SEQ\'s release opened no SEQ page', p?.fm1?.page === 0, `page ${p?.fm1?.page}`);
+      await emu.tap(B.rec);
+      await emu.tap(B.play);
+      await emu.elapse(500);
+    },
     // #432: a device set to no preset (a patch just opened) stands on the entry whose values it has: Silver Box's engine
     // opens on Init's, so the first PRESET turn right loads the preset after Init, not Init again. It must open on that
     // engine whatever the scenarios before left in focus (#496)

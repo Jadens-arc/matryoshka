@@ -222,6 +222,10 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_LEARN_ROW: return b->learn == 1u && a->learn == 2u && a->params == b->params;   /* (a knob in learn mode: its row waits for a control, unmoved) */
     case CE_LEARN_MODE: return !b->learn && a->learn == 1u && a->page == b->page;   /* (HOME + SEL: learn mode, the page stays) */
     case CE_LEARN_END: return b->learn == 1u && !a->learn && a->page == b->page && a->devpage == b->devpage;   /* (HOME: learn mode ends, nowhere else) */
+    case CE_LIVE_LOCK: return a->locks > b->locks && a->params == b->params && a->page == b->page;   /* (#519 Q2: a lock on the
+                                                         * step playing, the row's own value as it was) */
+    case CE_LIVE_ERASE: return a->locks < b->locks && a->params == b->params && a->page == b->page;   /* (SEQ's release
+                                                         * opened no SEQ page) */
     case CE_PATTERN_COPY: return a->pattern != b->pattern && a->pat_sum == b->pat_sum && a->page == b->page;   /* (the copy
                                                          * selected: the same notes on every track; the page stays) */
     case CE_CLEAR_ALL: return b->notes_n > 0 && a->notes_n == 0 && !a->pattern && !a->song_len && !a->song && a->page == b->page;
@@ -518,6 +522,43 @@ static int ct_enter(uint32_t s, uint32_t v)
             later(500);
             learn_mode(1);
             return learn_live() == 1;
+        }
+        if (v == 8 || v == 9) {                         /* live P-lock recording (#519 Q2): the 808 Kit's drums armed and REC
+                                                         * recording while it runs, a page of the device the track drives whose
+                                                         * K1 locks in focus; v 9: K1's row locked on every step */
+            uint16_t l[PG_PAGES];
+            uint32_t n, q, d, s;
+            int32_t x, w;
+            int mod, p;
+            const ppage_t *pg = 0;
+            if (ct_load("808 KIT"))
+                return 0;
+            ct_seq(0, 0, 0);                            /* (the SEQ page arms its track, which stays armed after it) */
+            mod = seq_module();
+            n = seq_lock_pages(l, PG_PAGES);
+            for (q = 0; q < n && !pg; q++)
+                if (pages_lock_turn(&pg_page[l[q]], 0, 0, 1, 0, &x) >= 0)
+                    pg = &pg_page[l[q]];
+            if (mod < 0 || !pg)
+                return 0;
+            for (d = 0; d + 1u < pg_ndev && (uint32_t)(pg - pg_page) >= (uint32_t)pg_dev[d].pg0 + pg_dev[d].npg; d++)
+                ;
+            page_show(0);
+            (void)pages_focus(d, (uint32_t)(pg - pg_page) - pg_dev[d].pg0);
+            ui_full = 1;
+            later(500);
+            if (v == 9 && (p = eng_locks_pattern((uint32_t)mod)) >= 0) {
+                w = eng_get_param(pg->mod[0], pg->par[0]);
+                if (pages_lock_turn(pg, 0, w, 1, 0, &x) < 0 || x == w)
+                    (void)pages_lock_turn(pg, 0, w, -1, 0, &x);
+                for (s = 0; s < 16u; s++)
+                    (void)eng_lock_set((uint32_t)mod, (uint32_t)p, s, pg->mod[0], pg->par[0], 0, x, 1);
+            }
+            tap(BTN_PLAY);
+            tap(BTN_REC);
+            blocks(40);
+            later(100);
+            return hc_live_rec() && (v == 8 || eng_locks_count() >= 16);
         }
         return 0;
     case HS_ENV:

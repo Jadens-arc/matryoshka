@@ -1813,6 +1813,7 @@ static int seq_arm_label(char *out, int *rec)
     return 1;
 }
 
+static void seq_lrec_poll(void);                /* (live P-lock recording, below) */
 /* the main loop, every pass (seq_poll): the notes the engine recorded laid over their tracks; the transport stopped (PLAY,
  * the editor, MIDI Stop) ends recording (and a count-in), the count-in goes on, else the armed tracks record
  * (seq_rec_sync: another patch, an arm); REC's LED off the page */
@@ -1836,6 +1837,7 @@ static void seq_take(void)
     if (seq_cin)
         seq_cin_poll();
     seq_rec_sync();
+    seq_lrec_poll();                             /* (live P-lock recording's sweeps: after REC's state is settled) */
     if (page != PAGE_SEQ)
         fm1_led_key(BTN_REC, seq_rec_lit());
 }
@@ -2079,6 +2081,150 @@ static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, 
     ui_msg(msg, 1200);
     pg_row_dirty |= (uint8_t)(1u << k);
     ui_dirty = ui_dirty ? ui_dirty : 1;
+}
+
+/* Live P-lock recording (#519 Q2): while REC records (the transport runs, the count-in over), K1..K4 on a page of a
+ * device an armed Steps track drives (the devices seq_lock_pages lists) lock the turned row on the step the track plays,
+ * from that step's lock or the row's normal value, which stays as it was. The knob counts as moving for LREC_MS after its
+ * last click: each step the playhead reaches meanwhile gets the same value (a sweep locks every step it crosses). A step
+ * already locked on that row takes the new value; other rows and steps keep theirs. The normal value written removes the
+ * step's lock. SEQ held + the knob erases the row's lock on each step it crosses instead. A full pattern (64 locks), patch
+ * (256, 32 rows) or patch binary refuses the lock with a message and changes nothing. Each knob has its sweep (seq_lrec,
+ * in the pool); its locks go to the editor (LOCKS_NOW) when it ends, and to the pattern the track plays (one it has not
+ * got made from pattern 1 first, as on a held step) */
+#define LREC_MS 250u
+#define LREC_ON 1u                      /* the knob is moving */
+#define LREC_ERASE 2u                   /* SEQ held: it erases */
+#define LREC_DUE 4u                     /* a lock changed: LOCKS_NOW when it ends */
+typedef struct {
+    uint32_t ms;                        /* fm1_ms of the last click */
+    int32_t v;                          /* the value it writes */
+    uint16_t pg;                        /* the page it was turned on (pg_page index: row_more for a new row) */
+    uint8_t mod, m, j, pat, pos, on;    /* the track, the row's module and parameter, the pattern and step last written */
+} lrec_t;
+static lrec_t seq_lrec[4] UI_POOL;
+static uint32_t seq_lrec_gen;          /* the load the sweeps belong to (eng_generation) */
+/* knob k's sweep ends: the editor told of the locks it changed */
+static void seq_lrec_end(uint32_t k)
+{
+    lrec_t *s = &seq_lrec[k];
+    if ((s->on & LREC_DUE) && seq_lrec_gen == eng_generation())
+        m1_locks_now(s->mod, s->pat);
+    s->on = 0;
+}
+/* knob k's value written on step pos of its track (erased with LREC_ERASE, or at the normal value): 0 refused (the bar
+ * says why, nothing changed) */
+static int seq_lrec_write(uint32_t k, int32_t pos)
+{
+    lrec_t *s = &seq_lrec[k];
+    const ppage_t *pg = s->pg < pg_npage ? &pg_page[s->pg] : 0;
+    uint32_t mod = s->mod, m = s->m, j = s->j;
+    int p, had, made = !eng_pattern_has(mod, (uint32_t)eng_pattern_playing(mod)), off;
+    int32_t cur = 0;
+    s->pos = (uint8_t)pos;
+    if ((p = eng_locks_pattern(mod)) < 0)
+        return 0;
+    if (made)                                    /* (a pattern made from pattern 1: its notes into the patch and the editor) */
+        seq_sync((int)mod);
+    if ((s->on & LREC_DUE) && (uint32_t)p != s->pat) {   /* (the track took another pattern: the last one's locks told first) */
+        m1_locks_now(mod, s->pat);
+        s->on &= (uint8_t)~LREC_DUE;
+    }
+    had = eng_lock_get(mod, (uint32_t)p, (uint32_t)pos, m, j, &cur);
+    off = (s->on & LREC_ERASE) || s->v == eng_get_param(m, j);
+    if (off ? !had : had && cur == s->v)
+        return 1;
+    if (off)
+        (void)eng_lock_set(mod, (uint32_t)p, (uint32_t)pos, m, j, 0, 0, 0);
+    else if (eng_lock_set(mod, (uint32_t)p, (uint32_t)pos, m, j, pg && pg->mod[k] == m && pg->par[k] == j ? row_more(pg, k) : 0, s->v, 1) < 0) {
+        ui_msg("NO ROOM FOR MORE LOCKS", 1500);
+        return 0;
+    }
+    if (!m1_patch_locks()) {                     /* (the patch would outgrow the FM-1's bytes: the write is undone) */
+        (void)eng_lock_set(mod, (uint32_t)p, (uint32_t)pos, m, j, 0, cur, had);
+        ui_msg("PATCH FULL", 1500);
+        return 0;
+    }
+    s->pat = (uint8_t)p;
+    s->on |= LREC_DUE;
+    return 1;
+}
+/* the armed Steps track that records the device in focus: a device page while REC records, the device one the track
+ * drives (seq_lock_pages), the track playing; -1 none (help_ui.c hc_live_rec) */
+static int seq_lrec_track(void)
+{
+    uint32_t e;
+    int mod;
+    if (!seq_rec || seq_cin || page != 0u || pg_cur_dev >= pg_ndev || (e = pg_dev[pg_cur_dev].track) >= pg_ndev
+        || (mod = pg_track_mod(e)) < 0 || !seq_mod_armed(mod) || eng_steps_pos((uint32_t)mod) < 0)
+        return -1;
+    return mod;
+}
+/* K1..K4 (knob k, clicks, fast) on the device page in focus (panel.c panel_encoders): 1 when live P-lock recording took
+ * the turn (2: an erase, SEQ held, whose release then switches no page), 0 when it is the row's normal turn */
+static __attribute__((noinline)) int seq_lrec_turn(uint32_t k, int32_t clicks, int fast)   /* (not inlined: its locals off
+                                                     * panel_encoders' frame, #1452) */
+{
+    const ppage_t *pg = pages_now();
+    lrec_t *s = &seq_lrec[k & 3u];
+    int mod, pos, erase = (int)(panel_held >> BTN_SEQ & 1u);
+    uint32_t m, j;
+    int32_t v, normal;
+    char msg[40], t[16], num[16], unit[8];
+    if (k >= 4u || !pg || k >= pg->nrows || (mod = seq_lrec_track()) < 0 || pages_lock_turn(pg, k, 0, 1, 0, &v) < 0)
+        return 0;
+    pos = eng_steps_pos((uint32_t)mod);
+    m = pg->mod[k];
+    j = pg->par[k];
+    normal = eng_get_param(m, j);
+    if (seq_lrec_gen != eng_generation() || !(s->on & LREC_ON) || s->mod != mod || s->m != m || s->j != j
+        || !(s->on & LREC_ERASE) != !erase) {    /* (a new sweep: from the step's lock, else the normal value) */
+        seq_lrec_end(k);
+        seq_lrec_gen = eng_generation();
+        s->mod = (uint8_t)mod;
+        s->m = (uint8_t)m;
+        s->j = (uint8_t)j;
+        s->pat = 0;
+        if (!eng_lock_get((uint32_t)mod, seq_lock_pat(mod), (uint32_t)pos, m, j, &s->v))
+            s->v = normal;
+        s->on = (uint8_t)(LREC_ON | (erase ? LREC_ERASE : 0u));
+    }
+    s->pg = (uint16_t)(pg - pg_page);
+    s->ms = fm1_ms;
+    if (!erase)
+        (void)pages_lock_turn(pg, k, s->v, clicks, fast, &s->v);
+    if (!seq_lrec_write(k, pos))
+        return erase ? 2 : 1;
+    caps(t, pg->lab[k], pg->llen[k], 12u);
+    if (erase)
+        put(put(put(msg, "ERASE "), t), " LOCKS")[0] = 0;
+    else if (s->v == normal)
+        put(put(msg, t), ": NO LOCK")[0] = 0;
+    else {
+        value_parts(&DEFS[eng_type(m)], j, s->v, num, unit);
+        put(put(put(put(put(msg, "LOCK "), t), " "), num), unit[0] ? " " : "")[0] = 0;
+        put(msg + str_len(msg), unit)[0] = 0;
+    }
+    ui_msg(msg, 1200);
+    return erase ? 2 : 1;
+}
+/* the main loop (seq_take): each moving knob's value on the step its track reached; a sweep ends when its knob rests
+ * LREC_MS, recording stops, its track is disarmed or stops, or another patch loads (then nothing is told: its indices are
+ * the old patch's) */
+static void seq_lrec_poll(void)
+{
+    uint32_t k;
+    int pos;
+    for (k = 0; k < 4u; k++) {
+        lrec_t *s = &seq_lrec[k];
+        if (!(s->on & LREC_ON))
+            continue;
+        if (seq_lrec_gen != eng_generation() || !seq_rec || seq_cin || fm1_ms - s->ms >= LREC_MS || !seq_mod_armed(s->mod)
+            || (pos = eng_steps_pos(s->mod)) < 0)
+            seq_lrec_end(k);
+        else if (pos != s->pos)
+            (void)seq_lrec_write(k, pos);
+    }
 }
 
 /* The grid (the owner, 2026-10-23): a drum track's Drum map rows, or a melodic track's piano roll (#241), on the page's 16

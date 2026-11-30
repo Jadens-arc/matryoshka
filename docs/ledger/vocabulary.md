@@ -444,7 +444,7 @@ The two inputs `p1` and `p2` most modules have, each with an attenuverter, route
 
 ### P-lock
 
-A value of its own for one row of a device on one step of a Steps track's pattern (parameter lock, after Elektron's). The row plays it while the playhead is on that step and its normal value on the other steps.
+A value of its own for one row of a device on one step of a Steps track's pattern (parameter lock, after Elektron's). The row plays it while the playhead is on that step and its normal value on the other steps. A knob turned while REC records writes P-locks on the steps it plays over.
 
 ### Paraphonic
 

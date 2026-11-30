@@ -94,6 +94,8 @@ static int hc_pattern_store(void) { return pt_on; }   /* (the pattern store is c
 static int hc_oct_banks(void) { return drum_bank_oct(); }   /* (OCT picks the drum bank, not the octave: D-520) */
 static int hc_drum_banks(void) { return page == PAGE_SEQ && seq_map() >= 0 && seq_rl_n > ENG_DRUM_ROWS; }   /* (a drum grid in banks: SEL + OCT) */
 static int hc_learning(void) { return learn_keys(); }   /* (learn mode waits for a knob or a drum key: HOME + SEL, D-939) */
+static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }   /* (REC records the device in focus: K1..K4
+                                                     * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
 
 /* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): the
  * button by its own name, then its job: a Toggle "name on/off", a Page button "name pages", a Gate with a cable from its

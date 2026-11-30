@@ -259,3 +259,123 @@ static void plock_suite(void)
     }
     ct_reset();
 }
+
+/* #519 Q2: live P-lock recording. While REC records, K1..K4 on a page of a device the armed track drives lock the turned
+ * row on the step playing (the row's normal value kept); while the knob moves (LREC_MS after a click) each step the
+ * playhead reaches gets the same value; a rested knob writes nothing more; a full pattern refuses with a message and
+ * changes nothing; SEQ held + the knob erases the row's locks on the steps it crosses, and SEQ's release opens no SEQ
+ * page; REC off: the knob moves the row as ever */
+static int lr_mod;
+static const ppage_t *lr_pg;
+/* the engine on until the track's step changes (at most n blocks): the new step */
+static int lr_next_step(uint32_t n)
+{
+    int was = eng_steps_pos((uint32_t)lr_mod), pos = was;
+    while (n-- && pos == was) {
+        blocks(1);
+        pos = eng_steps_pos((uint32_t)lr_mod);
+    }
+    return pos;
+}
+static int lr_lock(int pos, int32_t *v) { return eng_lock_get((uint32_t)lr_mod, seq_lock_pat(lr_mod), (uint32_t)pos, lr_pg->mod[0], lr_pg->par[0], v); }
+static void lrec_suite(void)
+{
+    uint16_t l[PG_PAGES];
+    uint32_t n, q, d, s, before;
+    int32_t normal, v, w, x;
+    int pos, pos2, p;
+    printf("live P-lock recording (#519 Q2)\n");
+    lr_pg = 0;
+    if (ct_load("808 KIT"))
+        return;
+    ct_seq(0, 0, 0);
+    lr_mod = seq_module();
+    n = seq_lock_pages(l, PG_PAGES);
+    for (q = 0; q < n && !lr_pg; q++)
+        if (pages_lock_turn(&pg_page[l[q]], 0, 0, 1, 0, &x) >= 0 && pages_lock_turn(&pg_page[l[q]], 0, eng_get_param(pg_page[l[q]].mod[0], pg_page[l[q]].par[0]), 1, 0, &x) >= 0
+            && x != eng_get_param(pg_page[l[q]].mod[0], pg_page[l[q]].par[0]))
+            lr_pg = &pg_page[l[q]];
+    check("the 808 Kit's drums drive a page whose K1 locks (one click up moves it)", lr_mod >= 0 && lr_pg);
+    if (lr_mod < 0 || !lr_pg)
+        return;
+    for (d = 0; d + 1u < pg_ndev && (uint32_t)(lr_pg - pg_page) >= (uint32_t)pg_dev[d].pg0 + pg_dev[d].npg; d++)
+        ;
+    page_show(0);
+    (void)pages_focus(d, (uint32_t)(lr_pg - pg_page) - pg_dev[d].pg0);
+    later(500);
+    normal = eng_get_param(lr_pg->mod[0], lr_pg->par[0]);
+    check("REC off: no live recording on the device page", !hc_live_rec());
+    tap(BTN_PLAY);
+    tap(BTN_REC);
+    blocks(40);
+    later(100);
+    check("PLAY, REC: the device page of the armed drums records (live_rec)", seq_rec && hc_live_rec() && page == 0u);
+    before = (uint32_t)eng_locks_count();
+    pos = eng_steps_pos((uint32_t)lr_mod);
+    enc(2, 1);
+    check("K1: a lock on the step playing, a click from the normal value, the normal value kept",
+          (uint32_t)eng_locks_count() == before + 1u && lr_lock(pos, &v) && v != normal && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal
+          && !strncmp(msg_text, "LOCK ", 5));
+    pos2 = lr_next_step(200);
+    loop();
+    check("  the knob still moving: the next step the playhead reaches gets the same value", pos2 != pos && lr_lock(pos2, &w) && w == v
+          && (uint32_t)eng_locks_count() == before + 2u);
+    enc(2, 1);
+    check("  another click on that step: its lock takes the new value, no new lock", lr_lock(pos2, &w) && w != v
+          && (uint32_t)eng_locks_count() == before + 2u && lr_lock(pos, &x) && x == v);
+    later(LREC_MS + 10u);
+    pos = lr_next_step(200);
+    loop();
+    check("  the knob rested LREC_MS: the next step stays as it was", pos != pos2 && !lr_lock(pos, &x) && (uint32_t)eng_locks_count() == before + 2u);
+
+    p = eng_locks_pattern((uint32_t)lr_mod);           /* a full pattern: another row of the track's pages on 64 steps */
+    eng_locks_clear((uint32_t)p);
+    {
+        const ppage_t *o = 0;
+        uint32_t r = 0, kk;
+        int32_t y = 0;
+        for (q = 0; q < n && !o; q++)
+            for (kk = 0; kk < pg_page[l[q]].nrows && !o; kk++)
+                if ((pg_page[l[q]].mod[kk] != lr_pg->mod[0] || pg_page[l[q]].par[kk] != lr_pg->par[0])
+                    && pages_lock_turn(&pg_page[l[q]], kk, 0, 1, 0, &x) >= 0) {
+                    o = &pg_page[l[q]];
+                    r = kk;
+                }
+        if (o) {
+            (void)pages_lock_turn(o, r, eng_get_param(o->mod[r], o->par[r]), 1, 0, &y);
+            for (s = 0; s < ENG_PAT_LOCKS; s++)
+                (void)eng_lock_set((uint32_t)lr_mod, (uint32_t)p, s, o->mod[r], o->par[r], 0, y, 1);
+        }
+        check("  (a pattern of 64 locks on another row)", o && eng_locks_step((uint32_t)lr_mod, (uint32_t)p, 63u) == 1);
+    }
+    later(LREC_MS + 10u);
+    before = (uint32_t)eng_locks_count();
+    pos = eng_steps_pos((uint32_t)lr_mod);
+    enc(2, 1);
+    check("a full pattern: K1 refused, NO ROOM FOR MORE LOCKS, nothing changed", (uint32_t)eng_locks_count() == before && !lr_lock(pos, &x)
+          && !strcmp(msg_text, "NO ROOM FOR MORE LOCKS") && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal);
+    eng_locks_clear((uint32_t)p);
+
+    for (s = 0; s < 16u; s++)                           /* the erase: K1's row locked on every step */
+        (void)eng_lock_set((uint32_t)lr_mod, (uint32_t)p, s, lr_pg->mod[0], lr_pg->par[0], 0, v, 1);
+    later(LREC_MS + 10u);
+    before = (uint32_t)eng_locks_count();
+    pos = eng_steps_pos((uint32_t)lr_mod);
+    ct_down(BTN_SEQ);
+    enc(2, 1);
+    pos2 = lr_next_step(200);
+    loop();
+    ct_up(BTN_SEQ);
+    later(50);
+    check("SEQ held + K1: the row's lock erased on the step playing and the next one it reached, ERASE ... LOCKS",
+          before == 16u && !lr_lock(pos, &x) && !lr_lock(pos2, &x) && (uint32_t)eng_locks_count() == before - 2u && strstr(msg_text, "LOCKS"));
+    check("  SEQ's release opened no SEQ page; the normal value as it was", page == 0u && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) == normal);
+
+    tap(BTN_REC);
+    later(LREC_MS + 10u);
+    before = (uint32_t)eng_locks_count();
+    enc(2, 1);
+    check("REC off: K1 moves the row as ever, no lock", !seq_rec && !hc_live_rec() && (uint32_t)eng_locks_count() == before
+          && eng_get_param(lr_pg->mod[0], lr_pg->par[0]) != normal);
+    ct_reset();
+}

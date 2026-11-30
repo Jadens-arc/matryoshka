@@ -6941,6 +6941,7 @@ int main(void)
     host_pt_init();                                     /* (the pattern store on: the SEQ page's pattern rows show, #901) */
     controls_suite();
     plock_suite();
+    lrec_suite();                                       /* (#519 Q2: live P-lock recording) */
     pt_on = 0;
     fx_suite();
     fx_sel_suite();

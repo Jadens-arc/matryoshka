@@ -20,6 +20,8 @@ static void settings_store(void);                       /* the settings record n
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v);
 
 static uint8_t knob_touched, button_touched;  /* the knob (1..6) / patch button (1..7) last moved: the bar shows it */
+static uint8_t seq_held_used;                 /* SEQ is held and a black key muted a track, or a knob erased P-locks (#519 Q2):
+                                               * its release does not switch the page */
 #define BTN_PLAY 12u                  /* PLAY: the transport; held, PRESET sets the tempo */
 #define BTN_GLO_IDX 5u                /* GLO among the patch buttons (PANEL_BTN_ID): the FM-1's own page, never switching */
 #define BTN_SEL_IDX 1u                /* SEL (#197): fixed, one level deeper; its jack a Gate */
@@ -748,11 +750,19 @@ static void panel_encoders(int32_t *st)
     for (k = 0; k < 4u; k++) {                      /* K1..K4: the rows of the page in focus, relative */
         uint32_t mod, par;
         int32_t v, c = st[2u + k], r;
+        int fast;
         if (!c)
             continue;
         if (fine)
             home_turned = 1;
-        if ((r = pages_turn(k, c, knob_fast(2u + k, c), fine, &mod, &par, &v)) < 0)
+        fast = knob_fast(2u + k, c);               /* (once a turn: it keeps the knob's last click) */
+        if ((r = seq_lrec_turn(k, c, fast)) != 0) {   /* a device page while REC records: a P-lock on the step playing, not
+                                                     * the row's normal value (#519 Q2); SEQ held: erased */
+            if (r == 2)
+                seq_held_used = 1;
+            continue;
+        }
+        if ((r = pages_turn(k, c, fast, fine, &mod, &par, &v)) < 0)
             continue;
         if (r == 2) {                               /* the menu: an FM-1 setting (pages_turn set it): not the patch's, not the editor's */
             if (!ui_dirty)
@@ -799,7 +809,6 @@ static int chord_button_of(uint32_t n, int h)
         return (int)n;
     return n >= INV_KEY0 && eng_get_param((uint32_t)h, HARM_P_INVKEYS) >= ENG_ONE / 2 ? (int)(n - INV_KEY0 + CHORD_KEYS) : -1;
 }
-static uint8_t seq_held_used;                    /* SEQ is held and a black key muted a track: its release does not switch the page */
 static uint8_t rec_hinted;                       /* REC held alone a moment: the bar named the tracks' black keys (#582) */
 static uint32_t rec_down_ms;                     /* fm1_ms of REC's press */
 static uint8_t rec_held_used;                    /* REC is held and a black key armed a track: its release does not record */
