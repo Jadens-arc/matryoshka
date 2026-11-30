@@ -653,6 +653,8 @@ def check(img, syms, dis, rts):
         errors.append(f"FAST_TEXT functions not in .fast_text: {', '.join(off)}")
     if not sym("_pool_end") <= sym("_c1_ustack") < sym("_c1_sstack_top") <= sym("_guard0"):
         errors.append("app.ld: core 1's stacks are not between the pool and the main stack's guard band")
+    if region["POOL"][0] + pool_len != sym("_c1_ustack"):   # (the pool's spare is SRAM only while nothing else is there)
+        errors.append("app.ld: POOL does not end where core 1's stacks start")
     if region["RAM"][0] + ram_len != region["POOL"][0]:
         errors.append("app.ld: POOL does not start where RAM ends")
     if ram_len - bss < 4096:                      # keep >= 4 KiB of .bss spare (state the audio side touches)

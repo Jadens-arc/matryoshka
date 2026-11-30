@@ -703,8 +703,9 @@ async function main() {
   } else {
     await context.addInitScript(FILTER_MIDI, { name: PORT_NAME });
     // the device check's scenarios read the screen's texts and DIAG pages: through the rig's page on the emulator's port,
-    // made before the editor's page (its HELLO goes out before the editor connects, as with --via-emu)
-    if (!only || only.some((n) => CHECK_SCENARIOS.includes(n) || RP_SCENARIOS.includes(n))) {
+    // made before the editor's page (its HELLO goes out before the editor connects, as with --via-emu); a shard always,
+    // for the main stack's canary at its end
+    if (!only || SHARD || only.some((n) => CHECK_SCENARIOS.includes(n) || RP_SCENARIOS.includes(n))) {
       const rp = await rigPage(context, url);
       const [pair] = await rp.evaluate(() => window.__rig.pairs());
       if (!pair) throw new Error('the emulated FM-1 did not answer on its port');
@@ -4208,6 +4209,14 @@ async function main() {
         writeFileSync(join(OUT, 'timings.json'), JSON.stringify(timings, null, 1));
         console.log(`   (${name}: ${(t.wallMs / 1000).toFixed(1)} s${t.emuMs === null ? '' : `, ${(t.emuMs / 1000).toFixed(1)} s emulated`})`);
       }
+    }
+    // the main stack's canary (D-373): after a full run or a shard of one, the most it held since boot (its paint, DIAG page
+    // 124) stays at most half its size; the build's gate counts only calls by name (D-1124), this load also reaches the ones
+    // through pointers
+    if ((!only || SHARD) && emu.rp) {
+      const d = await withDeadline(() => emu.diagWords(124), 10000, 'DIAG 124').catch((e) => e);
+      if (d instanceof Error) await check('main stack: held at most half its size since boot (DIAG 124)', false, d.message);
+      else await check('main stack: held at most half its size since boot (DIAG 124)', d[4] * 2 <= d[3], `${d[4]} of ${d[3]} B; supervisor ${d[6]} of ${d[5]} B`);
     }
   } finally {
     writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 1));

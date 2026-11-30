@@ -505,6 +505,12 @@ prints the runs of that word nobody wrote, over every machine of the run: a stac
 (top minus that = the most it held). `run` prints it for its one machine, `serve` answers `stacks` with it and writes it to
 stderr on `quit` (so `emu:scenarios` shows it). See "Memory map since #273" in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+**The main stack's canary.** At the end of a full `emu:scenarios` run (in each of its shards) and of a `device:scenarios`
+run without `--only`, the check `main stack: held at most half its size since boot (DIAG 124)` reads how deep the main
+stack has gone since boot, from the firmware's own paint, and fails when that is more than half the stack
+([D-373](ledger/engine.md#D-373)). The build's gate counts only calls by name ([D-1124](ledger/engine.md#D-1124)); this
+load also reaches the calls through function pointers.
+
 Stack paint counts bytes written, not all the space a function reserves. The emulator does not enforce core 1's
 hardware stack guard during ordinary runs. Set `M1EMU_C1_STACK_LOW` to a hexadecimal lower bound to check that core
 after every instruction and stop if its user stack crosses the bound. This reports an error rather than simulating

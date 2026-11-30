@@ -10,12 +10,14 @@
  * POOL : big zero-initialised buffers (FX lines, canvases, the parts' engine memory, the main loop's work
  *        buffers), section .pool. The same SRAM: the RAM / POOL boundary only splits the budget (1.5: 96 / 336
  *        KiB -> 24 / 408 KiB: the four voices' state and buffers live in the pool; 1.27: 128 B more to the pool, which
- *        the effects' module table left .bss for, engine.c node_t fxrun); tools/build.py reads both lengths from here
- * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry. Main stack 20,224 B, supervisor stack 7,936 B;
+ *        the effects' module table left .bss for, engine.c node_t fxrun; 1.33: 4 KiB of the main stack, as free pool,
+ *        #1450 / #1452, D-373); tools/build.py reads both lengths from here
+ * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry. Main stack 16,128 B, supervisor stack 7,936 B;
  *        both painted at boot and their deepest use reported (#273: main.c stack_paint, DIAG page 124). Below the guard band
  *        under the main stack, 4 KiB for the second core (#271, hal/fm1_cpu1.h): its user stack (3,584 B; it guards its
- *        own lowest 256 B) and its supervisor stack (512 B, exceptions only). The main stack gave them up: it held at
- *        most 2,764 B on the test FM-1 (D-373).
+ *        own lowest 256 B) and its supervisor stack (512 B, exceptions only). The main stack gave them up (D-379), and 4 KiB
+ *        more to the pool after the stack diet (D-373: it held at most 6,100 B on the test FM-1; tools/build.py keeps it
+ *        1.5x the deepest call chain, D-1124).
  * .c1_text, right after .ram_text: the second core's waiting loop (hal/fm1_cpu1.h fm1_c1_main), in RAM so that an idle
  *        core 1 never fetches from the flash; the PC limit for RAM code covers both (_rt_start.._c1_end, fm1_guard.h).
  * 0x01C7FD50.. is reserved: boot_info, boot-state mailbox, vector table. */
@@ -24,7 +26,7 @@ MEMORY
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x7F00
     RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 0x5F80
-    POOL   (rw)  : ORIGIN = 0x01C0DF80, LENGTH = 0x66080
+    POOL   (rw)  : ORIGIN = 0x01C0DF80, LENGTH = 0x67080
     NOINIT (rwx) : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS
@@ -48,8 +50,8 @@ SECTIONS
      * checks). */
     .fast_text : ALIGN(4) { _ft_start = .; KEEP(*(.fast_text*)) . = ALIGN(4); _ft_end = .; } > NOINIT AT > XIP
     _ft_load = LOADADDR(.fast_text);
-    _c1_ustack = 0x01C74000; _c1_ustack_top = 0x01C74E00; _c1_sstack_top = 0x01C75000;
-    _guard0 = 0x01C75000; _ustack_lo = 0x01C75100; _ustack_top = 0x01C7A000;
+    _c1_ustack = 0x01C75000; _c1_ustack_top = 0x01C75E00; _c1_sstack_top = 0x01C76000;
+    _guard0 = 0x01C76000; _ustack_lo = 0x01C76100; _ustack_top = 0x01C7A000;
     _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
     /DISCARD/ : { *(.comment) *(.note*) }
 }
