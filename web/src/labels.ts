@@ -113,9 +113,9 @@ const HINTS: Record<string, string> = {
   'stutil.bal': 'Balance: −1 leaves only the left side, +1 only the right, 0 both at full level. Turning one way lowers the other side, linearly, to silence at the end. In the M/S modes it sets mid against side: −1 mid only, +1 side only.',
   'stutil.width': 'Width: scales the side part, the difference between the sides. 1: as it comes in, 0: mono (both sides the mid), 2: twice as wide. In the M/S modes it scales S.',
   'stutil.swap': 'Swap the two sides as they come in (in the M/S modes: mid and side).',
-  'stutil.dl': 'Delays the left output by up to 45 ms; between two samples it interpolates, so a moving delay glides. A few samples tune phase, 10 to 40 ms make the Haas effect. Memory: the saved delays size its lines (none at 0, 16 KB at 45 ms); a delay moved further while it plays stays at their end.',
-  'stutil.dr': 'Delays the right output by up to 45 ms; between two samples it interpolates, so a moving delay glides. A few samples tune phase, 10 to 40 ms make the Haas effect. Memory: the saved delays size its lines (none at 0, 16 KB at 45 ms); a delay moved further while it plays stays at their end.',
-  'stutil.invert': 'Invert the phase of the left output, the right, or both (after the mode, balance and width).',
+  'stutil.dl': 'Delays the left side by up to 45 ms, after swap and before invert, width and balance; between two samples it interpolates, so a moving delay glides. A few samples tune phase, 10 to 40 ms make the Haas effect. Memory: the saved delays size its lines (none at 0, 16 KB at 45 ms); a delay moved further while it plays stays at their end.',
+  'stutil.dr': 'Delays the right side by up to 45 ms, after swap and before invert, width and balance; between two samples it interpolates, so a moving delay glides. A few samples tune phase, 10 to 40 ms make the Haas effect. Memory: the saved delays size its lines (none at 0, 16 KB at 45 ms); a delay moved further while it plays stays at their end.',
+  'stutil.invert': 'Invert the phase of the left side, the right, or both, before width and balance: with one side inverted, width 0 cancels a mono sound.',
   'stutil.unit': 'Shows the delays in milliseconds or in samples at the FM-1\'s rate (44,118 a second). The delays stay as they are.',
   // the DX7 card's voice editor (#1338, dx7-view.ts): the voice's own values, not parameters
   'dx7.voice.name': 'The voice\'s name, as the DX7 shows it (10 characters, kept in the voice).',

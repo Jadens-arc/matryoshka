@@ -5078,6 +5078,14 @@ utilKit('stereo-util-delay', (add, wire, side, st) => {
   const u = add('stutil', 0, 0, { dl: 3.3, dr: 15 }, { map: { p1: ['dr'] }, att: [0.25, 0] });
   wire(lfo, 'out', u, 'p1'); wire(s, 'out', u, 'in'); wire(u, 'out', out, 'l');
 });
+// the order (#1474, D-1268): swap, delay, invert, width, balance. A mono saw into `l` and `r`, one side inverted, width 0:
+// silence on the left; the same saw into `in`, its right inverted and delayed 2.1 ms, width 0.4, balance -0.5: the right
+utilKit('stereo-util-order', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.8 }), saw = add('osc', 0, 0, { wave: 2, level: 0.5 });
+  const nul = add('stutil', 0, 0, { invert: 1, width: 0, bal: 0.3 }), u = add('stutil', 0, 0, { invert: 2, dr: 2.1, width: 0.4, bal: -0.5 });
+  wire(kb, 'pitch', saw, 'pitch'); wire(saw, 'out', nul, 'l'); wire(saw, 'out', nul, 'r'); wire(saw, 'out', u, 'in');
+  wire(nul, 'l', out, 'l'); wire(u, 'r', out, 'r');
+});
 // bypassed: its sides pass through (in + l on the left, r with `in`'s right on the right), whatever its settings
 const bypassed: number[] = [];
 utilKit('stereo-util-bypass', (add, wire, side, st) => {

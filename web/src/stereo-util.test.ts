@@ -105,6 +105,22 @@ describe('the Stereo utility (#1324)', () => {
     expect([s.l[3], s.r[3]]).toEqual([0.125, -0.5]);
   });
 
+  it('runs swap, delay, invert, then width, then balance (#1474): one side inverted, width 0 cancels the sides', () => {
+    const x = wave(600, 0.05, 0.6);
+    for (const inp of [{ l: x, r: x }, { in: x, r: x }]) {   // (a mono cable into `in` reaches `r` too: feeds.ts)
+      for (const p of [{ invert: 1, width: 0 }, { invert: 2, width: 0, bal: 0.4 }, { invert: 1, width: 0, swap: 1, dl: 0.5, dr: 0.5 }] as Record<string, number>[]) {
+        const o = run(inp, p);
+        expect(o.l.every((v) => v === 0) && o.r.every((v) => v === 0)).toBe(true);
+      }
+      const w1 = run(inp, { invert: 1 });   // (width 1: the two outputs summed after it null)
+      expect(w1.l.every((v, i) => v + w1.r[i] === 0)).toBe(true);
+    }
+    // a delay on one side only, then width 0: both outputs carry the direct and the delayed side, each at half
+    const imp = Array.from({ length: 300 }, (_, i) => (i === 10 ? 0.5 : 0)), ms = (n: number): number => (n * 1000) / SR;
+    const d = run({ l: imp, r: imp }, { dl: ms(100), width: 0 });
+    for (const v of [d.l[10], d.r[10], d.l[110], d.r[110]]) expect(v).toBeCloseTo(0.25, 3);
+  });
+
   it('each side delays by its row (ms, on the Q16 grid), gliding between samples', () => {
     const x = Array.from({ length: 400 }, (_, i) => (i === 10 ? 1 : 0));
     const ms = (n: number): number => (n * 1000) / SR;

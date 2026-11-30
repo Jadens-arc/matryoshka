@@ -12347,12 +12347,12 @@ static int32_t stu_read(const esig_t *line, uint32_t len, uint32_t at, int32_t d
     int32_t y0 = line[(at - ((uint32_t)d >> 16)) & (len - 1u)], y1 = line[(at - ((uint32_t)d >> 16) - 1u) & (len - 1u)];
     return y0 + (int32_t)((((int64_t)y1 - y0) * (d & 0xFFFF)) >> 16);
 }
-/* Stereo utility (modules.ts stutil, #1324): left side = in + l (the left of a stereo cable into `in`, or a mono one), right
- * side = r (cab_feed adds `in`'s right side, or its mono cable, to it). swap, then the mode: L/R (width around the mid,
- * balance), M/S encode (M = (L + R) / 2, S = (L - R) / 2; width on S, balance), M/S decode (balance, width on S, L = M + S,
- * R = M - S: encode then decode gives back R exactly, L at most one step lower); then invert and each side's delay (held to its lines, sized at load: stu_len). A gain of ENG_ONE and
- * a delay of 0 are skipped (mul16(v, ENG_ONE) and stu_read(.., 0) give v: the same samples). Out of line: kept off the hot
- * code (FAST_TEXT) */
+/* Stereo utility (modules.ts stutil, #1324, #1474): left side = in + l (the left of a stereo cable into `in`, or a mono one),
+ * right side = r (cab_feed adds `in`'s right side, or its mono cable, to it). In order (D-1268): swap, each side's delay
+ * (held to its lines, sized at load: stu_len), invert, then the mode with width before balance: L/R (width around the mid,
+ * balance), M/S encode (M = (L + R) / 2, S = (L - R) / 2; width on S, balance), M/S decode (width on S, balance, L = M + S,
+ * R = M - S: encode then decode gives back R exactly, L at most one step lower). A gain of ENG_ONE and a delay of 0 are
+ * skipped (mul16(v, ENG_ONE) and stu_read(.., 0) give v: the same samples). Out of line: kept off the hot code (FAST_TEXT) */
 #define STU_MUL(v, g) ((g) == ENG_ONE ? (v) : mul16((v), (g)))
 static __attribute__((noinline)) void m_stutil(inst_t *it, uint32_t n)
 {
@@ -12372,11 +12372,24 @@ static __attribute__((noinline)) void m_stutil(inst_t *it, uint32_t n)
             a = z;
             z = x;
         }
+        if (len) {
+            lb[at] = a;
+            rb[at] = z;
+            if (dl)
+                a = stu_read(lb, len, at, dl);
+            if (dr)
+                z = stu_read(rb, len, at, dr);
+            at = (at + 1u) & (len - 1u);
+        }
+        if (inv & 1)
+            a = -a;
+        if (inv & 2)
+            z = -z;
         if (mode == 1) {
             x = STU_MUL((a + z) >> 1, gx);
             y = STU_MUL(STU_MUL((a - z) >> 1, w), gy);
         } else if (mode == 2) {
-            int32_t m = STU_MUL(a, gx), s = STU_MUL(STU_MUL(z, gy), w);
+            int32_t m = STU_MUL(a, gx), s = STU_MUL(STU_MUL(z, w), gy);
             x = m + s;
             y = m - s;
         } else {
@@ -12389,19 +12402,6 @@ static __attribute__((noinline)) void m_stutil(inst_t *it, uint32_t n)
             }
             x = STU_MUL(x, gx);
             y = STU_MUL(y, gy);
-        }
-        if (inv & 1)
-            x = -x;
-        if (inv & 2)
-            y = -y;
-        if (len) {
-            lb[at] = x;
-            rb[at] = y;
-            if (dl)
-                x = stu_read(lb, len, at, dl);
-            if (dr)
-                y = stu_read(rb, len, at, dr);
-            at = (at + 1u) & (len - 1u);
         }
         oo[i] = ol[i] = x;
         orr[i] = y;

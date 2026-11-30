@@ -5267,10 +5267,11 @@ const mul16s = (a: number, b: number): number => Math.floor((a * b) / 65536);
  * input buffer (a cable into `in` feeds `r` too), so the right side is the `r` input alone. Out: `out` (a stereo outlet, its
  * right side the `r` output: modules.ts RIGHT_OUT), `l` and `r`.
  *
- * swap exchanges the sides first. L/R: width scales the side part, (L - R), around the mid; balance lowers one side.
- * encode: M = (L + R) / 2, S = (L - R) / 2 (rounded down), then width on S, then balance on M and S. decode: balance on M
- * and S, width on S, then L = M + S, R = M - S: encode then decode gives back L and R, the left one step of Q16 lower where
- * L + R is odd. Then invert, then each side's delay (linear interpolation between two samples), held to its line.
+ * In order (D-1268, #1474): swap exchanges the sides, then each side's delay (linear interpolation between two samples,
+ * held to its line), then invert, then width, then balance. L/R: width scales the side part, (L - R), around the mid; balance
+ * lowers one side. encode: M = (L + R) / 2, S = (L - R) / 2 (rounded down), then width on S, then balance on M and S.
+ * decode: width on S, balance on M and S, then L = M + S, R = M - S: encode then decode gives back L and R, the left one
+ * step of Q16 lower where L + R is odd.
  */
 const stutil: ModuleImpl<StuState> = {
   def: {
@@ -5307,11 +5308,20 @@ const stutil: ModuleImpl<StuState> = {
     for (let i = 0; i < n; i++) {
       let a = q16s(inA[i]) + q16s(inL[i]), z = q16s(inR[i]), x: number, y: number;
       if (swap) [a, z] = [z, a];
+      if (len) {
+        lineL[at] = a;
+        lineR[at] = z;
+        a = read(lineL, at, dL);
+        z = read(lineR, at, dR);
+        at = (at + 1) & mask;
+      }
+      if (inv & 1) a = -a;
+      if (inv & 2) z = -z;
       if (mode === 1) {
         x = mul16s((a + z) >> 1, gx);
         y = mul16s(mul16s((a - z) >> 1, w), gy);
       } else if (mode === 2) {
-        const m = mul16s(a, gx), sd = mul16s(mul16s(z, gy), w);
+        const m = mul16s(a, gx), sd = mul16s(mul16s(z, w), gy);
         x = m + sd;
         y = m - sd;
       } else {
@@ -5324,15 +5334,6 @@ const stutil: ModuleImpl<StuState> = {
         }
         x = mul16s(x, gx);
         y = mul16s(y, gy);
-      }
-      if (inv & 1) x = -x;
-      if (inv & 2) y = -y;
-      if (len) {
-        lineL[at] = x;
-        lineR[at] = y;
-        x = read(lineL, at, dL);
-        y = read(lineR, at, dR);
-        at = (at + 1) & mask;
       }
       o.out[i] = o.l[i] = x / 65536;
       o.r[i] = y / 65536;
