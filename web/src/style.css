@@ -155,9 +155,10 @@ main { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .cable.stereo { stroke-width: 5; } .cable-core.stereo { stroke-width: 1.4; }
 .cable-mark { font: 700 9px/1 'Barlow Condensed', system-ui, sans-serif; fill: var(--ink); stroke: var(--panel); stroke-width: 3px; paint-order: stroke;
   dominant-baseline: central; pointer-events: none; }
-/* The rows Main's knobs turn (the device page in focus, pages.ts): a ring and a numbered badge in the knob's colour. */
+/* The rows Main's knobs turn (the device page in focus, pages.ts): a ring and a numbered badge in the knob's colour. The
+   badge stands in the 6 px gap left of the bar, clear of an input jack's label */
 .param.bar.bound { box-shadow: 0 0 0 1.5px var(--knob); border-radius: 5px; }
-.param.bar.bound::after { content: attr(data-kn); position: absolute; left: -9px; top: 1px; z-index: 6; display: grid; place-items: center;
+.param.bar.bound::after { content: attr(data-kn); position: absolute; left: -6px; top: 1px; z-index: 6; display: grid; place-items: center;
   width: 16px; height: 16px; border-radius: 50%; background: var(--knob); color: var(--bg); font: 700 10px/1 'Barlow Condensed', system-ui, sans-serif; pointer-events: none; }
 .param.bar.bound > span:first-child { padding-left: 11px; }
 /* the page in focus: its bars filled in the knob colours (as on the FM-1's device page) */
@@ -1454,9 +1455,12 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .ctx.ctx-fixed { position: fixed; z-index: 70; }
 .ctx button:focus-visible { outline-offset: -2px; }
 /* a card is as wide as its labels need: input labels + a bar of at least 120 px + output labels, from 236 to 300 px; the
-   title, the bars and the poly settings take the width they are given, they do not set it */
-.module { width: max-content; min-width: 236px; max-width: 300px; }
-.module.assembly.poly { min-width: 300px; } /* room in the header for ×N and voice control */
+   title, the bars and the poly settings take the width they are given, they do not set it. The header's buttons and tags
+   always fit (D-1500): a card whose header needs more than 300 px widens to it (min-content: the header's fixed parts and
+   the name's 2.5 em; the body gives way). The floor is an empty line as wide as --card-min (236 px less the borders) */
+.module { width: max-content; min-width: min-content; max-width: 300px; }
+.module::after { content: ''; display: block; width: var(--card-min, 234px); height: 0; }
+.module.assembly.poly { --card-min: 298px; } /* room in the header for ×N and voice control */
 .erows { grid-template-columns: auto minmax(120px, 1fr) auto; }
 .erow > .em, .module .mbody > :not(.erows, .mfoot) { contain: inline-size; }
 .erow > :is(.el, .er) { max-width: 100px; }
@@ -1471,11 +1475,14 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .module .port > span:not(.dot) { line-height: 1.2; }
 .module .port > .dot { position: relative; z-index: 2; }
 .module .port .rename { color: var(--ink); }
-/* jacks past the fourth: under the bottom edge, inputs at the left, outputs at the right, labels above them */
-.mfoot { display: flex; justify-content: space-between; gap: 6px; height: 20px; padding: 0 6px; }
-.mfoot > div { display: flex; }
-.mfoot .port.bottom { position: relative; flex-direction: column; justify-content: flex-start; align-items: center; min-width: 34px; height: 20px; gap: 2px; }
-.mfoot .port.bottom > .dot { position: absolute; bottom: -8px; left: calc(50% - 7px); margin: 0; }
+/* jacks past the side edges' (D-556): a strip along the bottom, inputs at the left, outputs at the right, each jack under
+   its label and inside the card. The strip wraps onto as many lines as the card's width needs; the card grows taller */
+.mfoot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 6px; padding: 2px 6px 5px; }
+.mfoot > div { display: flex; flex-wrap: wrap; row-gap: 3px; min-width: 0; }
+.mfoot > div:last-child { justify-content: flex-end; margin-left: auto; }
+.mfoot > div:empty { display: none; }
+.mfoot .port.bottom { flex-direction: column; justify-content: flex-start; align-items: center; min-width: 34px; gap: 2px; }
+.mfoot .port.bottom > .dot { margin: 0; }
 .mfoot .port.bottom > span:not(.dot) { order: -1; }
 
 /* a parameter: a bar with its name at the left and its value at the right; the fill and the thumb jack (centred on the bar,
@@ -1491,9 +1498,9 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
    go to the slider under it, wherever the thumb is (the name is part of the slider, #1025). A renamable name still takes
    its click; a selector's or a switch's name (no slider under it) keeps its tooltip */
 .module .param.bar > span:first-child, .module .param.bar > span:first-child.rename { z-index: 5; }
-/* a row past 90 % of its range (the thumb at its right end, as a level at 1): the value stands 3 px left of the thumb
-   (its left edge is --at-top of the way along the bar less the 14 px thumb); below 90 % the value stays at the right.
-   It spans both columns, so the whole bar is its containing block (an absolute grid item's is its grid area) */
+/* a row whose thumb's right edge has reached its value (measured, slider-jack.ts valueBesideThumb): the value stands 3 px
+   left of the thumb (its left edge is --at-top of the way along the bar less the 14 px thumb); before that the value stays
+   at the right. It spans both columns, so the whole bar is its containing block (an absolute grid item's is its grid area) */
 .param.bar.top > output { grid-area: 1 / 1 / 2 / 3; position: absolute; top: 0; right: calc((1 - var(--at-top)) * (100% - 14px) + 17px); padding-right: 0; line-height: 18px; }
 .module .param.bar.slider > span:first-child:not(.rename) { pointer-events: none; }
 .param.bar > output { grid-area: 1 / 2; padding-right: 6px; font-size: 11.5px; color: var(--ink); pointer-events: none; }
@@ -1593,8 +1600,7 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .picking .port { cursor: pointer; }
 .fhead .pick-btn[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
 .frame.picking { border-color: var(--accent); }
-/* pick mode under the bottom edge: label, check box, jack, top to bottom */
-.picking .mfoot, .picking .mfoot .port.bottom { height: 34px; }
+/* pick mode in the bottom strip: label, check box, jack, top to bottom (the strip grows to it) */
 .mfoot .port.bottom > .pickbox { order: 0; }
 /* a jack's row takes clicks (pick mode, Cmd / Ctrl-click put it on the assembly card); the card body otherwise lets them through */
 .module .mbody .port, .module .mbody .port > span { pointer-events: auto; }
@@ -1960,7 +1966,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .gr-bar > span { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: var(--warning); }
 /* the DX7 card's voice editor (#1338, dx7-view.ts): name and SysEx, the algorithm and its diagram, six operator lines, the
    picked operator in full, the voice's values folded away, a browsed bank */
-.module:has(.dx7) { min-width: 300px; }
+.module:has(.dx7) { --card-min: 298px; }
 .dx7 { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 2px; padding: 0 8px; font: 500 10px/1.25 'Barlow', system-ui, sans-serif; color: var(--muted); }
 .dx7 input[type=number] { width: 3.2em; padding: 1px 2px; font: 600 11px/1.2 'Barlow', system-ui, sans-serif; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 3px; appearance: textfield; -moz-appearance: textfield; }
 .dx7 input[type=number]::-webkit-inner-spin-button, .dx7 input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -2767,8 +2773,13 @@ dialog.commands li.cmd-also:hover { background: var(--surface-tint); color: var(
 .consolidate-actions .primary:disabled { opacity: 0.45; cursor: default; }
 
 /* ---- semantic zoom (lod.ts, D-1448): below 40 % (#canvas.lod-sliders, set by the editor with ±8 % hysteresis) each row keeps
-   its control and loses its words, as matryoshka-native draws a zoomed-out card. Nothing changes size, so no jack or cable
-   moves. The jacks (.dot) and the knobs draw with currentColor and keep their colour. */
+   its control and loses its words, as matryoshka-native draws a zoomed-out card. The jacks (.dot) and the knobs draw with
+   currentColor and keep their colour. */
+/* an unwired jack is hidden, with a row that only held jacks, before the bottom strip wraps (D-556): the cards reflow once at
+   the switch and the editor moves the cables (Editor.applyLod). Tidy measures the cards without the class, as at full detail */
+#canvas.lod-sliders .module :is(.el, .er, .mfoot > div) > .port:not(:has(> .dot:is(.connected, .plugged))) { display: none; }
+#canvas.lod-sliders .module .erow:has(> .em:empty):not(:has(.dot:is(.connected, .plugged))) { display: none; }
+#canvas.lod-sliders .module .mfoot:not(:has(.dot:is(.connected, .plugged))) { display: none; }
 #canvas.lod-sliders .module .mbody :not(.dot, .slider-knob, .sel-knob) { color: transparent; }
 #canvas.lod-sliders .module .mbody svg text { fill: transparent; }
 #canvas.lod-sliders .module .mbody ::placeholder { color: transparent; }

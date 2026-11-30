@@ -2,6 +2,17 @@
 /** how much slower a Shift-drag moves a slider */
 const FINE = 0.1;
 
+/** a card bar's thumb (style.css .param.bar > .slider-jack --jack-size), the value's padding at the bar's right end and the
+ *  room the value keeps from the thumb when it stands beside it, px */
+const THUMB = 14;
+const VALUE_PAD = 6;
+const VALUE_GAP = 3;
+
+/** whether a bar `barW` px wide, its thumb `at` of the way along, has the thumb's right edge on its value (`valueW` px of
+ *  text at the right end): then the value stands just left of the thumb instead (the row's `top` class) */
+export const valueBesideThumb = (at: number, barW: number, valueW: number): boolean =>
+  at * (barW - THUMB) + THUMB + VALUE_GAP > barW - VALUE_PAD - valueW;
+
 /** A native, keyboard-accessible range control with a moving jack over its thumb. */
 export function sliderJack(input: HTMLInputElement, onPatch: (e: PointerEvent, jack: HTMLElement) => void): {
   element: HTMLElement; jack: HTMLElement; update(): void;

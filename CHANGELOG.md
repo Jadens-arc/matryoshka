@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Cards keep their jacks and buttons inside them, however many there are** ([D-556](docs/ledger/editor.md#D-556), [D-1500](docs/ledger/editor.md#D-1500)). A card puts one jack beside each of its rows before any go under it, and the jacks under it wrap onto as many lines as they need, the card growing taller, instead of running off its edge (a collapsed assembly with 40 inputs ran five card-widths past it). A card with a crowded header, as a poly instrument's, widens so its ⏻ and ⋯ stay in the header bar. Zoomed out to the sliders level, a card shows only its wired jacks ([D-1448](docs/ledger/editor.md#D-1448)).
+- A slider's value moves to the left of its thumb as soon as the thumb reaches it, not only past 90 %: between about 80 and 90 % the thumb covered the value. A knob's number badge no longer covers the end of an input jack's name.
+
 ## 1.31.1 — 2026-11-29
 
 - **A Voicing now gives a plain patch extra voices: cable it in and the editor makes the voices for you** ([D-1270](docs/ledger/modules.md#D-1270)). Before, a Voicing played more than one voice only inside a poly assembly you made and switched to Poly yourself; cabled into modules on the canvas it played them once, its voices summed. Now a cable from a Voicing onto a module on the canvas frames that module and everything it feeds as "voices ×N", up to the Output and the effects that play the mix (Reverb, Delay, Chorus, a drawer's effects and the like), which stay shared, as does an LFO that only modulates the voice from outside. The modules stay where they are, the frame stays open, and a notice says what happened, with Undo. A later cable from the same Voicing adds to the frame; drag a card in or out of it to change what plays per voice, or turn Poly off for one voice again. A patch that opens with a Voicing already feeding plain modules is asked "Make these N modules polyphonic?" and changes only if you say so. The FM-1's limit of 4 poly groups applies: past it the notice says why nothing was grouped.

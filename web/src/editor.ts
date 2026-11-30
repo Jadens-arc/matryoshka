@@ -20,7 +20,7 @@ import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } f
 import { popMenu, type MenuItem } from './menu';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
 import { parameterMenu } from './parameter-menu';
-import { sliderJack } from './slider-jack';
+import { sliderJack, valueBesideThumb } from './slider-jack';
 import { devicesOf, findRow, fixFocus, groupStarts, isVoiceRow, moduleRows, NAME_MAX, pageLabel, pageTitle, PAGE_ROWS, type Device, type Page, type PageRow } from './pages';
 import { cableRole } from './cable-role';
 import { addBreak, fm1Name, layoutOf, moveRows, moveSection, pagesOf, removeBreak, removeHeading, removeRows, renameHeading, rowKey, setLayout, type KnobOf, type Layout, type RowSpot, type Sec } from './arrange';
@@ -311,6 +311,8 @@ const TYPE_GAP_MS = 400;
 /** a gesture made without a pointer (arrow keys, the wheel) ends this long after its last change */
 const GESTURE_IDLE_MS = 600;
 type Pt = { x: number; y: number };
+/** a cable's end at a jack; `drop`: a jack in a card's bottom strip is this far above the card's bottom edge (Editor.center) */
+type JackPt = Pt & { drop?: number };
 /** where a card's menu opens: a canvas point (a right-click's), or under the button that opened it (`from`: its next press
  *  closes it; `end`: the menu's right edge on the button's) */
 type MenuAt = Pt & { from?: HTMLElement; end?: boolean };
@@ -323,7 +325,7 @@ const CARD_H = 540;
 const OVER_CANVAS = '.view-switch, .fm1-connect, .help-btn, #diff, .tutorial, .flaw-panel, .qp-panel';
 /** how far each paste of the same clip lands from the last (down and right) */
 const PASTE_STEP = 40;
-/** jacks on each side edge of a card; the rest hang off its bottom edge */
+/** the jacks a side edge of a card takes even with fewer rows (rows for jacks only); past its rows and these, the bottom strip */
 const EDGE_JACKS = 4;
 /** an input for a card's edge layout: its row element and which port it is (a parameter's dedicated input joins its row) */
 type EdgePort = { el: HTMLElement; module: number; port: string };
@@ -568,7 +570,7 @@ export class Editor {
     canvas.addEventListener('scroll', () => this.drawFarSoon(), { passive: true });
     new ResizeObserver(() => this.drawFarSoon()).observe(canvas);
     document.fonts.addEventListener('loadingdone', () => {
-      this.layoutFrames(); this.sizeCanvas(); this.positionCables();
+      this.layoutFrames(); this.sizeCanvas(); this.positionCables(); this.placeValues();
     });
     canvas.addEventListener('pointerdown', (e) => this.rubberBand(e));
     // right-click on the empty canvas: its menu (Add comment, #518); a right-drag pans instead (mousePan, #1075)
@@ -1133,6 +1135,7 @@ export class Editor {
     this.strips.clear();
     this.parameterDisplays = [];
     this.sliderPorts = [];
+    this.thumbAt.clear();
     this.lockers = [];
     this.cablePaths = [];
     this.drag?.cancel();
@@ -1208,6 +1211,7 @@ export class Editor {
       this.layoutDrawers();
       this.sizeCanvas();
       this.drawCables();
+      this.placeValues();
       if (this.lod !== LOD_FULL) this.fitTitles();   // (the frames have their size now)
       if (this.farState) this.refreshFar();
     });
@@ -2445,8 +2449,10 @@ export class Editor {
 
   /**
    * A card's body: rows of [input jack | parameter | output jack]. A parameter's dedicated input (ParamDef.input) sits on
-   * its row; at most EDGE_JACKS jacks hang on each side edge (the outputs from the top, the other inputs in the free rows),
-   * the rest hang off the bottom edge with their labels above them. `extra` goes under the rows, across the card.
+   * its row. The side edges fill first, one jack per row (D-556): the outputs from the top of the right edge, the other
+   * inputs in the free rows of the left one, with rows for jacks only added under the rows up to EDGE_JACKS a side. Only
+   * the rest go to the strip along the bottom, which wraps onto as many lines as the card's width needs, each jack under
+   * its label. `extra` goes under the rows, across the card.
    * An assembly card can have columns (`col` starts one) and rows above a parameter (`above`: its heading): then the
    * inputs hang on the first column's left edge, the outputs on the last one's right edge, a dedicated input of a later
    * column joins the free inputs, and each side edge takes as many jacks as the tallest column has rows.
@@ -2461,7 +2467,7 @@ export class Editor {
     }
     const n = cols.length;
     const height = (c: Item[]): number => c.reduce((h, it) => h + 1 + it.above.length + (it.below?.length ?? 0), 0);
-    const cap = n > 1 ? Math.max(EDGE_JACKS, ...cols.map(height)) : EDGE_JACKS;
+    const cap = Math.max(EDGE_JACKS, ...(n > 1 ? cols.map(height) : [cols[0].length]));
     // the k-th place for a jack on a side edge: the column's k-th row, then rows for jacks only under it
     const slot = (ci: number, k: number): Item => {
       const c = cols[ci];
@@ -2600,6 +2606,25 @@ export class Editor {
   /** one parameter slider (or check box); `label` overrides the name (a promoted parameter on an assembly card) */
   /** redraws the value of a parameter row (the synced delay shows its time as a note length) */
   private refreshers = new WeakMap<HTMLElement, () => void>();
+  /** each slider row's thumb, as a fraction of its travel (placeValues) */
+  private thumbAt = new Map<HTMLElement, number>();
+
+  /** a slider row's value stands just left of its thumb once the thumb's right edge reaches the value's left edge, as
+   *  measured (valueBesideThumb); `rows`: those to place, else every row on the canvas. Measures them all, then marks them */
+  private placeValues(rows: Iterable<HTMLElement> = this.thumbAt.keys()): void {
+    const placed: { row: HTMLElement; at: number; top: boolean }[] = [];
+    for (const row of rows) {
+      const at = this.thumbAt.get(row);
+      const val = row.querySelector<HTMLElement>(':scope > output');
+      if (at === undefined || !val || !row.isConnected || !row.clientWidth) continue;
+      const text = val.offsetWidth - (parseFloat(getComputedStyle(val).paddingRight) || 0);
+      placed.push({ row, at, top: valueBesideThumb(at, row.clientWidth, text) });
+    }
+    for (const { row, at, top } of placed) {
+      row.classList.toggle('top', top);
+      row.style.setProperty('--at-top', String(at));
+    }
+  }
 
   private paramRow(m: ModuleInst, def: ModuleDef, pd: ParamDef, o: { open?: AssemblyInst; label?: string; rename?: () => void; names?: string[]; ties?: number; globalTempo?: boolean } = {}): HTMLElement {
     if (pd.screen) return this.screenRow(m, pd, o);
@@ -2695,20 +2720,25 @@ export class Editor {
     const fmt = (v: number, params = m.params, digits = 3): string => { const p = parts(v, params, digits); return p.unit ? `${p.num} ${p.unit}` : p.num; };
     let shown = '';
     const show = (v: number, params = m.params): void => {
-      // past 90 % of the range the thumb sits where the value is drawn: the value stands just left of the thumb instead
-      const at = pd.log ? toUnit(pd, v) : (v - pd.min) / (topOf(range()) - pd.min);
-      const top = !jacked && at > 0.9;
-      row.classList.toggle('top', top);
-      if (top) row.style.setProperty('--at-top', String(Math.min(1, at)));
+      // where the thumb is: once its right edge reaches the value's left edge, the value stands just left of the thumb
+      // (placeValues measures both)
+      if (!jacked) {
+        const at = pd.log ? toUnit(pd, v) : (v - pd.min) / (topOf(range()) - pd.min);
+        this.thumbAt.set(row, Math.min(1, Math.max(0, at)));
+      }
       const text = fmt(v, params);
-      if (text === shown) return;
-      shown = text;
-      const p = parts(v, params);
-      if (!p.unit) { val.textContent = p.num; return; }
-      const unit = document.createElement('span');
-      unit.className = 'unit';
-      unit.textContent = p.unit;
-      val.replaceChildren(p.num, unit);
+      if (text !== shown) {
+        shown = text;
+        const p = parts(v, params);
+        if (!p.unit) val.textContent = p.num;
+        else {
+          const unit = document.createElement('span');
+          unit.className = 'unit';
+          unit.textContent = p.unit;
+          val.replaceChildren(p.num, unit);
+        }
+      }
+      if (!jacked && row.isConnected) this.placeValues([row]);
     };
     show(m.params[pd.name]);
     this.refreshers.set(row, () => show(m.params[pd.name]));
@@ -3189,15 +3219,25 @@ export class Editor {
   }
 
   /** the level for the zoom (snapped, ±8 %); at the sliders level, titles stay 12 px on screen (the tag when the name does not
-   *  fit); from the names level on, one canvas draws the patch in place of the cards (far-view.ts) */
+   *  fit) and unwired jacks are hidden (style.css), so the cards reflow once at the switch: the frames round them and the
+   *  cables follow (D-1448); from the names level on, one canvas draws the patch in place of the cards (far-view.ts) */
   private applyLod(): void {
     const next = lodFor(this.zoom, this.lod);
+    const reflow = (next >= LOD_SLIDERS) !== (this.lod >= LOD_SLIDERS);
     if (next !== this.lod) {
       this.lod = next;
       this.canvas.classList.toggle('lod-sliders', next >= LOD_SLIDERS);
     }
+    if (reflow) this.layoutFrames();
+    const wasFar = !!this.farState;
     this.setFar(this.lod >= LOD_NAMES);
     if (this.farState) return this.drawFarSoon();
+    // (leaving the far levels places the cables already)
+    if (reflow && !wasFar) {
+      this.sizeCanvas();
+      this.positionCables();
+    }
+    if (reflow || wasFar) this.placeValues();   // (the bars have new widths)
     if (this.lod === LOD_FULL) return;
     // the cables' widths at this level are screen px divided by the zoom (style.css), set on their layer only
     this.svg.style.setProperty('--lod-z', String(this.zoom));
@@ -8459,20 +8499,34 @@ export class Editor {
 
   // ---- cables
 
-  private center(el: HTMLElement, origin = this.world): Pt {
+  /** where a jack is, in `origin`'s coordinates; a jack in a card's bottom strip also says how far below it the card ends
+   *  (`drop`: its cables run straight down to there, then bend, D-556) */
+  private center(el: HTMLElement, origin = this.world): JackPt {
     const r = el.getBoundingClientRect();
     const c = origin.getBoundingClientRect();
-    return { x: (r.left - c.left + r.width / 2) / this.zoom - origin.clientLeft, y: (r.top - c.top + r.height / 2) / this.zoom - origin.clientTop };
+    const pt: JackPt = { x: (r.left - c.left + r.width / 2) / this.zoom - origin.clientLeft, y: (r.top - c.top + r.height / 2) / this.zoom - origin.clientTop };
+    const card = el.dataset.edge === 'bottom' ? el.closest<HTMLElement>('.module') : null;
+    if (card) pt.drop = Math.max(0, (card.getBoundingClientRect().bottom - r.top - r.height / 2) / this.zoom);
+    return pt;
   }
 
   /**
    * A cable's Bézier points from a to b. An end leaves its jack sideways (out to the right, in from the left), upwards on
-   * a docked jack (the dock is below the canvas) and downwards on a jack under a card's bottom edge. Taut, it is one curve
-   * (split in two at its middle). Slack drops only the middle and puts a short straight stub at each end (`CABLE_STUB` at
-   * full slack): a plug holds the cable straight and it bends most where it hangs free, so a drooping cable still leaves
-   * its jack square, and one from a docked jack to a module just below the view still rises out of the dock before it falls.
+   * a docked jack (the dock is below the canvas) and downwards on a jack in a card's bottom strip, straight down out of the
+   * card first (`drop`). Taut, it is one curve (split in two at its middle). Slack drops only the middle and puts a short
+   * straight stub at each end (`CABLE_STUB` at full slack): a plug holds the cable straight and it bends most where it hangs
+   * free, so a drooping cable still leaves its jack square, and one from a docked jack to a module just below the view still
+   * rises out of the dock before it falls.
    */
-  private curvePts(a: Pt, b: Pt, dirA: CableEnd = 'side', dirB: CableEnd = 'side'): Pt[] {
+  private curvePts(a: JackPt, b: JackPt, dirA: CableEnd = 'side', dirB: CableEnd = 'side'): Pt[] {
+    // (a straight cubic down to the card's bottom edge, then the curve from there)
+    const exit = (p: JackPt, dir: CableEnd): Pt | null => (dir === 'down' && p.drop ? { x: p.x, y: p.y + p.drop } : null);
+    const ea = exit(a, dirA), eb = exit(b, dirB);
+    if (ea || eb) {
+      const inner = this.curvePts(ea ?? { x: a.x, y: a.y }, eb ?? { x: b.x, y: b.y }, dirA, dirB);
+      const third = (p: Pt, q: Pt, t: number): Pt => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+      return [...(ea ? [a, third(a, ea, 1 / 3), third(a, ea, 2 / 3)] : []), ...inner, ...(eb ? [third(eb, b, 1 / 3), third(eb, b, 2 / 3), b] : [])];
+    }
     const stub = this.sway * CABLE_STUB;
     if (stub <= 0) return this.spanPts(a, b, dirA, dirB);
     const away = (p: Pt, dir: CableEnd, sx: number, t: number): Pt =>
@@ -9503,6 +9557,8 @@ export class Editor {
           for (const x of tied) for (const t of tiedTo(this.patch, c.to.module, pd.name).slice(1)) if (t.module === x.to.module) removeRoute(this.patch, x, t.param);
         }), () => withRange(`${this.endName(c.from)} → ${longName(this.patch.modules.find((x) => x.id === c.to.module)!.type, pd.name)}. Click to disconnect it`, src, c.from.port), false, c);
     }
+    // (at the sliders level a card shows only its wired jacks: marked just now, so its size may have changed)
+    if (this.lod !== LOD_FULL) this.layoutFrames();
     this.positionCables();
     this.markArm();
     this.markListen();
