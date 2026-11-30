@@ -5726,9 +5726,12 @@ static void thru_put(uint32_t module, uint32_t kv, uint32_t vel)
 
 /* the keys (engine.ts noteOn / noteOff, arm.ts armView): with modules armed (#191) only the armed listeners take them (a
  * track armed plays them through, cabled from Main or not); otherwise the groups that take them, the shared keyboard,
- * the Arpeggiators, the Drum maps and the tracks a cable from Main's keys feeds */
+ * the Arpeggiators, the Drum maps and the tracks a cable from Main's keys feeds. A Voicing set to its own MIDI channel
+ * takes that channel's notes whatever is armed (D-1367, arm.ts mutedCables): arming the SEQ page's track leaves a
+ * sidechain Voicing playing the notes another FM-1's Note Out sends it */
 #define ARMED(m) mset_has(E.armm, (m))
 static int hears_grp(uint32_t g) { return !E.armany || (g && (E.armg >> g & 1u)); }
+static int takes_main(uint32_t g) { return E.grp[g].src ? grp_src(g) == 0u : hears_grp(g) || E.grp[g].ch; }
 static int hears_trk(uint32_t m) { return (E.node[m].ksrc < 2u || key_src(E.node[m].ksrc - 1u) == 0u) && (E.armany ? ARMED(m) : E.node[m].ksrc != 0u); }
 /* module m hears Main's keys now, armed or by its cables (engine.h; the environment's WIRED, #582): a Steps track, an
  * Arpeggiator or a Drum map on the keys, a member of a group the keys play */
@@ -5770,7 +5773,7 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
     if (E.mpe)
         mpe_key_set(note, mpe_ch(ch));
     for (g = 0; g <= E.ngrp; g++)
-        if ((E.grp[g].src ? grp_src(g) == 0u : hears_grp(g)) && takes_key(&E.grp[g], note, ch))
+        if (takes_main(g) && takes_key(&E.grp[g], note, ch))
             E.mpe ? group_on_mpe(&E.grp[g], note, vel_q16, mpe_ch(ch)) : group_on(&E.grp[g], note, vel_q16);
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)            /* (the Harmonizers' chords at once, before the arpeggiators: engine.ts noteOn) */
@@ -5792,7 +5795,7 @@ void eng_note_off(uint32_t note, uint32_t ch)
     if (E.mpe && mpe_key_ch(note) == mpe_ch(ch))
         mpe_key_set(note, 0u);
     for (g = 0; g <= E.ngrp; g++)
-        if ((E.grp[g].src ? grp_src(g) == 0u : hears_grp(g)) && takes_key(&E.grp[g], note, ch))
+        if (takes_main(g) && takes_key(&E.grp[g], note, ch))
             E.mpe ? group_off_mpe(&E.grp[g], note, mpe_ch(ch)) : group_off(&E.grp[g], note);
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)

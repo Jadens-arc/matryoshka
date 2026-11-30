@@ -4,12 +4,13 @@
 // other key sources (Steps tracks, Arpeggiators) keep playing what they drive. A device whose keys come through key sources
 // (a track, an Arpeggiator in front of an instrument) arms them with it (#395, armedWith); an Arpeggiator alone is not armed. The engine plays the arm as a patch
 // transform (armView): Main's keys cables into unarmed devices go, Main's keys into each armed device's keys input come;
-// the editor draws exactly what the arm routes (armDrawing, #418, docs/ledger/editor.md D-641). Not saved, no undo.
+// a Voicing set to its own MIDI channel keeps Main's keys cable, so it hears that channel whatever is armed (D-1367).
+// The editor draws exactly what the arm routes (armDrawing, #418, docs/ledger/editor.md D-641). Not saved, no undo.
 // An engine no keys cable reaches is not armed, in the editor or on the FM-1 (noKeysReach, docs/ledger/steps.md D-818).
 import { assembliesOf, assemblyById, deviceModules, parentOf, targetsOf, type AssemblyInst } from './assembly';
 import { instIsEngine } from './engines';
 import { DEFS } from './modules';
-import { ARM_WORDS, type Cable, type ModuleDef, type Patch } from './patch';
+import { ARM_WORDS, polyCfg, type Cable, type ModuleDef, type Patch } from './patch';
 import { deviceView, keyed, keysInto } from './poly';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 
@@ -104,11 +105,19 @@ export const keepArmed = (p: Patch, armed: Iterable<DeviceKey>, defs: Record<str
 /** whether a cable carries Main's keys */
 const fromMainKeys = (p: Patch, c: Cable): boolean => c.from.port === 'keys' && p.modules.find((m) => m.id === c.from.module)?.type === 'fm1';
 
-/** Main's keys cables the arm overrides (into devices not armed), while any device is armed; none while none is */
+/** a Voicing set to its own MIDI channel: it takes that channel's notes whatever is armed (D-1367, engine.c takes_main), so
+ * the arm leaves Main's keys cable into it (another FM-1's Note Out playing a sidechain Voicing while a track is armed) */
+const ownChannel = (p: Patch, module: number): boolean => {
+  const m = p.modules.find((x) => x.id === module);
+  return m?.type === 'alloc' && !!polyCfg(m).channel;
+};
+
+/** Main's keys cables the arm overrides (into devices not armed, but a Voicing on its own channel), while any device is
+ * armed; none while none is */
 export function mutedCables(p: Patch, armed: Iterable<DeviceKey>, defs: Record<string, ModuleDef> = DEFS): Cable[] {
   const on = new Set(armedWith(p, armed, defs));
   if (!on.size) return [];
-  return p.cables.filter((c) => fromMainKeys(p, c) && !on.has(deviceOfModule(p, c.to.module)) && !on.has(`m${c.to.module}`));
+  return p.cables.filter((c) => fromMainKeys(p, c) && !on.has(deviceOfModule(p, c.to.module)) && !on.has(`m${c.to.module}`) && !ownChannel(p, c.to.module));
 }
 
 /** the virtual cables the arm adds: Main's keys into each armed device's keys targets not cabled from Main already */

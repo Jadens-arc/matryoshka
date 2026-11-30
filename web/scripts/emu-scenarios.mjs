@@ -1239,6 +1239,65 @@ async function main() {
       await check('note out: the patch change sends note 50\'s Note Off, once, and nothing after', d.log.filter((x) => off(x, 50)).length === 1
         && !d.log.some((x) => on(x, 50) || x[1] === 36), show(d));
     },
+    async seqSidechain() {   // D-1367 (owner bug, 1.33-dev): a sidechain's Voicing on its own channel (channel 5, C1 only, as
+                             // the other FM-1's Note Out plays it) keeps taking its notes after the SEQ page armed the track
+                             // (D-545) and after leaving it; the armed track still takes the device's channel
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      /** SC IN (a Voicing on channel 5, C1 only) opens a VCA on a sine into the Output's left; a track (PATTERN) plays a
+       *  Voicing from C3 up (so C1 through the track sounds nothing) that opens a VCA on another sine into its right */
+      const fixture = () => page.evaluate(async () => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, 'T1367 SC SEQ');
+        const main = p.modules.find((m) => m.type === 'fm1'), out = p.modules.find((m) => m.type === 'output');
+        const wire = (a, ap, b, bp) => connect(p, DEFS, { module: a.id, port: ap }, { module: b.id, port: bp });
+        const voice = (y, alloc, side) => {
+          const v = addModule(p, DEFS.alloc, 200, y), o = addModule(p, DEFS.osc, 400, y), g = addModule(p, DEFS.vca, 600, y);
+          Object.assign(v.params, alloc);
+          wire(v, 'gate', g, 'cv');
+          wire(o, 'out', g, 'in');
+          wire(g, 'out', out, side);
+          return v;
+        };
+        const sc = voice(0, { voices: 1, channel: 5, low: 36, high: 36 }, 'l');
+        const inst = voice(300, { voices: 1, low: 48 }, 'r');
+        const st = addModule(p, DEFS.steps, 0, 300);
+        st.name = 'PATTERN';
+        wire(main, 'keys', sc, 'keys');
+        wire(st, 'keys', inst, 'keys');
+        window.__m1test.save(JSON.stringify(p));
+        return p.name;
+      });
+      /** the FM-1's peak while note `note` on channel `ch` is held for 400 ms */
+      const hit = async (note, ch) => {
+        const m = await emu.mark();
+        await midi([[0x90 + ch - 1, note, 100]]);
+        await emu.elapse(400);
+        const p = await emu.peak(m);
+        await midi([[0x80 + ch - 1, note, 0]]);
+        await emu.elapse(300);
+        return p;
+      };
+      await check('seq sidechain: SC IN (channel 5, C1) and a track into an instrument open, synced', await openSynced(await fixture()));
+      await emu.elapse(300);
+      const before = await hit(36, 5);
+      await loudCheck('seq sidechain: nothing armed: channel 5 C1 opens SC IN', before, before > LOUD, `peak ${before}`);
+      await emu.tap(B.seq);
+      await check('seq sidechain: SEQ opens the SEQ page (it arms PATTERN, D-545)', await emu.waitText('PATTERN', 3000));
+      const onSeq = await hit(36, 5);
+      await loudCheck('seq sidechain: on the SEQ page: channel 5 C1 still opens SC IN', onSeq, onSeq > LOUD, `peak ${onSeq}`);
+      await emu.tap(B.home);
+      await check('seq sidechain: HOME: the device page', await emu.waitOwnPage(3000));
+      const after = await hit(36, 5);
+      await loudCheck('seq sidechain: back on the device page, PATTERN still armed: channel 5 C1 still opens SC IN', after, after > LOUD, `peak ${after}`);
+      const thru = await hit(60, 1);
+      await loudCheck('seq sidechain: the armed PATTERN still plays channel 1 C4 through to its instrument', thru, thru > LOUD, `peak ${thru}`);
+      const other = await hit(36, 1);
+      await check('seq sidechain: channel 1 C1 opens nothing (not SC IN\'s channel, below the instrument\'s range)', other < QUIET, `peak ${other}`);
+    },
     async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
                     // D-1360), a note under a dense stream of poly aftertouch (D-453), then OFF (RPN 6 ignored) and AUTO

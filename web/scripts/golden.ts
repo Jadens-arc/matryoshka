@@ -4358,6 +4358,28 @@ tests['arm-set'] = make('arm-set', (add, wire) => {
   ends['arm-set'] = 128 * 200;
 }
 
+// a Voicing on its own MIDI channel while a track is armed (D-1367; the SEQ page arms the track it shows, D-545): A, on
+// Main's keys, channel 5 and C1 only (a sidechain's Voicing, its gate left), keeps taking channel 5's C1 while the track
+// (into B, its gate right) is armed; the device's channel goes through the armed track to B, and A's channel stays A's
+tests['arm-own-channel'] = make('arm-own-channel', (add, wire) => {
+  const main = add('fm1', 0, 0);
+  const st = add('steps', 0, 300);
+  const a = add('alloc', 200, 0, { voices: 1, channel: 5, low: 36, high: 36 });
+  const b = add('alloc', 200, 300, { voices: 2 });
+  const out = add('output', 600, 0, { level: 0.6 });
+  wire(main, 'keys', a, 'keys');
+  wire(st, 'keys', b, 'keys');
+  wire(a, 'gate', out, 'l');
+  wire(b, 'gate', out, 'r');
+});
+{
+  const st = tests['arm-own-channel'].modules.findIndex((m) => m.type === 'steps');
+  events['arm-own-channel'] = [[128 * 4, 'on', 36, 5], [128 * 10, 'off', 36, 5], [128 * 20, 'arm', st], [128 * 30, 'on', 36, 5], [128 * 40, 'off', 36, 5],
+    [128 * 50, 'on', 60, 1], [128 * 60, 'off', 60, 1], [128 * 70, 'on', 36, 1], [128 * 80, 'off', 36, 1], [128 * 90, 'on', 36, 5], [128 * 95, 'arm', -1],
+    [128 * 100, 'off', 36, 5], [128 * 110, 'on', 36, 5], [128 * 120, 'off', 36, 5]];
+  ends['arm-own-channel'] = 128 * 140;
+}
+
 // more than 64 modules (#721, the FM-1's cap 128): arm-set's devices with a chain of 64 mixers (the Drum map's row into the
 // first, the last into the mix) before the Voicings, so they sit past index 63 and the Drum map before them; armed as sets
 // that span the module set's words ('armx': two indices)

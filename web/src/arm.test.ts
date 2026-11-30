@@ -79,6 +79,21 @@ describe('arming as a set (#190)', () => {
     expect(at(e)).toEqual([1, 0]); // the cables again
   });
 
+  it("a Voicing on its own MIDI channel hears that channel whatever is armed (D-1367: a sidechain's Voicing while the SEQ page arms a track)", () => {
+    const { p, a, b } = rig();
+    a.params.channel = 5;
+    expect(mutedCables(p, [`m${b.id}`])).toEqual([]); // Main's keys cable into A stays
+    const e = new Engine(SR);
+    e.load(p);
+    e.arm([`m${b.id}`]);
+    e.noteOn(36, 1, 5);
+    expect(at(e)).toEqual([1, 1]); // A takes channel 5, B (armed, on the device's channel: all) the key too
+    e.noteOff(36, 5);
+    at(e);
+    e.noteOn(36, 1, 1);
+    expect(at(e)).toEqual([0, 1]); // channel 1 is not A's: the arm decides, B alone
+  });
+
   it('arming reroutes only Main: a Steps track keeps its cable into what it drives', () => {
     const { p, a, b } = rig();
     const st = addModule(p, DEFS.steps, 0, 0);
