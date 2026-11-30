@@ -4,6 +4,7 @@
 
 - **Cards keep their jacks and buttons inside them, however many there are** ([D-556](docs/ledger/editor.md#D-556), [D-1500](docs/ledger/editor.md#D-1500)). A card puts one jack beside each of its rows before any go under it, and the jacks under it wrap onto as many lines as they need, the card growing taller, instead of running off its edge (a collapsed assembly with 40 inputs ran five card-widths past it). A card with a crowded header, as a poly instrument's, widens so its ⏻ and ⋯ stay in the header bar. Zoomed out to the sliders level, a card shows only its wired jacks ([D-1448](docs/ledger/editor.md#D-1448)).
 - A slider's value moves to the left of its thumb as soon as the thumb reaches it, not only past 90 %: between about 80 and 90 % the thumb covered the value. A knob's number badge no longer covers the end of an input jack's name.
+- The FM-1 ignores a parameter change from the link that its patch cannot take, such as a value outside the parameter's range or a module the patch does not have, instead of crashing on it ([D-1364](docs/ledger/link-and-midi.md#D-1364)); issue #1453. The editor never sends such a change, so nothing changes in normal use.
 
 ## 1.31.1 — 2026-11-29
 

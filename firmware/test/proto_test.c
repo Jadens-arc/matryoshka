@@ -1142,6 +1142,71 @@ static int maps_test(int n, char **argv)
     return 0;
 }
 
+/* proto_test --param-range KIT.m1p (tools/golden.sh, the lines-full kit; #1453): a PARAM frame the running patch cannot take
+ * (a value outside the parameter's range, a parameter its module lacks or only a load sets, a module past the patch) is
+ * dropped: the engine and the binary STORE saves stay as they were, and the patch plays on. On 1.31.0 a Chorus's depth at
+ * -2 read the chorus line out of bounds and the FM-1 crashed (here: the render faults). The ends of a range and the
+ * Delay's time past its knob (its reach) still go through */
+static int param_range_test(const char *path)
+{
+    static int32_t l[128], r[128];
+    static uint8_t keep[M1_PATCH_MAX];
+    long nk;
+    uint8_t *kit = slurp(path, &nk);
+    uint32_t ch, dl, i, k, keep_len;
+    int c, d;
+    CHECK(m1_set_current(kit, (uint32_t)nk) == 0 && eng_load(m1_cur, m1_cur_len) == 0);
+    c = eng_find(T_CHORUS);
+    d = eng_find(T_DELAY);
+    CHECK(c >= 0 && d >= 0);
+    ch = (uint32_t)c;
+    dl = (uint32_t)d;
+    eng_note_on(60, ENG_ONE, 0);
+    eng_note_on(67, ENG_ONE, 0);
+    {
+        const struct { uint32_t m, p; int32_t v; } bad[] = {
+            {ch, CHORUS_P_DEPTH, -2 * ENG_ONE}, {ch, CHORUS_P_DEPTH, 2 * ENG_ONE}, {ch, CHORUS_P_DEPTH, -1},
+            {ch, CHORUS_P_DEPTH, ENG_ONE + 1}, {ch, DEFS[T_CHORUS].npar, ENG_ONE / 2}, {ch, 7, 0},
+            {dl, DELAY_P_TIME, DELAY_TIME_TOP + 1}, {dl, DELAY_P_LENGTH, DEFS[T_DELAY].pmin[DELAY_P_LENGTH]},
+            {(uint32_t)eng_nmodules(), 0, 0}, {255, 1, -2 * ENG_ONE},
+        };
+        for (i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+            uint8_t pl[6] = {(uint8_t)bad[i].m, (uint8_t)bad[i].p, (uint8_t)bad[i].v, (uint8_t)(bad[i].v >> 8),
+                             (uint8_t)(bad[i].v >> 16), (uint8_t)((uint32_t)bad[i].v >> 24)};
+            int32_t depth = eng_get_param(ch, CHORUS_P_DEPTH), time = eng_get_param(dl, DELAY_P_TIME);
+            memcpy(keep, m1_cur, m1_cur_len);
+            keep_len = m1_cur_len;
+            CHECK(send_frame(C_PARAM, pl, 6u) == 1);
+            for (k = 0; k < 100u; k++)
+                eng_render(l, r, 128);
+            if (eng_get_param(ch, CHORUS_P_DEPTH) != depth || eng_get_param(dl, DELAY_P_TIME) != time ||
+                m1_cur_len != keep_len || memcmp(keep, m1_cur, keep_len)) {
+                fprintf(stderr, "FAIL PARAM module %u parameter %u value %d: taken\n", bad[i].m, bad[i].p, bad[i].v);
+                return 1;
+            }
+        }
+    }
+    {
+        const struct { uint32_t m, p; int32_t v; } good[] = {
+            {ch, CHORUS_P_DEPTH, 0}, {ch, CHORUS_P_DEPTH, ENG_ONE}, {dl, DELAY_P_TIME, DELAY_TIME_TOP},
+        };
+        for (i = 0; i < sizeof good / sizeof good[0]; i++) {
+            uint8_t pl[6] = {(uint8_t)good[i].m, (uint8_t)good[i].p, (uint8_t)good[i].v, (uint8_t)(good[i].v >> 8),
+                             (uint8_t)(good[i].v >> 16), (uint8_t)((uint32_t)good[i].v >> 24)};
+            memcpy(keep, m1_cur, m1_cur_len);
+            keep_len = m1_cur_len;
+            CHECK(send_frame(C_PARAM, pl, 6u) == 1);
+            for (k = 0; k < 100u; k++)
+                eng_render(l, r, 128);
+            CHECK(eng_get_param(good[i].m, good[i].p) == good[i].v);
+            CHECK(m1_cur_len != keep_len || memcmp(keep, m1_cur, keep_len));   /* (the binary STORE saves holds it) */
+        }
+    }
+    free(kit);
+    printf("PARAM ok: values, parameters and modules the patch does not have dropped; the ends of a range and the Delay's reach taken\n");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--fx"))
@@ -1204,6 +1269,8 @@ int main(int argc, char **argv)
         return same_test(argc - 2, argv + 2);
     if (argc >= 3 && !strcmp(argv[1], "--maps"))
         return maps_test(argc - 2, argv + 2);
+    if (argc == 3 && !strcmp(argv[1], "--param-range"))
+        return param_range_test(argv[2]);
     long np, ns, i, at = 0;
     if (argc == 4 && !strcmp(argv[1], "--add-map")) {        /* IN OUT (tools/old_format.sh): IN with a MIDI mapping section
                                                               * (CC 1 on module 0's parameter 0), as MIDI learn on the FM-1

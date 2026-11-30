@@ -1317,6 +1317,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
     case C_PARAM:
         if (len >= 6u) {
             int32_t v = (int32_t)((uint32_t)d[2] | (uint32_t)d[3] << 8 | (uint32_t)d[4] << 16 | (uint32_t)d[5] << 24);
+            if (!eng_param_ok(d[0], d[1], v))                /* (#1453: a module, parameter or value the patch does not have
+                                                              * goes neither to the engine nor into the binary STORE saves) */
+                break;
             eng_set_param(d[0], d[1], v);
             m1_patch_param(d[0], d[1], v);
             m1_ui_rows();                                    /* the LCD shows the value the editor set */

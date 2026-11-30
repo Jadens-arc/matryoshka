@@ -3847,6 +3847,24 @@ void eng_set_param(uint32_t module, uint32_t param, int32_t q16)
     }
 }
 
+/* the most parameter j of def d takes as its value: its stretch (DEF_TOP), the Delay's time up to the longest length */
+static inline int32_t par_reach(const def_t *d, uint32_t j)
+{
+    return d == &DEFS[T_DELAY] && j == DELAY_P_TIME ? DELAY_TIME_TOP : DEF_TOP(d, j);
+}
+
+/* #1453: does the running patch have module `module` with a parameter `param` an edit sets (not a row only a load sets),
+ * and is q16 a value it takes (pmin .. par_reach)? The modules trust their values: a Chorus's depth past 0..1 reads its
+ * line out of bounds */
+int eng_param_ok(uint32_t module, uint32_t param, int32_t q16)
+{
+    const def_t *d;
+    if (module >= E.nmod || param >= DEFS[E.node[module].type].npar || DEF_FIXED(E.node[module].type, param))
+        return 0;
+    d = &DEFS[E.node[module].type];
+    return q16 >= d->pmin[param] && q16 <= par_reach(d, param);
+}
+
 /* module m's DX7 voice changed (DX7_NDATA packed bytes, #1338: VOICE from the editor, a voice row turned on the FM-1):
  * every copy plays it from now on, a sounding note too (dx7.h dx7_set_voice, msfa's live edit), no reload */
 void eng_set_voice(uint32_t m, const uint8_t *v)
@@ -12989,8 +13007,8 @@ HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, 
         else if (d->plog && d->plog[j])
             eff[j] = value_of(d, j, unit_of(d, j, v) + mod);            /* in octaves */
         else
-            eff[j] = clampi(v + mul16(mod, d->pmax[j] - d->pmin[j]), d->pmin[j], v <= d->pmax[j] ? d->pmax[j]
-                            : d == &DEFS[T_DELAY] && j == DELAY_P_TIME ? DELAY_TIME_TOP : DEF_TOP(d, j));   /* (a base past pmax: a stretch; the Delay's time: up to the longest length) */
+            eff[j] = clampi(v + mul16(mod, d->pmax[j] - d->pmin[j]), d->pmin[j], v <= d->pmax[j] ? d->pmax[j] : par_reach(d, j));
+                                                 /* (a base past pmax: a stretch; the Delay's time: up to the longest length) */
     }
 }
 
