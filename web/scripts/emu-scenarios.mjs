@@ -1175,9 +1175,11 @@ async function main() {
       await emu.tap(B.glo);
       await check('clock: GLO again: the device page', await emu.waitOwnPage(3000));
     },
-    async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXPERIMENTAL, the zone over USB MIDI (RPN 6, RPN 0), a
-                    // member channel's note under a dense stream of its expression (coalesced, D-1360), then off again.
-                    // The stream goes through the emulator's virtual port, which paces to 8 kB/s (#1418): about 1.1 s here
+    async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
+                    // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
+                    // D-1360), a note under a dense stream of poly aftertouch (D-453), then OFF (RPN 6 ignored) and AUTO
+                    // again. The streams go through the emulator's virtual port, which paces to 8 kB/s (#1418): about 1.1 s
+                    // and 0.6 s here
       const midi = (msgs) => page.evaluate(async (m) => {
         const a = await navigator.requestMIDIAccess({ sysex: true });
         for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
@@ -1186,15 +1188,21 @@ async function main() {
       await emu.tap(B.glo);
       await emu.waitText('CLOCK OUT', 3000);
       await emu.turn(ENC.algo, 1);
-      await check('mpe: GLO > MIDI 2/4 shows the row MPE EXPERIMENTAL, OFF as made', await emu.waitText('EXPERIMENTAL', 3000) && await emu.text('OFF'));
-      await emu.turn(ENC.k4, 1);
-      await check('mpe: K4 turns it on: the whole lower zone, member channels 2-16', await emu.waitText('2-16', 3000));
+      await check('mpe: GLO > MIDI 2/4 shows the row MPE EXP, AUTO with no zone as made', await emu.waitText('MPE EXP', 3000)
+        && await emu.text('AUTO') && !(await emu.text('2-')));
       await midi(rpn(1, 6, 3));
-      await check('mpe: RPN 6 on channel 1 sets three member channels (2-4)', await emu.waitText('2-4', 3000));
+      await check('mpe: AUTO: RPN 6 on channel 1 makes the zone (AUTO 2-4)', await emu.waitText('AUTO 2-4', 3000));
       await midi(rpn(1, 6, 0));
-      await check('mpe: RPN 6 = 0 removes the zone (NONE)', await emu.waitText('NONE', 3000));
+      await emu.elapse(300);
+      await check('mpe: AUTO: RPN 6 = 0 ends it (AUTO)', await emu.waitText('AUTO', 3000) && !(await emu.text('2-4')));
+      await emu.turn(ENC.k4, 1);
+      await check('mpe: K4 right: ON, the whole lower zone (ON 2-16)', await emu.waitText('ON 2-16', 3000));
+      await midi(rpn(1, 6, 3));
+      await check('mpe: ON: RPN 6 on channel 1 sets three member channels (ON 2-4)', await emu.waitText('ON 2-4', 3000));
+      await midi(rpn(1, 6, 0));
+      await check('mpe: ON: RPN 6 = 0 removes the zone (ON NONE)', await emu.waitText('ON NONE', 3000));
       await midi([...rpn(1, 6, 15), ...rpn(2, 0, 12)]);
-      await check('mpe: RPN 6 = 15 brings the whole zone back', await emu.waitText('2-16', 3000));
+      await check('mpe: RPN 6 = 15 brings the whole zone back', await emu.waitText('ON 2-16', 3000));
       // a note on member channel 2 under 120 rounds of bend, pressure and CC 74 on channels 2..5 (1,440 messages)
       const stream = [];
       for (let i = 0; i < 120; i++) for (let ch = 2; ch <= 5; ch++) {
@@ -1208,9 +1216,26 @@ async function main() {
       await midi([[0x81, 60, 0]]);
       await emu.elapse(400);
       await loudCheck('mpe: a member channel\'s note sounds under a dense stream of member expression', p, p > LOUD, `peak ${p}`);
-      await check('mpe: the menu still shows the whole zone after the stream', await emu.waitText('2-16', 3000));
+      await check('mpe: the menu still shows the whole zone after the stream', await emu.waitText('ON 2-16', 3000));
+      // a note on the master channel under 600 messages of poly aftertouch on its key and its neighbours (never in the ring)
+      const poly = [];
+      for (let i = 0; i < 600; i++) poly.push([0xa0, 58 + (i % 5), (i * 7) & 0x7f]);
+      const m2 = await emu.mark();
+      await midi([[0x90, 60, 100], ...poly]);
+      await emu.elapse(1000);
+      const p2 = await emu.peak(m2);
+      await midi([[0x80, 60, 0]]);
+      await emu.elapse(400);
+      await loudCheck('mpe: a note sounds under a dense stream of poly aftertouch', p2, p2 > LOUD, `peak ${p2}`);
       await emu.turn(ENC.k4, -1);
-      await check('mpe: K4 back: OFF', await emu.waitText('OFF', 3000));
+      await emu.elapse(300);
+      await emu.turn(ENC.k4, -1);
+      await check('mpe: K4 left twice: OFF', await emu.waitText('OFF', 3000) && !(await emu.text('AUTO')) && !(await emu.text('2-16')));
+      await midi(rpn(1, 6, 3));
+      await emu.elapse(300);
+      await check('mpe: OFF: RPN 6 is ignored', !(await emu.text('2-4')) && await emu.text('OFF'));
+      await emu.turn(ENC.k4, 1);
+      await check('mpe: K4 right: AUTO again, no zone', await emu.waitText('AUTO', 3000) && !(await emu.text('2-')));
       await emu.tap(B.glo);
       await check('mpe: GLO again: the device page', await emu.waitOwnPage(3000));
     },

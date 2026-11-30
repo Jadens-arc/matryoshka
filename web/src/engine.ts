@@ -1124,6 +1124,7 @@ export class Engine {
    */
   noteOn(note: number, velocity = 1, ch = 1, root = false): void {
     if (this.mpeN) this.mpeKey[note] = this.mpeCh(ch);
+    if (note >= 0 && note < 128) this.polyAt[note] = 0; // (a new press starts with no poly aftertouch, engine.c eng_note_on)
     for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && this.takes(g.cfg, note, ch)) this.groupOn(g, note, velocity, this.mpeCh(ch));
     if (this.listens(ch)) for (const h of this.keyHarms()) if (!h.node.bypass) harmKey(h.st, note, true, this.harmParams(h), !root, (n) => this.harmOn(h, n, velocity), (n) => this.harmOff(h, n), notes => this.harmRoom(h, notes), 0, velocity);
     if (this.listens(ch)) for (const a of this.keyArps()) arpKeyOn(a.st, note, velocity, this.arpParams(a));
@@ -1311,7 +1312,8 @@ export class Engine {
    * MPE (MIDI Polyphonic Expression, #1404, experimental and opt-in; engine.c eng_mpe). The lower zone: master channel 1,
    * member channels 2 .. 1 + `members` (1..15); 0 turns it off. A note on a member channel plays on its own part, which
    * follows that channel's bend (mpeBendRange semitones, 48 as a zone starts), pressure and timbre (CC 74) while its key is
-   * held, and keeps what its channel had at its release. Main's pitch and at follow the note it sounds. A Steps track that
+   * held, and keeps what its channel had at its release. Main's pitch follows the note it sounds; its at stays channel
+   * aftertouch, and a member note's pressure is the higher of its channel's and channel aftertouch. A Steps track that
    * plays the keys through hands each note-on its key's channel (mpeKey). A zone change lets go of every note and puts the
    * values at rest. Off, nothing here is read. (The MIDI side, RPN 6 and RPN 0: mpe-input.ts; the FM-1's: midi_input.h)
    */
@@ -1342,6 +1344,8 @@ export class Engine {
   private readonly mpeTimbre = new Uint8Array(16).fill(64);
   /** the member channel each held key came on (0 none, and always without MPE): a Steps track's note-on takes it */
   private readonly mpeKey = new Uint8Array(128);
+  /** each key's poly aftertouch (0..127, polyAftertouch): the pressure of a part playing that key with no member channel */
+  private readonly polyAt = new Uint8Array(128);
   /** the part a note on MIDI channel ch plays gets: a member channel of the zone, else 0 (engine.c mpe_ch) */
   private mpeCh = (ch: number): number => (this.mpeN && ch >= 2 && ch <= 1 + this.mpeN ? ch : 0);
   /** a part lets go: it keeps its channel's values (engine.c mpe_latch) */
@@ -1534,6 +1538,13 @@ export class Engine {
   /** channel aftertouch, 0..1: the Main module's at output */
   aftertouch(v: number): void {
     this.ctl.at = Math.max(0, Math.min(1, v));
+  }
+
+  /** poly aftertouch (D-453): key `note`'s pressure, 0..127, 0 again at its next note-on (engine.c eng_poly_at). A part
+   * playing that key with no member channel takes the higher of it and channel aftertouch on its `pressure` output;
+   * Main's at never does */
+  polyAftertouch(note: number, v: number): void {
+    if (note >= 0 && note < 128) this.polyAt[note] = Math.max(0, Math.min(127, v | 0));
   }
 
   /** a control change: CC 1 / 2 / 64 / 65 drive Main mod / breath / sustain / foot; CC 22 its morph; others are ignored
@@ -2072,18 +2083,18 @@ export class Engine {
           x.mod = this.ctl.mod;
           x.at = this.ctl.at;
           // the Part's bend / pressure / timbre outputs (engine.c m_part): a member channel's note its channel's, else the
-          // performance controls (no timbre without MPE: CC 74's rest, 64)
+          // performance controls (no timbre without MPE: CC 74's rest, 64); the pressure the higher of the note's own (its
+          // member channel's, else its key's poly aftertouch) and channel aftertouch
           x.noteBend = this.ctl.bend;
-          x.notePress = this.ctl.at;
+          x.notePress = Math.max(this.ctl.at, (this.polyAt[x.note] ?? 0) / 127);
           x.noteTimbre = 64 / 127;
-          if (this.mpeN) { // MPE (#1404): the note's own bend on its pitch, the higher pressure on Main's at (engine.c m_fm1, m_part)
+          if (this.mpeN) { // MPE (#1404): the note's own bend on its pitch (Main's too: engine.c m_fm1, m_part)
             const own = x.on && x.ch;
             const bend = own ? this.mpeBend[x.ch - 1] : x.mbend, press = own ? this.mpePress[x.ch - 1] : x.mpress;
             x.mpeBend = Math.trunc((bend * this.mpeRange * 2) / 3) / 65536;
-            x.at = Math.max(x.at, press / 127);
             if (x.ch) {
               x.noteBend = bend / 8192;
-              x.notePress = press / 127;
+              x.notePress = Math.max(this.ctl.at, press / 127);
               x.noteTimbre = (own ? this.mpeTimbre[x.ch - 1] : x.mtimbre) / 127;
             }
           } else x.mpeBend = 0;

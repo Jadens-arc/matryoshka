@@ -13,6 +13,7 @@ import { METER_DEFAULT } from './modules';
 /** the engine heard (#941): the browser's (engine.ts) or the FM-1's (engine.c as WebAssembly, fm1-engine.ts) */
 export type EngineKind = 'browser' | 'fm1';
 import type { ListenSource } from './listen';
+import type { MpeMode } from './mpe-input';
 
 export class AudioHost {
   private ctx: AudioContext | null = null;
@@ -71,6 +72,9 @@ export class AudioHost {
 
   /** the FM-1 engine loaded the patch (null) or why it could not (it is silent then) */
   onFm1: (error: string | null) => void = () => {};
+
+  /** MPE (#1404): the zone's member channels after a change (0 none), for the editor's MPE line */
+  onMpeZone: (members: number) => void = () => {};
 
   /** the engine heard; the FM-1 engine, once chosen, runs on beside the browser engine (so a switch keeps time) */
   engine: EngineKind = 'browser';
@@ -190,6 +194,8 @@ export class AudioHost {
         } else if (typeof ev.data?.fm1error === 'string') {
           this.fm1Started = false;   // (the worklet dropped it; a switch starts it again)
           this.onFm1(`the FM-1 engine stopped: ${ev.data.fm1error}`);
+        } else if (typeof ev.data?.mpeZone === 'number') {
+          this.onMpeZone(ev.data.mpeZone);
         }
       };
       this.gain = ctx.createGain();
@@ -202,7 +208,7 @@ export class AudioHost {
       this.send({ t: 'transport', on: this.transportOn });
       this.send({ t: 'tempo', bpm: this.tempoOn });
       this.send({ t: 'meter', meter: this.meterOn });
-      if (this.mpeOn) this.send({ t: 'mpe', on: true });
+      if (this.mpeMode !== 'off') this.send({ t: 'mpe', mode: this.mpeMode });   // (the worklet starts with it off)
       if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
@@ -295,11 +301,12 @@ export class AudioHost {
     this.send({ t: 'meter', meter: m });
   }
 
-  /** MPE (#1404, experimental, mpe-input.ts): the browser engines take the lower zone; kept for when the worklet starts */
-  private mpeOn = false;
-  mpe(on: boolean): void {
-    this.mpeOn = on;
-    this.send({ t: 'mpe', on });
+  /** MPE (#1404, experimental, mpe-input.ts): off, auto (the zone from the controller's RPN 6) or on (the whole lower
+   * zone) in the browser engines; kept for when the worklet starts */
+  private mpeMode: MpeMode = 'auto';
+  mpe(mode: MpeMode): void {
+    this.mpeMode = mode;
+    this.send({ t: 'mpe', mode });
   }
 
   /** the editor's velocity to level (D-1460, main.ts): 0..100 %, 0 off; kept for when the worklet starts */

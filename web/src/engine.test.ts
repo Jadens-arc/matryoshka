@@ -945,6 +945,41 @@ describe('bend, mod wheel, aftertouch, cc', () => {
     m.e.cc(74, 0); // an unmapped CC does nothing
     expect(m.out()).toBeCloseTo(1, 6);
   });
+
+  it("poly aftertouch reaches the sounding key's pressure (the higher of it and channel aftertouch), never Main's at (D-453)", () => {
+    const e = new Engine(SR);
+    const p = emptyPatch();
+    const kb = addModule(p, DEFS.fm1, 0, 0);
+    const pt = addModule(p, DEFS.part, 0, 0);
+    const out = addModule(p, DEFS.output, 0, 0);
+    out.params.level = 1;
+    connect(p, DEFS, { module: pt.id, port: 'pressure' }, { module: out.id, port: 'l' });
+    connect(p, DEFS, { module: kb.id, port: 'at' }, { module: out.id, port: 'r' });
+    e.load(p);
+    const read = (): [number, number] => { const b = render(e, 128); return [b.l[100], b.r[100]]; };
+    e.noteOn(60);
+    e.polyAftertouch(60, 127);
+    expect(read()).toEqual([1, 0]);
+    e.aftertouch(0.25);
+    expect(read()[0]).toBeCloseTo(1, 6);
+    e.polyAftertouch(60, 0);
+    expect(read()).toEqual([0.25, 0.25]);
+    e.polyAftertouch(62, 127);
+    e.noteOn(62);   // (a new press starts with no poly aftertouch)
+    expect(read()[0]).toBeCloseTo(0.25, 6);
+    e.polyAftertouch(60, 127);   // (not the sounding key)
+    expect(read()[0]).toBeCloseTo(0.25, 6);
+    // MPE (#1404): a member note's pressure is the higher of its channel's and channel aftertouch; Main's at stays channel aftertouch
+    e.allNotesOff();
+    e.mpe(15);
+    e.aftertouch(0);
+    e.noteOn(64, 1, 2);
+    e.mpeExpr(2, 'press', 127);
+    expect(read()).toEqual([1, 0]);
+    e.mpeExpr(2, 'press', 0);
+    e.aftertouch(0.5);
+    expect(read()).toEqual([0.5, 0.5]);
+  });
 });
 
 describe('frequency shifter', () => {

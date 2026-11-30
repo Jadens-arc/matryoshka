@@ -522,7 +522,7 @@ describe('DeviceLink.connect', () => {
     expect(link.hasPads).toBe(false);
     expect(fm1.o.sent.some((d) => parse(d)?.cmd === PADS_CMD.pads)).toBe(false);
   });
-  it('under Live, sends a controller\'s notes, bend, CCs, channel aftertouch and all notes off to the FM-1 on their own channel; no poly aftertouch (#1155)', async () => {
+  it('under Live, sends a controller\'s notes, bend, CCs, channel and poly aftertouch and all notes off to the FM-1 on their own channel (#1155, D-453)', async () => {
     const fm1 = { i: port('f', 'FM-1'), o: port('F', 'FM-1') }, keys = port('k', 'Launchkey MIDI');
     answering(fm1.o, fm1.i);
     const link = new DeviceLink();
@@ -535,7 +535,7 @@ describe('DeviceLink.connect', () => {
         keys.onmidimessage!({ target: keys, data: new Uint8Array(d) } as never);
     });
     expect(played()).toEqual([
-      [0x94, 60, 100], [0xb4, 1, 64], [0xe4, 0, 0x60], [0xd4, 90],   // (channel 5 stays channel 5; poly aftertouch, 0xA4, is not sent)
+      [0x94, 60, 100], [0xb4, 1, 64], [0xe4, 0, 0x60], [0xd4, 90], [0xa4, 60, 90],   // (channel 5 stays channel 5)
       [0x84, 60, 0], [0xb4, 123, 0], [0x90, 62, 127],
     ]);
     // the editor's own keys and wheels (no channel) play on channel 1; an armed device's keys stay in the editor, the rest goes on
@@ -543,8 +543,9 @@ describe('DeviceLink.connect', () => {
     link.play({ t: 'on', note: 60, vel: 1 });
     link.play({ t: 'at', v: 1 });
     link.play({ t: 'on', note: 61, vel: 1, ch: 3 }, false);
+    link.play({ t: 'polyat', note: 61, v: 1, ch: 3 }, false);
     link.play({ t: 'bend', v: 0, ch: 3 }, false);
-    expect(played()).toEqual([[0x90, 60, 127], [0xd0, 127], [0xe2, 0, 0x40]]);
+    expect(played()).toEqual([[0x90, 60, 127], [0xd0, 127], [0xe2, 0, 0x40]]);   // (the armed key's poly aftertouch stays too)
   });
 });
 

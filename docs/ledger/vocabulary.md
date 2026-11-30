@@ -392,7 +392,7 @@ A per-firmware table that turns a connected FM-1's MIDI messages into panel inpu
 
 ### MPE
 
-MIDI Polyphonic Expression: a way of sending MIDI where each held note gets its own channel, so each note can bend, swell and change tone on its own. Experimental and off by default on the FM-1 and in the editor.
+MIDI Polyphonic Expression: a way of sending MIDI where each held note gets its own channel, so each note can bend, swell and change tone on its own. Experimental on the FM-1 and in the editor, with three choices: OFF; AUTO, on while the controller says it plays MPE (its MPE Configuration Message); and ON.
 
 ### MPE zone
 

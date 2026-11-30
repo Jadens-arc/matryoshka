@@ -120,6 +120,7 @@ it('resumes within the gesture, shares initialization and replays the patch befo
   expect(messages).toEqual([]); ready(); await Promise.all([first, second]);
   expect(messages).toEqual([
     { t: 'patch', patch, revision: 1 }, { t: 'transport', on: false }, { t: 'tempo', bpm: null }, { t: 'meter', meter: 2 },
+    { t: 'mpe', mode: 'auto' },   // (D-1365: MPE at auto as made)
     { t: 'on', note: 60, vel: .8 }, { t: 'off', note: 60 },
   ]);
 });

@@ -158,7 +158,7 @@ describe('attachMidi', () => {
     ]);
   });
 
-  it('gives every channel message its channel, channel aftertouch too; poly aftertouch plays nothing (#1155)', async () => {
+  it('gives every channel message its channel, channel and poly aftertouch too (#1155, D-453)', async () => {
     const keys = { id: 'k', name: 'Launchkey MIDI', state: 'connected', onmidimessage: null as ((ev: unknown) => void) | null };
     const nav = navigator as unknown as { requestMIDIAccess?: unknown };
     const saved = nav.requestMIDIAccess;
@@ -173,6 +173,7 @@ describe('attachMidi', () => {
     }
     expect(sent).toEqual([
       { t: 'on', note: 60, vel: 1, ch: 5 },
+      { t: 'polyat', note: 60, v: 64 / 127, ch: 5 },
       { t: 'at', v: 1, ch: 5 },
       { t: 'cc', n: 1, v: 64, ch: 5 },
       { t: 'bend', v: 0, ch: 5 },

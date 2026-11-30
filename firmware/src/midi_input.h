@@ -4,34 +4,47 @@
 /* USB and TRS events from midi_queue.h, dispatched on the main thread. */
 #include "clock_in.h"                          /* MIDI clock in: clock, Start / Continue / Stop, Song Position */
 
-/* MPE (#1404, MENU > MIDI 2/4 > MPE, experimental and off as made: cfg.mpe). On, the lower zone: master channel 1 takes
- * the MIDI channel's job (the controls, MIDI learn, the pad map, program change), member channels 2 .. 1 + mpe_members
- * play notes that follow their own channel's bend, pressure and timbre (CC 74: midi_queue.h mpe_coalesce, then
- * mpe_flush). RPN 6 (the MPE Configuration Message) on the master channel sets the member count (0: no zone, the MIDI
- * channel's job again until the next one), RPN 0 on a member channel the member bend range (48 semitones as made). Off,
- * none of this runs: MIDI in works as without it. */
-static uint8_t mpe_rpn[16][2];                 /* each channel's RPN chosen (CC 101, CC 100), 127 none */
-static uint8_t mpe_live;                       /* cfg.mpe as the drain last followed it (menu.c, the settings at boot, FACTORY RESET) */
+/* MPE (#1404, MENU > MIDI 2/4 > MPE EXP: cfg.mpe, OFF / AUTO / ON, AUTO as made). With a zone, the lower one: master
+ * channel 1 takes the MIDI channel's job (the controls, channel aftertouch on Main's at, MIDI learn, the pad map, poly
+ * aftertouch, program change), member channels 2 .. 1 + mpe_members play notes that follow their own channel's bend,
+ * pressure and timbre (CC 74: midi_queue.h mpe_coalesce, then mpe_flush). RPN 6 (the MPE Configuration Message) on the
+ * master channel sets the member count (0: no zone, the MIDI channel's job again until the next one), RPN 0 on a member
+ * channel the member bend range (48 semitones as made). AUTO starts with no zone, so only a controller that sends RPN 6
+ * makes one; ON starts with the whole lower zone (2-16), and RPN 6 still changes it. OFF: none of this runs, RPN 6 is not
+ * read, and MIDI in works as without it. */
+static uint8_t mpe_rpn[16][2];                 /* each channel's RPN chosen (CC 101, CC 100), 127 none (mpe_rpn_none) */
+static uint8_t mpe_live = 0xFFu;               /* cfg.mpe as the drain last followed it (menu.c, the settings at boot, FACTORY
+                                                * RESET); 0xFF none yet */
 static int midi_main_ch(uint32_t chn) { return mpe_members ? chn == 1u : !cfg.ch || cfg.ch == chn; }
+static void mpe_rpn_none(void)
+{
+    uint32_t c;
+    for (c = 0; c < 16u; c++)
+        mpe_rpn[c][0] = mpe_rpn[c][1] = 127u;
+}
 static void mpe_zone(uint32_t members)          /* the zone (cfg.mpe, RPN 6): every note lets go, the values rest */
 {
     uint32_t c;
     mpe_members = 0;                            /* (the interrupts stop marking while it changes) */
     RING_PUBLISH();
-    for (c = 0; c < 16u; c++) {
+    for (c = 0; c < 16u; c++)
         mq_mark[0][c] = mq_mark[1][c] = mq_mark[2][c] = 0;
-        mpe_rpn[c][0] = mpe_rpn[c][1] = 127u;
-    }
+    mpe_rpn_none();
     eng_mpe(members);
     RING_PUBLISH();
     mpe_members = mpe_zone_n = (uint8_t)(members > 15u ? 15u : members);
     if (page == PAGE_MENU && !ui_dirty)         /* the MPE row shows the zone (an RPN 6 changes it from outside the menu) */
         ui_dirty = 1;
 }
-/* CC 101 / 100 / 6 on channel chn with MPE on: 1 when an RPN this zone takes used it (the data entry) */
+/* CC 101 / 100 / 99 / 98 / 6 on channel chn with MPE at AUTO or ON: 1 when an RPN this zone takes used it (the data
+ * entry). An NRPN chosen (CC 99, 98) unchooses the RPN, so its data entry passes on as without MPE. */
 static int mpe_rpn_cc(uint32_t chn, uint32_t n, uint32_t v)
 {
     uint8_t *r = mpe_rpn[chn - 1u];
+    if (n == 98u || n == 99u) {
+        r[0] = r[1] = 127u;
+        return 0;
+    }
     if (n != 6u) {
         r[n == 100u] = (uint8_t)v;
         return 0;
@@ -71,6 +84,21 @@ static void mpe_flush(void)                     /* the member channels' latest m
         }
     }
 }
+static void pat_flush(void)                     /* the keys' latest marked poly aftertouch into the engine (midi_queue.h) */
+{
+    uint32_t k;
+    mq_pat_ch = mpe_members ? 1u : cfg.ch;      /* (the channel taken from now on: the MIDI channel, or the master's) */
+    if (!mq_pat_any)
+        return;
+    mq_pat_any = 0;
+    RING_PUBLISH();
+    for (k = 0; k < 128u; k++)
+        if (mq_pat_mark[k]) {
+            mq_pat_mark[k] = 0;
+            RING_PUBLISH();
+            eng_poly_at(k, mq_pat[k]);
+        }
+}
 
 /* Keep the input order: page controls and program changes may draw or rebuild the engine, so they and the events
  * behind them wait for the main loop. Notes, clock, bend, aftertouch, modulation and all-notes-off never draw.
@@ -82,9 +110,12 @@ static void midi_drain_mode(int quick)
     if (midi_draining)
         return;
     midi_draining = 1;
-    if (cfg.mpe != mpe_live) {                  /* MPE switched: the whole lower zone, or none */
+    if (cfg.mpe != mpe_live) {                  /* MPE switched: ON the whole lower zone, AUTO and OFF none (AUTO: until RPN 6) */
+        uint32_t z = cfg.mpe == MPE_ON ? 15u : 0u;
         mpe_live = cfg.mpe;
-        mpe_zone(cfg.mpe ? 15u : 0u);
+        mpe_rpn_none();
+        if (z != mpe_members)
+            mpe_zone(z);
     }
     while (mi_r != end) {
         uint32_t pkt = midi_in_q[mi_r % MQ], st = (pkt >> 8) & 0xF0u, n = (pkt >> 16) & 0x7Fu, v = pkt >> 24;
@@ -110,8 +141,8 @@ static void midi_drain_mode(int quick)
                 eng_note_on(n, (int32_t)(v * 65536u / 127u), chn);
             else
                 eng_note_off(n, chn);
-        } else if (cfg.mpe && st == 0xB0u && (n == 100u || n == 101u || n == 6u) && mpe_rpn_cc(chn, n, v)) {
-            /* MPE: RPN 6 on the master channel set the zone, or RPN 0 on a member channel the member bend range */
+        } else if (cfg.mpe && st == 0xB0u && (n == 100u || n == 101u || n == 99u || n == 98u || n == 6u) && mpe_rpn_cc(chn, n, v)) {
+            /* MPE (AUTO or ON): RPN 6 on the master channel set the zone, or RPN 0 on a member channel the member bend range */
         } else if (mpe_members && chn >= 2u && chn <= 1u + mpe_members) {
             /* MPE: a member channel's other messages have no job (its bend, pressure and CC 74: mpe_coalesce) */
         } else if (midi_main_ch(chn)) {  /* other channel messages on the MIDI channel (MENU > MIDI CHANNEL; 0 = all; MPE: the master) */
@@ -150,7 +181,7 @@ static void midi_drain_mode(int quick)
                 panel_button_set(n - 80u, v >= 64u);
             } else if (st == 0xE0u) {                   /* pitch bend: +-2 semitones on the pitch, and the bend output */
                 eng_ctl(ENG_CTL_BEND, ((int32_t)(v << 7 | n) - 8192) << 3);
-            } else if (st == 0xD0u) {                   /* channel aftertouch: the at output */
+            } else if (st == 0xD0u) {                   /* channel aftertouch: the at output (MPE: the master channel's only) */
                 eng_ctl(ENG_CTL_AT, (int32_t)(n * 65536u / 127u));
             } else if (st == 0xC0u && cfg.prog_chg && slot_used(n) && !editor_live()) {   /* program change n: bank slot n (an empty one, or the editor's Live: nothing) */
                 pages_patch_ask();                     /* its name in the title toast, as PRESET (#170, #298) */
@@ -159,8 +190,10 @@ static void midi_drain_mode(int quick)
         }
     }
     midi_in_overflow = 0;
-    if (mi_r == end)
-        mpe_flush();                            /* (after the ring's events: a note-off keeps its note's last values) */
+    if (mi_r == end) {                          /* (after the ring's events: a note-off keeps its note's last values) */
+        mpe_flush();
+        pat_flush();
+    }
     clk_in_idle();
     if (!quick)
         map_poll();                             /* (the learned controls' last moves the editor has not heard yet) */

@@ -47,11 +47,12 @@ export interface Voice {
   mod: number;
   at: number;
   /** MPE (#1404, engine.ts mpe): the member bend on this part's note, octaves; absent or 0 without MPE. The Part's and Main's
-   * pitch add it; with MPE, `at` is the higher of channel aftertouch and the note's own pressure */
+   * pitch add it (Main's `at` stays channel aftertouch) */
   mpeBend?: number;
   /** the Part's `bend` (-1..1), `pressure` and `timbre` (0..1) outputs (engine.ts): with MPE, a member channel's note
-   * follows its channel's pitch bend, channel pressure and CC 74; any other note the pitch bend, channel aftertouch and
-   * CC 74's rest (64 / 127). Absent: those rest values */
+   * follows its channel's pitch bend and CC 74, and the higher of its channel's pressure and channel aftertouch; any other
+   * note the pitch bend, the higher of channel aftertouch and its key's poly aftertouch, and CC 74's rest (64 / 127).
+   * Absent: those rest values */
   noteBend?: number;
   notePress?: number;
   noteTimbre?: number;

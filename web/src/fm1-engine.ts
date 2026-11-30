@@ -47,6 +47,7 @@ interface Exports {
   fm1e_mpe(members: number): void;
   fm1e_mpe_expr(ch: number, kind: number, v: number): void;
   fm1e_mpe_range(semis: number): void;
+  fm1e_poly_at(note: number, v: number): void;
 }
 
 /** what the page sends the FM-1 engine by module index in the binary, as the device link does (fm1-engine-host.ts) */
@@ -155,6 +156,7 @@ export class Fm1Engine {
         break;
       }
       case 'at': x.fm1e_ctl(CTL_AT, midiQ16(m.v * 127)); break;
+      case 'polyat': x.fm1e_poly_at(m.note, Math.max(0, Math.min(127, Math.round(m.v * 127)))); break;   // (engine.h eng_poly_at)
       case 'cc':
         if (m.n === 1) x.fm1e_ctl(CTL_MOD, midiQ16(m.v));
         else if (m.n === 2) x.fm1e_ctl(CTL_BREATH, midiQ16(m.v));

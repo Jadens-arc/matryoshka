@@ -8,13 +8,14 @@
  * the same sector, written with every settings record. Byte 0 its version (SET_EXT_VERSION), byte 1 how many bytes
  * follow before the CRC (later settings append, and an older reader takes the bytes it knows), then the master EQ
  * (master_eq.h meq_pack: LOW, MID, HIGH, MID FREQ), then the pad map (pad_map.h pad_pack: PAD MAP, the 24 rows' notes,
- * #1067), then CLOCK IN DELAY in ms (#870, clock_in.h), then MPE (#1404: 1 on), then VEL TO LEVEL in % (D-1460), then
- * the CRC-16 of everything before it. A settings record without one (an older firmware's: the erased flash reads 0xFF)
- * or with a bad CRC leaves the master EQ flat, the pad map empty, CLOCK IN DELAY at 0, MPE off and VEL TO LEVEL off; one
- * from before the pad map (4 bytes) keeps its EQ and leaves the rest as made, one from before CLOCK IN DELAY (29 bytes)
- * leaves it at 0, one from before MPE (30 bytes) leaves MPE off, one from before VEL TO LEVEL (31 bytes) leaves it off.
- * A firmware before it never reads there, and a settings record it writes has none. (The caller hands VEL TO LEVEL to
- * the engine: main.c vel_level_apply.) */
+ * #1067), then CLOCK IN DELAY in ms (#870, clock_in.h), then MPE (#1404: 0 OFF, 1 ON, 2 AUTO), then VEL TO LEVEL in %
+ * (D-1460), then the CRC-16 of everything before it. A settings record without one (an older firmware's: the erased flash
+ * reads 0xFF) or with a bad CRC leaves the master EQ flat, the pad map empty, CLOCK IN DELAY at 0, MPE at AUTO and VEL TO
+ * LEVEL off; one from before the pad map (4 bytes) keeps its EQ and leaves the rest as made, one from before CLOCK IN
+ * DELAY (29 bytes) leaves it at 0, one from before MPE (30 bytes) leaves MPE at AUTO, one from before VEL TO LEVEL (31
+ * bytes) leaves it off. An MPE byte written before AUTO existed keeps its choice: 0 stays OFF, 1 stays ON. A firmware
+ * before AUTO reads 2 as off. A firmware before the extension never reads there, and a settings record it writes has
+ * none. (The caller hands VEL TO LEVEL to the engine: main.c vel_level_apply.) */
 #define SET_EXT_VERSION 1u
 #define SET_EXT_N (MEQ_BYTES + PAD_BYTES + 3u)
 #define SET_EXT_LEN (2u + SET_EXT_N + 2u)
@@ -26,7 +27,7 @@ static void settings_ext_pack(uint8_t *d)
     meq_pack(d + 2);
     pad_pack(d + 2 + MEQ_BYTES);
     d[2u + MEQ_BYTES + PAD_BYTES] = cfg.clock_delay;
-    d[3u + MEQ_BYTES + PAD_BYTES] = cfg.mpe;
+    d[3u + MEQ_BYTES + PAD_BYTES] = cfg.mpe == MPE_ON ? 1u : cfg.mpe == MPE_AUTO ? 2u : 0u;
     d[4u + MEQ_BYTES + PAD_BYTES] = cfg.vel_level;
     crc = m1_crc16(d, 2u + SET_EXT_N);
     d[2u + SET_EXT_N] = (uint8_t)crc;
@@ -40,7 +41,7 @@ static void settings_ext_load(void)
     meq_defaults();
     pad_defaults();
     cfg.clock_delay = 0;
-    cfg.mpe = 0;
+    cfg.mpe = MPE_AUTO;
     cfg.vel_level = 0;
     if (sl_ext(SL_SETTINGS, d, SL_EXT_MAX) || d[0] != SET_EXT_VERSION || d[1] < MEQ_BYTES || (n = 2u + d[1]) + 2u > SL_EXT_MAX
         || m1_crc16(d, n) != (uint32_t)(d[n] | d[n + 1u] << 8))
@@ -50,8 +51,10 @@ static void settings_ext_load(void)
         pad_unpack(d + 2 + MEQ_BYTES);
     if (d[1] >= MEQ_BYTES + PAD_BYTES + 1u)
         cfg.clock_delay = d[2u + MEQ_BYTES + PAD_BYTES] > CIN_DELAY_MAX ? (uint8_t)CIN_DELAY_MAX : d[2u + MEQ_BYTES + PAD_BYTES];
-    if (d[1] >= MEQ_BYTES + PAD_BYTES + 2u)
-        cfg.mpe = d[3u + MEQ_BYTES + PAD_BYTES] == 1u;
+    if (d[1] >= MEQ_BYTES + PAD_BYTES + 2u) {
+        uint32_t b = d[3u + MEQ_BYTES + PAD_BYTES];
+        cfg.mpe = b == 1u ? MPE_ON : b == 2u ? MPE_AUTO : MPE_OFF;
+    }
     if (d[1] >= MEQ_BYTES + PAD_BYTES + 3u && d[4u + MEQ_BYTES + PAD_BYTES] <= 100u)   /* (anything else: off) */
         cfg.vel_level = (uint8_t)(d[4u + MEQ_BYTES + PAD_BYTES] / VEL_LEVEL_STEP * VEL_LEVEL_STEP);
 }

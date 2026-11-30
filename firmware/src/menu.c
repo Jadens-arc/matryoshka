@@ -104,11 +104,20 @@ static void menu_value(uint32_t row, char *out)
         p += str_len(p);
         p = put(p, " MS");
         break;
-    case MR_MPE:                                 /* MPE (#1404): OFF; on, the zone's member channels (2-16), or NONE (RPN 6
-                                                  * cleared the zone); short, so the row's label EXPERIMENTAL shows whole */
-        if (!cfg.mpe) {
+    case MR_MPE:                                 /* MPE (#1404): OFF; AUTO alone while no zone (no RPN 6 yet, or RPN 6 = 0);
+                                                  * else AUTO or ON and the zone now, its member channels (2-16, CH 2), or NONE
+                                                  * (ON: RPN 6 cleared it). The row's label, MPE EXP, is short enough that the
+                                                  * widest (AUTO 2-16) leaves it whole */
+        if (cfg.mpe == MPE_OFF) {
             p = put(p, "OFF");
-        } else if (!mpe_zone_n) {
+            break;
+        }
+        if (cfg.mpe == MPE_AUTO && !mpe_zone_n) {
+            p = put(p, "AUTO");
+            break;
+        }
+        p = put(p, cfg.mpe == MPE_ON ? "ON " : "AUTO ");
+        if (!mpe_zone_n) {
             p = put(p, "NONE");
         } else {
             p = put(p, mpe_zone_n == 1u ? "CH 2" : "2-");
@@ -356,7 +365,11 @@ static void setting_step(uint32_t row, int32_t s)       /* a setting's next / pr
         cfg.clock_delay = (uint8_t)(v < 0 ? 0 : v > (int32_t)CIN_DELAY_MAX ? (int32_t)CIN_DELAY_MAX : v);
         break;
     }
-    case MR_MPE: cfg.mpe = (uint8_t)up; break;          /* MPE (#1404, experimental): midi_input.h takes the zone at its next drain */
+    case MR_MPE: {                                      /* MPE (#1404, experimental): OFF / AUTO / ON, midi_input.h takes the zone at its next drain */
+        int32_t v = (int32_t)cfg.mpe + d;
+        cfg.mpe = (uint8_t)(v < MPE_OFF ? MPE_OFF : v > MPE_ON ? MPE_ON : v);
+        break;
+    }
     case MR_VEL_LEVEL: {                                /* VEL TO LEVEL (D-1460): VEL_LEVEL_STEP % a click, to the engine now */
         int32_t v = (int32_t)cfg.vel_level + s * (int32_t)VEL_LEVEL_STEP;
         cfg.vel_level = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);

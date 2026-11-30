@@ -48,6 +48,9 @@ static uint8_t menu_page2;                      /* the tab's page past its first
 static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI ? 4u : t <= MT_SYSTEM ? 2u : 1u; }   /* a tab's pages */
 static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
 static int menu_page(void) { return page == PAGE_MENU && menu_tab <= MT_EQ; }   /* the menu on a tab drawn as a device page */
+/* MPE (#1404, experimental): cfg.mpe in the MPE row's order, OFF / AUTO / ON (midi_input.h; settings_ext.h keeps its own
+ * byte values) */
+enum { MPE_OFF, MPE_AUTO, MPE_ON };
 /* the settings of the menu (menu.c); saved with the state (SAVE) */
 static struct {
     uint8_t leds;                       /* the idle buttons glow: 0 off, 1 dim low, 2 dim higher */
@@ -66,11 +69,12 @@ static struct {
     uint8_t transport_out;              /* PLAY's Start, Continue, Stop and Song Position go out (TRANSPORT OUT, #596) */
     uint8_t clock_delay;                /* CLOCK IN DELAY: MIDI clock in and transport in are followed this many ms later,
                                          * 0..CIN_DELAY_MAX (clock_in.h, #870); kept in the settings extension (settings_ext.h) */
-    uint8_t mpe;                        /* MPE (#1404, experimental): 1 takes the lower zone (MIDI 2/4; midi_input.h follows it at
-                                         * its next drain); kept in the settings extension */
+    uint8_t mpe;                        /* MPE (#1404, experimental): MPE_OFF, MPE_AUTO (a zone from RPN 6 only) or MPE_ON (the
+                                         * lower zone; MIDI 2/4; midi_input.h follows it at its next drain); kept in the settings
+                                         * extension */
     uint8_t vel_level;                  /* VEL TO LEVEL (D-1460): every patch's level follows velocity by this many %, 0 (off)
                                          * ..100 in VEL_LEVEL_STEP steps (engine.h eng_vel_level); kept in the settings extension */
-} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0};
+} cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO};
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */
@@ -92,7 +96,7 @@ static void cfg_defaults(void)
     out_off = 0;                        /* (and 3.5MM OUT ON, #631) */
     meq_defaults();                     /* (and the master EQ flat, #1107) */
     pad_defaults();                     /* (and the pad map empty, #1067) */
-    cfg.mpe = 0;                        /* (and MPE off, #1404) */
+    cfg.mpe = MPE_AUTO;                 /* (and MPE at AUTO, #1404) */
 }
 static uint32_t cpu_pct;                /* the audio ISR's peak time over the last half second, in % of the 2.9 ms half buffer */
 static uint8_t cores_up = 1;            /* the processor cores at work: 2 while the second core runs and passes its self-test (main.c, #271) */

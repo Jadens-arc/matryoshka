@@ -167,7 +167,8 @@ export async function attachMidi(
     } else if (cmd === 0xb0 && a === 123) host.send({ t: 'panic', ch });
     else if (cmd === 0xb0) host.send({ t: 'cc', n: a, v: b, ch }, ev.target as MIDIInput); // CC 1 = mod wheel, 16..19 = the Main module's knobs
     else if (cmd === 0xe0) host.send({ t: 'bend', v: (((b << 7) | a) - 8192) / 8192, ch }, ev.target as MIDIInput);
-    else if (cmd === 0xd0) host.send({ t: 'at', v: a / 127, ch });   // (channel aftertouch; poly aftertouch, 0xA0, the FM-1 does not take: D-453)
+    else if (cmd === 0xd0) host.send({ t: 'at', v: a / 127, ch });   // (channel aftertouch: Main's at)
+    else if (cmd === 0xa0) host.send({ t: 'polyat', note: a, v: b / 127, ch });   // (poly aftertouch: the key's part's pressure, D-453)
   };
   const hook = (): void => {
     for (const input of access.inputs.values()) input.onmidimessage = message;

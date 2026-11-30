@@ -1175,9 +1175,9 @@ export class DeviceLink {
   /** a played message sent on to the FM-1 under Live (main.ts sink.play), on the MIDI channel it came on (#1155: a Voice
    *  allocator on its own channel, the FM-1's MIDI CHANNEL and its pad map hear it as the controller sent it); none, as
    *  the editor's own keys and wheels play, is channel 1. Notes, pitch bend (the firmware bends ±2 semitones), control
-   *  changes, channel aftertouch (Main's `at` output) and all notes off (CC 123), as the FM-1 takes them on USB (D-453);
-   *  poly aftertouch it does not take, and the editor has none to send. `keys` false holds the notes and all notes off
-   *  back (the keys of a device armed in the editor stay there, D-802) */
+   *  changes, channel aftertouch (Main's `at` output), poly aftertouch (each key's part's `pressure`; held back with the
+   *  notes) and all notes off (CC 123), as the FM-1 takes them on USB (D-453). `keys` false holds the notes, their poly
+   *  aftertouch and all notes off back (the keys of a device armed in the editor stay there, D-802) */
   play(msg: HostMsg, keys = true): void {
     if (!this.connected) return;
     const c = ((('ch' in msg ? msg.ch : undefined) ?? 1) - 1) & 0x0f;
@@ -1190,6 +1190,7 @@ export class DeviceLink {
     else if (!keys) return;
     else if (msg.t === 'on') this.out!.send([0x90 | c, msg.note & 0x7f, Math.max(1, byte(msg.vel * 127))]);
     else if (msg.t === 'off') this.out!.send([0x80 | c, msg.note & 0x7f, 0]);
+    else if (msg.t === 'polyat') this.out!.send([0xa0 | c, msg.note & 0x7f, byte(msg.v * 127)]);
     else if (msg.t === 'panic') this.out!.send([0xb0 | c, 123, 0]);
   }
 

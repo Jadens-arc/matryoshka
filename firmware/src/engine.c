@@ -948,6 +948,8 @@ typedef struct {
     uint8_t mpe, mpe_range;          /* MPE: the lower zone's member channels (0 off), their bend range in semitones */
     uint8_t mpe_key[64];             /* MPE: the member channel each held key came on (mpe_key_ch: a nibble a key, channel - 1,
                                       * 0 none), for the notes a Steps track plays through from the keys (steps_keys) */
+    uint8_t poly_at[128];            /* each key's poly aftertouch (0..127, eng_poly_at; 0 again at its note-on): the pressure of
+                                      * a part playing that key with no member channel (m_part) */
     uint8_t has_b;                   /* the patch carries a morph B set (PARB) */
     uint8_t nranges;
     range_t ranges[ENG_MAX_RANGES];
@@ -5605,6 +5607,8 @@ static int steps_control(uint32_t track, uint32_t note, int down)
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 {
     uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127);
+    if (note < 128u)
+        E.poly_at[note] = 0;                     /* (a new press starts with no poly aftertouch, eng_poly_at) */
     if (E.mpe)
         mpe_key_set(note, mpe_ch(ch));
     for (g = 0; g <= E.ngrp; g++)
@@ -7232,16 +7236,9 @@ static void fill(esig_t *o, int32_t v, uint32_t n)
         o[i] = v;
 }
 
-/* MPE (#1404): Main's pitch and at again, following the sounding note's member channel (at: the higher of the two
- * pressures); out of line, so Main without MPE runs as before */
-static __attribute__((noinline)) void mpe_main(const pv_t *x, inst_t *it, uint32_t n)
-{
-    int32_t p = (int32_t)(mpe_press_of(x) * 65536u / 127u);
-    fill(it->out[FM1_O_PITCH], x->pitch + mulq(E.ctl[ENG_CTL_BEND], 10923, 16) + mpe_pitch(x), n);
-    fill(it->out[FM1_O_AT], p > E.ctl[ENG_CTL_AT] ? p : E.ctl[ENG_CTL_AT], n);
-}
 /* the Main module: the shared keyboard's note (pitch with the bend, gate, velocity), the knobs, the clock and the controls.
- * MPE (#1404): its pitch and at follow the sounding note's member channel too (at: the higher of the two pressures) */
+ * MPE (#1404): its pitch follows the sounding note's member channel too; its at stays the master channel's aftertouch
+ * (midi_input.h: the only channel aftertouch the controls take with a zone) */
 static void m_fm1(const node_t *nd, inst_t *it, uint32_t n)
 {
     const pv_t *x = IT_PV(nd, it);
@@ -7250,7 +7247,7 @@ static void m_fm1(const node_t *nd, inst_t *it, uint32_t n)
     fill(it->out[FM1_O_MOD], E.ctl[ENG_CTL_MOD], n);
     fill(it->out[FM1_O_AT], E.ctl[ENG_CTL_AT], n);
     if (ENG_RARELY(E.mpe))
-        mpe_main(x, it, n);
+        fill(it->out[FM1_O_PITCH], x->pitch + mulq(E.ctl[ENG_CTL_BEND], 10923, 16) + mpe_pitch(x), n);
     fill(it->out[FM1_O_BREATH], E.ctl[ENG_CTL_BREATH], n);
     fill(it->out[FM1_O_SUSTAIN], E.ctl[ENG_CTL_SUSTAIN], n);
     fill(it->out[FM1_O_FOOT], E.ctl[ENG_CTL_FOOT], n);
@@ -7303,11 +7300,13 @@ static void m_part(const node_t *nd, inst_t *it, uint32_t n)
     if (!IS_DUMMY(it->out[PART_O_UNISON])) fill(it->out[PART_O_UNISON], g->unison ? ENG_ONE : 0, n);
     if (!IS_DUMMY(it->out[PART_O_BEND]) || !IS_DUMMY(it->out[PART_O_PRESSURE]) || !IS_DUMMY(it->out[PART_O_TIMBRE])) {
         /* the note's bend (-1..1), pressure and timbre (0..1), Q16 (modules.ts NOTE_EXPR, engine.ts noteBend): a member
-         * channel's note its channel's pitch bend, channel pressure and CC 74; any other note the pitch bend, channel
-         * aftertouch and CC 74's rest (64) */
+         * channel's note its channel's pitch bend and CC 74, and the higher of its channel's pressure and the master's
+         * (channel aftertouch); any other note the pitch bend, the higher of channel aftertouch and its key's poly
+         * aftertouch, and CC 74's rest (64) */
         int own = E.mpe && x->ch;
+        int32_t press = (int32_t)((own ? mpe_press_of(x) : x->note < 128u ? E.poly_at[x->note] : 0u) * 65536u / 127u);
         fill(it->out[PART_O_BEND], own ? mpe_bend_of(x) * 8 : E.ctl[ENG_CTL_BEND], n);
-        fill(it->out[PART_O_PRESSURE], own ? (int32_t)(mpe_press_of(x) * 65536u / 127u) : E.ctl[ENG_CTL_AT], n);
+        fill(it->out[PART_O_PRESSURE], press > E.ctl[ENG_CTL_AT] ? press : E.ctl[ENG_CTL_AT], n);
         fill(it->out[PART_O_TIMBRE], (int32_t)((own ? (x->on ? E.mpe_timbre[x->ch - 1u] : x->mtimbre) : 64u) * 65536u / 127u), n);
     }
     if (!IS_DUMMY(it->out[PART_O_TRIG])) {
@@ -14457,3 +14456,9 @@ void eng_mpe_expr(uint32_t ch, uint32_t kind, int32_t v)
 }
 
 void eng_mpe_range(uint32_t semis) { E.mpe_range = (uint8_t)(semis > 96u ? 96u : semis); }
+
+void eng_poly_at(uint32_t note, uint32_t v)
+{
+    if (note < 128u)
+        E.poly_at[note] = (uint8_t)(v > 127u ? 127u : v);
+}

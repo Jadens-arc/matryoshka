@@ -6883,7 +6883,7 @@
      "poly": {}
     }
    ],
-   "notes": "For an MPE controller (experimental: turn on MPE in the editor's FM-1 & MIDI menu, or MENU > MIDI 2/4 > MPE EXPERIMENTAL on the FM-1). Each note bends on its own, and its timbre (CC 74) and pressure open its own filter: the Voicing's timbre and pressure outputs. Without MPE, channel aftertouch opens every note's filter."
+   "notes": "For an MPE controller (experimental: MPE in the editor's FM-1 & MIDI menu, or MENU > MIDI 2/4 > MPE EXP on the FM-1; AUTO turns on when the controller announces MPE, ON for one that does not). Each note bends on its own, and its timbre (CC 74) and pressure open its own filter: the Voicing's timbre and pressure outputs. Without MPE, poly aftertouch opens its key's note's filter, channel aftertouch every note's."
   }
  },
  {

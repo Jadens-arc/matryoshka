@@ -129,15 +129,18 @@ int main(int argc, char **argv)
         menu_tab = (uint8_t)(t < 0 ? 0 : t >= MT_COUNT ? MT_COUNT - 1 : t);
         if (t >= 12 && t <= 14) {                           /* 12: SYSTEM's second page (#702), 13: PANEL's (#1011; VELLEVEL=% sets
                                                              * VEL TO LEVEL, D-1460), 14: MIDI's (#596; CLKDELAY=ms sets CLOCK IN
-                                                             * DELAY, #870; MPE=n: MPE on with n member channels, #1404) */
+                                                             * DELAY, #870; MPE=n: MPE ON with n member channels, MPEMODE=0/1/2
+                                                             * OFF / AUTO / ON instead, #1404) */
             menu_tab = t == 12 ? MT_SYSTEM : t == 13 ? MT_PANEL : MT_MIDI;
             menu_page2 = 1;
             if (getenv("CLKDELAY"))
                 cfg.clock_delay = (uint8_t)atoi(getenv("CLKDELAY"));
             if (getenv("MPE")) {
-                cfg.mpe = 1;
+                cfg.mpe = MPE_ON;
                 mpe_zone_n = (uint8_t)atoi(getenv("MPE"));
             }
+            if (getenv("MPEMODE"))
+                cfg.mpe = (uint8_t)atoi(getenv("MPEMODE"));
             if (getenv("VELLEVEL"))
                 cfg.vel_level = (uint8_t)atoi(getenv("VELLEVEL"));
         }

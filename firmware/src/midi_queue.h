@@ -47,6 +47,25 @@ static int mpe_coalesce(uint32_t pkt)
     mq_any = 1;
     return 1;
 }
+/* Poly aftertouch (0xA0, D-453): each key's pressure, for the part playing that key. A keyboard sends it in a stream as
+ * dense as member expression, so it never takes a ring slot either: each message overwrites its key's value and marks it,
+ * and the drain hands the marked values to the engine after the ring's events (midi_input.h pat_flush), with the same
+ * order of writes. Only the device's channel's is taken (mq_pat_ch, set by the drain: the MIDI channel, 0 every one; with
+ * an MPE zone the master channel, 1); any other channel's is dropped. */
+static volatile uint8_t mq_pat_ch;
+static volatile uint8_t mq_pat[128], mq_pat_mark[128];
+static volatile uint8_t mq_pat_any;                     /* some key's mark is set */
+static int pat_coalesce(uint32_t pkt)
+{
+    uint32_t c = ((pkt >> 8) & 15u) + 1u, k = (pkt >> 16) & 0x7Fu;
+    if (mq_pat_ch && c != mq_pat_ch)
+        return 1;                                       /* taken, and dropped */
+    mq_pat[k] = (uint8_t)((pkt >> 24) & 0x7Fu);
+    RING_PUBLISH();
+    mq_pat_mark[k] = 1;
+    mq_pat_any = 1;
+    return 1;
+}
 #endif
 
 static int midi_enqueue(uint32_t pkt, uint32_t source)
@@ -57,6 +76,8 @@ static int midi_enqueue(uint32_t pkt, uint32_t source)
 #ifndef FELUCCA_LOADER
     if (mpe_members && mpe_coalesce(pkt))
         return 1;
+    if (((pkt >> 8) & 0xF0u) == 0xA0u)
+        return pat_coalesce(pkt);
 #endif
     if (midi_in_overflow)
         return 0;

@@ -12,7 +12,7 @@ import { PhrasePlayer, type Phrase } from './phrases';
 import { ListenMix, type ListenSource } from './listen';
 import { KMeter } from './loudness';
 import { meterOf } from './modules';
-import { MpeInput, type MpeSink } from './mpe-input';
+import { MpeInput, type MpeMode, type MpeSink } from './mpe-input';
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {
@@ -84,6 +84,8 @@ export type HostMsg =
   /** record the engine's output (#946) and send it back in chunks (`rec`), the last one when it stops */
   | { t: 'record'; on: boolean }
   | { t: 'at'; v: number; ch?: number }
+  /** poly aftertouch (D-453): key `note`'s pressure 0..1, for the part playing it (Engine.polyAftertouch) */
+  | { t: 'polyat'; note: number; v: number; ch?: number }
   | { t: 'panic'; ch?: number }
   /** the FM-1 engine's WebAssembly (public/fm1-engine.wasm): compiled here (a compiled module does not cross into an
    * AudioWorklet), it starts beside the browser engine */
@@ -92,8 +94,9 @@ export type HostMsg =
   | { t: 'fm1'; o: Fm1Op }
   /** which engine is heard: the FM-1 engine (on) or the browser engine */
   | { t: 'fm1use'; on: boolean }
-  /** MPE (#1404, experimental, mpe-input.ts): the lower zone on, or off */
-  | { t: 'mpe'; on: boolean };
+  /** MPE (#1404, experimental, mpe-input.ts): off, auto (a zone from the controller's RPN 6) or on (the whole lower zone);
+   * answered with { mpeZone: the member channels } at every zone change */
+  | { t: 'mpe'; mode: MpeMode };
 
 /** blocks without MIDI clock after which it no longer drives the clock (about half a second) */
 const CLOCK_GONE = Math.round((0.5 * sampleRate) / 128);
@@ -171,8 +174,9 @@ class ModularProcessor extends AudioWorkletProcessor {
   }
   /** the signal listened to instead of the Output (#939) */
   private listen = new ListenMix(sampleRate);
-  /** MPE in (#1404): the zone, RPN 6 and RPN 0, the member channels' expression into the browser engine */
-  private mpeIn = new MpeInput();
+  /** MPE in (#1404): the zone, RPN 6 and RPN 0, the member channels' expression into the browser engine; each zone change
+   * goes to the page (the editor's MPE line) */
+  private mpeIn = new MpeInput((members) => this.port.postMessage({ mpeZone: members }));
   /** the Output's loudness (#940): K-weighted 100 ms steps of what the engine renders, before any listened signal */
   private meter = new KMeter(sampleRate);
   constructor() {
@@ -196,7 +200,7 @@ class ModularProcessor extends AudioWorkletProcessor {
           return;
         }
         if (m.t === 'mpe') {
-          this.mpeIn.enable(m.on, this.mpeSinks());
+          this.mpeIn.enable(m.mode, this.mpeSinks());
           return;
         }
         if (this.mpeIn.take(m, this.mpeSinks())) return;   // (a member channel's expression, an RPN the zone takes)
@@ -268,6 +272,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'bend') this.engine.bend(m.v);
         else if (m.t === 'cc') this.engine.cc(m.n, m.v);
         else if (m.t === 'at') this.engine.aftertouch(m.v);
+        else if (m.t === 'polyat') this.engine.polyAftertouch(m.note, Math.round(m.v * 127));
         else if (m.t === 'phrase') {
           this.phrase?.release(this.phraseOff);
           this.phrase = m.phrase ? new PhrasePlayer(m.phrase, !!m.loop, sampleRate) : null;

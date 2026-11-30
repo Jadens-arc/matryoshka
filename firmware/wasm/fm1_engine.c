@@ -98,6 +98,8 @@ WASM_EXPORT("fm1e_ctl") void fm1e_ctl(uint32_t which, int32_t q16)
 WASM_EXPORT("fm1e_mpe") void fm1e_mpe(uint32_t members) { eng_mpe(members); }
 WASM_EXPORT("fm1e_mpe_expr") void fm1e_mpe_expr(uint32_t ch, uint32_t kind, int32_t v) { eng_mpe_expr(ch, kind, v); }
 WASM_EXPORT("fm1e_mpe_range") void fm1e_mpe_range(uint32_t semis) { eng_mpe_range(semis); }
+/* poly aftertouch (D-453): key note's pressure 0..127, as midi_input.h hands it over */
+WASM_EXPORT("fm1e_poly_at") void fm1e_poly_at(uint32_t note, uint32_t v) { eng_poly_at(note, v); }
 /* MIDI CC 22: Main's MORPH, as midi_input.h */
 WASM_EXPORT("fm1e_morph") void fm1e_morph(int32_t q16)
 {
