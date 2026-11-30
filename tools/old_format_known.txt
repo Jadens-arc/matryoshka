@@ -133,3 +133,7 @@ v1.24.1 steps-song-slim
 #   notes above 689 Hz read them, and only these two kits play a Wavetable that high.
 v1.28.1 wavetable
 v1.28.1 wavetable-eml-high
+
+# v1.31.0: 1.32.0 changed the engine on purpose, and the change reaches this golden kit.
+#   #1458 (D-1365, D-453): with MPE on, Main's `at` is channel 1's aftertouch only; other channels' pressure is per key.
+v1.31.0 mpe-mono
