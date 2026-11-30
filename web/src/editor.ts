@@ -311,8 +311,6 @@ const TYPE_GAP_MS = 400;
 /** a gesture made without a pointer (arrow keys, the wheel) ends this long after its last change */
 const GESTURE_IDLE_MS = 600;
 type Pt = { x: number; y: number };
-/** a cable's end at a jack; `drop`: a jack in a card's bottom strip is this far above the card's bottom edge (Editor.center) */
-type JackPt = Pt & { drop?: number };
 /** where a card's menu opens: a canvas point (a right-click's), or under the button that opened it (`from`: its next press
  *  closes it; `end`: the menu's right edge on the button's) */
 type MenuAt = Pt & { from?: HTMLElement; end?: boolean };
@@ -2448,14 +2446,14 @@ export class Editor {
   }
 
   /**
-   * A card's body: rows of [input jack | parameter | output jack]. A parameter's dedicated input (ParamDef.input) sits on
-   * its row. The side edges fill first, one jack per row (D-556): the outputs from the top of the right edge, the other
-   * inputs in the free rows of the left one, with rows for jacks only added under the rows up to EDGE_JACKS a side. Only
-   * the rest go to the strip along the bottom, which wraps onto as many lines as the card's width needs, each jack under
-   * its label. `extra` goes under the rows, across the card.
+   * A card's body: rows of [input jack | parameter | output jack], every jack on an edge of the card (D-556). A parameter's
+   * dedicated input (ParamDef.input) sits on its row. Every other input goes on the left edge, in the free rows, with rows
+   * for jacks only added under the rows until all of them are there (the card grows taller). The outputs go on the right
+   * edge from the top, one per row of the card (at least EDGE_JACKS), and the rest on the bottom edge in one row, each under
+   * its label (the card grows wider to fit them). `extra` goes under the rows, across the card.
    * An assembly card can have columns (`col` starts one) and rows above a parameter (`above`: its heading): then the
    * inputs hang on the first column's left edge, the outputs on the last one's right edge, a dedicated input of a later
-   * column joins the free inputs, and each side edge takes as many jacks as the tallest column has rows.
+   * column joins the free inputs, and the right edge takes as many outputs as the tallest column has rows.
    */
   private edgeLayout(ins: EdgePort[], outs: HTMLElement[], params: EdgeParam[], extra: HTMLElement[] = []): HTMLElement[] {
     // a row of the card: a parameter (with its headings above it) or a row only for a jack; `l` / `r` are its jacks
@@ -2467,7 +2465,6 @@ export class Editor {
     }
     const n = cols.length;
     const height = (c: Item[]): number => c.reduce((h, it) => h + 1 + it.above.length + (it.below?.length ?? 0), 0);
-    const cap = Math.max(EDGE_JACKS, ...(n > 1 ? cols.map(height) : [cols[0].length]));
     // the k-th place for a jack on a side edge: the column's k-th row, then rows for jacks only under it
     const slot = (ci: number, k: number): Item => {
       const c = cols[ci];
@@ -2475,20 +2472,17 @@ export class Editor {
       return c[k];
     };
     const free = [...ins];
-    let fixed = 0;
     for (const it of cols[0]) {
       const input = it.param?.input;
       const k = input ? free.findIndex((x) => x.module === input.module && x.port === input.port) : -1;
-      if (k < 0) continue;
-      it.l = free.splice(k, 1)[0].el;
-      fixed++;
+      if (k >= 0) it.l = free.splice(k, 1)[0].el;
     }
-    const sideIns = free.splice(0, Math.max(0, cap - fixed));
     let k = 0;
-    for (const x of sideIns) {
+    for (const x of free) {
       while (slot(0, k).l) k++;
       slot(0, k++).l = x.el;
     }
+    const cap = Math.max(EDGE_JACKS, ...(n > 1 ? cols.map(height) : [cols[0].length]));
     const sideOuts = outs.slice(0, cap);
     sideOuts.forEach((el, i) => (slot(n - 1, i).r = el));
     const cell = (cls: string, child: HTMLElement | null): HTMLElement => {
@@ -2554,21 +2548,16 @@ export class Editor {
     }
     const out: HTMLElement[] = cols.some((c) => c.length) ? [grid] : [];
     out.push(...extra);
-    const bottomIns = free.map((x) => x.el), bottomOuts = outs.slice(cap);
-    if (bottomIns.length || bottomOuts.length) {
+    const bottom = outs.slice(cap);
+    if (bottom.length) {
       const foot = document.createElement('div');
       foot.className = 'mfoot';
-      const group = (els: HTMLElement[]): HTMLElement => {
-        const g = document.createElement('div');
-        for (const el of els) {
-          el.classList.add('bottom');
-          const dot = el.querySelector<HTMLElement>('.dot');
-          if (dot) dot.dataset.edge = 'bottom'; // its cables leave downwards
-        }
-        g.append(...els);
-        return g;
-      };
-      foot.append(group(bottomIns), group(bottomOuts));
+      for (const el of bottom) {
+        el.classList.add('bottom');
+        const dot = el.querySelector<HTMLElement>('.dot');
+        if (dot) dot.dataset.edge = 'bottom'; // its cables leave downwards
+      }
+      foot.append(...bottom);
       out.push(foot);
     }
     return out;
@@ -5161,11 +5150,13 @@ export class Editor {
     // an output says its signal's range (ranges.ts), worked out when the pointer comes: it follows the parameters
     if (dir === 'out') dot.addEventListener('pointerenter', () => { dot.title = withRange(tip, m, p.name); });
     const label = document.createElement('span');
-    // a card's edge has little room: a long name gives way to the short one (the jack's tooltip has the long one)
+    // a card's edge has little room: a long name gives way to the short one, and a name that still does not fit ends in "…"
+    // (style.css); the label's tooltip has the whole name (D-556)
     label.textContent = o.label ?? (o.short && long.length > 6 ? p.name : long);
+    label.title = o.label ?? long;
     if (o.rename) {
       label.classList.add('rename');
-      label.title = 'click to rename';
+      label.title += ': click to rename';
       label.onclick = o.rename;
     }
     const parts: HTMLElement[] = dir === 'in' ? [dot, label] : [label, dot];
@@ -8499,34 +8490,20 @@ export class Editor {
 
   // ---- cables
 
-  /** where a jack is, in `origin`'s coordinates; a jack in a card's bottom strip also says how far below it the card ends
-   *  (`drop`: its cables run straight down to there, then bend, D-556) */
-  private center(el: HTMLElement, origin = this.world): JackPt {
+  private center(el: HTMLElement, origin = this.world): Pt {
     const r = el.getBoundingClientRect();
     const c = origin.getBoundingClientRect();
-    const pt: JackPt = { x: (r.left - c.left + r.width / 2) / this.zoom - origin.clientLeft, y: (r.top - c.top + r.height / 2) / this.zoom - origin.clientTop };
-    const card = el.dataset.edge === 'bottom' ? el.closest<HTMLElement>('.module') : null;
-    if (card) pt.drop = Math.max(0, (card.getBoundingClientRect().bottom - r.top - r.height / 2) / this.zoom);
-    return pt;
+    return { x: (r.left - c.left + r.width / 2) / this.zoom - origin.clientLeft, y: (r.top - c.top + r.height / 2) / this.zoom - origin.clientTop };
   }
 
   /**
    * A cable's Bézier points from a to b. An end leaves its jack sideways (out to the right, in from the left), upwards on
-   * a docked jack (the dock is below the canvas) and downwards on a jack in a card's bottom strip, straight down out of the
-   * card first (`drop`). Taut, it is one curve (split in two at its middle). Slack drops only the middle and puts a short
-   * straight stub at each end (`CABLE_STUB` at full slack): a plug holds the cable straight and it bends most where it hangs
-   * free, so a drooping cable still leaves its jack square, and one from a docked jack to a module just below the view still
-   * rises out of the dock before it falls.
+   * a docked jack (the dock is below the canvas) and downwards on a jack on a card's bottom edge. Taut, it is one curve
+   * (split in two at its middle). Slack drops only the middle and puts a short straight stub at each end (`CABLE_STUB` at
+   * full slack): a plug holds the cable straight and it bends most where it hangs free, so a drooping cable still leaves
+   * its jack square, and one from a docked jack to a module just below the view still rises out of the dock before it falls.
    */
-  private curvePts(a: JackPt, b: JackPt, dirA: CableEnd = 'side', dirB: CableEnd = 'side'): Pt[] {
-    // (a straight cubic down to the card's bottom edge, then the curve from there)
-    const exit = (p: JackPt, dir: CableEnd): Pt | null => (dir === 'down' && p.drop ? { x: p.x, y: p.y + p.drop } : null);
-    const ea = exit(a, dirA), eb = exit(b, dirB);
-    if (ea || eb) {
-      const inner = this.curvePts(ea ?? { x: a.x, y: a.y }, eb ?? { x: b.x, y: b.y }, dirA, dirB);
-      const third = (p: Pt, q: Pt, t: number): Pt => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-      return [...(ea ? [a, third(a, ea, 1 / 3), third(a, ea, 2 / 3)] : []), ...inner, ...(eb ? [third(eb, b, 1 / 3), third(eb, b, 2 / 3), b] : [])];
-    }
+  private curvePts(a: Pt, b: Pt, dirA: CableEnd = 'side', dirB: CableEnd = 'side'): Pt[] {
     const stub = this.sway * CABLE_STUB;
     if (stub <= 0) return this.spanPts(a, b, dirA, dirB);
     const away = (p: Pt, dir: CableEnd, sx: number, t: number): Pt =>

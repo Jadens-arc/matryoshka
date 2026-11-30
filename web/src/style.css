@@ -1475,14 +1475,12 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .module .port > span:not(.dot) { line-height: 1.2; }
 .module .port > .dot { position: relative; z-index: 2; }
 .module .port .rename { color: var(--ink); }
-/* jacks past the side edges' (D-556): a strip along the bottom, inputs at the left, outputs at the right, each jack under
-   its label and inside the card. The strip wraps onto as many lines as the card's width needs; the card grows taller */
-.mfoot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 6px; padding: 2px 6px 5px; }
-.mfoot > div { display: flex; flex-wrap: wrap; row-gap: 3px; min-width: 0; }
-.mfoot > div:last-child { justify-content: flex-end; margin-left: auto; }
-.mfoot > div:empty { display: none; }
-.mfoot .port.bottom { flex-direction: column; justify-content: flex-start; align-items: center; min-width: 34px; gap: 2px; }
-.mfoot .port.bottom > .dot { margin: 0; }
+/* outputs past the right edge's (D-556): one row on the bottom edge, from the right, each jack over the edge under its label.
+   The row does not wrap and is part of the card's narrowest width, so the card grows wider to fit it; labels keep 8 px
+   apart */
+.mfoot { display: flex; justify-content: flex-end; gap: 8px; height: 20px; padding: 0 8px; }
+.mfoot .port.bottom { position: relative; flex-direction: column; justify-content: flex-start; align-items: center; min-width: 34px; height: 20px; gap: 2px; }
+.mfoot .port.bottom > .dot { position: absolute; bottom: -8px; left: calc(50% - 7px); margin: 0; }
 .mfoot .port.bottom > span:not(.dot) { order: -1; }
 
 /* a parameter: a bar with its name at the left and its value at the right; the fill and the thumb jack (centred on the bar,
@@ -1600,7 +1598,8 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .picking .port { cursor: pointer; }
 .fhead .pick-btn[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
 .frame.picking { border-color: var(--accent); }
-/* pick mode in the bottom strip: label, check box, jack, top to bottom (the strip grows to it) */
+/* pick mode on the bottom edge: label, check box, jack, top to bottom */
+.picking .mfoot, .picking .mfoot .port.bottom { height: 34px; }
 .mfoot .port.bottom > .pickbox { order: 0; }
 /* a jack's row takes clicks (pick mode, Cmd / Ctrl-click put it on the assembly card); the card body otherwise lets them through */
 .module .mbody .port, .module .mbody .port > span { pointer-events: auto; }
@@ -2775,9 +2774,9 @@ dialog.commands li.cmd-also:hover { background: var(--surface-tint); color: var(
 /* ---- semantic zoom (lod.ts, D-1448): below 40 % (#canvas.lod-sliders, set by the editor with ±8 % hysteresis) each row keeps
    its control and loses its words, as matryoshka-native draws a zoomed-out card. The jacks (.dot) and the knobs draw with
    currentColor and keep their colour. */
-/* an unwired jack is hidden, with a row that only held jacks, before the bottom strip wraps (D-556): the cards reflow once at
-   the switch and the editor moves the cables (Editor.applyLod). Tidy measures the cards without the class, as at full detail */
-#canvas.lod-sliders .module :is(.el, .er, .mfoot > div) > .port:not(:has(> .dot:is(.connected, .plugged))) { display: none; }
+/* an unwired jack is hidden, with a row that only held jacks (D-556): the cards reflow once at the switch and the editor
+   moves the cables (Editor.applyLod). Tidy measures the cards without the class, as at full detail */
+#canvas.lod-sliders .module :is(.el, .er, .mfoot) > .port:not(:has(> .dot:is(.connected, .plugged))) { display: none; }
 #canvas.lod-sliders .module .erow:has(> .em:empty):not(:has(.dot:is(.connected, .plugged))) { display: none; }
 #canvas.lod-sliders .module .mfoot:not(:has(.dot:is(.connected, .plugged))) { display: none; }
 #canvas.lod-sliders .module .mbody :not(.dot, .slider-knob, .sel-knob) { color: transparent; }
