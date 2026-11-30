@@ -212,5 +212,52 @@ class RamCode(unittest.TestCase):
         self.assertIn("nobody can read", errors[0])
 
 
+# The main stack's deepest chain (#1450): the forms the firmware's listing uses (main CI run 46320808879), cut down.
+STACKS = """\
+fm1_cstart:
+ 2064166:    c8 04             \t[--sp] = {rets}
+ 206416a:    80 ea 7d 01       \tcall 762 <fm1_main : 2000458 >
+
+fm1_main:
+ 2000458:    c8 04             \t[--sp] = {rets, r15-r4}
+ 200045a:    c2 88             \tsp += -224
+ 200045c:    80 ea 7d 01       \tcall 762 <big : 2000600 >
+.GJTIS152_0_0_:
+ 2000460:    80 ea 7d 01       \tcall 762 <loop : 2000700 >
+ 2000464:    c3 00             \tcall r3
+ 2000466:    f7 9f             \tgoto -2 <fm1_main+0xe : 2000466 >
+
+big:
+ 2000600:    c8 04             \t[--sp] = {rets, r5, r4}
+ 2000602:    c2 88             \tsp += -1000
+ 2000604:    f7 9f             \tgoto 2 <leaf : 2000800 >
+
+loop:
+ 2000700:    c8 04             \t[--sp] = {rets}
+ 2000702:    80 ea 7d 01       \tcall 762 <fm1_main : 2000458 >
+ 2000706:    80 ea 7d 01       \tcall 762 <loop : 2000700 >
+
+leaf:
+ 2000800:    e2 9f             \tsp += -4
+ 2000802:    80 00             \trts
+"""
+
+
+class MainStack(unittest.TestCase):
+    def test_frames_count_pushes_and_sp_and_keep_local_labels_in_their_function(self):
+        f = build.stack_frames(STACKS)
+        self.assertEqual(f["fm1_main"], (13 * 4 + 224, ["big", "loop"]))   # (the call after .GJTIS..: still fm1_main's)
+        self.assertEqual(f["big"], (12 + 1000, ["leaf"]))                    # (a tail jump is a call)
+        self.assertNotIn(".GJTIS152_0_0_", f)
+
+    def test_deepest_chain_cuts_recursion(self):
+        self.assertEqual(build.deepest_chain(build.stack_frames(STACKS)), (4 + 276 + 1012 + 4, ["fm1_cstart", "fm1_main", "big", "leaf"]))
+
+    def test_gate_wants_the_margin(self):
+        self.assertEqual(build.stack_check(STACKS, 1944)[0], [])
+        errors, _ = build.stack_check(STACKS, 1943)
+        self.assertIn("1.5x the deepest chain", errors[0])
+
+
 if __name__ == "__main__":
     unittest.main()

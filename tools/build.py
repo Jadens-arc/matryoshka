@@ -519,6 +519,73 @@ def ram_code_check(rt, c1):
     return errors, notes
 
 
+# ---- the main stack's deepest call chain (#1450). The main loop runs on the main stack (fm1_cstart, app.ld _ustack_lo..
+# _ustack_top); the interrupts have their own. Each function's frame is what its code takes from sp: the registers it
+# pushes (4 B each) and its `sp += -N`. A chain follows every call and tail jump to a named function. A function never
+# appears twice on one chain, so recursion and a callback that re-enters (lcd_sync -> midi_yield -> midi_drain_mode,
+# which midi_draining guards) are cut. Calls through a register are not seen. On 1.31 the chain (12,352 B) was above
+# the most the rig and the emulator measured (10,500 B, 10,344 B: docs/measurements/2026-11-29-stack.md), so the gate
+# keeps the main stack STACK_MARGIN times the chain (D-1124).
+STACK_ROOT = "fm1_cstart"
+STACK_MARGIN = 1.5
+FUNC = re.compile(r"^([A-Za-z_][\w$]*):\s*$")       # a function's label; local labels (.GJTI.., fn.X) stay in theirs
+PUSH = re.compile(r"^\[--sp\] = \{?([^}]*)\}?$")
+CALLED = re.compile(r"^(?:call|goto) -?\d+ <([A-Za-z_][\w$]*) :")   # (no +offset: the start of a function)
+
+
+def stack_frames(dis):
+    """{function: (frame bytes, the functions it calls or jumps to by name)} from an objdump listing"""
+    funcs, fn = {}, None
+    for ln in dis.splitlines():
+        mm = FUNC.match(ln)
+        if mm:
+            fn = mm.group(1)
+            funcs.setdefault(fn, [0, set()])
+            continue
+        mm = LINE.match(ln)
+        if not mm or fn is None:
+            continue
+        ins = mm.group(3).strip()
+        if pm := PUSH.match(ins):
+            for reg in filter(None, (r.strip() for r in pm.group(1).split(","))):
+                rm = re.fullmatch(r"r(\d+)-r(\d+)", reg)
+                funcs[fn][0] += 4 * (abs(int(rm.group(1)) - int(rm.group(2))) + 1 if rm else 1)
+        elif sm := re.fullmatch(r"sp \+= -(\d+)", ins):
+            funcs[fn][0] += int(sm.group(1))
+        elif (cm := CALLED.match(ins)) and cm.group(1) != fn:
+            funcs[fn][1].add(cm.group(1))
+    return {f: (size, sorted(callees)) for f, (size, callees) in funcs.items()}
+
+
+def deepest_chain(funcs, root=STACK_ROOT):
+    """(bytes, [function, ...]): the call chain from root that takes the most stack"""
+    best, path = {}, set()
+
+    def walk(f):
+        if f not in best:
+            path.add(f)
+            size, callees = funcs.get(f, (0, []))
+            deeper = max((walk(c) for c in callees if c not in path), key=lambda r: r[0], default=(0, []))
+            path.discard(f)
+            best[f] = (size + deeper[0], [f, *deeper[1]])
+        return best[f]
+    return walk(root)
+
+
+def stack_check(dis, ustack):
+    """(errors, notes): the deepest chain against the main stack's size"""
+    funcs = stack_frames(dis)
+    if STACK_ROOT not in funcs:
+        return [f"main stack: {STACK_ROOT} is not in the listing"], []
+    depth, chain = deepest_chain(funcs)
+    text = " > ".join(f"{f} {funcs.get(f, (0,))[0]}" for f in chain)
+    note = f"main stack: deepest call chain {depth} B of {ustack} B ({ustack / depth:.2f}x): {text}"
+    if depth * STACK_MARGIN > ustack:
+        return [f"{note}; the main stack must stay {STACK_MARGIN}x the deepest chain (#1450)"], []
+    return [], [note]
+
+
+
 def check(img, syms, dis, rts):
     errors, notes = ram_code_check(*rts)
     m = re.search(r"^([0-9a-f]+) .*\s_start$", syms, re.M)
@@ -559,6 +626,9 @@ def check(img, syms, dis, rts):
     c1u, c1s = sym("_c1_ustack_top") - sym("_c1_ustack"), sym("_c1_sstack_top") - sym("_c1_ustack_top")
     notes.append(f".lowram {lowram} B ({lr_free} B free after it, .ram_text and .c1_text); stacks: main {ustack} B, "
                  f"supervisor {sstack} B, core 1 {c1u} + {c1s} B")
+    stack_err, stack_notes = stack_check(dis, ustack)
+    errors += stack_err
+    notes += stack_notes
     ft, ni_org, ni_len = sym("_ft_end") - sym("_ft_start"), *region["NOINIT"]
     notes.append(f".fast_text {ft} B at {sym('_ft_start'):#x} (NOINIT {ni_org + ni_len - sym('_ft_end')} B free after it)")
     if ft and not ni_org <= sym("_ft_start") <= sym("_ft_end") <= ni_org + ni_len:
