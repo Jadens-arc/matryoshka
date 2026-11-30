@@ -3602,12 +3602,34 @@ static int dp_validate(uint32_t d, int n)
     return ds_check(dp_eng(&s, d), n);
 }
 
+/* pr_list's factory entries 0 .. nf - 1 without those whose name one of its user entries nf .. n - 1 has (in any case):
+ * a user preset saved under a factory preset's name takes its place (D-1235). The list's new length */
+static uint32_t dp_unshadow(uint32_t nf, uint32_t n)
+{
+    char fn[FC_PNAME + 1u], un[PS_NAME + 1u];
+    uint32_t k, u, w = 0;
+    int hit;
+    for (k = 0; k < nf; k++) {
+        hit = 0;
+        if (fc_preset_name(pr_list[k], fn) >= 0)
+            for (u = nf; u < n && !hit; u++)
+                hit = !ps_name_of(pr_list[u] & 0xFFu, un) && !ps_name_cmp(fn, un);
+        if (!hit)
+            pr_list[w++] = pr_list[k];
+    }
+    for (u = nf; u < n; u++)
+        pr_list[w++] = pr_list[u];
+    return w;
+}
+
 /* Prefer the authored factory bank for this exact rack, falling back to base factory sounds.
- * Both user namespaces remain visible; factory entries are never synthesized at recall time. */
+ * Both user namespaces remain visible; factory entries are never synthesized at recall time. A factory entry whose name
+ * a user entry of the list has is left out: that user preset takes its place (D-1235, as in the editor's lists,
+ * device-presets.ts unshadowed), and deleting it brings the factory one back. */
 static uint32_t dp_list(uint32_t d)
 {
     uint8_t slots[PS_SLOTS];
-    uint32_t n = 0, k, m, scoped, factory;
+    uint32_t n = 0, nf, k, m, scoped, factory;
     int f;
     if (d >= pg_ndev || !pg_dev[d].structure)
         return 0;
@@ -3617,6 +3639,7 @@ static uint32_t dp_list(uint32_t d)
         factory = scoped;
     for (f = fc_preset_find(factory, 0); f >= 0 && n < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u))
         pr_list[n++] = (uint16_t)f;
+    nf = n;
     m = ps_list(pg_dev[d].structure, slots, PS_SLOTS);
     for (k = 0; k < m && k < PS_SLOTS; k++)
         pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
@@ -3625,7 +3648,7 @@ static uint32_t dp_list(uint32_t d)
         for (k = 0; k < m && k < PS_SLOTS; k++)
             pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
     }
-    return n;
+    return n > nf ? dp_unshadow(nf, n) : n;
 }
 
 /* entry e's name (17 bytes) and values (pr_at): how many values, -1 unreadable */
@@ -4196,9 +4219,10 @@ static __attribute__((unused)) uint32_t pal_capture(uint8_t *out, uint32_t cap)
     return w;
 }
 
-/* the preset `name` of the patch s's device, as dp_list orders its list: the factory's first (its rack's when the factory
- * has some for it, else its structure's), then the user store's under pstructure (0 unknown: the device's structure, then
- * its rack's). Its values into pr_at as dp_entry gives them, its stored name into nm (17 bytes): how many values, -1 none */
+/* the preset `name` of the patch s's device, as dp_list finds it: the user store's under pstructure (0 unknown: the
+ * device's structure, then its rack's); else the factory's (its rack's when the factory has some for it, else its
+ * structure's), unless a user preset of its name in either namespace takes its place (D-1235). Its values into pr_at as
+ * dp_entry gives them, its stored name into nm (17 bytes): how many values, -1 none */
 static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm)
 {
     uint32_t scoped = ds_scope(s), factory = s->structure, k = 0;
@@ -4206,15 +4230,21 @@ static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm
     int f, slot;
     if (!scoped)
         scoped = s->structure;
-    if (scoped != factory && fc_preset_find(scoped, 0) >= 0)
-        factory = scoped;
-    for (f = fc_preset_find(factory, 0); f >= 0 && k < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u), k++)
-        if (fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, name))
-            return dp_entry((uint16_t)f, nm);
     slot = ps_find(pstructure ? pstructure : s->structure, name);
     if (slot < 0 && !pstructure && scoped != s->structure)
         slot = ps_find(scoped, name);
-    return slot < 0 ? -1 : dp_entry((uint16_t)(PR_USER | (uint32_t)slot), nm);
+    if (slot >= 0)
+        return dp_entry((uint16_t)(PR_USER | (uint32_t)slot), nm);
+    if (scoped != factory && fc_preset_find(scoped, 0) >= 0)
+        factory = scoped;
+    for (f = fc_preset_find(factory, 0); f >= 0 && k < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u), k++)
+        if (fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, name)) {
+            slot = ps_find(s->structure, name);
+            if (slot < 0 && scoped != s->structure)
+                slot = ps_find(scoped, name);
+            return dp_entry((uint16_t)(slot < 0 ? (uint32_t)f : PR_USER | (uint32_t)slot), nm);
+        }
+    return -1;
 }
 
 /* the palette (#1196, palette.c): an entry's device presets into the patch binary buf (*len bytes, room for cap) before it
@@ -4291,9 +4321,10 @@ static uint32_t dp_values(uint32_t d)
     return dp_validate(d, (int)at) ? at : 0;
 }
 
-/* ENV held + SAVE: the device in focus's values as a preset: over the user preset it was set to, else under a new name:
- * the preset it was based on (the one it was set to; none: the first of its list, a factory engine's Init; none either:
- * the device's name) with the next free number ("BRIGHT 2", from "BRIGHT 2": "BRIGHT 3"). The message says what happened. */
+/* ENV held + SAVE: the device in focus's values as a preset: over the user preset it was set to; under the name of the
+ * factory preset it was set to, as a user preset that takes that one's place (D-1235: dp_list, pb_preset); else under a
+ * new name: the preset it was based on (none: the first of its list, a factory engine's Init; none either: the device's
+ * name) with the next free number ("BRIGHT 2", from "BRIGHT 2": "BRIGHT 3"). The message says what happened. */
 static void dp_store(uint32_t d)
 {
     char nm[17], base[17], num[8];
@@ -4315,7 +4346,7 @@ static void dp_store(uint32_t d)
         for (f = fc_preset_find(s, 0); f >= 0 && !factory; f = fc_preset_find(s, (uint32_t)f + 1u))
             factory = fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, nm);
     }
-    if (!nm[0] || factory || ps_find(structure, nm) < 0) {   /* never overwrite a factory name */
+    if (!nm[0] || (!factory && ps_find(structure, nm) < 0)) {   /* (a name neither stored nor the factory's: numbered) */
         int taken;
         uint32_t m = dp_list(d);
         if (!nm[0] && (!m || dp_entry(pr_list[0], nm) < 0))

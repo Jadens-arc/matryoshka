@@ -2751,30 +2751,28 @@ int main(void)
             }
             for (r = 0; r < 17; r++)
                 was[r] = pg_pname[d][r];
-            panel_held |= 1u << 4;                          /* ENV held + SAVE: stored as a new user preset */
+            panel_held |= 1u << 4;                          /* ENV held + SAVE: a user preset of the factory one's name */
             panel_edges(1u << 4, 0);
             panel_edges(1u << BTN_SAVE, 0);
             panel_edges(0, 1u << BTN_SAVE);
             panel_held &= ~(1u << 4);
             panel_edges(0, 1u << 4);
             loop();
-            check("ENV held + SAVE on a factory preset: a new user preset (its name and a number), the editor told",
-                  ps_list(pg_dev[d].structure, 0, 0) == 1u && host_preset_stored == 1u && ps_name_cmp(pg_pname[d], was) != 0 && dp_list(d) == n0 + 1u);
-            {                                           /* its name: the preset it was based on and 2; its values: the device's */
-                char want[24], got[17];
+            check("ENV held + SAVE on a factory preset: a user preset of its name takes its place in the list (D-1235), the editor told",
+                  ps_list(pg_dev[d].structure, 0, 0) == 1u && host_preset_stored == 1u && !ps_name_cmp(pg_pname[d], was) && dp_list(d) == n0);
+            {                                           /* its values: the device's */
                 uint32_t st, nv, i, nd = dp_values(d);
                 int32_t now[PS_MAXV];
+                char got[17];
                 int same = 1, at = ps_find(pg_dev[d].structure, pg_pname[d]);
                 for (i = 0; i < nd; i++)
                     now[i] = pr_vals[i];
-                put(put(want, was), " 2")[0] = 0;
-                printf("      (based on \"%s\": stored as \"%s\")\n", was, pg_pname[d]);
+                printf("      (set to \"%s\": stored as \"%s\")\n", was, pg_pname[d]);
                 if (at < 0 || ps_read((uint32_t)at, &st, got, &nv) || nv != nd)
                     same = 0;
                 for (i = 0; same && i < nd; i++)
                     same = ps_vbuf[i] == now[i];
-                check("the new preset: named after the one it was based on with 2, holding the device's own values",
-                      !ps_name_cmp(pg_pname[d], want) && same);
+                check("the user preset: holding the device's own values", same);
             }
             panel_held |= 1u << 4;                          /* again: over it */
             panel_edges(1u << 4, 0);

@@ -40,3 +40,13 @@ int host_default_pattern(uint8_t *bin, uint32_t *len, uint32_t mod, uint32_t pat
     memcpy(bin, m1_cur, m1_cur_len); *len = m1_cur_len;
     return result;
 }
+/* INFO byte 25 as HELLO answers it (proto.c m1_info): the feature bits 32..39, 0 no INFO */
+uint32_t host_features25(void)
+{
+    uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[32];
+    nreplies = 0;
+    if (m1_handle(q, sizeof q) != 1 || !nreplies || replies[0][4] != R_INFO
+        || m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p) < 26u)
+        return 0;
+    return p[25];
+}

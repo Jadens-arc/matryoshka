@@ -133,7 +133,7 @@ int main(void)
         for (d = 0; d < pg_ndev; d++) {
             int mod = dp_pattern_module(d), n;
             const uint32_t *words;
-            uint32_t k, saved[128], bytes;
+            uint32_t k, saved[128];
             if (mod < 0 || !m1_pattern_origin((uint32_t)mod, 0)) continue;
             for (k = 0; k < dp_list(d); k++) {
                 char name[17];
@@ -142,9 +142,9 @@ int main(void)
             check("select INDUSTRIAL", !dp_load(d, k));
             check("factory selection retains origin after name resize", !!m1_pattern_origin((uint32_t)mod, 0));
             n = eng_pattern_notes((uint32_t)mod, 0, &words); memcpy(saved, words, (size_t)n * 4);
-            bytes = pv_len;
             dp_store(d);
-            check("physical preset save grows the real binary name", pv_len > bytes);
+            check("physical preset save: a user preset under the factory one's name, in its place (D-1235)",
+                  ps_find(dp_structure(d), "INDUSTRIAL") >= 0 && !ps_name_cmp(pg_pname[d], "INDUSTRIAL"));
             check("physical preset save clears origin", !m1_pattern_origin((uint32_t)mod, 0));
             check("saved Meridian binary reloads", !eng_load(pv_bin, pv_len)); pv_gen++; pages_ensure();
             check("origin stays cleared after reload", !m1_pattern_origin((uint32_t)mod, 0));

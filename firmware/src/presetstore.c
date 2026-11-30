@@ -487,3 +487,17 @@ static int ps_read(uint32_t i, uint32_t *structure, char *name, uint32_t *n)
     name[PS_NAME] = 0;
     return 0;
 }
+
+/* slot i's name (PS_NAME + 1 bytes), from its header alone (ps_read also reads the values); 0 = ok */
+static int ps_name_of(uint32_t i, char *name)
+{
+    ps_hdr_t h;
+    uint32_t k;
+    ps_ensure();
+    if (i >= PS_SLOTS || ps_state[i] != PS_LIVE || ps_check(i, &h, 0))
+        return -1;
+    for (k = 0; k < PS_NAME; k++)
+        name[k] = h.name[k];
+    name[PS_NAME] = 0;
+    return 0;
+}

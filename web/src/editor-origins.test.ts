@@ -98,9 +98,12 @@ it.each([0, 1])('USER load on panel %i preserves the pattern when the other pane
   r.store(from);
   r.track.factoryPatterns = { version: 1, ids: [identity] };
   r.panels.forEach((_, i) => r.load(i));
-  const notes = structuredClone(r.track.notes);
+  // (the user preset the store made has Init's name and takes its place in the list, D-1235: the device stands on it, so
+  // PRESET steps off it onto a factory sound and back onto it)
   r.panels[from].encoder(ENCODERS.preset, -1);
+  r.panels[from].encoder(ENCODERS.preset, 1);
   expect(r.track.factoryPatterns).toBeUndefined();
+  const notes = structuredClone(r.track.notes);
   r.flush();
   r.panels[1 - from].encoder(ENCODERS.preset, 1);
   expect(r.track.notes).toEqual(notes);
