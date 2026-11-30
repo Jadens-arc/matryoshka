@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New module: Note Out, for a sidechain across FM-1s.** A gate into it sends a MIDI note over USB from the FM-1 as it rises (channel 5, C1 as made; velocity from `vel`), and its note off as it falls, at the moment that sample sounds. A host (a DAW, an iPad, or a USB MIDI host box into the other FM-1's TRS in) passes it on; on the other FM-1, a Voicing on that channel with low and high both on the note can drive a Pulse into a Compressor's `side`, so your kick ducks your pad. It sends whether MENU > MIDI OUT is on or off, and turns its note off when you change patch, bypass it or stop. In the editor it does nothing: it sends MIDI from the FM-1 only. A patch with one is written in patch format 73 and needs firmware 1.33; every other patch keeps its format ([D-1046](docs/ledger/patch-format.md#D-1046), [D-1271](docs/ledger/modules.md#D-1271), [D-1366](docs/ledger/link-and-midi.md#D-1366)).
+
 ## 1.32.0 — 2026-11-29
 
 - **Firmware 1.32.0 and factory sounds version 27.** The editor still reads and writes patch format 72, so it keeps syncing with an FM-1 on firmware 1.31; the Install panel offers 1.32.0 for the FM-1's own changes below (MASTER without the crackle, MPE OFF / AUTO / ON, poly aftertouch per key, a parameter change it cannot take ignored instead of crashing). It also offers a factory sounds update (version 27) to an FM-1 on firmware 1.30.0 or later: it changes only Meridian 8, which gets the Landscape NOON's patch points; every other factory patch is byte for byte version 26's, and a slot you changed keeps your patch.

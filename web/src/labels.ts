@@ -34,6 +34,7 @@ const BY_TYPE: Record<string, Record<string, string>> = {
   euclid: { hits: 'hits (fill)', off: 'off (rests)' },
   eq: { freq: 'frequency' },
   stutil: { in: 'stereo', out: 'stereo', bal: 'balance', dl: 'delay L', dr: 'delay R', unit: 'delay unit' },
+  nout: { channel: 'MIDI channel' },
   matrix: {
     ...Object.fromEntries([1, 2, 3, 4].flatMap((k) => [[`in${k}`, `in ${k}`], [`out${k}`, `out ${k}`]])),
     ...Object.fromEntries([1, 2, 3, 4].flatMap((i) => [1, 2, 3, 4].map((o) => [`i${i}o${o}`, `in ${i} → out ${o}`]))),
@@ -171,6 +172,8 @@ const HINTS: Record<string, string> = {
   'eq.freq': 'Where the band sits, 10 Hz to 22 kHz: a bell\'s peak, the middle of a shelf\'s slope (half its gain), a filter\'s cutoff, a notch\'s centre. The curve keeps its analog shape right up to the top, without the squeeze (cramping) a plain digital EQ has there.',
   'eq.gain': 'How far a shelf or a bell boosts or cuts, -18..18 dB. 0: the band passes the sound unchanged. Not used by low pass, high pass or notch.',
   'eq.q': 'A bell\'s width: 0.7 is about two octaves, 4 a narrow peak, 0.1 very broad. For low pass and high pass the resonance (0.707 flat, higher a peak at freq); for a notch its width. On a shelf the knee: 0.707 a smooth slope, higher a small bump either side; a shelf stops at 2.',
+  'nout.channel': 'Sends MIDI from the FM-1 only (the editor sends nothing). The MIDI channel, 1..16, its notes go out on over USB. MENU > MIDI OUT does not turn it off: a patch with a Note Out always sends. For a sidechain across FM-1s, set the receiving FM-1\'s Voicing to this channel.',
+  'nout.note': 'Sends MIDI from the FM-1 only (the editor sends nothing). The note a rising gate sends (Note On, velocity from vel at that moment, 100 with nothing in vel); the gate falling sends its Note Off. On the receiving FM-1, a Voicing with low and high both on this note hears it alone.',
 };
 export const paramHint = (type: string, name: string): string | undefined => HINTS[`${type}.${name}`];
 
@@ -197,7 +200,7 @@ const TAGS: Record<string, [string, TagFamily]> = {
   mixer: ['MIX', 'util'], math: ['MATH', 'util'], logic: ['LOGIC', 'util'], const: ['DC', 'util'], macro: ['MACRO', 'util'], scale: ['SCALE', 'util'],
   output: ['OUT', 'util'], fm1: ['MAIN', 'util'], part: ['PART', 'util'], alloc: ['VOICES', 'util'], scope: ['SCOPE', 'util'],
   drummap: ['MAP', 'mod'], pd: ['PD', 'src'], select: ['SEL', 'util'], shreg: ['SHREG', 'mod'], comp: ['COMP', 'util'], range: ['RANGE', 'util'], matrix: ['MATRIX', 'util'], lpg: ['LPG', 'shp'],
-  limit: ['LIMIT', 'shp'], euclid: ['EUCLID', 'mod'], eq: ['EQ', 'shp'], dx7: ['DX7', 'src'], stutil: ['STEREO', 'util'],
+  limit: ['LIMIT', 'shp'], euclid: ['EUCLID', 'mod'], eq: ['EQ', 'shp'], dx7: ['DX7', 'src'], stutil: ['STEREO', 'util'], nout: ['MIDI', 'util'],
 };
 
 /** the short tag before a card's title and the family that colours it */
@@ -227,6 +230,7 @@ const ALIASES: Record<string, string> = {
   eq: 'equalizer equaliser parametric band tone bass treble presence shelf shelving bell peak peaking notch low cut high cut lowpass highpass mastering mix',
   dx7: 'dx7 yamaha fm synthesis six operator 6op algorithm dexed msfa sysex voice e piano bass bell tx802 tx7',
   stutil: 'stereo utility split merge mid side ms m/s encode decode balance width swap invert phase polarity haas delay left right l/r',
+  nout: 'midi out note send sidechain duck trigger gate kick key external another fm-1 host daw',
   euclid: 'euclidean bjorklund rhythm pattern trigger gate clock drum sequencer fill hits pulses rotate accent tresillo polyrhythm',
   // (the envelopes, modules.ts ENVELOPE_TYPES: `envelope` finds all four, the ADSR first as the commonest, owner 2026-11-19)
   adsr: 'envelope eg contour attack decay sustain release',

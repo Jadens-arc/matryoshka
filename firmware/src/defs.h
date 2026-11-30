@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define N_TYPES 61
+#define N_TYPES 62
 enum {
     T_FM1,
     T_OSC,
@@ -66,6 +66,7 @@ enum {
     T_EQ,
     T_DX7,
     T_STUTIL,
+    T_NOUT,
 };
 
 /* fm1: Main */
@@ -1245,6 +1246,19 @@ enum {
 #define STUTIL_CVBASE 3
 #define STUTIL_NDATA 0
 
+/* nout: Note Out */
+#define NOUT_I_GATE 0
+#define NOUT_I_VEL 1
+#define NOUT_I_P1 2
+#define NOUT_I_P2 3
+#define NOUT_P_CHANNEL 0
+#define NOUT_P_NOTE 1
+#define NOUT_NIN 4
+#define NOUT_NOUT 0
+#define NOUT_NPAR 2
+#define NOUT_CVBASE 2
+#define NOUT_NDATA 0
+
 #define DEF_STEREO(t) ((t) == T_VCA || (t) == T_FILTER || (t) == T_MIXER || (t) == T_SHAPE || (t) == T_XFADE || (t) == T_VOWEL || (t) == T_PHASER || (t) == T_CRUSH || (t) == T_LADDER || (t) == T_DYN || (t) == T_COMB || (t) == T_MODAL || (t) == T_SHIFT || (t) == T_LPG || (t) == T_LIMIT || (t) == T_EQ)   /* a type that can run in stereo mode */
 #define DEF_EFFECT(t) ((t) == T_FILTER || (t) == T_DELAY || (t) == T_REVERB || (t) == T_SHAPE || (t) == T_CHORUS || (t) == T_PAN || (t) == T_VOWEL || (t) == T_PHASER || (t) == T_CRUSH || (t) == T_LADDER || (t) == T_DYN || (t) == T_GRAIN || (t) == T_COMB || (t) == T_MODAL || (t) == T_SHIFT || (t) == T_LIMIT || (t) == T_EQ)   /* an audio effect type (fx-drawer.ts effectKind): SEL switches a canvas device of one (pages_ui.c fx_sel_effect, D-947) */
 #define DEF_RIN(t) ((t) == T_OUTPUT ? OUTPUT_I_R : (t) == T_DELAY ? DELAY_I_R : (t) == T_REVERB ? REVERB_I_R : (t) == T_CHORUS ? CHORUS_I_R : (t) == T_STUTIL ? STUTIL_I_R : -1)   /* the right input of the pair whose left is input 0, -1 none */
@@ -1321,6 +1335,7 @@ static const int32_t ANALOG_SAWC_T[129] = {1073741824, 1071647400, 1069558421, 1
 #define EUCLID_STEPS_MAX 32   /* Euclid's longest pattern, steps (#1018) */
 static const uint8_t EUCLID_RATE_TICKS[7] = {24, 16, 12, 8, 6, 4, 3};   /* its rates on the engine's clock: clock ticks a step */
 #define STU_DELAY_MAX 45   /* the Stereo utility's longest delay, ms (#1324) */
+#define NOUT_VEL_DEFAULT 100u   /* Note Out's velocity with nothing in vel (D-1271) */
 #define EQ_LIM 67108864.0f   /* the EQ's states and output are held to +-this, in steps of Q16 (#1107) */
 #define EQ_SHELF_Q 2.0f   /* a shelf's q is held to this */
 #define EQ_SHELF_TOP 2.19911486f   /* a shelf's third matched level is where its zeros are, at most this (radians a sample) */
@@ -2065,6 +2080,16 @@ static const char *const STUTIL_CH0[] = {"L/R", "ENCODE", "DECODE", 0};
 static const char *const STUTIL_CH6[] = {"OFF", "L", "R", "L+R", 0};
 static const char *const STUTIL_CH7[] = {"MS", "SMP", 0};
 static const char *const *const STUTIL_CH[] = {STUTIL_CH0, 0, 0, ADSR_CH4, 0, 0, STUTIL_CH6, STUTIL_CH7};
+static const char *const NOUT_INNAMES[] = {"GATE", "VEL", "P1", "P2"};
+static const int32_t NOUT_MIN[] = {65536, 0};
+static const int32_t NOUT_MAX[] = {1048576, 8323072};
+static const int32_t NOUT_DEF[] = {327680, 2359296};
+static const int32_t NOUT_INC[] = {65536, 65536};
+static const int32_t NOUT_STEP[] = {65536, 65536};
+static const char *const NOUT_PN[] = {"CHANNEL", "NOTE"};
+static const uint8_t NOUT_LOG[] = {0, 0};
+static const char *const NOUT_UNIT[] = {"", ""};
+static const char *const *const NOUT_CH[] = {0, ALLOC_CH6};
 
 static const def_t DEFS[N_TYPES] = {
     {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, FM1_MIN, FM1_MAX, FM1_DEF, FM1_INC, "MAIN", FM1_PN, FM1_INNAMES, FM1_LOG, FM1_UNIT, FM1_CH, 0, 0, FM1_STEP},   /* fm1 */
@@ -2128,15 +2153,16 @@ static const def_t DEFS[N_TYPES] = {
     {EQ_NIN, EQ_NOUT, EQ_NPAR, 0, EQ_CVBASE, 0, EQ_NDATA, 1, EQ_MIN, EQ_MAX, EQ_DEF, EQ_INC, "EQ", EQ_PN, EQ_INNAMES, EQ_LOG, EQ_UNIT, EQ_CH, 0, 0, EQ_STEP},   /* eq */
     {DX7_NIN, DX7_NOUT, DX7_NPAR, 0, DX7_CVBASE, -1, DX7_NDATA, 1, DX7_MIN, DX7_MAX, DX7_DEF, DX7_INC, "DX7", DX7_PN, DX7_INNAMES, DX7_LOG, DX7_UNIT, DX7_CH, 0, 0, DX7_STEP},   /* dx7 */
     {STUTIL_NIN, STUTIL_NOUT, STUTIL_NPAR, 0, STUTIL_CVBASE, 0, STUTIL_NDATA, 7, STUTIL_MIN, STUTIL_MAX, STUTIL_DEF, STUTIL_INC, "STEREO UTIL", STUTIL_PN, STUTIL_INNAMES, STUTIL_LOG, STUTIL_UNIT, STUTIL_CH, 0, 0, STUTIL_STEP},   /* stutil */
+    {NOUT_NIN, NOUT_NOUT, NOUT_NPAR, 0, NOUT_CVBASE, -1, NOUT_NDATA, 0, NOUT_MIN, NOUT_MAX, NOUT_DEF, NOUT_INC, "NOTE OUT", NOUT_PN, NOUT_INNAMES, NOUT_LOG, NOUT_UNIT, NOUT_CH, 0, 0, NOUT_STEP},   /* nout */
 };
 /* one copy of each type, a block: what the two-core plan balances (engine.c sched_build, #802), in 64 cycles: its median
  * time measured on the test rig (web/src/plan-costs.json; cpu.ts planCosts rig) */
-static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116};
+static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25};
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 182, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 14, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 182, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 14, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
-static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u};
-static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u};
+static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u};
+static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u};

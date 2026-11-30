@@ -31,7 +31,7 @@ const wave = (len: number, f: number, a: number): number[] => Array.from({ lengt
 
 describe('the Stereo utility (#1324)', () => {
   it('is appended after the DX7, in format 72: in, l, r -> out, l, r; its pairs are in/r and out/r', () => {
-    expect(TYPE_ORDER.slice(-2)).toEqual(['dx7', 'stutil']);
+    expect(TYPE_ORDER.slice(TYPE_ORDER.indexOf('dx7'), TYPE_ORDER.indexOf('dx7') + 2)).toEqual(['dx7', 'stutil']);
     expect(DEFS.stutil.since).toBe(FORMAT_1_31);
     expect(DEFS.stutil.inputs.map((i) => i.name)).toEqual(['in', 'l', 'r', 'p1', 'p2']);
     expect(DEFS.stutil.outputs.map((o) => o.name)).toEqual(['out', 'l', 'r']);

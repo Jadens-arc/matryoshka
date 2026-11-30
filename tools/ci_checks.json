@@ -106,6 +106,7 @@
     "usb": ["tools/usb_test.sh"],
     "clock": ["tools/clock_out_test.sh"],
     "clock-in": ["tools/clock_in_test.sh"],
+    "note-out": ["tools/note_out_test.sh"],
     "peak": ["tools/peak_test.sh"],
     "audio": ["tools/audio_out_test.sh"],
     "frame": ["tools/frame_test.sh"],
@@ -140,7 +141,7 @@
     "dx7": ["sh", "tools/dx7_test.sh"],
     "worktree-gc": ["python3", "tools/worktree_gc_test.py"]
   },
-  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "dx7"],
+  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "dx7"],
   "optional_host": {"usb_return": "firmware/src/usb_return.h"},
   "rules": [
     {"name": "Pan arithmetic", "paths": ["firmware/src/engine.c", "firmware/test/pan_exact_test.c", "tools/pan_test.sh"], "host": ["pan"], "web": []},
@@ -194,6 +195,7 @@
     {"name": "Host test clock in (#870)", "paths": ["tools/clock_in_test.sh", "firmware/test/clock_in_test.c"], "host": ["clock-in"], "web": []},
     {"name": "Host test MPE in (#1404) and poly aftertouch (D-453): OFF / AUTO / ON, RPN 6, master-only aftertouch, the settings byte", "paths": ["tools/mpe_test.sh", "firmware/test/mpe_test.c", "firmware/src/midi_input.h", "firmware/src/midi_queue.h", "firmware/src/settings_ext.h"], "host": ["mpe", "usb_return", "panel"], "web": []},
     {"name": "MPE in the editor and the Voicing's bend / pressure / timbre (#1404, D-1362, D-1363): mpe-input.ts, both browser engines, format 72 only when cabled; poly aftertouch in, through Live (D-453)", "paths": ["web/src/mpe-input.ts", "web/src/mpe-input.test.ts", "web/src/fm1-engine.ts", "web/src/worklet.ts", "firmware/wasm/fm1_engine.c", "web/src/patchbin.ts", "web/src/modules.ts", "web/src/input.ts", "web/src/audio.ts"], "host": ["golden"], "web": ["web/src/mpe-input.test.ts", "web/src/fm1-engine.test.ts", "web/src/patchbin.test.ts", "web/src/input.test.ts", "web/src/device.test.ts", "web/src/engine.test.ts"]},
+    {"name": "Note Out (D-1271, D-1366): gates to MIDI notes timed by their samples, the velocity, the Note Offs on a bypass, a stop and a patch change, format 73", "paths": ["web/src/modules.ts", "web/src/patchbin.ts", "web/src/device-compile.ts", "web/src/labels.ts", "web/scripts/note-out-kits.ts", "web/src/note-out.test.ts", "firmware/src/engine.c", "firmware/src/engine.h", "firmware/src/clock_out.h", "firmware/test/note_out_test.c", "tools/note_out_test.sh"], "host": ["note-out", "clock", "golden"], "web": ["web/src/note-out.test.ts", "web/src/eq.test.ts", "web/src/stereo-util.test.ts", "web/src/cpu.test.ts", "web/src/device-compile.test.ts"]},
     {"name": "The factory patches' 1.24.1 patterns in the host tests and the factory measurements (#1202 G8): the 808 Kit's song, pattern 1's origin and the levels, headroom and CPU counts with them", "paths": ["firmware/test/pattern_cases.h", "firmware/test/clock_in_test.c", "firmware/test/preset_pattern_test.c", "firmware/test/preset_pattern_panel_test.c", "web/src/measured-presets.ts", "web/src/cpu-checks.ts"], "host": ["clock-in", "preset-pattern"], "web": ["web/src/shared-levels.test.ts", "web/src/headroom-1.test.ts", "web/src/headroom-2.test.ts", "web/src/headroom-3.test.ts", "web/src/headroom-4.test.ts", "web/src/cpu.test.ts"]},
     {"name": "Host test peak", "paths": ["tools/peak_test.sh", "firmware/test/peak_test.c"], "host": ["peak"], "web": []},
     {"name": "Host test audio", "paths": ["tools/audio_out_test.sh", "firmware/test/audio_out_test.c"], "host": ["audio"], "web": []},

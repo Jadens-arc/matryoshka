@@ -15,7 +15,7 @@ import { subtractiveSaw, wobble } from './test-patches';
 import { structureOf } from './structure';
 import { DX7_INIT_VOICE, voiceHex } from './dx7-voice';
 import { readFromFm1 } from './patch-reader';
-import { FORMAT_1_30 } from './patchbin';
+import { FORMAT_1_30, FORMAT_1_31 } from './patchbin';
 
 describe('binary patch format', () => {
   it('marks exactly the modules with a morph B side, including modules after the first mask byte', () => {
@@ -152,7 +152,7 @@ describe('binary patch format', () => {
     expect(DEFS.part.outputs.slice(9).map((q) => q.name)).toEqual(['unison', 'bend', 'pressure', 'timbre']);
     expect(formatOf(p)).toBeLessThan(VERSION);
     connect(p, DEFS, { module: al.id, port: 'pressure' }, { module: v.id, port: 'cv' });
-    expect(formatOf(p)).toBe(VERSION);
+    expect(formatOf(p)).toBe(FORMAT_1_31);
   });
 
   it('writes format 71 for a patch with a DX7, its voice as the record\'s data, and reads the voice back (#1338)', () => {

@@ -78,6 +78,7 @@ const RIG_SCENARIOS = {
   checkOutput: "STEREO's left and right heard on USB audio (MONO and MONO L only on the emulator, D-140)",
   checkFlashWrite: 'real flash erase and program timing under a held note',
   checkDualCore: "the second core's real timing: shed, overload and late halves",
+  noteOut: "a Note Out's notes over USB MIDI, each half period of its gate timed on the Mac",
 };
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
@@ -413,7 +414,10 @@ const FILTER_MIDI = (only) => {
       window.__midiLogged.add(p.id);
       p.addEventListener('midimessage', (e) => {
         if (e.data[0] === 0xb0) window.__midiLog.push([Math.round(performance.now()), ...e.data]);
-        else if ((e.data[0] & 0xe0) === 0x80) (window.__noteLog = window.__noteLog ?? []).push(Array.from(e.data));   // #1053: the FM-1's notes
+        else if ((e.data[0] & 0xe0) === 0x80) {   // #1053: the FM-1's notes; D-1366: a Note Out's (with their times)
+          (window.__noteLog = window.__noteLog ?? []).push(Array.from(e.data));
+          (window.__noteAt = window.__noteAt ?? []).push(e.timeStamp || performance.now());
+        }
         else if (e.data[0] === 0xf8) (window.__clockLog = window.__clockLog ?? []).push(e.timeStamp || performance.now());   // #473: the FM-1's clock
       });
     }
@@ -1174,6 +1178,65 @@ async function main() {
       await check('clock: CLOCK OUT on again: the clock comes back', on.length > 0, `${on.length} clocks in 1.5 s`);
       await emu.tap(B.glo);
       await check('clock: GLO again: the device page', await emu.waitOwnPage(3000));
+    },
+    async noteOut() {   // D-1271, D-1366: a Note Out's gate sends its notes over USB MIDI, at the samples its gate moves, with
+                        // MENU > MIDI OUT on or off; a patch change sends the Note Off of a note it left on
+      /** a patch named `name`: with `held` false a 2 Hz square LFO (a rise and a fall each 250 ms) into a Note Out as made
+       *  (channel 5, note 36), with `held` true a Constant at 1 into a Note Out on note 50, without `held` no Note Out */
+      const fixture = (name, held) => page.evaluate(async ([nm, h]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, nm);
+        if (h != null) {
+          const src = h ? addModule(p, DEFS.const, 0, 0) : addModule(p, DEFS.lfo, 0, 0), n = addModule(p, DEFS.nout, 300, 0);
+          Object.assign(src.params, h ? { value: 1 } : { wave: 3, rate: 2, depth: 1 });
+          if (h) n.params.note = 50;
+          connect(p, DEFS, { module: src.id, port: 'out' }, { module: n.id, port: 'gate' });
+        }
+        window.__m1test.save(JSON.stringify(p));
+        return p.name;
+      }, [name, held ?? null]);
+      /** the notes the FM-1 sends while `act` runs and `ms` after it */
+      const take = async (ms, act = async () => true) => {
+        await page.evaluate(() => { window.__noteLog = []; window.__noteAt = []; });
+        const ok = await act();
+        await emu.elapse(ms);
+        return { ok, ...(await page.evaluate(() => ({ log: window.__noteLog.splice(0), at: window.__noteAt.splice(0) }))) };
+      };
+      const on = (d, note) => d[0] === 0x94 && d[1] === note && d[2] > 0;
+      const off = (d, note) => (d[0] === 0x84 || (d[0] === 0x94 && d[2] === 0)) && d[1] === note;
+      const show = (t) => `${t.log.length} messages: ${t.log.slice(0, 12).map((d) => d.map((b) => b.toString(16)).join(' ')).join(', ')}`;
+      /** the notes alternate on, off, on.. (the first may be either), all of note 36 on channel 5, Note On at velocity 100 */
+      const paced = (t) => t.log.length >= 4 && t.log.every((d) => (on(d, 36) && d[2] === 100) || off(d, 36))
+        && t.log.every((d, i) => i === 0 || on(d, 36) !== on(t.log[i - 1], 36));
+      /** on the rig: each half period of the 2 Hz gate (250 ms) as the Mac heard it, within `tol` ms */
+      const halves = (t) => t.at.slice(1).map((x, i) => x - t.at[i]);
+      const timed = (t, tol) => !REAL || halves(t).every((h) => Math.abs(h - 250) <= tol);
+      const timing = (t) => (halves(t).length ? `half periods ${Math.min(...halves(t)).toFixed(1)}..${Math.max(...halves(t)).toFixed(1)} ms (want 250)` : '');
+      await check('note out: a 2 Hz square into a Note Out opens, synced', await openSynced(await fixture('T1242 NOTE OUT', false)));
+      await emu.elapse(600);
+      const a = await take(3000);
+      await check('note out: Note On 0x94 36 100 as the gate rises, Note Off as it falls, in turn', paced(a) && timed(a, 6), `${show(a)}; ${timing(a)}`);
+      const menu = await menuTo('MIDI OUT');
+      await emu.turn(ENC.k3, -1);
+      await emu.elapse(300);
+      const was = await rowValue('MIDI OUT');
+      await menuClose();
+      const b = await take(3000);
+      await check('note out: GLO > MIDI > MIDI OUT off: the notes still go out', menu && (was === undefined || was === 'OFF') && paced(b) && timed(b, 6),
+        `${menu ? `MIDI OUT ${was ?? '(not read)'}` : 'no MIDI OUT row'}; ${show(b)}; ${timing(b)}`);
+      await menuTo('MIDI OUT');
+      await emu.turn(ENC.k3, 1);
+      await emu.elapse(300);
+      await menuClose();
+      const c = await take(1500, async () => openSynced(await fixture('T1242 NOTE HELD', true)));
+      await check('note out: a gate held high opens, synced', c.ok);
+      await check('note out: held: one Note On of note 50 as the patch starts, and no Note Off while the gate stays high',
+        c.log.filter((d) => on(d, 50)).length === 1 && !c.log.some((d) => off(d, 50)), show(c));
+      const d = await take(600, async () => openSynced(await fixture('T1242 NO NOTE OUT')));
+      await check('note out: another patch opens, synced', d.ok);
+      await check('note out: the patch change sends note 50\'s Note Off, once, and nothing after', d.log.filter((x) => off(x, 50)).length === 1
+        && !d.log.some((x) => on(x, 50) || x[1] === 36), show(d));
     },
     async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
