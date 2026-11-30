@@ -1,0 +1,75 @@
+{
+ "rule": "a reading above the shown estimate (model + 2.5) calls for a re-survey and refit (owner 2026-11-29, relayed by Main)",
+ "rows": [
+  {
+   "name": "808 Kit",
+   "stopped": 67.0,
+   "running": 67.3,
+   "estimate": 81.5,
+   "model": 79,
+   "headroom": 14.2,
+   "dropped": 0,
+   "over": false,
+   "above_model": false
+  },
+  {
+   "name": "Expander S fx",
+   "stopped": 83.5,
+   "running": 84.6,
+   "estimate": 88.7,
+   "model": 86.2,
+   "headroom": 4.1,
+   "dropped": 0,
+   "over": false,
+   "above_model": false
+  },
+  {
+   "name": "Algo Four v8 fx",
+   "stopped": 80.6,
+   "running": 81.6,
+   "estimate": 85.1,
+   "model": 82.6,
+   "headroom": 3.5,
+   "dropped": 0,
+   "over": false,
+   "above_model": false
+  },
+  {
+   "name": "Oracle V v5 fx",
+   "stopped": 81.1,
+   "running": 81.0,
+   "estimate": 83.2,
+   "model": 80.7,
+   "headroom": 2.1,
+   "dropped": 0,
+   "over": false,
+   "above_model": true
+  },
+  {
+   "name": "Meridian 8",
+   "stopped": 53.1,
+   "running": 56.4,
+   "estimate": 65,
+   "model": 62.5,
+   "headroom": 8.6,
+   "dropped": 0,
+   "over": false,
+   "above_model": false
+  },
+  {
+   "name": "Cassia 1",
+   "stopped": 72.0,
+   "running": 72.4,
+   "estimate": 76.1,
+   "model": 73.6,
+   "headroom": 3.7,
+   "dropped": 0,
+   "over": false,
+   "above_model": false
+  }
+ ],
+ "above": [],
+ "above_model": [
+  "Oracle V v5 fx"
+ ]
+}

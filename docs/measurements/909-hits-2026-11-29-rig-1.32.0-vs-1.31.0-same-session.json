@@ -1,0 +1,108 @@
+{
+ "a": "/Users/mg/projects/music/fm1/modular-1/build/release-1.32.0/qual/aud909-1.31.0.json",
+ "b": "/Users/mg/projects/music/fm1/modular-1/build/release-1.32.0/qual/aud909-1.32.0.json",
+ "notes": {
+  "54": {
+   "peak": 1757,
+   "max_diff": 3460,
+   "share_differ": 0.07507,
+   "floor_a": 1228,
+   "floor_b": 2509
+  },
+  "55": {
+   "peak": 2350,
+   "max_diff": 2063,
+   "share_differ": 0.04363,
+   "floor_a": 2171,
+   "floor_b": 2262
+  },
+  "56": {
+   "peak": 2324,
+   "max_diff": 2480,
+   "share_differ": 0.05911,
+   "floor_a": 2161,
+   "floor_b": 3014
+  },
+  "57": {
+   "peak": 802,
+   "max_diff": 789,
+   "share_differ": 0.11372,
+   "floor_a": 737,
+   "floor_b": 758
+  },
+  "59": {
+   "peak": 1276,
+   "max_diff": 1372,
+   "share_differ": 0.04324,
+   "floor_a": 1286,
+   "floor_b": 1417
+  },
+  "60": {
+   "peak": 618,
+   "max_diff": 757,
+   "share_differ": 0.4051,
+   "floor_a": 748,
+   "floor_b": 781
+  },
+  "62": {
+   "peak": 688,
+   "max_diff": 118,
+   "share_differ": 0.28036,
+   "floor_a": 507,
+   "floor_b": 316
+  },
+  "63": {
+   "peak": 674,
+   "max_diff": 1134,
+   "share_differ": 0.31248,
+   "floor_a": 103,
+   "floor_b": 566
+  },
+  "64": {
+   "peak": 546,
+   "max_diff": 445,
+   "share_differ": 0.02201,
+   "floor_a": 295,
+   "floor_b": 280
+  },
+  "65": {
+   "peak": 667,
+   "max_diff": 697,
+   "share_differ": 0.23763,
+   "floor_a": 83,
+   "floor_b": 305
+  },
+  "66": {
+   "peak": 679,
+   "max_diff": 278,
+   "share_differ": 0.24918,
+   "floor_a": 288,
+   "floor_b": 349
+  },
+  "67": {
+   "peak": 662,
+   "max_diff": 393,
+   "share_differ": 0.26838,
+   "floor_a": 922,
+   "floor_b": 470
+  },
+  "68": {
+   "peak": 665,
+   "max_diff": 578,
+   "share_differ": 0.28642,
+   "floor_a": 414,
+   "floor_b": 812
+  },
+  "69": {
+   "peak": 559,
+   "max_diff": 754,
+   "share_differ": 0.9773,
+   "floor_a": 765,
+   "floor_b": 768
+  }
+ },
+ "worst": 3460,
+ "silent_notes": [],
+ "over_floor": [],
+ "ok": true
+}

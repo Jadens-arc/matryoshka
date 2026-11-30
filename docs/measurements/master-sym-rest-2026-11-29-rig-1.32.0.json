@@ -1,0 +1,26 @@
+{
+ "mode": "master",
+ "reads": 4154,
+ "master_q12": [
+  1925
+ ],
+ "changes": 0,
+ "slope_breaks": 0,
+ "level": [
+  7700,
+  7700
+ ],
+ "checks": [
+  {
+   "name": "MASTER at rest holds: DIAG 143 master_q12 unchanged over 10 s of reads",
+   "ok": true,
+   "info": "4154 reads, values [1925], changes 0"
+  },
+  {
+   "name": "Drive SYM 1.00 at rest: no steps in the USB audio (slope breaks > 2 counts: at most 2)",
+   "ok": true,
+   "info": "0 breaks, level [7700, 7700]"
+  }
+ ],
+ "all_ok": true
+}

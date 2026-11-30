@@ -1,0 +1,41 @@
+{
+ "mode": "mpe",
+ "menu_before": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MERIDIAN 8 | KEYS WIRED | 20 | = OCT =",
+ "polyat": {
+  "none": -120.0,
+  "polyat100": -38.07
+ },
+ "checks": [
+  {
+   "name": "MENU > MIDI 2/4: MPE EXP reads OFF (1.31.0's setting kept)",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MERIDIAN 8 | KEYS WIRED | 20 | = OCT ="
+  },
+  {
+   "name": "the row turns to AUTO",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | AUTO | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MERIDIAN 8 | KEYS WIRED | 20 | = OCT ="
+  },
+  {
+   "name": "AUTO: RPN 6 = 15 on channel 1 from the host -> AUTO 2-16",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | AUTO 2-16 | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MERIDIAN 8 | KEYS WIRED | 20 | = OCT ="
+  },
+  {
+   "name": "AUTO: RPN 6 = 0 ends the zone -> AUTO",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | AUTO | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MERIDIAN 8 | KEYS WIRED | 20 | = OCT ="
+  },
+  {
+   "name": "poly aftertouch reaches the key's voice: silent without (< -60), sounding with poly AT 100 (> -50) and 15 dB louder",
+   "ok": true,
+   "info": "-120.0 -> -38.07 dB"
+  },
+  {
+   "name": "the row back to OFF (as the rig was found)",
+   "ok": true,
+   "info": "MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | FROM EDITOR | KEYS WIRED | 20 | = OCT ="
+  }
+ ],
+ "all_ok": true
+}

@@ -1,0 +1,56 @@
+{
+ "mode": "m8",
+ "slot": -42.66,
+ "jacks": {
+  "plain": -120.0,
+  "gate1": -27.54,
+  "gate1-muted": -120.0,
+  "oddcv": -26.93,
+  "oddcv-cvmuted": -44.17,
+  "gate2": -32.85,
+  "audio-link": -26.45
+ },
+ "checks": [
+  {
+   "name": "Meridian 8 slot uncabled: sounds, within 1.5 dB of 1.31.0",
+   "ok": true,
+   "info": "-42.65 -> -42.66 dB"
+  },
+  {
+   "name": "plain, no key: silent (< -70 dBFS)",
+   "ok": true,
+   "info": -120.0
+  },
+  {
+   "name": "gate 1 at 1 V: channel 1 drones (> -60 dBFS)",
+   "ok": true,
+   "info": -27.54
+  },
+  {
+   "name": "gate 1 with its mute on: at least 30 dB quieter",
+   "ok": true,
+   "info": "-27.54 / -120.0"
+  },
+  {
+   "name": "odd cv at 1 V: the odd channels sound (> -60 dBFS)",
+   "ok": true,
+   "info": -26.93
+  },
+  {
+   "name": "odd cv with the odd CV mutes: at least 10 dB quieter (the even side's 5 % left)",
+   "ok": true,
+   "info": "-26.93 / -44.17"
+  },
+  {
+   "name": "audio jack with 1-2 LINK on changes gate 2's DUAL (by 0.4 dB or more), sounding",
+   "ok": true,
+   "info": "-32.85 / -26.45"
+  },
+  {
+   "name": "the device pages show the CV MUTE rows",
+   "ok": true,
+   "info": "MERIDIAN 8 | 1 DOT | 0.80 | VOLUME | UP | MOD | ON | MUTE | ON | CV MUTE | MERIDIAN 8 | KEYS WIRED | 20 | = OCT ="
+  }
+ ],
+ "all_ok": true
+}

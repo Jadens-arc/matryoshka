@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "version": "1.32.0",
+  "firmware_product": "FM-1_7013200",
+  "source_commit": "696f20451bdd9709e434cfae4cd15a3b70531da1",
+  "source_tree": "a0f5add6514217db3718cfd2a5c18475f96dca4e",
+  "frozen_commit": "696f20451bdd9709e434cfae4cd15a3b70531da1",
+  "status": "automated and rig checks passed; the owner's device check (D-139) follows on this candidate before his go",
+  "release_approval": {
+    "status": "pending the owner's device check and go (D-139, D-1191)",
+    "scope": "Publication of v1.32.0 from the tag on release/1.32.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the qualified source (D-105)."
+  },
+  "contents": [
+    "#1467: MASTER holds past the ADC's jitter and glides the gain per sample: no crackle with a Drive's SYM up (#1466, D-930)",
+    "#1455, #1463: every jack on an edge of its card, labels kept apart, unwired jacks hidden at the sliders level, slider value before the thumb (D-556, D-1448, D-1500)",
+    "#1464: CPU estimate refitted on 1.32.0's firmware (D-1123)",
+    "#1451: Meridian 8 with the Landscape NOON's 11 patch points, 8 CV mutes, 8 outputs; factory content v27 b749a2, patch format 67 (D-1054)",
+    "#1458: MPE OFF / AUTO / ON (AUTO as made, D-1365), Main's at channel 1 only with MPE on, poly aftertouch per key (D-1361, D-453)",
+    "#1456: PARAM frames the patch cannot take dropped (#1453, D-1364)",
+    "#1454: main stack depth gate in the firmware build (D-1124, D-373)",
+    "#1460: flaky test fixes",
+    "#1448: 1.31.1 post-release listing",
+    "1.31.1's editor work (#1442-#1445)"
+  ],
+  "plan": "D-1191 (freeze PR #1468 = 696f2045)",
+  "patch_format": 72,
+  "factory_content": {
+    "version": 27,
+    "set": "b749a2",
+    "layout": 4,
+    "format": 71,
+    "note": "decoded v26 (v1.31.1) vs v27 (F): set 016bfb->b749a2, format 71 kept; the 12 region patches named and slotted alike; patterns 4272 -> 4272 B (Meridian 8 Init pattern origin); presets 26160 -> 26183 B; migrations 0 -> 0; RELEASED_SETS 25 -> 26, released copies 123 -> 124; changed: MERIDIAN 8 (3493 -> 3632 B); byte-identical: 20 MONOLITH D, ORACLE V, SILVER BOX, HERA 6, SALLEN 20, EXPANDER S, ALGO FOUR, CANVAS, WANDERER, BRIEFCASE 3, IO 4, VERNON 100, 8 LIRE, ELVIRA 2, SCROUNGE, 808 KIT, 909 KIT, CASSIA 1, VERONA DRUM 1, SHUSH 101; offer (layout 4) by plays: {65: 'f81fee', 66: 'df0852', 70: 'df0852', 71: 'b749a2', 72: 'b749a2'} (no gate: offered from 1.30.0; 1.26.3-1.29.x frozen v24; Tests  26 passed (26))"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.32.0.fwsc",
+      "size": 610628,
+      "sha256": "ff1de2ca53d401c5b6ecdc6fba741acb176446b806f3f5b1e2a029ce9112a59b"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.32.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.32.0-app.bin",
+      "size": 547800,
+      "sha256": "414de06df0faffafcc7c05a144aaaef74005d78e618242b75e10076b1e65ebc3"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.32.0-app.elf",
+      "size": 624624,
+      "sha256": "812fdd2592b8b5f2f90d5d1a65a2976cf42a509cd6b67d502b2f31e8172ce4ac"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.32.0.json",
+      "size": 431,
+      "sha256": "951d12bbc035ff5edf630b696472fad7d37049210d0582678cc107360f093616"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 544748,
+      "sha256": "38029828a9ed9ae1410276c5feb0880f3c0f096eda28d1897e29a42737490679"
+    }
+  },
+  "build_manifest_sha256": "1e79702d7c25dd51a3b70e3d1ad3682c8dd4e6bc5d79a3d3c998b35c1f223631",
+  "build": "release run 46357099088: image 547800 B; RAM .data+.bss 19872 B of 24448 (4576 B free); pool 408948 B of 417920 (8972 B headroom, the floor 8192)",
+  "ci_runs": {
+    "release": 46357099088,
+    "web_rc": 46357102987,
+    "freeze_pr": 1468
+  },
+  "coverage": "release/coverage/v1.32.0: coverage record: current, measured 696f2045, fingerprint matches the frozen commit (web RC run 46357102987, D-147)",
+  "web_rc": "web RC 46357102987 on F'': attempt 1 success (test, slow 1-6, seal); src/vel-level.test.ts passed (38 tests, 85.7 s for the file), no timeout",
+  "full_scenarios": "636 of 636 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 537.0 s emulated in 319.9 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel132/bui"
+  ],
+  "boot": "boot check: PASS (49 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.1 s emulated in 69.3 s; snapshots in /Users",
+  "old_format": [
+    "older format ok: 735 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 341 differ, 380 too big to upgrade, 14 already in today's format; 2325 records grown to all their parameters render the same; 721 raised to format 72 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 103 raised to format 72 render the same; 0 over a slot skipped",
+    "differences against v1.31.0: DIFFERS mpe-mono"
+  ],
+  "hardware": {
+    "upgrade_from_1.31.0": {
+      "checks": "9 of 9",
+      "method": "build/release-1.31.0/prep/carry131.py (VER=1.32.0, WANT=MERIDIAN 8): on 1.31.0 + v26 (the bank as FACTORY RESET names it, palette empty) every slot with its bytes (SLOT_GET), the pattern store and the palette recorded; after the 1.32.0 install (region v26 -> v27) byte for byte exactly Meridian 8's slot changed (D-887), the rest as on 1.31.0"
+    },
+    "meridian_8": {
+      "checks": "8 of 8",
+      "jacks_dB": {
+        "plain": -120.0,
+        "gate1": -27.54,
+        "gate1-muted": -120.0,
+        "oddcv": -26.93,
+        "oddcv-cvmuted": -44.17,
+        "gate2": -32.85,
+        "audio-link": -26.45
+      },
+      "method": "build/release-1.32.0/prep/rig132.py m8: the slot uncabled at C4 vs 1.31.0 in the same session; prep/m8_bins.ts (as meridian-8.test.ts cables them) sent to the running patch, no key: plain silent, gate 1 drone and its mute, odd cv and its CV mutes, audio with 1-2 LINK; the device pages show CV MUTE"
+    },
+    "mpe": {
+      "row_rpn6_polyat": "6 of 6",
+      "off_as_1.31.0": "4 of 4",
+      "method": "rig132.py mpe: MENU > MIDI 2/4 MPE EXP read OFF (1.31.0 kept), turned to AUTO, RPN 6 from the host -> AUTO 2-16 and back, poly aftertouch on the golden poly-at kit (pressure opens each voice's VCA), row back to OFF; build/release-1.31.0/prep/vel_rig.py mpe: Monolith D with bend + pressure on channel 1 and a note on channel 2 as on 1.31.0 in the same session"
+    },
+    "param_drop": {
+      "checks": "3 of 3",
+      "method": "rig132.py param: PARAM frames no editor sends (Silver Box's Chorus depth 7.5 and -2, parameter 7, module 250), then INFO, 2 cores, Silver Box sounding (#1453, D-1364)"
+    },
+    "cpu_spot_check": {
+      "rule": "a reading above the shown estimate (model + 2.5) calls for a re-survey and refit (owner 2026-11-29, relayed by Main)",
+      "rows": [
+        {
+          "name": "808 Kit",
+          "stopped": 67.0,
+          "running": 67.3,
+          "estimate": 81.5,
+          "model": 79,
+          "headroom": 14.2,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Expander S fx",
+          "stopped": 83.5,
+          "running": 84.6,
+          "estimate": 88.7,
+          "model": 86.2,
+          "headroom": 4.1,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Algo Four v8 fx",
+          "stopped": 80.6,
+          "running": 81.6,
+          "estimate": 85.1,
+          "model": 82.6,
+          "headroom": 3.5,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Oracle V v5 fx",
+          "stopped": 81.1,
+          "running": 81.0,
+          "estimate": 83.2,
+          "model": 80.7,
+          "headroom": 2.1,
+          "dropped": 0,
+          "over": false,
+          "above_model": true
+        },
+        {
+          "name": "Meridian 8",
+          "stopped": 53.1,
+          "running": 56.4,
+          "estimate": 65,
+          "model": 62.5,
+          "headroom": 8.6,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Cassia 1",
+          "stopped": 72.0,
+          "running": 72.4,
+          "estimate": 76.1,
+          "model": 73.6,
+          "headroom": 3.7,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        }
+      ],
+      "above": [],
+      "above_model": [
+        "Oracle V v5 fx"
+      ],
+      "method": "D-1123 amended (#1443): tools/rig_cpu_survey.py on prep/spot_bins.ts's six heavy patches, stopped and running (0/1/4/8 keys, 2 s each), on the release package; worst steady (cpu-rig-fit.ts) beside the editor's estimate on the frozen commit; a reading above estimate - margin calls for a full re-survey and refit"
+    },
+    "usb_return_master": {
+      "log": [
+        "DIAG143 alt/playing 0x101 w 3544815 r 3544615 under 33 over 0 level 50 master_q12 1925",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.32.0/qual/return quiet-usb:  Peak level dB: -inf  RMS level dB: -inf ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.32.0/qual/return quiet-ana:  Peak level dB: -73.406773  RMS level dB: -87.271439 ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.32.0/qual/return tone-usb:  Peak level dB: -inf  RMS level dB: -inf ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.32.0/qual/return tone-ana:  Peak level dB: -74.745709  RMS level dB: -87.293436"
+      ],
+      "method": "build/release-1.31.0/prep/return_rig.sh: the recording excludes the USB return, DIAG 143 master_q12 is the knob; the hold and the glide themselves: host tests master_pot, audio_out, usb_return (#1467)"
+    },
+    "master_drive_sym_rest": {
+      "checks": "2 of 2",
+      "data": {
+        "reads": 4154,
+        "master_q12": [
+          1925
+        ],
+        "changes": 0,
+        "slope_breaks": 0,
+        "level": [
+          7700,
+          7700
+        ]
+      },
+      "method": "rig132.py master: MasterNoise's scratch patch (a drawer Drive at SYM 1.00) sent to the running patch, 10 s of USB audio with DIAG 143 read in a loop, the knob untouched: master_q12 unchanged, no steps in the audio (the turning case: the owner's step 5 and the host tests)"
+    },
+    "held_through_palette_switch": "PASS held through a palette switch, LFO rests in step record on 1.32.0",
+    "counters": {
+      "1.31.0": {
+        "firmware": "1.31.0",
+        "secs": 30.0,
+        "armed": [
+          "STEP 1/16  DRUMS ARM P01"
+        ],
+        "ticks_per_s": 9990,
+        "usb_polls": 60041,
+        "usb_poll_mean_us": 4.76,
+        "t5_gap_max_us": 102,
+        "audio_peak_pct": 70,
+        "overload": 0,
+        "usb_before": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        },
+        "usb_after": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        }
+      },
+      "1.32.0": {
+        "firmware": "1.32.0",
+        "secs": 30.0,
+        "armed": [
+          "STEP 1/16  PATTERN ARM G#3-D#4 "
+        ],
+        "ticks_per_s": 9988,
+        "usb_polls": 60029,
+        "usb_poll_mean_us": 4.33,
+        "t5_gap_max_us": 103,
+        "audio_peak_pct": 49,
+        "overload": 0,
+        "usb_before": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        },
+        "usb_after": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        }
+      }
+    },
+    "909_hits_vs_1.31.0": {
+      "ok": true,
+      "worst_counts": 3460,
+      "silent_notes": [],
+      "over_floor": [],
+      "min_peak": 546
+    }
+  },
+  "notes": [
+    "old_format against v1.31.0: the only difference is the golden kit mpe-mono, the intended change of #1458 (Main's at with MPE on is channel 1's only; its engine_exact run named it); tools/old_format_known.txt does not list it yet and tools/ cannot change after the frozen commit (D-105): list it after the tag",
+    "909 Kit vs 1.31.0 (same session, MASTER at about 70 %): within the repeat floor, every note sounds, the kick (note 54) included. On the first freeze's bytes one or two noise hits (63, 65, 66) had read over the floor, a different note in each take (qual-99253c9b/aud909-cmp*.log): take-to-take noise",
+    "History (D-1191 amended): the first freeze 99253c9b was qualified on package 5d085fcb… (build/release-1.32.0/qual-99253c9b/: its spot check read Oracle V v5 fx and Cassia 1 above estimate - margin, hence #1464's refit); the owner's check then found #1455's jack grid (#1463) and the MASTER crackle (#1466, fixed by #1467, firmware). Everything here is measured again on the frozen commit's own package",
+    "CPU spot check rule: the owner set the trigger 2026-11-29 (relayed by Main) to a reading above the shown estimate (model + 2.5); a reading above the model alone no longer calls for a refit (the D-1123 and docs/ARCHITECTURE.md wording follows after the tag). On these bytes Oracle V v5 fx reads above the model (see above_model) and under the shown estimate: no refit",
+    "The rig's first session on these bytes ran with its MASTER knob at about 10 % (DIAG 143 master_q12 412, where the owner left it after #1466's A/B): every USB recording about 17 dB quieter, so three level thresholds failed on that alone (qual/rig-lowknob.log, qual/lowknob/). The owner turned it back to about 70 %, and the rig session recorded here (the 1.31.0 baseline restored again first) ran at that level"
+  ],
+  "owner_checks": {
+    "status": "pending on the owner's own FM-1 (build/design/crate/index.html, crate/v132)"
+  }
+}
