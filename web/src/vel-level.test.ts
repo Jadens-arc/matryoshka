@@ -13,16 +13,17 @@ import { PRESETS, make } from './presets';
 import type { Patch } from './patch';
 import { addAlloc } from './test-poly';
 
-/** 300 blocks: a chord at velocity `vel` (0..1) held for 200, then let go; `amount`: velLevel set before the load, or
- * left as made (undefined) */
-function render(p: Patch, vel: number, amount?: number): Float32Array {
+/** `blocks` blocks: a chord at velocity `vel` (0..1) held for the first two thirds (300: 200), then let go; `amount`:
+ * velLevel set before the load, or left as made (undefined) */
+function render(p: Patch, vel: number, amount?: number, blocks = 300): Float32Array {
   const e = new Engine(48000);
   if (amount !== undefined) e.velLevel = amount;
   e.load(p);
-  const out = new Float32Array(300 * 128 * 2), l = new Float32Array(128), r = new Float32Array(128);
-  for (let b = 0; b < 300; b++) {
+  const off = Math.round((blocks * 2) / 3);
+  const out = new Float32Array(blocks * 128 * 2), l = new Float32Array(128), r = new Float32Array(128);
+  for (let b = 0; b < blocks; b++) {
     if (b === 2) for (const k of [60, 64, 67, 71]) e.noteOn(k, vel);
-    if (b === 200) for (const k of [60, 64, 67, 71]) e.noteOff(k);
+    if (b === off) for (const k of [60, 64, 67, 71]) e.noteOff(k);
     e.render(l, r);
     out.set(l, b * 256);
     out.set(r, b * 256 + 128);
@@ -37,8 +38,10 @@ const mode = (p: Patch): number => {
 };
 
 describe('velocity to level (D-1460)', () => {
-  it('at 0 every factory patch renders sample for sample as with the setting never set', () => {
-    for (const [name, mk] of Object.entries(PRESETS)) expect(render(mk(), 0.3, 0), name).toEqual(render(mk(), 0.3));
+  // (120 blocks: the note on, 200 ms held, the note off and 100 ms of the release; one case per patch, each with its own
+  // time limit: all of them in one took 94 s of a 60 s limit under coverage in CI, #1449)
+  describe('at 0 every factory patch renders sample for sample as with the setting never set', () => {
+    it.each(Object.keys(PRESETS))('%s', (name) => expect(render(PRESETS[name](), 0.3, 0, 120)).toEqual(render(PRESETS[name](), 0.3, undefined, 120)));
   });
 
   it('a note at velocity 127 plays as it does with the setting off, at 100 %', () => {

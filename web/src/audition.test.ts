@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // @vitest-environment jsdom
 // The deck's test phrase group (#945) and its WAV export and recording (#946).
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Audition, DEFAULT_CHOICE, REC_MAX_SECONDS, loadChoice, peakText, phraseTitle, type AuditionHost } from './audition';
 import type { HostMsg } from './worklet';
 import { PRESETS } from './presets';
@@ -9,6 +9,11 @@ import { renderPhrase } from './phrase-render';
 import { PHRASE_TAIL, PhrasePlayer, makePhrase } from './phrases';
 import { WAV_RATE } from './wav';
 import { PROBE_RENDER, probePhrase } from './mutate-render';
+
+// The block's timers (a recording's 1 s clock, the status line's fade) are fake, dropped when each test ends: a real one
+// still running fired after the file's DOM was gone and failed the run with every test passed (#1414)
+beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }));
+afterEach(() => vi.useRealTimers());
 
 function setup(store: Record<string, string> = {}) {
   const clock = { t: 100 };
@@ -183,7 +188,6 @@ describe('My take', () => {
     expect(a.el.querySelector('.ph-rec')!.textContent).toBe('Save0:00');
     await a.exportPhrase();
     expect(a.el.querySelector('.ph-status')!.classList.contains('on')).toBe(true);
-    await a.recorded([new Float32Array(0), new Float32Array(0)], true);   // stop the take, so its 1 s timer does not outlive the test's DOM
   });
 
   it('a new take replaces My take', () => {
