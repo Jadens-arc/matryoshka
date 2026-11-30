@@ -13,7 +13,7 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 export const HIGHLIGHTS: Record<string, string[]> = {
   '1.32': [
     'Meridian 8 has the Landscape NOON\'s patch points: cable an LFO into odd cv or a Steps track\'s trig into a gate (factory sounds version 27).',
-    'Cards keep every jack inside them, and zoomed out to the sliders level they show only their wired jacks.',
+    'Every jack sits on its card\'s edge, however many: inputs on the left, outputs on the right and along the bottom. Zoomed out to the sliders level, cards show only their wired jacks.',
     'MPE is OFF, AUTO or ON (MENU > MIDI 2/4 on the FM-1): AUTO turns it on when your controller announces MPE. Poly aftertouch now plays each key\'s voice.',
     'Cable a Voicing into a plain patch and the editor makes the voices for you, with Undo.',
   ],
