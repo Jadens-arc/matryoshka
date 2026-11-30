@@ -11,6 +11,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.32': [
+    'Meridian 8 has the Landscape NOON\'s patch points: cable an LFO into odd cv or a Steps track\'s trig into a gate (factory sounds version 27).',
+    'Cards keep every jack inside them, and zoomed out to the sliders level they show only their wired jacks.',
+    'MPE is OFF, AUTO or ON (MENU > MIDI 2/4 on the FM-1): AUTO turns it on when your controller announces MPE. Poly aftertouch now plays each key\'s voice.',
+    'Cable a Voicing into a plain patch and the editor makes the voices for you, with Undo.',
+  ],
   '1.31': [
     'Update your FM-1 to firmware 1.31 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
     'Oracle V, Cassia 1, Silver Box and Algo Four now follow how hard you play (factory sounds version 26); Velocity to level makes every patch follow it, off as made.',
