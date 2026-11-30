@@ -1484,15 +1484,15 @@ static int poly_row_set(uint32_t mod, uint32_t field, int32_t v)
 
 #include "midi_input.h"
 
-/* MASTER pot (ADC 0..1023, square law): read before the audio starts, then smoothed per main-loop pass */
-static int32_t master_knob = 512 * 16;
+/* MASTER pot (ADC 0..1023, square law): read before the audio starts, then smoothed and held per main-loop pass
+ * (master_pot.h: the ADC's jitter does not reach the gain, #1466) */
+#include "master_pot.h"
+static master_pot_t master_pot = {512 * 16, 512};
 static void master_poll(void)
 {
     int32_t a = fm1_adc_read(FM1_ADC_MASTER);
     if (a >= 0) {
-        uint32_t k;
-        master_knob += (a * 16 - master_knob) / 8;
-        k = (uint32_t)(master_knob / 16);
+        uint32_t k = mp_step(&master_pot, a);
         master_q12 = (k * k) >> 8;
         panel_master(k);
     }
@@ -1530,7 +1530,7 @@ static void master_boot(void)
     for (i = 0; i < 3u; i++) {
         int32_t a = fm1_adc_read(FM1_ADC_MASTER);
         if (a >= 0) {
-            master_knob = a * 16;
+            mp_init(&master_pot, a);
             master_q12 = ((uint32_t)a * (uint32_t)a) >> 8;
             return;
         }

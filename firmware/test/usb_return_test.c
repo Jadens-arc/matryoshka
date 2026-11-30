@@ -21,15 +21,23 @@ int main(void)
     for (unsigned i = 0; i < 8; i++) packet(44, i*44+1);
     ur_mix(o, 128);
     for (unsigned i = 0; i < 128; i++) { assert(o[2*i] == (int)(i+1)*256); assert(o[2*i+1] == -(int)(i+1)*256); }
-    /* MASTER scales the return as it does the synth (D-930): half at 2048, silent but consumed at 0 */
+    /* MASTER scales the return as it does the synth (D-930): half at 2048, silent but consumed at 0. A change glides sample
+     * by sample over the call, from the last call's gain to the new one at its last sample (#1466), then stays */
     ur_master = 2048; memset(o, 0, sizeof o); ur_mix(o, 64);
-    for (unsigned i = 0; i < 64; i++) { assert(o[2*i] == (int)(i+129)*128); assert(o[2*i+1] == -(int)(i+129)*128); }
-    uint32_t r0 = ur_r;
+    for (unsigned i = 0; i < 64; i++) {
+        int32_t g = 16384 + (8192 - 16384) * (int32_t)(i + 1) / 64, s = (int32_t)(i + 129);
+        assert(o[2*i] == ((s * g) >> 6)); assert(o[2*i+1] == ((-s * g) >> 6));
+        if (i < 63) assert(o[2*i] < ((s * 16384) >> 6) && o[2*i] > ((s * 8192) >> 6));
+    }
+    assert(o[126] == 192*128 && o[127] == -192*128);
     ur_master = 0; memset(o, 0, sizeof o); ur_mix(o, 64);
+    assert(o[0] > 0 && o[126] == 0 && o[127] == 0);
+    uint32_t r0 = ur_r;
+    memset(o, 0, sizeof o); ur_mix(o, 32);
     for (unsigned i = 0; i < 128; i++) assert(o[i] == 0);
-    assert(ur_r == r0 + 64 && ur_playing);
+    assert(ur_r == r0 + 32 && ur_playing);
     ur_master = 4088; ur_level = 50; memset(o, 0, sizeof o); ur_mix(o, 1);
-    assert(o[0] == (int)(((257 * (int32_t)(50u * 4088u / 25u)) >> 6)));
+    assert(o[0] == (int)(((289 * (int32_t)(50u * 4088u / 25u)) >> 6)));
     ur_master = 4096; ur_level = 100;
     ur_start(0);
     memset(o, 0, sizeof o); ur_mix(o, 128);

@@ -57,22 +57,34 @@ static volatile uint32_t snd_heard_ms;
 static volatile uint8_t st_busy;                   /* a store write runs (storage_hw.c st_op, #656): its steps can hold a half
                                                     * back, which the overload guard must not take for the patch's load */
 static int32_t eng_l[HALF_FRAMES], eng_r[HALF_FRAMES];
-#include "master_eq.h"                             /* GLO > EQ (#1107): on the analog output, after USB audio took the half */
-
-/* the analog half (o, after USB audio took it) again from the equalized engine half, at MASTER's level; left as it is
- * while every band is at 0 dB, unless USB audio took it at the test mode's fixed level (`fixed`, usb_fixed). Out of line:
- * the audio interrupt runs from RAM (build.py FAST_TEXT), this from the flash */
-static __attribute__((noinline)) void meq_analog(int32_t *o, int fixed)
+/* MASTER's gain (with the patch level) the analog output and USB audio had at the last half's end: a change glides from it
+ * sample by sample over the next half (mix_half), so turning the knob is no step on a DC part of the sound (#1466) */
+static int32_t mix_m;
+/* the engine's half to the I2S words (Q16 +-1.0 -> 24 bit in the low bits, -6 dBFS ceiling) at MASTER's gain, from m0 at
+ * the half's start to m1 at its last sample; nonzero when the half is heard (past SND_FLOOR). Out of line, in the flash:
+ * only a half whose gain changed, the master EQ's and the click's come here, and the audio interrupt's code in RAM
+ * (build.py FAST_TEXT) has no room to spare */
+static __attribute__((noinline)) uint32_t mix_half(int32_t *o, int32_t m0, int32_t m1)
 {
-    uint32_t i;
-    int32_t m;
-    if (!meq_run(eng_l, eng_r, HALF_FRAMES) && !fixed)
-        return;
-    m = snd_muted ? 0 : (int32_t)(((int64_t)master_q12 * patch_gain) >> 16);
+    uint32_t i, loud = 0;
     for (i = 0; i < HALF_FRAMES; i++) {
+        int32_t m = m0 + (m1 - m0) * (int32_t)(i + 1u) / (int32_t)HALF_FRAMES;
         o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
         o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
+        loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
     }
+    return loud;
+}
+#include "master_eq.h"                             /* GLO > EQ (#1107): on the analog output, after USB audio took the half */
+
+/* the analog half (o, after USB audio took it) again from the equalized engine half, at MASTER's level (m0 to m1, as
+ * mix_half); left as it is while every band is at 0 dB, unless USB audio took it at the test mode's fixed level (`fixed`,
+ * usb_fixed). Out of line: the audio interrupt runs from RAM (build.py FAST_TEXT), this from the flash */
+static __attribute__((noinline)) void meq_analog(int32_t *o, int fixed, int32_t m0, int32_t m1)
+{
+    if (!meq_run(eng_l, eng_r, HALF_FRAMES) && !fixed)
+        return;
+    mix_half(o, m0, m1);
 }
 #if FELUCCA_UAC
 /* USB audio out (usb.c, included after this file): the ring's fill is sampled as a half starts, then the half's I2S words
@@ -126,6 +138,12 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         uint32_t half = fm1_audio_free_half(), i, t0 = fm1_ticks(), all, late, run;
         int32_t *o = &abuf[half * HALF_WORDS];
         uint8_t fx = usb_fixed;                     /* (read once: the main loop may clear it during the half) */
+        int32_t m1 = (int32_t)((master_q12 * (uint32_t)patch_gain) >> 16), m0 = mix_m;   /* (MASTER's gain over the half:
+                                                                                         * m0 to m1, mix_half; patch_gain
+                                                                                         * <= 1.0, so 32 bits hold it) */
+        mix_m = m1;
+        if (snd_muted)
+            m0 = m1 = 0;
         bt_in_audio = 1;
         bt_m[BT_M_IN] = t_in;
         bt_m[BT_M_T0] = t0;
@@ -150,20 +168,23 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             bt_m[BT_M_REND1] = fm1_ticks();
             if (pal_fade_st)                            /* (a switch's few halves: pal_fade.h, in the flash) */
                 pal_fade_half(eng_l, eng_r, HALF_FRAMES);
-            /* (the test mode's fixed USB level, fx: USB audio takes the half at it; the analog half is made again below) */
-            int32_t m = snd_muted ? 0 : (int32_t)(((int64_t)(fx ? USB_FIXED_Q12 : master_q12) * patch_gain) >> 16);
-            UNROLL4                                     /* (engine.c, #803) */
-            for (i = 0; i < HALF_FRAMES; i++) {         /* Q16 (+-1.0) * MASTER -> 24 bit in the low bits, -6 dBFS ceiling */
-                o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
-                o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
-                loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
-            }
+            /* (the test mode's fixed USB level, fx: USB audio takes the half at it; the analog half is made again below.
+             * mr: MASTER at its default, the level of fx and of the test meter) */
+            int32_t mr = snd_muted ? 0 : (int32_t)((USB_FIXED_Q12 * (uint32_t)patch_gain) >> 16);
+            if (fx || m0 == m1) {
+                int32_t m = fx ? mr : m1;
+                UNROLL4                                 /* (engine.c, #803) */
+                for (i = 0; i < HALF_FRAMES; i++) {     /* Q16 (+-1.0) * MASTER -> 24 bit in the low bits, -6 dBFS ceiling */
+                    o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
+                    o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
+                    loud |= (uint32_t)(eng_l[i] + SND_FLOOR) > 2u * SND_FLOOR || (uint32_t)(eng_r[i] + SND_FLOOR) > 2u * SND_FLOOR;
+                }
+            } else                                      /* MASTER or the patch level moved: the gain glides */
+                loud = mix_half(o, m0, m1);
             if (loud)
                 snd_heard_ms = fm1_ms;
-            if (tp_on) {                                /* (only once a script asked: no cost otherwise) */
-                int32_t mr = snd_muted ? 0 : (int32_t)(((int64_t)USB_FIXED_Q12 * patch_gain) >> 16);   /* MASTER at its default */
+            if (tp_on)                                  /* (only once a script asked: no cost otherwise) */
                 tp_block(eng_l, eng_r, HALF_FRAMES, mr);
-            }
         } else {
             for (i = 0; i < HALF_WORDS; i++)
                 o[i] = 0;
@@ -175,7 +196,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         uac_tap(o, HALF_FRAMES);
 #endif
         if (run && (meq_low | meq_mid | meq_high | meq_fade | fx))
-            meq_analog(o, fx);                      /* the master EQ (master_eq.h), or USB audio at the test mode's fixed
+            meq_analog(o, fx, m0, m1);              /* the master EQ (master_eq.h), or USB audio at the test mode's fixed
                                                      * level: the analog half again at MASTER's; flat and not fixed, no call */
         bt_m[BT_M_TAP1] = fm1_ticks();
         {
@@ -183,14 +204,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
                                                                               * the analog output only, not USB audio (D-820) */
             if (clk)
                 snd_heard_ms = fm1_ms;
-            if (clk && !out_off) {                      /* the click: the analog output again, at MASTER's level (3.5MM OUT
+            if (clk && !out_off)                        /* the click: the analog output again, at MASTER's level (3.5MM OUT
                                                          * OFF: silenced below anyway) */
-                int32_t m = snd_muted ? 0 : (int32_t)(((int64_t)master_q12 * patch_gain) >> 16);
-                for (i = 0; i < HALF_FRAMES; i++) {
-                    o[2u * i] = ((eng_l[i] * m) >> 12) << 6;
-                    o[2u * i + 1u] = ((eng_r[i] * m) >> 12) << 6;
-                }
-            }
+                mix_half(o, m0, m1);
         }
 #if FELUCCA_UAC_RETURN
         if (uac_play_mix(o, HALF_FRAMES, master_q12) && !out_off) snd_heard_ms = fm1_ms;

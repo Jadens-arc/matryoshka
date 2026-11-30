@@ -55,10 +55,16 @@ static int32_t ur_clip(int32_t x)
 }
 /* After the recording tap and count-in click; before analog mono/off.
  * Consume even at level zero. A stopped host becomes silence, never a
- * repeated final sample. No stream allocation and no floating point. */
+ * repeated final sample. No stream allocation and no floating point.
+ * The gain glides sample by sample from the last call's to this one's, so
+ * turning MASTER is no step (#1466); a stream starts at its gain. */
+static int32_t ur_gain;
 static void ur_mix(int32_t *out, uint32_t n)
 {
     uint32_t epoch = ur_epoch, r = ur_r;
+    /* return x USB RETURN x MASTER: Q6 over the 16-bit sample, 16384 = 100 % at MASTER 4096 (24 bit full scale) */
+    int32_t g1 = (int32_t)(((uint32_t)ur_level * ur_master) / 25u), g0 = ur_gain;
+    ur_gain = g1;
     if (ur_seen != epoch || !ur_alt) {
         ur_seen = epoch; ur_playing = 0; ur_r = ur_w;
         return;
@@ -66,10 +72,12 @@ static void ur_mix(int32_t *out, uint32_t n)
     if (!ur_playing) {
         if (ur_w-r < UR_PRIME) return;
         ur_playing = 1;
+        g0 = g1;
     }
-    /* return x USB RETURN x MASTER: Q6 over the 16-bit sample, 16384 = 100 % at MASTER 4096 (24 bit full scale) */
-    int32_t gain = (int32_t)(((uint32_t)ur_level * ur_master) / 25u);
+    /* the glide in 1/256 steps: exact at the last sample for an n that divides 256 (the ISR's 128) */
+    int32_t acc = g0 * 256, step = (g1 - g0) * 256 / (int32_t)n;
     for (uint32_t i = 0; i < n; i++) {
+        int32_t gain = (acc += step) >> 8;
         if (ur_epoch != epoch || !ur_alt) { ur_playing = 0; ur_r = ur_w; return; }
         if (r == ur_w) { ur_playing = 0; ur_underruns++; break; }
         uint32_t s = ur_ring[r & (UR_N-1u)];
