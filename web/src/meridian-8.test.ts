@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Meridian 8 on the FM-1, the whole Landscape NOON (D-1054, scripts/gen-assemblies.ts): the card is the NOON's controls
-// but the CV mutes (left out with the CV inputs), plus each channel's decay and release and both saturators' drive (#861),
-// it fits the FM-1, it plays what Meridian 8 XL plays at Init (the touch plates' wobble too: its Random sits where the
-// XL's does), and a user preset of the 1.15 card moves onto the same channels.
+// with the CV mutes, plus each channel's decay and release and both saturators' drive (#861); the jacks are the NOON's
+// patch points, each doing what its manual says, and with nothing cabled in the patch plays what it played without them,
+// sample for sample; it fits the FM-1, it plays what Meridian 8 XL plays at Init (the touch plates' wobble too: its Random
+// sits where the XL's does), a user preset of the 1.15 card moves onto the same channels and a sound of the 1.31 patch
+// goes in on the slot (D-1227).
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
-import type { Patch } from './patch';
+import { addModule, connect, type Patch } from './patch';
+import { DEFS } from './modules';
+import { targetsOf } from './assembly';
+import { upgradeToSlot } from './preset-fit';
 import { deviceBudget } from './patchbin';
 import { CPU_VOICE_TOP } from './cpu';
 import { deviceView } from './poly';
@@ -21,6 +26,50 @@ const SR = 44118;
 const CHANNELS = ['1 dot', '2 dual', '3 sys', '4 plast', '5 cympath', '6 cyrinx', '7 larynx', '8 bacid'];
 const fm1 = (): Patch => FM1_PRESETS['Meridian 8']();
 const engine = (p: Patch) => p.assemblies!.find((a) => a.name === 'Meridian 8')!;
+
+/** the 1.31 patch, before the jacks (D-1054 amended 2026-11-29): without the modules after the Arpeggiator, their cables,
+ *  their rows (the CV mutes) and the jacks it did not have */
+function released(p: Patch): Patch {
+  const q = structuredClone(p);
+  const arp = q.modules.findIndex((m) => m.type === 'arp');
+  const gone = new Set(q.modules.slice(arp + 1).map((m) => m.id));
+  q.modules = q.modules.filter((m) => !gone.has(m.id));
+  q.cables = q.cables.filter((c) => !gone.has(c.from.module) && !gone.has(c.to.module));
+  for (const a of q.assemblies!) {
+    a.modules = a.modules.filter((id) => !gone.has(id));
+    a.params = a.params.filter((r) => !gone.has(r.module));
+    a.inputs = a.inputs.filter((r) => !/^(gate \d|odd cv|even cv|audio)$/.test(r.label));
+    a.outputs = a.outputs.filter((r) => !/^\d$/.test(r.label));
+  }
+  return q;
+}
+
+/** Meridian 8 with the right side to the Output's right (the factory patch centres both), its pattern stopped, with
+ *  `plug` cabled in and rows set: a second of each side's energy */
+function sides(plug: (p: Patch) => void): [number, number] {
+  const p = fm1();
+  const out = p.modules.find((m) => m.type === 'output')!;
+  const r = engine(p).outputs.find((x) => x.label === 'r')!;
+  for (const c of p.cables) if (c.to.module === out.id && c.from.module === r.module) c.to.port = 'r';
+  plug(p);
+  const e = new Engine(SR);
+  e.load(p);
+  const l = new Float32Array(SR), rr = new Float32Array(SR);
+  e.render(l, rr);
+  return [l.reduce((s, x) => s + x * x, 0), rr.reduce((s, x) => s + x * x, 0)];
+}
+/** a held voltage `v` (a Macro) into the jack `label` */
+const hold = (label: string, v = 1) => (p: Patch): void => {
+  const m = addModule(p, DEFS.macro, 0, 0);
+  m.params.value = v;
+  for (const t of targetsOf(engine(p).inputs.find((r) => r.label === label)!)) connect(p, DEFS, { module: m.id, port: 'out' }, t);
+};
+/** card row `label` (the `n`th of that label) at `v` */
+const row = (label: string, v: number, n = 0) => (p: Patch): void => {
+  const r = engine(p).params.filter((x) => x.label === label)[n];
+  p.modules.find((m) => m.id === r.module)!.params[r.param] = v;
+};
+const all = (...fs: ((p: Patch) => void)[]) => (p: Patch): void => fs.forEach((f) => f(p));
 
 /** the pattern for 4 s, then 2 s with aftertouch (the touch plates), then each row hit alone: left and right */
 function render(p: Patch): Float32Array[] {
@@ -54,7 +103,7 @@ function render(p: Patch): Float32Array[] {
 }
 
 describe('Meridian 8, the whole NOON (D-1054)', () => {
-  it('fits the FM-1 with the NOON\'s 50 controls, 16 decay and release rows and a drive on its card (no CV mute: no CV inputs)', () => {
+  it('fits the FM-1 with the NOON\'s 58 controls, 16 decay and release rows, a drive and the NOON\'s jacks', () => {
     const b = deviceBudget(fm1());
     expect(b.fits).toBe(true);
     expect(b.cpu.use).toBeLessThanOrEqual(CPU_VOICE_TOP);
@@ -66,7 +115,14 @@ describe('Meridian 8, the whole NOON (D-1054)', () => {
       heads.set(head, [...(heads.get(head) ?? []), r.label!]);
     }
     expect([...heads.keys()]).toEqual([...CHANNELS, 'link', 'out']);
-    for (const c of CHANNELS) expect(heads.get(c), c).toEqual(['main', 'secondary', 'decay', 'release', 'volume', 'mod', 'mute']);
+    for (const c of CHANNELS) expect(heads.get(c), c).toEqual(['main', 'secondary', 'decay', 'release', 'volume', 'mod', 'mute', 'cv mute']);
+    expect(rows.filter((r) => r.label === 'cv mute').map((r) => r.names)).toEqual(CHANNELS.map(() => ['mute', 'on']));
+    const e = engine(fm1());
+    expect(e.inputs.map((r) => r.label)).toEqual(['keys', ...CHANNELS.map((_, i) => `gate ${i + 1}`), 'odd cv', 'even cv', 'touch', 'audio']);
+    expect(e.outputs.map((r) => r.label)).toEqual(['l', 'r', ...CHANNELS.map((_, i) => `${i + 1}`)]);
+    // (each channel's output is its own VCA, the one its volume row turns)
+    const volumes = rows.filter((r) => r.label === 'volume').map((r) => r.module);
+    expect(e.outputs.slice(2).map((r) => r.module)).toEqual(volumes);
     expect(heads.get('link')).toEqual(['1-2', '2-3', '3-4', '4-5', '5-6', '6-7', '7-8', '8>1', '1>8']);
     expect(heads.get('out')).toEqual(['drive', 'main volume', 'out']);
     // (the drive moves both saturators, as the main volume does)
@@ -123,5 +179,63 @@ describe('Meridian 8, the whole NOON (D-1054)', () => {
     expect(want('select#108.pos')).toBe(2);                        // 3-4 on
     expect(want('select#5.pos')).toBe(1);                          // 1-2 off
     expect(want('shape#8.level+shape#9.level')).toBe(was('macro#6.value'));   // main volume
+  });
+
+  it('with nothing cabled into its jacks, it plays the 1.31 patch sample for sample', () => {
+    const p = fm1();
+    expect(structureOf(released(p), engine(released(p)))).toBe('9b2ac7ea');   // (the 1.31 structure)
+    const [a, b] = [render(released(p)), render(p)];
+    expect(a[0].some((x) => x !== 0)).toBe(true);
+    expect([b[0], b[1]]).toEqual([a[0], a[1]]);
+  });
+
+  // (the manual, landscape.fm/s/Noon-Manual-baw6.pdf: "INPUTS", "CV MUTE BUTTONS", "MUTE BUTTONS", "AUDIO INPUT", "DRONE")
+  it('a voltage into a gate jack powers its channel directly, after its mute button (a drone); gate 3 also strikes SYS', () => {
+    expect(sides(() => {})).toEqual([0, 0]);
+    const [l] = sides(hold('gate 1'));
+    expect(l).toBeGreaterThan(1);
+    expect(sides(all(hold('gate 1'), row('mute', 1, 0)))[0]).toBeLessThan(l * 1e-6);
+    // (a resonator rings only when struck: the jack's edge strikes it)
+    const [sys] = sides(hold('gate 3'));
+    const [unstruck] = sides(all(hold('gate 3'), (p) => {
+      const strike = engine(p).inputs.find((x) => x.label === 'gate 3')!.also!.find((t) => t.port === 'trig')!;
+      const macro = p.modules[p.modules.length - 1].id;
+      p.cables = p.cables.filter((c) => !(c.from.module === macro && c.to.module === strike.module));
+    }));
+    expect(sys).toBeGreaterThan(0.01);
+    expect(unstruck).toBeLessThan(sys * 1e-3);
+  });
+
+  it('the odd CV powers the odd channels and the even CV the even ones, each through its CV mute button, with 5 % of the other', () => {
+    const [l, r] = sides(hold('odd cv'));
+    expect(l).toBeGreaterThan(20 * r);
+    const [l2, r2] = sides(hold('even cv'));
+    expect(r2).toBeGreaterThan(20 * l2);
+    // (the odd channels' CV mute buttons up: only the even channels' 5 % is left)
+    expect(sides(all(hold('odd cv'), ...[0, 2, 4, 6].map((n) => row('cv mute', 1, n))))[0]).toBeLessThan(l * 0.05);
+    // (CV goes around the mute buttons, as the manual has it: "not from the other 8 channel inputs")
+    expect(sides(all(hold('odd cv'), ...[0, 2, 4, 6].map((n) => row('mute', 1, n))))[0]).toBeGreaterThan(l * 0.5);
+  });
+
+  it('the audio jack feeds DUAL when the DOT/DUAL link button is on and DUAL is powered', () => {
+    const tone = (p: Patch): void => {
+      const o = addModule(p, DEFS.osc, 0, 0);
+      for (const t of targetsOf(engine(p).inputs.find((r) => r.label === 'audio')!)) connect(p, DEFS, { module: o.id, port: 'out' }, t);
+    };
+    const [, dual] = sides(hold('gate 2', 0.3));
+    const [, fed] = sides(all(hold('gate 2', 0.3), tone, row('1-2', 2)));
+    expect(sides(all(hold('gate 2', 0.3), tone))[1]).toBe(dual);   // (the button off: a mute for the audio)
+    expect(Math.abs(fed - dual)).toBeGreaterThan(dual * 0.1);
+    expect(sides(all(tone, row('1-2', 2)))).toEqual([0, 0]);       // (DUAL unpowered: nothing passes)
+  });
+
+  it('a sound of the 1.31 patch goes in on the slot: it keeps its values and takes the CV mute rows (D-1227)', () => {
+    const slot = fm1(), sound = released(fm1());
+    expect(PRESET_MIGRATIONS[structureOf(sound, engine(sound))].to).toBe(structureOf(slot, engine(slot)));
+    const main = engine(sound).params.find((r) => r.label === 'main')!;
+    sound.modules.find((m) => m.id === main.module)!.params[main.param] = -5;
+    const up = upgradeToSlot(sound, slot)!;
+    expect(up.takes).toEqual(['Meridian 8\'s new cv mute rows']);
+    expect(up.patch.modules.find((m) => m.id === main.module)!.params[main.param]).toBe(-5);
   });
 });

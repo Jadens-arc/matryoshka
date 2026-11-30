@@ -12,6 +12,7 @@
 #   1 dot / volume = 0.8               0..2
 #   1 dot / mod = up                   up, down
 #   1 dot / mute = on                  mute, on
+#   1 dot / cv mute = on               mute, on
 # 2 dual
 #   2 dual / main = -24 st             -48..48 st
 #   2 dual / secondary = 1.5           -4..4
@@ -20,6 +21,7 @@
 #   2 dual / volume = 0.8              0..2
 #   2 dual / mod = up                  up, down
 #   2 dual / mute = on                 mute, on
+#   2 dual / cv mute = on              mute, on
 # 3 sys
 #   3 sys / main = -10 st              -24..24 st
 #   3 sys / secondary = 0.3            0..1
@@ -28,6 +30,7 @@
 #   3 sys / volume = 0.8               0..2
 #   3 sys / mod = up                   up, down
 #   3 sys / mute = on                  mute, on
+#   3 sys / cv mute = on               mute, on
 # 4 plast
 #   4 plast / main = 5 st              -24..24 st
 #   4 plast / secondary = 0.85         -0.98..0.98
@@ -36,6 +39,7 @@
 #   4 plast / volume = 0.8             0..2
 #   4 plast / mod = up                 up, down
 #   4 plast / mute = on                mute, on
+#   4 plast / cv mute = on             mute, on
 # 5 cympath
 #   5 cympath / main = 0.72            0..1
 #   5 cympath / secondary = 3          1..64
@@ -44,6 +48,7 @@
 #   5 cympath / volume = 0.8           0..2
 #   5 cympath / mod = up               up, down
 #   5 cympath / mute = on              mute, on
+#   5 cympath / cv mute = on           mute, on
 # 6 cyrinx
 #   6 cyrinx / main = 12 st            -48..48 st
 #   6 cyrinx / secondary = 2           -4..4
@@ -52,6 +57,7 @@
 #   6 cyrinx / volume = 0.8            0..2
 #   6 cyrinx / mod = up                up, down
 #   6 cyrinx / mute = on               mute, on
+#   6 cyrinx / cv mute = on            mute, on
 # 7 larynx
 #   7 larynx / main = -12 st           -48..48 st
 #   7 larynx / secondary = 0.5         0..4
@@ -60,6 +66,7 @@
 #   7 larynx / volume = 0.8            0..2
 #   7 larynx / mod = up                up, down
 #   7 larynx / mute = on               mute, on
+#   7 larynx / cv mute = on            mute, on
 # 8 bacid
 #   8 bacid / main = -29 st            -48..48 st
 #   8 bacid / secondary = 0.75         0..1
@@ -68,6 +75,7 @@
 #   8 bacid / volume = 0.8             0..2
 #   8 bacid / mod = up                 up, down
 #   8 bacid / mute = on                mute, on
+#   8 bacid / cv mute = on             mute, on
 # link
 #   1-2 = off                          off, on
 #   2-3 = off                          off, on

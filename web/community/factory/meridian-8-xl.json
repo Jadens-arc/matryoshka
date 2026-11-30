@@ -8202,7 +8202,13 @@
     {
      "module": 73,
      "port": "in",
-     "label": "gate 3"
+     "label": "gate 3",
+     "also": [
+      {
+       "module": 74,
+       "port": "trig"
+      }
+     ]
     },
     {
      "module": 68,
@@ -8978,7 +8984,13 @@
     {
      "module": 73,
      "port": "in",
-     "label": "gate 3"
+     "label": "gate 3",
+     "also": [
+      {
+       "module": 74,
+       "port": "trig"
+      }
+     ]
     },
     {
      "module": 88,

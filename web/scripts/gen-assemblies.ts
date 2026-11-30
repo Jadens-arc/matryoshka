@@ -4143,12 +4143,12 @@ asm('Scrounge', 'Drums', (b) => {
 // Meridian 8, after the Landscape NOON (its manual, landscape.fm/s/Noon-Manual-baw6.pdf, and the instrument's page,
 // landscape.fm/noon): eight passive circuits powered by their gates, no supply of their own. Since D-1054 the FM-1 plays
 // the whole design Meridian 8 XL had (scripts/xl/meridian-8.ts says how each part reads the manual); its card is the NOON's
-// controls, one row each, named as the manual's "Sliders", "Volume controls", "Link buttons", "Mod buttons" and "Mute
-// buttons" name them: per channel `main`, `secondary`, `volume`, MOD (`mod`: up, down) and mute (mute, on); the nine LINK
-// buttons (off, on); `main volume`. The CV mute buttons are left out with the CV inputs they mute (the owner, 2026-11-15).
-// Two kinds of row the NOON has no control for (#861, from the owner's listening pass, #413): per channel `decay` and
-// `release`, its power envelope's decay and release times, and `drive`, both output saturators' drive (a row's `also`).
-// At their Init values the patch plays as without them.
+// controls, one row each, named as the manual's "Sliders", "Volume controls", "Link buttons", "Mod buttons", "Mute
+// buttons" and "CV mute buttons" name them: per channel `main`, `secondary`, `volume`, MOD (`mod`: up, down), mute (mute,
+// on) and CV mute (`cv mute`: mute, on); the nine LINK buttons (off, on); `main volume`. Two kinds of row the NOON has no
+// control for (#861, from the owner's listening pass, #413): per channel `decay` and `release`, its power envelope's
+// decay and release times, and `drive`, both output saturators' drive (a row's `also`). At their Init values the patch
+// plays as without them.
 //  - A Drum map row is a channel's gate (the white keys from F3); its power is an ADSR on the gate, scaled by the gate's
 //    voltage (the key's velocity at half weight: a Math), after the mute button. The power is the VCA's cv and also
 //    pushes the circuit's pitch or filter, so a hit swoops and a dying gate starves the sound.
@@ -4165,11 +4165,23 @@ asm('Scrounge', 'Drums', (b) => {
 //    bus comes back into every channel through the skin, a slow random wobble (moisture).
 //  - The passive mix: odd channels to `l`, even to `r`, each bleeding 5 % into the other side, each side through a
 //    saturator whose drive is the drive row and whose level is the main volume.
-// What the XL had that is not here, because it changes nothing the FM-1 plays: the patch points as assembly ports
-// (gate 1..8, odd / even cv, audio) and the CV mute buttons on the odd / even cv, the fixed
-// Macros the XL left at one value (the gate's voltage, the odd / even voltages, the mono plug), a separate skin amount
-// per channel (one touch amount for all, as the XL's were all at 1) and the per-channel touch VCAs, summed into one
-// (x·a + y·a = (x + y)·a). The FM-1 version plays what the XL plays, but for the summing order (about -100 dB).
+// The patch points (D-1054, amended 2026-11-29), the card's jacks: they come after every other module, so a sound of the
+// earlier patch is brought up to this one (D-1227), and with nothing cabled in the patch plays what it played without them.
+//  - `gate 1`..`gate 8`: any voltage there powers its channel directly, after its mute button, beside the keys' power,
+//    and reaches the left-side plates (a held gate, an offset or an LFO: the manual's drone). No module: the jack feeds
+//    the mute button's input. A struck circuit needs an edge, so `gate 3` also strikes SYS.
+//  - `odd cv` and `even cv`: each a Mixer of its own CV and 5 % of the other's (the passive design's crosstalk), into its
+//    channels through their CV mute buttons and onto the left-side plates. CV alone powers a channel.
+//  - `audio`: through a drive and a VCA the DOT/DUAL link button opens, into DUAL's band pass and the up side of its MOD
+//    button (the manual's "AUDIO INPUT": "External audio will mainly feed into the DUAL channel"). The drive comes before
+//    the VCA, the XL's after: the same for a button that is 0 or 1, and the drive idles with nothing cabled in.
+//  - `1`..`8`: each channel's own output (no module: a jack on its VCA). The manual's internal processing is a cable from
+//    one of them into `audio`. The NOON takes a plugged channel out of the main outputs; the engines cannot tell a jack
+//    has a cable, so here it stays in.
+// What the XL has that is not here, because it changes nothing the FM-1 plays: the fixed Macros the XL left at one value
+// (the gate's voltage, the odd / even voltages, the mono plug), a separate skin amount per channel (one touch amount for
+// all, as the XL's were all at 1) and the per-channel touch VCAs, summed into one (x·a + y·a = (x + y)·a). The FM-1
+// version plays what the XL plays, but for the summing order (about -100 dB).
 /** (the right saturator, which the drive and main volume rows move too) */
 const meridianR = { id: 0 };
 asm('Meridian 8', 'Drums', (b) => {
@@ -4247,6 +4259,9 @@ asm('Meridian 8', 'Drums', (b) => {
     b.wire(vca, 'out', i % 2 === 0 ? br : bl, 'in');
     return { name, col, env, vca, mod, mute, pw, node, members: [env, mute, pw, node, ...c.members, mod, ...(c.post ? [c.post] : []), vca], s1: c.s1, s2: c.s2 };
   };
+  // (DUAL's band pass and SYS's strike, which the audio input and gate 3 reach)
+  let dual = { bp: 0, col: 0 };
+  let sysStrike = 0;
   const chs: Ch[] = [
     channel(0, 'dot', { a: 0.002, d: 0.08, s: 0.6, r: 0.15 }, (col) => {
       const osc = b.add('osc', col, 1, { wave: 2, coarse: -17, level: 0.8 });
@@ -4261,6 +4276,7 @@ asm('Meridian 8', 'Drums', (b) => {
       b.wire(node, 'out', ping, 'in');
       b.wire(ping, 'out', osc, 'pitch');
       b.wire(osc, 'out', bp, 'in');
+      dual = { bp, col };
       return { members: [osc, ping, bp], power: [[bp, 'cv']], s1: [osc, 'coarse'], s2: [ping, 'gain'], a: [osc, 'out'], b: [bp, 'bp'] };
     }),
     channel(2, 'sys', { a: 0.001, d: 0.1, s: 0.5, r: 0.2 }, (col) => {
@@ -4269,6 +4285,7 @@ asm('Meridian 8', 'Drums', (b) => {
       const res = b.add('modal', col, 2, { coarse: -10, decay: 0.4, struct: 0.3, bright: 0.6, damp: 0.4 });
       const ph = b.add('phaser', col, 2.5, { rate: 3, depth: 0.9, center: 900, fb: 0.7, mix: 1 });
       b.wire(map, 'g3', strike, 'trig');
+      sysStrike = strike;
       b.wire(strike, 'out', hit, 'in');
       b.wire(hit, 'out', res, 'in');
       b.wire(res, 'out', ph, 'in');
@@ -4333,15 +4350,39 @@ asm('Meridian 8', 'Drums', (b) => {
   const links = [...Array.from({ length: 7 }, (_, i) => link(i, [chs[i], chs[i + 1]], [chs[i], chs[i + 1]])), link(7, [chs[7]], [chs[0]]), link(8, [chs[0]], [chs[7]])];
   const buttons = [dotDual, ...Array.from({ length: 8 }, (_, i) => b.add('select', 2 + i, 6.75, OFF_ON))];
   buttons.forEach((sw, i) => b.wire(sw, 'out', links[i], 'cv'));
+  // the patch points (the comment above): the odd and even CV inputs, the CV mute buttons
+  const oddCv = b.add('mixer', 0, 1, { l1: 1, l2: 0.05, l3: 0, l4: 0 });
+  const evenCv = b.add('mixer', 0, 2, { l1: 1, l2: 0.05, l3: 0, l4: 0 });
+  b.wire(oddCv, 'out', leftSrc, 'in');
+  b.wire(evenCv, 'out', leftSrc, 'in');
+  const cvMutes = chs.map((c, i) => {
+    const m = b.add('select', c.col, 0.6, { count: 2, pos: 2 });
+    b.wire(i % 2 === 0 ? oddCv : evenCv, 'out', m, 'in2');
+    b.wire(m, 'out', c.pw, 'in');
+    return m;
+  });
+  // the audio input
+  const drive = b.add('shape', dual.col, 3, { drive: 3, mode: 0, level: 0.8 });
+  const ainV = b.add('vca', 0, 11, { gain: 1 });
+  b.wire(drive, 'out', ainV, 'in');
+  b.wire(dotDual, 'out', ainV, 'cv');
+  b.wire(ainV, 'out', dual.bp, 'in');
+  b.wire(ainV, 'out', chs[1].mod, 'in1');
   chs.forEach((c, i) => {
-    b.nest(`${i + 1} ${c.name}`, c.col, 0, c.members);
+    b.nest(`${i + 1} ${c.name}`, c.col, 0, [...c.members, cvMutes[i], ...(i === 1 ? [drive] : [])]);
     b.nestInput('power', c.node, 'in');
     b.nestOutput('out', c.vca, 'out');
   });
   b.input('keys', map, 'keys');
+  // (the jacks in Meridian 8 XL's order)
+  chs.forEach((c, i) => b.input(`gate ${i + 1}`, c.mute, 'in2', [leftSrc, 'in'], ...(i === 2 ? [[sysStrike, 'trig'] as [number, string]] : [])));
+  b.input('odd cv', oddCv, 'in1', [evenCv, 'in2']);
+  b.input('even cv', evenCv, 'in1', [oddCv, 'in2']);
   b.input('touch', leftV, 'cv', [tOut, 'cv'], [tIn, 'cv']);
+  b.input('audio', drive, 'in');
   b.output('l', L, 'out');
   b.output('r', R, 'out');
+  chs.forEach((c, i) => b.output(`${i + 1}`, c.vca, 'out'));
   chs.forEach((c, i) => {
     b.param('main', c.s1[0], c.s1[1], { head: `${i + 1} ${c.name}`, ...(i % 3 === 0 ? { col: true } : {}) });
     b.param('secondary', c.s2[0], c.s2[1]);
@@ -4350,6 +4391,7 @@ asm('Meridian 8', 'Drums', (b) => {
     b.param('volume', c.vca, 'gain');
     b.param('mod', c.mod, 'pos');
     b.param('mute', c.mute, 'pos');
+    b.param('cv mute', cvMutes[i], 'pos');
   });
   buttons.forEach((sw, i) => b.param(i < 7 ? `${i + 1}-${i + 2}` : i === 7 ? '8>1' : '1>8', sw, 'pos', i === 0 ? { col: true, head: 'link' } : {}));
   b.param('drive', L, 'drive', { head: 'out' });
@@ -4361,7 +4403,7 @@ asm('Meridian 8', 'Drums', (b) => {
 // Meridian 8 XL
 {
   const d = defs.find((x) => x.name === 'Meridian 8')!;
-  const names: Record<string, string[]> = { mod: ['up', 'down'], mute: ['mute', 'on'] };
+  const names: Record<string, string[]> = { mod: ['up', 'down'], mute: ['mute', 'on'], 'cv mute': ['mute', 'on'] };
   for (const list of [d.params, ...(d.assemblies ?? []).map((n) => n.params)])
     for (const r of list) {
       if (r.label === 'main volume') r.also = [{ module: meridianR.id, param: 'level' }];

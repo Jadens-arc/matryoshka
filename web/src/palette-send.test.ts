@@ -724,7 +724,13 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
         const on = `"${s.name}" is palette ${i + 1}: slot ${NAMES.indexOf(factoryOf(s)) + 1} · ${deviceName(factoryOf(s))} with preset ${s.name} (`;
         expect(said.at(-1)).toContain(all.includes(s) ? `${on}takes ${also[factoryOf(s)] ?? ''}${factoryOf(s)}'s ${KEYS}${after[factoryOf(s)] ?? ''}` : on);
       }
-      if (part.every((s) => !all.includes(s))) expect(said.at(-1)).not.toContain('takes');
+      // (of the six whose keys stay, only Meridian 8 takes something: 1.32's CV mute rows, with the NOON's patch points,
+      // D-1054)
+      if (part.every((s) => !all.includes(s))) {
+        const meridian = part.find((s) => factoryOf(s) === 'Meridian 8')!;
+        expect(said.at(-1)).toContain(`${meridian.name} (takes Meridian 8's new cv mute rows; `);
+        expect(said.at(-1)!.split('takes')).toHaveLength(2);
+      }
     }
   });
 

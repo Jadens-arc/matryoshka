@@ -37,8 +37,8 @@
 //  - the gate inputs are the keys (the eight channels on the white keys from F3, played by the PATTERN track), and
 //    the inputs `gate 1`..`gate 8` for any other voltage: as on the NOON, what comes in there powers the channel
 //    directly (a held gate, an offset, an LFO or an oscillator: a drone in the channels that hold a sound, the manual's
-//    "Drone" page; a struck circuit such as SYS still needs a gate's edge), after its mute button, and reaches the
-//    left-side plates;
+//    "Drone" page), after its mute button, and reaches the left-side plates. A struck circuit needs an edge, so `gate 3`
+//    also strikes SYS;
 //  - the odd and even CV inputs are the inputs `odd cv` and `even cv`, each channel through its CV mute button; CV
 //    alone powers a channel (the drone). A Macro inside the assembly for each (0) stands for a fixed voltage;
 //  - the external audio input is the input `audio`, opened by the DOT/DUAL link button, into DUAL through a drive. The
@@ -239,6 +239,8 @@ function build(e: Def): void {
       members: [env, gin, mute, pw, node, ...c.members, mod, ...(c.post ? [c.post] : []), vca],
     };
   };
+  /** SYS's strike, which `gate 3` reaches too */
+  let sysStrike = 0;
   const chs: Ch[] = [
     // DOT: knock / tap / flutter / filter / saw: a saw through a Multimode the power sweeps; MOD: the filter pinged
     channel(0, 'dot', { a: 0.002, d: 0.08, s: 0.6, r: 0.15 }, (col) => {
@@ -268,6 +270,7 @@ function build(e: Def): void {
       const res = e.add('modal', col, 2, { coarse: -10, decay: 0.4, struct: 0.3, bright: 0.6, damp: 0.4 });
       const ph = e.add('phaser', col, 2.5, { rate: 3, depth: 0.9, center: 900, fb: 0.7, mix: 1 });
       e.wire(map, 'g3', strike, 'trig');
+      sysStrike = strike;
       e.wire(strike, 'out', hit, 'in');
       e.wire(hit, 'out', res, 'in');
       e.wire(res, 'out', ph, 'in');
@@ -361,7 +364,7 @@ function build(e: Def): void {
   e.wire(Ro, 'out', scope, 'b');
   chs.forEach((c, i) => e.nest(`${i + 1} ${c.name}`, 1 + i, 0, [...c.members, cvMutes[i]], { inputs: [['gate', c.env, 'gate'], ['power', c.power[0][0], 'in']], outputs: [['out', c.vca, 'out']] }));
   e.input('keys', map, 'keys');
-  chs.forEach((c, i) => e.input(`gate ${i + 1}`, c.gin, 'in'));
+  chs.forEach((c, i) => e.input(`gate ${i + 1}`, c.gin, 'in', ...(i === 2 ? [[sysStrike, 'trig'] as [number, string]] : [])));
   e.input('odd cv', oddBus, 'in', [xe, 'in']);
   e.input('even cv', evenBus, 'in', [xo, 'in']);
   e.input('touch', pressure, 'in');

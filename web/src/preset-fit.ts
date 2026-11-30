@@ -543,7 +543,8 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
   const takes = changed.map(([, b]) => {
     const fresh = b.params.filter((r) => !paired.has(r.module) && added.has(r.module) && !EDITOR_ONLY.has(typeOf(slot, r.module) ?? '')).map((r) => r.label || r.param);
     const label = b.label || b.name;
-    return fresh.length ? `${label}'s new ${fresh.join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
+    // (a row label that repeats, one per channel, named once)
+    return fresh.length ? `${label}'s new ${[...new Set(fresh)].join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
   });
   return { patch: out, takes: [...takes, ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
 }

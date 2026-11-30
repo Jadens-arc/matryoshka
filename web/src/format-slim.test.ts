@@ -74,8 +74,15 @@ describe("format 64's shorter layout (D-1025)", () => {
       // no older form holds the rack (FX drawer contracts §4: "a patch is written at 66 only when it has a rack")
       const rack = rackOf(p);
       if (rack.effects.length || rack.drawers.length) {
-        // (67 for the 909 Kit only: its drawer's stereo Drive and the Reverb's r, D-1055; no other factory patch uses a 1.27 thing)
+        // (67 for the 909 Kit only: its drawer's stereo Drive and the Reverb's r, D-1055)
         expect(l.v, name).toBe(name === '909 Kit' ? FORMAT_1_27 : FORMAT_RACK);
+        expect(l.need, name).toBe(l.base.bytes);
+        continue;
+      }
+      // (more than 128 modules: format 67, which has the shorter layout too. Meridian 8 only, with the NOON's patch points,
+      // D-1054; no other factory patch uses a 1.27 thing)
+      if (deviceView(p, true).patch.modules.length > 128) {
+        expect([name, l.v]).toEqual(['Meridian 8', FORMAT_1_27]);
         expect(l.need, name).toBe(l.base.bytes);
         continue;
       }
