@@ -1065,6 +1065,58 @@
    ]
   },
   {
+   "set": "b749a2",
+   "tags": [
+    "v1.32.0"
+   ],
+   "names": [
+    "MONOLITH D",
+    "ORACLE V",
+    "SILVER BOX",
+    "HERA 6",
+    "SALLEN 20",
+    "EXPANDER S",
+    "ALGO FOUR",
+    "CANVAS",
+    "WANDERER",
+    "BRIEFCASE 3",
+    "IO 4",
+    "VERNON 100",
+    "8 LIRE",
+    "ELVIRA 2",
+    "SCROUNGE",
+    "MERIDIAN 8",
+    "808 KIT",
+    "909 KIT",
+    "CASSIA 1",
+    "VERONA DRUM 1",
+    "SHUSH 101"
+   ],
+   "copies": [
+    {"name": "MONOLITH D", "len": 2654, "fnv": "82004498", "crc": "9cb426f1"},
+    {"name": "ORACLE V", "len": 3045, "fnv": "1dcc525e", "crc": "dfc295e1"},
+    {"name": "SILVER BOX", "len": 1302, "fnv": "f3e0809d", "crc": "ac5998de"},
+    {"name": "HERA 6", "len": 2315, "fnv": "5dc8b181", "crc": "fca427cf"},
+    {"name": "SALLEN 20", "len": 2359, "fnv": "a8213803", "crc": "0fa7da6a"},
+    {"name": "EXPANDER S", "len": 2061, "fnv": "7ad5873a", "crc": "a13bb63e"},
+    {"name": "ALGO FOUR", "len": 2020, "fnv": "4d73162d", "crc": "398038f2"},
+    {"name": "CANVAS", "len": 3614, "fnv": "9c0768d8", "crc": "dcd1b085"},
+    {"name": "WANDERER", "len": 3028, "fnv": "939cb026", "crc": "8ee77015"},
+    {"name": "BRIEFCASE 3", "len": 3609, "fnv": "4849ea04", "crc": "eb2e9acc"},
+    {"name": "IO 4", "len": 2698, "fnv": "f71caafe", "crc": "cc4b1d73"},
+    {"name": "VERNON 100", "len": 2894, "fnv": "4d8b643d", "crc": "bfcd1c4b"},
+    {"name": "8 LIRE", "len": 3736, "fnv": "aaf8c5fb", "crc": "7694400b"},
+    {"name": "ELVIRA 2", "len": 3491, "fnv": "98e61bc0", "crc": "c4b8dfd5"},
+    {"name": "SCROUNGE", "len": 3517, "fnv": "9ba9f717", "crc": "d54c96fb"},
+    {"name": "MERIDIAN 8", "len": 3632, "fnv": "201c7c56", "crc": "1e863f69"},
+    {"name": "808 KIT", "len": 3420, "fnv": "3fb86975", "crc": "e87b6c08"},
+    {"name": "909 KIT", "len": 3781, "fnv": "5b0baf42", "crc": "0e06fc40"},
+    {"name": "CASSIA 1", "len": 3556, "fnv": "fada902f", "crc": "9d30b0f0"},
+    {"name": "VERONA DRUM 1", "len": 3788, "fnv": "20116dd3", "crc": "6c10cf43"},
+    {"name": "SHUSH 101", "len": 2112, "fnv": "579faa36", "crc": "aa1dcee1"}
+   ]
+  },
+  {
    "set": "b9a4a8",
    "tags": [
     "v1.9.1"
