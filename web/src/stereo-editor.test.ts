@@ -91,8 +91,8 @@ describe('stereo mode on the canvas (#1141)', () => {
     expect(stereo).toHaveLength(2);
     expect(document.querySelectorAll('path.cable-core.stereo').length).toBeGreaterThanOrEqual(2);
     expect(marks()).toEqual(['L+R']);
-    const mark = document.querySelector('.cable-mark textPath')!;
-    const into = document.getElementById(mark.getAttribute('href')!.slice(1))!;
+    const mark = document.querySelector<SVGTextElement>('.cable-mark')!;
+    const into = document.getElementById(mark.dataset.cable!)!;
     expect(into.querySelector('title')!.textContent).toMatch(/VCA/);
   });
 

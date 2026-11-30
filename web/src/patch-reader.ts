@@ -24,7 +24,7 @@
 // (fx-drawer.ts restoreLegacyBus), and is written back as format 66's FX rack.
 import { DEFS, DRUM_MAP_DEFAULT, PANEL_BUTTONS } from './modules';
 import {
-  defaultMap, defaultParams, trackName, validatePatch, type Cable, type ModuleInst, type Patch, type ParamDef, type Source,
+  cableOwn, defaultMap, defaultParams, trackName, validatePatch, type Cable, type ModuleInst, type Patch, type ParamDef, type Source,
 } from './patch';
 import { assembliesOf, boundary, type AssemblyDef, type AssemblyInst, type ParamRef, type PortRef } from './assembly';
 import { toggleTargets } from './buttons';
@@ -126,7 +126,7 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
   const add = (c: Cable): void => {
     if (!cables.some((x) => x.from.module === c.from.module && x.from.port === c.from.port && x.to.module === c.to.module && x.to.port === c.to.port)) cables.push(c);
   };
-  for (const c of b.cables) add({ from: { module: at(c.from), port: portName(c.from, c.fromPort, 'out') }, to: { module: at(c.to), port: portName(c.to, c.toPort, 'in') }, ...(c.side ? { side: c.side } : {}) });
+  for (const c of b.cables) add({ from: { module: at(c.from), port: portName(c.from, c.fromPort, 'out') }, to: { module: at(c.to), port: portName(c.to, c.toPort, 'in') }, ...cableOwn(c) });
   // the keys cables (deviceView drops them): each Voicing's from what plays its group, a Drum map's from its record, an
   // Arpeggiator's or Harmonizer's with none from Main
   const main = b.modules.findIndex((m) => m.type === 'fm1');

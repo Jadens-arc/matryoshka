@@ -73,7 +73,11 @@
  "output": 3748,
  "sum": {
   "port": -175,
-  "source": 614
+  "source": 614,
+  "scaled": {
+   "port": -218,
+   "source": 1624
+  }
  },
  "cv": {
   "pin": 0,

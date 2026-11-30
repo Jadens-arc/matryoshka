@@ -53,7 +53,7 @@ describe('Note Out (D-1271)', () => {
     expect(VERSION).toBe(FORMAT_1_33);
     expect(FORMAT_1_33).toBe(73);
     expect(FORMAT_1_33).toBe(FORMAT_1_31 + 1);
-    expect(SECTION_FORMATS[FORMAT_1_33]).toBe('the Note Out module');
+    expect(SECTION_FORMATS[FORMAT_1_33]).toBe('the Note Out module and cable gains');
     expect(DEFS.nout.since).toBe(FORMAT_1_33);
     const plain = newPatch(DEFS);
     expect(formatOf(plain)).toBe(WRITE_FLOOR);

@@ -12,7 +12,7 @@ import type { DeviceLink } from './device';
 import { applyPreset, capturePreset, currentValues, factoryShadowed, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
 import { drawerScope, setEffectEnabled } from './fx-preset';
 import { DEFS } from './modules';
-import { EDITOR_ONLY, type Patch } from './patch';
+import { cableScaleText, EDITOR_ONLY, type Patch } from './patch';
 import { placeOf } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
@@ -475,7 +475,7 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
     return (c) => shown(p, c.from.module) || shown(p, c.to.module) || sets.some((x) => x.has(c.from.module) && x.has(c.to.module));
   };
   const inMine = within(sound, changed.map(([a]) => a)), inTheirs = within(slot, changed.map(([, b]) => b));
-  const key = (c: Patch['cables'][number], f: (id: number) => number | undefined): string => `${f(c.from.module)}.${c.from.port}>${f(c.to.module)}.${c.to.port}${c.side ?? ''}`;
+  const key = (c: Patch['cables'][number], f: (id: number) => number | undefined): string => `${f(c.from.module)}.${c.from.port}>${f(c.to.module)}.${c.to.port}${c.side ?? ''}×${c.gain ?? 1}+${c.offset ?? 0}`;
   const outMine = sound.cables.filter((c) => !inMine(c)).map((c) => key(c, (id) => mods.get(id))).sort();
   const outTheirs = slot.cables.filter((c) => !inTheirs(c)).map((c) => key(c, (id) => id)).sort();
   let rekeyed: string | null = null;
@@ -728,6 +728,19 @@ function settingChanges(a: Patch, b: Patch): SettingChange[] {
     const rest = (v: Patch['modules'][number]): unknown => ({ ...v, x: 0, y: 0, params: 0, bypass: 0, panel: 0 });
     if (!same(rest(m), rest(o))) out.push({ name, change: `${name}'s other settings` });
   }
+  {   // the cables' gains and offsets (#1475): no preset holds them
+    const end = (p: Patch, e: { module: number; port: string }): string => {
+      const m = p.modules.find((x) => x.id === e.module);
+      return `${m ? named(m) : 'a module'} ${e.port}`;
+    };
+    const ends = (c: Patch['cables'][number]): string => `${c.from.module}.${c.from.port}>${c.to.module}.${c.to.port}`;
+    const theirs = new Map(b.cables.map((c) => [ends(c), c]));
+    for (const c of a.cables) {
+      const d = theirs.get(ends(c));
+      if (d && (q16(c.gain ?? 1) !== q16(d.gain ?? 1) || q16(c.offset ?? 0) !== q16(d.offset ?? 0)))
+        out.push({ name: 'cable gains', change: `cable ${end(a, c.from)} → ${end(a, c.to)} ${cableScaleText(c) || '×1'} → ${cableScaleText(d) || '×1'}` });
+    }
+  }
   if (!out.length) {
     for (const x of a.assemblies ?? []) {
       const y = assemblyById(b, x.id);
@@ -742,8 +755,8 @@ function settingChanges(a: Patch, b: Patch): SettingChange[] {
  * The settings that differ between two patches of one structure (patchStructure), as the user knows them: what a
  * device preset cannot hold when their presets agree (owner 2026-11-28: the line names it). A parameter by its module
  * (`Output level`; inside an assembly `Hera 6 › filter cutoff`), a module's switch as `a` has it (`Harmonizer switched
- * on`), a panel button (`the FX button`), any other setting of a module (`Main`); with no module's, an assembly's card or
- * MIDI learn. "settings no device preset holds", and what they are.
+ * on`), a panel button (`the FX button`), any other setting of a module (`Main`), the cables' gains and offsets (`cable
+ * gains`, #1475); with none of those, an assembly's card or MIDI learn. "settings no device preset holds", and what they are.
  */
 export function unheldSettings(a: Patch, b: Patch): string {
   const params = new Map<string, string[]>(), order: string[] = [];

@@ -8,8 +8,8 @@ import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX } from './
 import {
   BYPASS_BIT, COUNTED, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
-  FORMAT_1_27, FORMAT_RACK, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, OLD_MASKS, POLY_ROW, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2,
-  REC_STEREO, REC_TEMPLATE, ROW_MORE, SLIM, TYPE_ORDER, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
+  FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, OLD_MASKS, POLY_ROW, PRES_ATT1, PRES_ATT2, PRES_P1,
+  PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
 } from './patchbin';
 import { COUNT_ESC } from './track';
 
@@ -39,7 +39,8 @@ export interface BinModule {
   /** its morph B values (Q16.16) by parameter index into `params`; undefined: no B side */
   b?: number[];
 }
-export interface BinCable { from: number; fromPort: number; to: number; toPort: number; side?: 'l' | 'r' }
+/** a cable; gain and offset (format 73, #1475): as the side section holds them (Q16.16 as a number), absent when it does not */
+export interface BinCable { from: number; fromPort: number; to: number; toPort: number; side?: 'l' | 'r'; gain?: number; offset?: number }
 export interface BinRow { module: number; par: number; label: string; also: [number, number][]; names: string[]; top: number }
 export interface BinPage { name: string; part: number; parts: number; display: number; rows: BinRow[] }
 export interface BinDevice {
@@ -179,9 +180,11 @@ function parse(bin: ArrayLike<number>): BinPatch | null {
   } else for (let k = 0; k < ncab; k++) cables.push({ from: r.u8(), fromPort: r.u8(), to: r.u8(), toPort: r.u8() });
   if (cables.length !== ncab || cables.some((c) => c.from >= nmod || c.to >= nmod)) return null;
   if (v >= FORMAT_1_27) for (let k = r.u8(); k > 0; k--) {
-    const at = r.u8(), side = r.u8();
+    const at = r.u8(), b = r.u8(), side = v >= FORMAT_1_33 ? b & 3 : b;
     if (!cables[at]) return null;
-    cables[at].side = side === 1 ? 'l' : 'r';
+    if (side) cables[at].side = side === 1 ? 'l' : 'r';
+    if (v >= FORMAT_1_33 && b & SIDE_GAIN) cables[at].gain = r.i32() / 65536;
+    if (v >= FORMAT_1_33 && b & SIDE_OFFSET) cables[at].offset = r.i32() / 65536;
   }
   if (flags & FLAG_MORPH) {
     if (v < COUNTED) {

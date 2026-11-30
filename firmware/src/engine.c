@@ -718,8 +718,11 @@ typedef struct { uint8_t mod, pin, par, lo, hi, bi; } range_t;
 
 typedef struct {
     esig_t *dst;
-    uint16_t first, n;       /* sources in sum_src[] */
+    uint16_t first, n;       /* sources in sum_src[]; n | SUM_SCL: a scaled sum (#1475, render_item) */
 } sum_t;
+/* a sum a scaled cable feeds (#1475, ENG_SCALED): its sources' gains and its offset are in E.sclw from E.sum_w[first]
+ * (eng_load), not their weights */
+#define SUM_SCL 0x8000u
 
 /* a part: the note it plays (what the Part module, or the Main module for the shared keyboard, outputs) plus what the
  * allocator needs (engine.ts VoiceState). (A "voice" in the panel's words is a whole patch, eng_t.) */
@@ -889,6 +892,11 @@ typedef struct {
     uint16_t nsrc;
     uint8_t from_m[ENG_MAX_CABLES], from_p[ENG_MAX_CABLES], to_m[ENG_MAX_CABLES], to_p[ENG_MAX_CABLES];
     uint16_t ncab, nbuf, nphys;      /* nbuf: logical values (sanity cap), nphys: allocated buffers (#824) */
+    uint16_t nscab;                  /* the scaled cables (#1475, ENG_SCALED): nscab triples in scab */
+    int32_t *scab;                   /* per scaled cable, in the binary's cable order: the cable, its gain, its offset (Q16.16;
+                                      * eng_load, from the side section, in the arena's top) */
+    int32_t *sclw;                   /* per scaled sum (SUM_SCL) from E.sum_w[first]: its offset (the scaled cables' offsets,
+                                      * added), then per source its gain (Q16.16: its cable's gain x its weight; in the arena's top) */
     uint8_t *order, *outputs;        /* the modules in the order they run, the Output modules in that order: norder and nout
                                       * bytes in the arena's top (eng_load, ENG_TABLE_BYTES_128); par_spare's until a load */
     node_t *node;                    /* the modules, nmod of them in the arena's top (#721, arena_nodes); node_none until a load */
@@ -1463,7 +1471,37 @@ static int32_t cab_rport(uint32_t c)
     const node_t *f = &E.node[E.from_m[c]];
     return (ST_NODE(&E.node[E.to_m[c]]) && !E.from_p[c] && CAB_SIDE(c) != 1u) || (!ST_NODE(f) && cab_split(c)) ? DEF_ROUT(f->type) : -1;
 }
-/* the most sources one copy of module m sums into input j (as eng_load wires them: cab_feed; feeds.ts sourcesInto) */
+/* cable c's gain and offset (#1475, E.scab; Q16.16 in *g and *o): 1 when it is scaled, else 0 (it adds its source as it is) */
+static int cab_scale(uint32_t c, int32_t *g, int32_t *o)
+{
+    uint32_t i;
+    for (i = 0; i < E.nscab; i++)
+        if ((uint32_t)E.scab[3u * i] == c) {
+            *g = E.scab[3u * i + 1u];
+            *o = E.scab[3u * i + 2u];
+            return 1;
+        }
+    return 0;
+}
+/* the words of the scaled sum copy v of module m makes of input j (#1475, E.sclw: its offset, then a gain per source), 0
+ * when no scaled cable feeds it (feeds.ts scaledInto) */
+static uint32_t scl_words(uint32_t m, uint32_t j, uint32_t v)
+{
+    const node_t *nd = &E.node[m];
+    uint32_t c, q, n = 0, s = 0;
+    int32_t g, o;
+    if (!E.nscab || ((nd->disabled_inputs & (1u << j)) && !nd->input_map[j]))
+        return 0;
+    for (c = 0; c < E.ncab; c++)
+        if (E.to_m[c] == m && (q = cab_feed(c, j, v) & 0xFFu)) {
+            s |= (uint32_t)cab_scale(c, &g, &o);
+            for (; q; q &= q - 1u)
+                n++;
+        }
+    return s ? 1u + n : 0u;
+}
+/* the most sources one copy of module m sums into input j (as eng_load wires them: cab_feed; feeds.ts sourcesInto); 2 at
+ * least when a scaled cable feeds a copy's input, which then sums even one source (#1475, scl_words) */
 static uint32_t buf_nsrc(uint32_t m, uint32_t j)
 {
     const node_t *nd = &E.node[m];
@@ -1475,6 +1513,9 @@ static uint32_t buf_nsrc(uint32_t m, uint32_t j)
             for (v = 0; v < (ST_NODE(nd) ? 2u : 1u); v++)
                 for (q = cab_feed(c, j, v) & 0xFFu; q; q &= q - 1u)
                     n[v]++;
+    for (v = 0; E.nscab && v < (ST_NODE(nd) ? 2u : 1u); v++)
+        if (n[v] < 2u && scl_words(m, j, v))
+            n[v] = 2u;
     return n[0] > n[1] ? n[0] : n[1];
 }
 /* the last place output p of copy s of module m (written at place d, by lane `lane`) is read at; BUF_FOREVER (above) */
@@ -1819,8 +1860,9 @@ static inline int eng_cables_grouped(const uint8_t *p) { return p[1] >= ENG_SLIM
 /* bytes of a cable that is not grouped: 3 with ENG_FLAG_CABLES3 before ENG_SLIM, else 4 */
 static inline uint32_t eng_cable_bytes(const uint8_t *p) { return (p[7] & ENG_FLAG_CABLES3) && p[1] < ENG_SLIM ? 3u : 4u; }
 /* the end of the cables that start at `at` (header bytes 4 and 5: their count), format 67's side section included
- * (#1141, patchbin.ts sideRecord: u8 n, n (u8 a cable's place, ascending and under the count, u8 its side 1 L / 2 R)), 0
- * if they are malformed or run past len */
+ * (#1141, patchbin.ts sideRecord: u8 n, n (u8 a cable's place, ascending and under the count, u8 its side 1 L / 2 R);
+ * ENG_SCALED, #1475: the side 0..2 in bits 0..1 with ENG_SIDE_GAIN and ENG_SIDE_OFFSET, never an entry that says nothing,
+ * each value 4 bytes after it), 0 if they are malformed or run past len */
 static uint32_t eng_cables_to(const uint8_t *p, uint32_t len, uint32_t at)
 {
     uint32_t ncab = (uint32_t)p[4] | (uint32_t)p[5] << 8, nb = (p[2] + 1u) / 2u, i, n = 0;
@@ -1836,11 +1878,19 @@ static uint32_t eng_cables_to(const uint8_t *p, uint32_t len, uint32_t at)
         at += nb + 2u * ncab;
     }
     if (p[1] >= ENG_SIDES) {
-        if (at >= len || at + 1u + 2u * p[at] > len)
+        uint32_t last = 0, b, s, sc = p[1] >= ENG_SCALED;
+        if (at >= len)
             return 0;
-        for (i = 0, n = p[at++]; i < n; i++, at += 2u)
-            if (p[at] >= ncab || (i && p[at] <= p[at - 2u]) || p[at + 1u] < 1u || p[at + 1u] > 2u)
+        for (i = 0, n = p[at++]; i < n; i++) {
+            if (at + 2u > len)
                 return 0;
+            b = p[at + 1u];
+            s = sc ? b & 3u : b;
+            if (p[at] >= ncab || (i && p[at] <= last) || s > 2u || (sc ? (b & ~(3u | ENG_SIDE_GAIN | ENG_SIDE_OFFSET)) || !b : s < 1u))
+                return 0;
+            last = p[at];
+            at += 2u + (sc && (b & ENG_SIDE_GAIN) ? 4u : 0u) + (sc && (b & ENG_SIDE_OFFSET) ? 4u : 0u);
+        }
     }
     return at <= len ? at : 0;
 }
@@ -3179,10 +3229,35 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.grp[E.node[tm].grp].mode = tm;
         }
     }
-    if (p[1] >= ENG_SIDES)                       /* the side section (#1141; eng_cables_to checked it): each cable's side in
-                                                  * bits 6..7 of its input (CAB_SIDE) */
-        for (i = 0, n0 = p[at++]; i < n0; i++, at += 2u)
-            E.to_p[p[at]] = (uint8_t)(E.to_p[p[at]] | p[at + 1u] << 6);
+    E.nscab = 0;
+    E.scab = E.sclw = 0;
+    if (p[1] >= ENG_SIDES) {                     /* the side section (#1141; eng_cables_to checked it): each cable's side in
+                                                  * bits 6..7 of its input (CAB_SIDE); ENG_SCALED (#1475): each scaled
+                                                  * cable's gain and offset into E.scab, from the arena's top */
+        uint32_t sc = p[1] >= ENG_SCALED, b, ns = 0, s0 = at;
+        for (i = 0, n0 = p[at++]; i < n0; i++) {
+            b = p[at + 1u];
+            E.to_p[p[at]] = (uint8_t)(E.to_p[p[at]] | (sc ? b & 3u : b) << 6);
+            ns += sc && (b & (ENG_SIDE_GAIN | ENG_SIDE_OFFSET));
+            at += 2u + (sc && (b & ENG_SIDE_GAIN) ? 4u : 0u) + (sc && (b & ENG_SIDE_OFFSET) ? 4u : 0u);
+        }
+        if (ns) {
+            if (12u * ns > arena_free()) return -8;
+            ar_hi += 12u * ns;
+            E.scab = (int32_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
+            for (i = 0, k = s0 + 1u; i < n0; i++) {
+                int32_t *t = &E.scab[3u * E.nscab];
+                b = p[k + 1u];
+                if (b & (ENG_SIDE_GAIN | ENG_SIDE_OFFSET)) {
+                    t[0] = p[k];
+                    t[1] = (b & ENG_SIDE_GAIN) ? rd32(p + k + 2u) : ENG_ONE;
+                    t[2] = (b & ENG_SIDE_OFFSET) ? rd32(p + k + ((b & ENG_SIDE_GAIN) ? 6u : 2u)) : 0;
+                    E.nscab++;
+                }
+                k += 2u + ((b & ENG_SIDE_GAIN) ? 4u : 0u) + ((b & ENG_SIDE_OFFSET) ? 4u : 0u);
+            }
+        }
+    }
     if (chained_keys && E.ntrk) {
         uint32_t bytes = (sizeof(key_memory_t) + 3u) & ~3u;
         if (bytes > arena_free()) return -8;
@@ -3566,6 +3641,17 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.nmod; i++)
         if (line_bytes(E.node[i].type, E.node[i].par) && (nl += E.node[i].ninst) > ENG_MAX_LINES)
             return -4;
+    if (E.nscab) {                               /* the scaled sums' words (#1475, scl_words), from the arena's top before the
+                                                  * buffers and lines are placed (patchbin.ts poolUse counts them) */
+        uint32_t w = 0;
+        for (i = 0; i < E.nmod; i++)
+            for (k = 0; k < E.node[i].ninst; k++)
+                for (j = 0; j < DEFS[E.node[i].type].nin; j++)
+                    w += scl_words(i, j, k);
+        if (4u * w > arena_free()) return -8;
+        ar_hi += 4u * w;
+        E.sclw = (int32_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
+    }
     /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
      * (which the editor's budget counts) */
     sched_build(&s);
@@ -3591,16 +3677,20 @@ int eng_load(const uint8_t *p, uint32_t len)
     }
     /* inputs of every instance: none -> zeros, one source -> that buffer itself, several -> a summing buffer. What each
      * copy reads: cab_feed (feeds.ts; engine.ts wire): its own part of an output of its group, the one buffer of a module
-     * that runs once, every part (summed) of another group's output, a stereo source's side or both halves (#1141) */
+     * that runs once, every part (summed) of another group's output, a stereo source's side or both halves (#1141). An
+     * input a scaled cable feeds is a scaled sum even of one source (#1475, SUM_SCL): its words in E.sclw from sw, the
+     * scaled cables' offsets added, then per source its cable's gain times its weight */
     E.nsum = 0;
     E.nsrc = 0;
+    uint32_t sw = 0;
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
         for (k = 0; k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             it->sum0 = E.nsum;
             for (j = 0; j < DEFS[nd->type].nin; j++) {
-                uint32_t n = 0, first = E.nsrc;
+                uint32_t n = 0, first = E.nsrc, w = scl_words(i, j, k);
+                int32_t off = 0;
                 const esig_t *one = 0;
                 if ((nd->disabled_inputs & (1u << j)) && !nd->input_map[j]) {
                     it->in[j] = zero_buf;
@@ -3608,20 +3698,26 @@ int eng_load(const uint8_t *p, uint32_t len)
                 }
                 for (c = 0; c < ncab; c++) {
                     uint32_t x = E.to_m[c] == i ? cab_feed(c, j, k) : 0u, q;
+                    int32_t g = ENG_ONE, o = 0;
+                    int sc = w && (x & 0xFFu) && cab_scale(c, &g, &o);
                     if ((x & 0xFFu) && j != CAB_TP(c))
                         nd->conn |= (uint16_t)(1u << j);    /* (the right jack of a split pair) */
+                    off += o;
                     for (q = 0; q < 8u; q++)
                         if (x >> q & 1u) {
+                            int32_t wt = (int32_t)(x >> 16);
                             if (E.nsrc >= MAX_SRC)
                                 return -6;
-                            E.sum_w[E.nsrc] = (uint16_t)(x >> 16);
+                            E.sum_w[E.nsrc] = (uint16_t)wt;
                             one = E.sum_src[E.nsrc++] = inst_pool[E.node[E.from_m[c]].inst0 + q].out[x >> 8 & 31u];
+                            if (w)
+                                E.sclw[sw + 1u + n] = sc ? (wt ? mul16(g, wt) : g) : (wt ? wt : ENG_ONE);
                             n++;
                         }
                 }
                 if (n == 0) {
                     it->in[j] = zero_buf;
-                } else if (n == 1) {
+                } else if (n == 1 && !w) {
                     it->in[j] = one;
                     E.nsrc = (uint16_t)first;                /* not summed: the entry is not needed */
                 } else {
@@ -3631,7 +3727,12 @@ int eng_load(const uint8_t *p, uint32_t len)
                     it->in[j] = b;
                     E.sum[E.nsum].dst = b;
                     E.sum[E.nsum].first = (uint16_t)first;
-                    E.sum[E.nsum].n = (uint16_t)n;
+                    E.sum[E.nsum].n = (uint16_t)(n | (w ? SUM_SCL : 0u));
+                    if (w) {
+                        E.sum_w[first] = (uint16_t)sw;   /* (a scaled sum's words, not its first source's weight) */
+                        E.sclw[sw] = off;
+                        sw += w;
+                    }
                     E.nsum++;
                 }
             }
@@ -4393,8 +4494,8 @@ static void __attribute__((noinline)) unison_switch(grp_t *g, uint32_t u)
 }
 
 /* the end of a block (engine.ts voicingCables, #681): what the cables into each group's Part's assign, unison and priority
- * inputs carry, their first sample (summed as the Part's input is), sets the group's assign, unison and priority for the
- * next block's keys */
+ * inputs carry, their first sample (summed as the Part's input is; a scaled cable's times its gain plus its offset, #1475),
+ * sets the group's assign, unison and priority for the next block's keys */
 static void __attribute__((noinline)) group_cables(void)
 {
     uint32_t k, c, v;
@@ -4406,16 +4507,20 @@ static void __attribute__((noinline)) group_cables(void)
         for (c = 0; c < E.ncab; c++) {
             uint32_t fm = E.from_m[c], fp = E.from_p[c], tp = E.to_p[c];
             const node_t *f = &E.node[fm];
+            int32_t a = 0, gn, of;
             if (E.to_m[c] != g->mode || tp > PART_I_PRIORITY)
                 continue;
             if (f->grp && f->grp != k) {
                 int32_t w = para_w(fm, fp);
                 for (v = 0; v < f->ninst; v++) {
-                    int32_t a = buf_of(fm, fp, v)[0];
-                    cv[tp] += w ? mul16(a, w) : a;
+                    int32_t x = buf_of(fm, fp, v)[0];
+                    a += w ? mul16(x, w) : x;
                 }
             } else
-                cv[tp] += buf_of(fm, fp, 0)[0];
+                a = buf_of(fm, fp, 0)[0];
+            if (E.nscab && cab_scale(c, &gn, &of))
+                a = mul16(a, gn) + of;
+            cv[tp] += a;
         }
         g->cv[0] = cv[0];
         g->cv[1] = cv[1];
@@ -13607,10 +13712,28 @@ static __attribute__((noinline)) void render_item(uint32_t m, uint32_t v, uint32
     inst_t *it = &inst_pool[nd->inst0 + v];
     uint32_t s, i, t0 = ENG_ITEM_BEGIN();
     ENG_PROF(0, m, v);
-    for (s = it->sum0; s < (uint32_t)it->sum0 + it->nsum; s++) {   /* (every sum has two sources or more: eng_load) */
+    for (s = it->sum0; s < (uint32_t)it->sum0 + it->nsum; s++) {   /* (every sum has two sources or more, or is scaled: eng_load) */
         const sum_t *sm = &E.sum[s];
         esig_t *dst = sm->dst;
         uint32_t q;
+        if (sm->n & SUM_SCL) {                      /* a scaled cable feeds it (#1475): each source times its gain, plus
+                                                     * the offsets (E.sclw) */
+            const esig_t *const *p = &E.sum_src[sm->first];
+            const int32_t *g = &E.sclw[E.sum_w[sm->first]];
+            const esig_t *a = p[0];
+            const int32_t o = g[0], ga = g[1];
+            UNROLL4
+            for (i = 0; i < n; i++)
+                dst[i] = mul16(a[i], ga) + o;
+            for (q = 1; q < (sm->n & ~SUM_SCL); q++) {
+                const esig_t *src = p[q];
+                const int32_t gq = g[1u + q];
+                UNROLL4
+                for (i = 0; i < n; i++)
+                    dst[i] += mul16(src[i], gq);
+            }
+            continue;
+        }
         if (sm->n >= 3u && sum_plain(sm)) {         /* unweighted (every sum of the factory patches): three or
                                                      * four sources a pass, dst read and written once a pass (#781) */
             const esig_t *const *p = &E.sum_src[sm->first];

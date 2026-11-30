@@ -257,7 +257,7 @@ export function deviceView(source: Patch, compile = false): { patch: Patch; grou
       // (an arpeggiated, sequenced or split allocator always gets a group of its own: the shared keyboard plays every key)
       if (cfg.parts > 1 || cfg.unison || cfg.unisonParts || cfg.legato || cfg.priority || arp || cfg.channel || cfg.low !== undefined || cfg.high !== undefined || modeIn.length) out.push({ key: `a${alloc.id}:${cfg.parts}`, cfg, modules: new Set([alloc.id]) });
     }
-    for (const id of mine.length ? [...parts.values()] : [alloc.id]) for (const c of modeIn) cables.push({ from: c.from, to: { module: id, port: c.to.port } });
+    for (const id of mine.length ? [...parts.values()] : [alloc.id]) for (const c of modeIn) cables.push({ ...c, to: { module: id, port: c.to.port } });
     if (arp) {
       for (const i of mine) out[i].src = arp.id;
       const own = out.find((g) => g.key === `a${alloc.id}:${polyCfg(alloc).parts}`);

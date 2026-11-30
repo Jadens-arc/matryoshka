@@ -2,12 +2,14 @@
 // What each copy of a module adds into each of its inputs, as both engines wire them at load (engine.c cab_feed; engine.ts
 // wire keeps the same rules on its nodes): a poly group's output read outside the group adds every part, read inside it
 // each part its own; stereo mode, jack pairs and side cables (#1141). The budget (patchbin.ts poolUse, signal-buffers.ts)
-// and the two-core plan (schedule.ts) count with it.
+// and the two-core plan (schedule.ts) count with it. A scaled cable (#1475, Cable.gain) makes the input it feeds a sum
+// even of one source (scaledWords).
 import { DEFS, RIGHT_IN, RIGHT_OUT } from './modules';
-import type { Patch } from './patch';
+import { cableScaled, type Patch } from './patch';
 import type { DeviceGroup } from './poly';
 
-export interface FeedCable { from: number; to: number; output: string; input: string; side?: 'l' | 'r' }
+/** scaled: the cable has a gain or an offset (patch.ts cableScaled, #1475) */
+export interface FeedCable { from: number; to: number; output: string; input: string; side?: 'l' | 'r'; scaled?: true }
 /** a device form by module index: type, poly group (-1: none), copies; its cables */
 export interface FeedModel { type: string[]; group: number[]; copies: number[]; cables: FeedCable[] }
 /** source copy `copy` of cable `cable`'s module, its output `port`, added as it is (1), halved (a stereo source into a
@@ -22,7 +24,7 @@ export function feedModel(p: Patch, groups: readonly DeviceGroup[]): FeedModel {
     type: p.modules.map((m) => m.type),
     group,
     copies: p.modules.map((m, i) => (group[i] >= 0 ? groups[group[i]].cfg.parts : m.stereo && DEFS[m.type].stereo ? 2 : 1)),
-    cables: p.cables.map((c) => ({ from: index.get(c.from.module)!, to: index.get(c.to.module)!, output: c.from.port, input: c.to.port, ...(c.side ? { side: c.side } : {}) })),
+    cables: p.cables.map((c) => ({ from: index.get(c.from.module)!, to: index.get(c.to.module)!, output: c.from.port, input: c.to.port, ...(c.side ? { side: c.side } : {}), ...(cableScaled(c) ? { scaled: true as const } : {}) })),
   };
 }
 
@@ -81,6 +83,18 @@ export function feeds(x: FeedModel, m: number, input: string, v: number): Feed[]
 /** the most sources one copy of module m sums into `input` (the copies of a stereo module can differ: side cables) */
 export const sourcesInto = (x: FeedModel, m: number, input: string): number =>
   Math.max(feeds(x, m, input, 0).length, stereoAt(x, m) ? feeds(x, m, input, 1).length : 0);
+/** the words of the scaled sum copy v of module m makes of `input` (#1475, engine.c scl_words): its offset and a gain per
+ *  source when a scaled cable feeds it, else 0 */
+export function scaledWords(x: FeedModel, m: number, input: string, v: number): number {
+  const fs = feeds(x, m, input, v);
+  return fs.some((f) => x.cables[f.cable].scaled) ? 1 + fs.length : 0;
+}
+/** is `input` of module m a scaled sum (engine.c SUM_SCL): a scaled cable feeds it, on either side (#1475) */
+export const scaledSumInto = (x: FeedModel, m: number, input: string): boolean =>
+  scaledWords(x, m, input, 0) > 0 || (stereoAt(x, m) && scaledWords(x, m, input, 1) > 0);
+/** does a copy of module m sum `input` (engine.c buf_nsrc >= 2): two sources or more, or a scaled cable feeds it (#1475) */
+export const summedInto = (x: FeedModel, m: number, input: string): boolean =>
+  sourcesInto(x, m, input) >= 2 || scaledSumInto(x, m, input);
 
 /** output `port` of module m is read: a cable from it, or it is a pair's right output whose left one feeds a stereo module
  *  or splits into an input pair (pairSplit; engine.c out_read) */

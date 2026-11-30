@@ -186,6 +186,39 @@ export interface Cable {
   /** a side cable (#1141, format 67): it carries only that side of a stereo source, or feeds only that copy of a stereo
    *  module; ignored between mono jacks. Only an FX drawer's chain (fx-drawer.ts rewire) makes them */
   side?: 'l' | 'r';
+  /** the cable's own multiplier and offset (#1475, format 73): it carries gain × its source + offset into every copy and
+   *  side it feeds (an attenuverter on the cable). Absent: 1 and 0. Set in the editor's cable menu; the FM-1 plays them and
+   *  never shows them. Not parameters: no morph, MIDI learn, P-lock or preset holds them (cableScaled, normCableScale) */
+  gain?: number;
+  offset?: number;
+}
+
+/** the most a cable's gain or offset can be, either sign (#1475; Q16.16 in the binary, far from its limits) */
+export const CABLE_SCALE_MAX = 64;
+/** a cable's own settings besides its ends (Cable.side, gain, offset): what a copy of it between other modules keeps */
+export const cableOwn = (c: Pick<Cable, 'side' | 'gain' | 'offset'>): Pick<Cable, 'side' | 'gain' | 'offset'> =>
+  ({ ...(c.side ? { side: c.side } : {}), ...(c.gain !== undefined ? { gain: c.gain } : {}), ...(c.offset !== undefined ? { offset: c.offset } : {}) });
+/** does cable c change what it carries (a gain other than 1 or an offset other than 0, Cable.gain) */
+export const cableScaled = (c: Cable): boolean => (c.gain ?? 1) !== 1 || (c.offset ?? 0) !== 0;
+/** a cable's gain or offset as the FM-1 holds it: held to ±CABLE_SCALE_MAX, in steps of 1/65536 (Q16.16) */
+export const cableValue = (v: number): number => Math.round(Math.min(CABLE_SCALE_MAX, Math.max(-CABLE_SCALE_MAX, v)) * 65536) / 65536;
+/** cable c's gain and offset as the FM-1 holds them (cableValue), kept only where they change what it carries; none on a
+ *  keys cable (`keys`: it goes into a keys input), which carries notes, not a signal */
+export function normCableScale(c: Cable, keys: boolean): void {
+  for (const k of ['gain', 'offset'] as const) {
+    const v = c[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || keys) delete c[k];
+    else c[k] = cableValue(v);
+  }
+  if (c.gain === 1) delete c.gain;
+  if (c.offset === 0) delete c.offset;
+}
+/** a number as a cable's label shows it: at most three decimals, a minus sign for a negative one */
+const scaleNum = (v: number): string => String(Math.abs(+v.toFixed(3)));
+/** what a scaled cable's label says by its input jack (#1475): "×0.5 +2", "×−1", "+2"; '' for a cable that is not scaled */
+export function cableScaleText(c: Cable): string {
+  const g = c.gain ?? 1, o = c.offset ?? 0;
+  return [g !== 1 ? `×${g < 0 ? '−' : ''}${scaleNum(g)}` : '', o !== 0 ? `${o < 0 ? '−' : '+'}${scaleNum(o)}` : ''].filter(Boolean).join(' ');
 }
 
 export interface ModuleInst {
@@ -947,7 +980,10 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
     if (!defs[mt.type].inputs.some((i) => i.name === c.to.port)) throw new Error(`no input "${c.to.port}" on ${mt.type}`);
   }
   p.cables = p.cables.filter((c) => kindsFit(defs, byId.get(c.from.module)!.type, c.from.port, byId.get(c.to.module)!.type, c.to.port));
-  for (const c of p.cables) if (c.side !== 'l' && c.side !== 'r') delete c.side;   // (#1141)
+  for (const c of p.cables) {
+    if (c.side !== 'l' && c.side !== 'r') delete c.side;   // (#1141)
+    normCableScale(c, defs[byId.get(c.to.module)!.type].inputs.find((i) => i.name === c.to.port)?.kind === 'keys');   // (#1475)
+  }
   const routingError = keyRouteError(p as Patch);
   if (routingError) throw new Error(routingError);
   convertLegacyBus(p as Patch, defs); // a D-1010 master FX bus becomes an FX drawer (fx-legacy.ts); nothing that plays changes

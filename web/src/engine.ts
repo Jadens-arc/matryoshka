@@ -10,7 +10,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // shared output gets that one buffer.
 
 import { CLICK_ACCENT_HZ, CLICK_HZ, CLICK_MS, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
-import { defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, processingOrder, rangeShare, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
+import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, processingOrder, rangeShare, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
@@ -81,8 +81,11 @@ interface Inst {
   /** Native DSP inputs: aliases of the raw buffers (kept apart from `inp` for the per-block parameter routes). */
   dspInp: Record<string, Float32Array>;
   out: Record<string, Float32Array>;
-  /** what gather adds into each input, resolved at load (Engine.wire): a source buffer and its weight (1: as it is) */
+  /** what gather adds into each input, resolved at load (Engine.wire): a source buffer and its weight (1: as it is; a
+   *  scaled cable's times its gain, #1475) */
   feeds: { port: string; src: Float32Array; w: number }[];
+  /** the scaled cables' offsets gather adds into each input (#1475, Cable.offset): one per cable that feeds it */
+  offs: { port: string; o: number }[];
 }
 
 interface Node {
@@ -97,8 +100,9 @@ interface Node {
   used: Record<string, boolean>;
   inputRoutes: { port: string; params: string[]; mean: number }[];
   /** w: the weight a summed source adds with (paraMix), else 1; side: a side cable's (patch.ts Cable.side, #1141); rport:
-   *  the pair's right output a stereo reader takes through it too (wire; partQuiet checks it) */
-  sources: { port: string; from: Node; fromPort: string; w: number; side?: 'l' | 'r'; rport?: string }[];
+   *  the pair's right output a stereo reader takes through it too (wire; partQuiet checks it); g, o: a scaled cable's gain
+   *  and offset (Cable.gain, #1475) */
+  sources: { port: string; from: Node; fromPort: string; w: number; side?: 'l' | 'r'; rport?: string; g?: number; o?: number }[];
   /** the poly group it runs in (index in Engine.groups), -1: runs once (one copy, or two in stereo mode: copy 0 L, copy 1 R) */
   group: number;
   /** bypassed: run() copies `thru` (or silence) to the outputs instead of processing */
@@ -339,6 +343,7 @@ export class Engine {
       inp: Object.fromEntries(impl.def.inputs.map((p) => [p.name, new Float32Array(BLOCK)])),
       out: Object.fromEntries(impl.def.outputs.map((p) => [p.name, new Float32Array(BLOCK)])),
       feeds: [],
+      offs: [],
     };
   }
 
@@ -455,7 +460,7 @@ export class Engine {
     const entry = patch.cables.map((c) => {
       const to = next.get(c.to.module)!;
       const from = next.get(c.from.module)!;
-      const s: Node['sources'][number] = { port: c.to.port, from, fromPort: c.from.port, w: 1, ...(c.side ? { side: c.side } : {}) };
+      const s: Node['sources'][number] = { port: c.to.port, from, fromPort: c.from.port, w: 1, ...(c.side ? { side: c.side } : {}), ...(cableScaled(c) ? { g: c.gain ?? 1, o: c.offset ?? 0 } : {}) };
       to.sources.push(s);
       to.connected[c.to.port] = true;
       from.used[c.from.port] = true;
@@ -489,18 +494,22 @@ export class Engine {
       return effect;
     });
     paraMix([...next.values()]);
-    // every copy's feeds (feeds.ts, engine.c cab_feed): stereo sides, jack pairs, side cables, poly sums (paraMix's weight)
+    // every copy's feeds (feeds.ts, engine.c cab_feed): stereo sides, jack pairs, side cables, poly sums (paraMix's weight);
+    // a scaled cable's (#1475) times its gain, and its offset once into each input of each copy it feeds (Inst.offs)
     const fm = feedModel(patch, pg);
-    for (const node of next.values()) for (const inst of node.inst) inst.feeds = [];
+    for (const node of next.values()) for (const inst of node.inst) { inst.feeds = []; inst.offs = []; }
     patch.cables.forEach((c, ci) => {
-      const to = next.get(c.to.module)!, s = entry[ci], rin = RIGHT_IN[to.type];
+      const to = next.get(c.to.module)!, s = entry[ci], rin = RIGHT_IN[to.type], g = s.g ?? 1;
       to.inst.forEach((inst, v) => {
-        for (const j of rin && rin !== c.to.port ? [c.to.port, rin] : [c.to.port])
-          for (const f of cableFeeds(fm, ci, j, v)) {
-            inst.feeds.push({ port: j, src: s.from.inst[f.copy].out[f.port], w: f.w === 'para' ? s.w : f.w });
+        for (const j of rin && rin !== c.to.port ? [c.to.port, rin] : [c.to.port]) {
+          const fs = cableFeeds(fm, ci, j, v);
+          for (const f of fs) {
+            inst.feeds.push({ port: j, src: s.from.inst[f.copy].out[f.port], w: (f.w === 'para' ? s.w : f.w) * g });
             if (j !== c.to.port) to.connected[j] = true;   // (the right jack of a split pair)
             if (f.port !== c.from.port) s.from.used[s.rport = f.port] = true;   // (a pair's right output)
           }
+          if (fs.length && s.o) inst.offs.push({ port: j, o: s.o });
+        }
       });
     });
     const { order } = processingOrder(patch);
@@ -1607,9 +1616,11 @@ export class Engine {
         const k = VOICING_CABLE_INPUTS.indexOf(s.port);
         // (a stereo source gives its L, a side cable from one nothing: engine.c group_cables reads cables, not feeds)
         if (k < 0 || (s.side && isStereo(s.from))) continue;
-        const fg = s.from.group;
-        if (fg >= 0 && fg !== node.group) for (const inst of s.from.inst) cv[k] += s.w === 1 ? inst.out[s.fromPort][0] : inst.out[s.fromPort][0] * s.w;
-        else cv[k] += s.from.inst[0].out[s.fromPort][0];
+        const fg = s.from.group, add = (x: number): void => { cv[k] += s.g === undefined ? x : x * s.g + s.o!; };
+        if (fg >= 0 && fg !== node.group) {
+          if (s.g === undefined) for (const inst of s.from.inst) cv[k] += s.w === 1 ? inst.out[s.fromPort][0] : inst.out[s.fromPort][0] * s.w;
+          else add(s.from.inst.reduce((a, inst) => a + (s.w === 1 ? inst.out[s.fromPort][0] : inst.out[s.fromPort][0] * s.w), 0));   // (a scaled cable, #1475: its sum times its gain plus its offset)
+        } else add(s.from.inst[0].out[s.fromPort][0]);
       }
       g.cv = cv;
       const was = unisonOf(g.cfg);
@@ -1701,13 +1712,17 @@ export class Engine {
   }
 
   /** the inputs of one instance: zero, then every feed added (wire: another group's per-part output adds all its parts,
-   *  a stereo source its side or both halves) */
+   *  a stereo source its side or both halves), then the scaled cables' offsets (#1475) */
   private gather(inst: Inst, n: number): void {
     for (const name in inst.inp) inst.inp[name].fill(0, 0, n);
     for (const { port, src, w } of inst.feeds) {
       const dst = inst.inp[port];
       if (w === 1) for (let i = 0; i < n; i++) dst[i] += src[i];
       else for (let i = 0; i < n; i++) dst[i] += src[i] * w;
+    }
+    for (const { port, o } of inst.offs) {
+      const dst = inst.inp[port];
+      for (let i = 0; i < n; i++) dst[i] += o;
     }
   }
 

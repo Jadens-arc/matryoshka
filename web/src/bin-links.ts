@@ -7,7 +7,7 @@
 // back with new ids and rewrites its links to them (#1202 G8).
 import { DEFS } from './modules';
 import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX } from './patch';
-import { COUNTED, FLAG_LINKS, FORMAT_1_27, GROUP_REC, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SLIM, TYPE_ORDER } from './patchbin';
+import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
 import { COUNT_ESC } from './track';
 
 const REC_COUNT = 0x3f, PRES_ALL = 15;
@@ -71,7 +71,8 @@ function records(p: Uint8Array): { at: number[]; end: number } | null {
   return r <= p.length ? { at, end: r } : null;
 }
 /** the end of the cables from `at` (engine.c eng_cables_to), format 67's side section included (#1141, patchbin.ts
- * sideRecord: places ascending and under the cable count, sides 1 or 2), 0 when malformed */
+ * sideRecord: places ascending and under the cable count, sides 1 or 2; format 73, #1475: side 0..2 with SIDE_GAIN and
+ * SIDE_OFFSET, never an entry that says nothing, each value 4 bytes after it), 0 when malformed */
 function cablesTo(p: Uint8Array, at: number): number {
   const ncab = p[4] | p[5] << 8;
   if (!(p[1] >= SLIM && p[7] & F7_CABLES3)) at += (p[7] & F7_CABLES3 && p[1] < SLIM ? 3 : 4) * ncab;
@@ -85,10 +86,14 @@ function cablesTo(p: Uint8Array, at: number): number {
   }
   if (p[1] >= FORMAT_1_27) {
     if (at >= p.length) return 0;
-    const n = p[at++];
-    if (at + 2 * n > p.length) return 0;
-    for (let k = 0; k < n; k++, at += 2)
-      if (p[at] >= ncab || (k && p[at] <= p[at - 2]) || p[at + 1] < 1 || p[at + 1] > 2) return 0;
+    const n = p[at++], scaled = p[1] >= FORMAT_1_33;
+    for (let k = 0, last = -1; k < n; k++) {
+      if (at + 2 > p.length) return 0;
+      const b = p[at + 1], side = scaled ? b & 3 : b;
+      if (p[at] >= ncab || p[at] <= last || side > 2 || (scaled ? b & ~(3 | SIDE_GAIN | SIDE_OFFSET) || !b : side < 1)) return 0;
+      last = p[at];
+      at += 2 + (scaled && b & SIDE_GAIN ? 4 : 0) + (scaled && b & SIDE_OFFSET ? 4 : 0);
+    }
   }
   return at <= p.length ? at : 0;
 }

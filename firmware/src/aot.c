@@ -596,6 +596,11 @@ static int aot_fits(const aot_tpl_t *t, const uint8_t *mem, uint8_t *loc, uint8_
             continue;
         if ((f == 0xFFu && ST_NODE(&E.node[E.from_m[c]])) || (to == 0xFFu && ST_NODE(&E.node[E.to_m[c]])))
             return AOT_WHY(12);                              /* (a stereo module outside: its sides, #1141) */
+        {
+            int32_t sg, so;
+            if (E.nscab && cab_scale(c, &sg, &so))
+                return AOT_WHY(13);                          /* (a scaled cable: the routines add their cables as they are, #1475) */
+        }
         if (f != 0xFFu && to != 0xFFu) {                     /* one of the template's, in the template's direction */
             for (k = 0; k < t->ncab; k++)
                 if (t->cab[k].from == f && t->cab[k].fp == E.from_p[c] && t->cab[k].to == to && t->cab[k].tp == E.to_p[c] && !(seen[k >> 3] >> (k & 7u) & 1u))

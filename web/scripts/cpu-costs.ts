@@ -461,19 +461,20 @@ async function hookCost(): Promise<number> {
   return Math.min(...p.modules.map((_, i) => peak(r.nodes.map((n) => n.get(`${i}/0`)?.sum ?? 0))));
 }
 
-/** summing: a Scale's input fed by 2 and by 5 Constants */
+/** summing: a Scale's input fed by 2 and by 5 Constants; a scaled sum (#1475): by 1 and by 4 through cables at gain 0.5 */
 async function sumCost(): Promise<CpuTable['sum']> {
-  const at = async (k: number): Promise<number> => {
+  const at = async (k: number, gain?: number): Promise<number> => {
     const { p, m } = kit('scale');
     for (let i = 0; i < k; i++) {
       const c = addModule(p, DEFS.const, 0, 100 * i);
       connect(p, DEFS, { module: c.id, port: 'out' }, { module: m.id, port: 'in' });
+      if (gain !== undefined) p.cables[p.cables.length - 1].gain = gain;
     }
     return stages(await run(ELF.prof, p), p.modules.indexOf(m)).sum;
   };
-  const [a, b] = await Promise.all([at(2), at(5)]);
-  const source = (b - a) / 3;
-  return { port: Math.round(a - 2 * source), source: Math.round(source) };
+  const [a, b, sa, sb] = await Promise.all([at(2), at(5), at(1, 0.5), at(4, 0.5)]);
+  const source = (b - a) / 3, scaled = (sb - sa) / 3;
+  return { port: Math.round(a - 2 * source), source: Math.round(source), scaled: { port: Math.round(sa - scaled), source: Math.round(scaled) } };
 }
 
 /** parameter inputs, on a filter: p1 patched moving nothing, the resonance (linear), the cutoff (log); morph per parameter */

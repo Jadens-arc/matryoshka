@@ -5,7 +5,7 @@
 // Run from web/:  npx vite-node scripts/golden.ts   (tools/golden.sh does this and runs the C comparison)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Engine } from '../src/engine';
-import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_LINKS, MEMBER_WIDE, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
+import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
 import { cpuEstimate } from '../src/cpu';
 import { DEFS, DEVICE_SR } from '../src/modules';
 import { attFrame, chunkFrames, commitFrame, paramFrame, sandboxFrame, slotEraseFrame, slotFrame, slotInfoFrame } from '../src/protocol';
@@ -4997,6 +4997,84 @@ tests['factory-origin'].modules.find((m) => m.type === 'steps')!.factoryPatterns
 events['factory-origin'] = events['steps-kit'];
 ends['factory-origin'] = ends['steps-kit'];
 
+// Cable gains and offsets (#1475, format 73): a scaled source summed with a plain one (an oscillator's pitch, a Mixer's
+// input), one scaled source alone (a VCA's cv with an offset, its input), an offset alone into the Output (read after the
+// render); a mono LFO scaled into every part of a poly assembly and the parts' sum scaled out of it; a stereo source
+// scaled through the Output's jack pair and into a mono module ((L + R) / 2); scaled cables into a Voicing's unison and
+// assign (read off the cables at the block's end, engine.c group_cables)
+const scaleCable = (p: Patch, a: number, ap: string, b: number, bp: string, gain?: number, offset?: number): void => {
+  const c = p.cables.find((x) => x.from.module === a && x.from.port === ap && x.to.module === b && x.to.port === bp);
+  if (!c) throw new Error(`no cable ${a}.${ap} > ${b}.${bp}`);
+  if (gain !== undefined) c.gain = gain;
+  if (offset !== undefined) c.offset = offset;
+};
+{
+  let scale = (p: Patch): void => void p;
+  kit('cable-gain', (add, wire) => {
+    const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 }), lfo = add('lfo', 0, 0, { rate: 3 });
+    const a = add('osc', 0, 0, { wave: 1, level: 0.8 }), b = add('osc', 0, 0, { wave: 2, coarse: 7, level: 0.6 });
+    const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.5, r: 0.2 }), mx = add('mixer', 0, 0), v = add('vca', 0, 0), v2 = add('vca', 0, 0);
+    wire(kb, 'pitch', a, 'pitch'); wire(kb, 'pitch', b, 'pitch'); wire(lfo, 'out', b, 'pitch'); wire(kb, 'gate', env, 'gate');
+    wire(a, 'out', mx, 'in1'); wire(b, 'out', mx, 'in1'); wire(mx, 'out', v, 'in'); wire(env, 'env', v, 'cv'); wire(v, 'out', out, 'l');
+    wire(a, 'out', v2, 'in'); wire(env, 'env', v2, 'cv'); wire(v2, 'out', out, 'r');
+    scale = (p) => {
+      scaleCable(p, lfo, 'out', b, 'pitch', 0.1); scaleCable(p, b, 'out', mx, 'in1', -0.7); scaleCable(p, env, 'env', v, 'cv', 0.6, 0.2);
+      scaleCable(p, a, 'out', v2, 'in', 1.5); scaleCable(p, v2, 'out', out, 'r', undefined, 0.05);
+    };
+  });
+  scale(tests['cable-gain']);
+}
+{
+  const name = 'cable-gain-poly';
+  let ids: number[] = [], scale = (p: Patch): void => void p;
+  kit(name, (add, wire) => {
+    add('fm1', 0, 0);
+    const out = add('output', 0, 0, { level: 0.4 }), lfo = add('lfo', 0, 0, { rate: 5 });
+    const part = add('part', 0, 0), o = add('osc', 0, 0, { wave: 1, level: 0.8 }), env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.1 }), v = add('vca', 0, 0);
+    wire(part, 'pitch', o, 'pitch'); wire(lfo, 'out', o, 'pitch'); wire(part, 'gate', env, 'gate'); wire(o, 'out', v, 'in'); wire(env, 'env', v, 'cv');
+    wire(v, 'out', out, 'l'); wire(v, 'out', out, 'r');
+    ids = [part, o, env, v];
+    scale = (p) => { scaleCable(p, lfo, 'out', o, 'pitch', 0.05, 0.02); scaleCable(p, v, 'out', out, 'l', 0.5); scaleCable(p, v, 'out', out, 'r', -0.8, 0.01); };
+  });
+  polyAsm(tests[name], ids, { parts: 4 });
+  scale(tests[name]);
+  events[name] = [[0, 'on', 60], [0, 'on', 64], [128 * 10, 'on', 67], [128 * 30, 'off', 60], [128 * 30, 'off', 64], [128 * 30, 'off', 67]];
+  ends[name] = 128 * 50;
+}
+{
+  let ids: number[] = [];
+  stereoKit('cable-gain-stereo', (add, wire, side, st) => {
+    const { s } = S(add, wire, side, st);
+    const out = add('output', 0, 0, { level: 0.6 }), out2 = add('output', 0, 0, { level: 0.6 }), f = add('filter', 0, 0, { cutoff: 2000 });
+    wire(s, 'out', out, 'l'); wire(s, 'out', f, 'in'); wire(f, 'lp24', out2, 'l');
+    ids = [s, out, f];
+  });
+  const [s, out, f] = ids, p = tests['cable-gain-stereo'];
+  scaleCable(p, s, 'out', out, 'l', 0.7, 0.01); scaleCable(p, s, 'out', f, 'in', 1.3);
+}
+{
+  const name = 'cable-gain-voicing';
+  let ids: number[] = [], scale = (p: Patch): void => void p;
+  kit(name, (add, wire) => {
+    const main = add('fm1', 0, 0);
+    const sel = add('select', 0, 0, { count: 4, pos: 1, v1: 0, v2: 0, v3: 0.5, v4: 1 });
+    wire(main, 'mod', sel, 'pos');
+    const part = add('part', 0, 0), pitch = add('vca', 0, 0), mode = add('vca', 0, 0);
+    const out = add('output', 0, 0, { level: .2 });
+    wire(sel, 'out', part, 'unison'); wire(sel, 'g2', part, 'assign');
+    wire(part, 'pitch', pitch, 'in'); wire(part, 'gate', pitch, 'cv'); wire(pitch, 'out', out, 'l');
+    wire(part, 'unison', mode, 'in'); wire(part, 'index', mode, 'cv'); wire(mode, 'out', out, 'r');
+    ids = [part, pitch, mode];
+    scale = (p) => { scaleCable(p, sel, 'out', part, 'unison', 2); scaleCable(p, sel, 'g2', part, 'assign', -1, 1); };
+  });
+  polyAsm(tests[name], ids, { parts: 4 });
+  scale(tests[name]);
+  events[name] = events['voicing-cable-key-assign'];
+  ends[name] = ends['voicing-cable-key-assign'];
+}
+for (const name of ['cable-gain', 'cable-gain-poly', 'cable-gain-stereo', 'cable-gain-voicing'])
+  if (encodePatch(tests[name], true)[1] !== FORMAT_1_33) throw new Error(`${name}: not format 73`);
+
 // the factory drum kits play on the transport: their kits start it with the notes
 for (const [name, patch] of Object.entries(tests))
   if (!events[name] && patch.modules.some((m) => m.type === 'steps')) events[name] = [[0, 'run', 0], ...EVENTS];
@@ -5189,7 +5267,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // the parameter values, signal buffers, module copies, modules and the order and Output tables' bytes the editor's budget
   // counts (patchbin.ts poolUse, linesOf), which eng_load must take exactly (host_test checks): the FM-1's memory is
   // counted from them (#649)
-  if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes}\n`); }
+  if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
   writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }

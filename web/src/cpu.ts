@@ -11,7 +11,7 @@ import { allModules, assembliesOf, chainHelpers, deviceModules, parentOf, rackOf
 import { flawOf, hasMorph, type ModuleInst, type Patch } from './patch';
 import { deviceView } from './poly';
 import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCosts, type Schedule } from './schedule';
-import { feedModel, outputRead, sourcesInto, stereoAt } from './feeds';
+import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './feeds';
 import { rackTargets } from './rack-plan';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 
@@ -108,8 +108,9 @@ export interface CpuTable {
   block: number;
   output: number;
   node: number;
-  /** summing several cables into one input: per summed input, per source */
-  sum: { port: number; source: number };
+  /** summing several cables into one input: per summed input, per source; `scaled`: the same for an input a scaled cable
+   *  feeds (#1475, D-1047), a sum even of one source with a multiply per source and sample */
+  sum: { port: number; source: number; scaled: { port: number; source: number } };
   /** parameter inputs (per block): per connected p1 / p2 or routed side input, per parameter it moves (linear / log), per
    * parameter while the patch has a morph B side */
   cv: { pin: number; lin: number; log: number; morph: number };
@@ -385,16 +386,18 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     const t = table.types[m.type];
     if (!def || !t) continue;
     const inputs = new Set<string>(), outputs = new Set<string>();
-    const sources = new Map<string, number>();
+    // a summed input's cost: a scaled sum (#1475, engine.c SUM_SCL: a multiply per source and sample) or a plain one (two
+    // sources or more)
+    let one = table.node + t.cv;
     const i = at.get(m.id)!;
     for (const c of p.cables) if (c.to.module === m.id && !inputs.has(c.to.port)) {
       inputs.add(c.to.port);
-      sources.set(c.to.port, sourcesInto(fm, i, c.to.port));
+      const n = sourcesInto(fm, i, c.to.port);
+      if (scaledSumInto(fm, i, c.to.port)) one += table.sum.scaled.port + n * table.sum.scaled.source;
+      else if (n >= 2) one += table.sum.port + n * table.sum.source;
     }
     for (const c of p.cables) if (c.from.module === m.id) outputs.add(c.from.port);
     for (const port of def.outputs) if (outputRead(fm, i, port.name)) outputs.add(port.name);   // (a pair's right output, #1141)
-    let one = table.node + t.cv;
-    for (const n of sources.values()) if (n >= 2) one += table.sum.port + n * table.sum.source;
     const moved = new Set<string>();
     if (def.paramInputs) {
       for (const pin of ['p1', 'p2'] as const)

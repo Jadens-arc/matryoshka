@@ -3,7 +3,7 @@ import { DEFS } from './modules';
 import type { Patch } from './patch';
 import type { DeviceGroup } from './poly';
 import type { Schedule } from './schedule';
-import { cableReaders, feedModel, outputRead, sourcesInto } from './feeds';
+import { cableReaders, feedModel, outputRead, summedInto } from './feeds';
 
 /** Unknown rules and disconnected devices always use separate charging. */
 export type BufferAllocation = 0 | 1;
@@ -60,7 +60,7 @@ export function signalBuffers(p: Patch, groups: DeviceGroup[], separate = false,
   order.forEach((m, k) => {
     const def = DEFS[p.modules[m].type];
     for (const port of def.inputs)
-      if (sourcesInto(x, m, port.name) >= 2) for (let v = 0; v < copies[m]; v++) take(k, late(m) ? Infinity : k, lane(m, v));
+      if (summedInto(x, m, port.name)) for (let v = 0; v < copies[m]; v++) take(k, late(m) ? Infinity : k, lane(m, v));
     for (const port of def.outputs) {
       if (!outputRead(x, m, port.name)) continue;
       for (let v = 0; v < copies[m]; v++) take(k, lastReader(m, port.name, v, k), lane(m, v));

@@ -17,7 +17,7 @@ import { savedPatches } from './saved';
 import { EXAMPLE_PRESETS, FM1_PRESETS } from './presets';
 import { catalogEffectDef, EFFECT_CATALOG } from './fx-drawer';
 import { DEFS } from './modules';
-import { addModule, emptyPatch, rowDef, type Cable, type ModuleInst, type Patch } from './patch';
+import { addModule, cableOwn, emptyPatch, rowDef, type Cable, type ModuleInst, type Patch } from './patch';
 import { defStructure, withoutDrawers } from './structure';
 import { POLY_ROW, POLY_ROW_PARAMS, deviceText } from './patchbin';
 import type { BinPatch } from './bin-parse';
@@ -198,7 +198,7 @@ export function instantiate(p: Patch, def: AssemblyDef, fit: Map<number, number>
   }
   for (const c of base.cables) {
     if (fit.has(c.from.module) && fit.has(c.to.module)) continue;
-    p.cables.push({ from: { module: ids.get(c.from.module)!, port: c.from.port }, to: { module: ids.get(c.to.module)!, port: c.to.port }, ...(c.side ? { side: c.side } : {}) });
+    p.cables.push({ from: { module: ids.get(c.from.module)!, port: c.from.port }, to: { module: ids.get(c.to.module)!, port: c.to.port }, ...cableOwn(c) });
   }
   const remap = <T extends { module: number }>(r: T): T => ({ ...r, module: ids.get(r.module)! });
   const port = (r: PortRef): PortRef => ({ ...remap(r), ...(r.also ? { also: r.also.map(remap) } : {}) });

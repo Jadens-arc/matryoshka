@@ -3,7 +3,7 @@
 /* Host test of the fixed-point engine against the TypeScript reference.
  *   host_test NAME.m1p NAME.ev NAME.f32 [NAME.par]
  * .par: what the editor's budget counts for the patch (patchbin.ts deviceBudget): parameter values, signal buffers, module
- * copies, modules, the order and Output tables' bytes; eng_load must take as many.
+ * copies, modules, the order and Output tables' bytes, the scaled cables' bytes (#1475); eng_load must take as many.
  * .ev: lines "frame on NOTE VEL" / "frame off NOTE" (frame a multiple of 128, ascending), last line "end FRAMES"; "frame
  * pat N" / "frame song N" choose the patch's pattern / song (format 48); "frame fill 1|0" holds FILL or lets it go (#674).
  * .f32: float32 stereo interleaved reference output. Prints max and rms error (full scale = 1.0).
@@ -67,8 +67,8 @@ int main(int argc, char **argv)
 #if defined(ENG_PAR_WORDS) || defined(ENG_ARENA)   /* (tools/engine_exact.sh builds this file against an older engine too) */
     if (argc > 4) {
         FILE *pf = fopen(argv[4], "r");
-        unsigned want = 0, bufs = 0, insts = 0, nodes = 0, tables = 0;
-        int n = pf ? fscanf(pf, "%u %u %u %u %u", &want, &bufs, &insts, &nodes, &tables) : 0;
+        unsigned want = 0, bufs = 0, insts = 0, nodes = 0, tables = 0, scaled = 0;
+        int n = pf ? fscanf(pf, "%u %u %u %u %u %u", &want, &bufs, &insts, &nodes, &tables, &scaled) : 0;
         if (n >= 1 && want != par_used) {
             printf("parameter values: eng_load took %u, the editor's budget counts %u\n", (unsigned)par_used, want);
             return 1;
@@ -93,6 +93,20 @@ int main(int argc, char **argv)
         }
 #else
         (void)tables;
+#endif
+#ifdef SUM_SCL
+        if (n >= 6) {                            /* (#1475: the scaled cables' triples and the scaled sums' words) */
+            uint32_t s, b = 12u * E.nscab;
+            for (s = 0; s < E.nsum; s++)
+                if (E.sum[s].n & SUM_SCL)
+                    b += 4u * (1u + (E.sum[s].n & ~SUM_SCL));
+            if (b != scaled) {
+                printf("scaled cables: eng_load took %u B from the arena, the editor's budget counts %u\n", (unsigned)b, scaled);
+                return 1;
+            }
+        }
+#else
+        (void)scaled;
 #endif
         if (pf)
             fclose(pf);
