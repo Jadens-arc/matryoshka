@@ -8,11 +8,12 @@ import {
 import { buildFactoryBank } from './factory-bank';
 import {
   addDrawer, catalogEffectDef, chainCableProblem, chainHelpers, chainIns, chainJackProblem, chainOuts, classicMix, deviceModules, drawerOf, drawerOutput,
-  drawers, EFFECT_CATALOG, effectKind, effectsOf, insertEffect, legacyEffectDef, moveEffect, outputDrawer, ownerOf, rackOf, removeDrawer, removeEffect, rewire,
+  drawers, EFFECT_CATALOG, effectKind, effectsOf, insertEffect, legacyEffectDef, moveEffect, outputDrawer, ownerOf, passThroughProblem, rackOf, removeDrawer, removeEffect, rewire,
   takeOut, WET_DRAWER_FORM, wrapEffect, type Channel,
 } from './fx-drawer';
 import { convertLegacyBus, fxBusOf } from './fx-legacy';
-import { DEFS } from './modules';
+import { Engine } from './engine';
+import { DEFS, DEVICE_SR, SHAPE_DC_HZ } from './modules';
 import { devicesOf } from './pages';
 import { addModule, connect, newPatch, sameEnd, validatePatch, type Endpoint, type Patch } from './patch';
 import { encodePatch, FLAG_CABLES3 } from './patchbin';
@@ -719,9 +720,95 @@ describe('the 909 Kit\'s drawer (#1141)', () => {
     const a = kit(['shape', 'reverb']);
     expect(a.p.cables.filter((c) => c.to.module === a.rv!.modules[0]).map((c) => `${c.to.port}/${c.side}`).sort()).toEqual(['in/l', 'r/r']);
     expect(grouped(a.bin)).toBe(true);
-    expect(a.bin.length).toBeLessThanOrEqual(3781);
+    expect(a.bin.length).toBeLessThanOrEqual(3789);   // (3,781 B as the kit ships, its Drive's DC filter off; on, #1469, format 73: 3,789 B)
+    expect(a.bin.length).toBeLessThan(3840);
     const b = kit(['reverb', 'shape']);
     expect(b.p.cables.filter((c) => c.to.module === b.rv!.modules[0] && c.to.port === 'r')).toEqual([]);
     expect(grouped(b.bin)).toBe(true);
+  });
+});
+
+describe('the Waveshaper\'s DC filter in a drawer Drive and Overdrive (#1469)', () => {
+  const shapes = (p: Patch, e: AssemblyInst) => allModules(p, e).map((id) => p.modules.find((m) => m.id === id)!).filter((m) => m.type === 'shape');
+  /** an Output drawer of one Library effect, nothing playing into it (`sym`: its Waveshapers', `dc`: its DC filter set so,
+   *  `off`: switched off), one second of L and R */
+  const render = (name: string, o: { sym?: number; dc?: number; off?: boolean } = {}): { l: Float32Array; r: Float32Array; p: Patch; e: AssemblyInst } => {
+    const p = newPatch(DEFS);
+    p.modules.find((m) => m.type === 'output')!.params.level = 1;
+    const e = insertEffect(p, addDrawer(p, 'output'), catalog(name).source);
+    for (const m of shapes(p, e)) {
+      if (o.sym !== undefined) m.params.sym = o.sym;
+      if (o.dc !== undefined) m.params.dc = o.dc;
+    }
+    if (o.off) bypassAssembly(p, e, true);
+    const eng = new Engine(DEVICE_SR);
+    eng.load(p);
+    const l = new Float32Array(DEVICE_SR), r = new Float32Array(DEVICE_SR);
+    eng.render(l, r);
+    return { l, r, p, e };
+  };
+  const last = (x: Float32Array): number => x[x.length - 1];
+
+  it('is on in a Drive and an Overdrive added to a drawer, off elsewhere: the legacy form, a canvas Waveshaper, the factory Overdrive card', () => {
+    for (const name of ['Drive', 'Overdrive']) {
+      const { p, e } = render(name);
+      expect(shapes(p, e).map((m) => m.params.dc), name).toEqual([1]);
+      expect(shapes(p, e)[0].stereo).toBe(true);
+      expect(e.params.some((r) => r.param === 'dc'), `${name}: no card row (its structure, and its presets, as before)`).toBe(false);
+    }
+    expect(legacyEffectDef('drive').modules.map((m) => m.params.dc ?? 0)).toEqual([0, 0]);
+    expect(addModule(newPatch(DEFS), DEFS.shape, 0, 0).params.dc).toBe(0);
+    const od = catalog('Overdrive').source;
+    if (!('def' in od)) throw new Error('the Overdrive is a factory assembly');
+    expect(od.def.modules.find((m) => m.type === 'shape')!.params.dc ?? 0).toBe(0);
+    for (const e of EFFECT_CATALOG) expect(!!e.dc, e.name).toBe(['Drive', 'Overdrive'].includes(e.name));
+  });
+
+  it('leaves no DC at SYM 1.00, -1.00 or 0.5 (the Overdrive at its own 0.1); off, level times full scale and 0.075 stay', () => {
+    for (const sym of [1, -1, 0.5]) {
+      const { l, r } = render('Drive', { sym });
+      expect(Math.abs(last(l))).toBeLessThan(1e-6);
+      expect(Math.abs(last(r))).toBeLessThan(1e-6);
+    }
+    expect(last(render('Drive', { sym: 1, dc: 0 }).l)).toBeCloseTo(1, 6);
+    expect(Math.abs(last(render('Overdrive').l))).toBeLessThan(1e-6);
+    expect(last(render('Overdrive', { dc: 0 }).l)).toBeCloseTo(0.075, 3);
+  });
+
+  it('is a one-pole high pass at 5 Hz: a step falls to 1/e in one time constant, 32 ms', () => {
+    const { l } = render('Drive', { sym: 1 });
+    const tau = Math.round(DEVICE_SR / (2 * Math.PI * SHAPE_DC_HZ));
+    expect(l[0]).toBeCloseTo(1, 2);
+    expect(l[tau]).toBeCloseTo(Math.exp(-1), 2);
+    expect(l[2 * tau]).toBeCloseTo(Math.exp(-2), 2);
+  });
+
+  it('off, the effect passes its sound unchanged, and switches with its ramp', () => {
+    const play = (name?: string): Float32Array => {
+      const p = newPatch(DEFS);
+      const out = p.modules.find((m) => m.type === 'output')!;
+      const osc = addModule(p, DEFS.osc, 0, 0);
+      connect(p, DEFS, { module: osc.id, port: 'out' }, { module: out.id, port: 'l' });
+      if (name) bypassAssembly(p, insertEffect(p, addDrawer(p, 'output'), catalog(name).source), true);
+      const eng = new Engine(DEVICE_SR);
+      eng.load(p);
+      const l = new Float32Array(4096), r = new Float32Array(4096);
+      eng.render(l, r);
+      return l;
+    };
+    const dry = play();
+    for (const name of ['Drive', 'Overdrive']) {
+      const { p, e } = render(name, { sym: 1 });
+      expect(passThroughProblem(p, e)).toBeNull();
+      expect(rackPlan(p)!.effects.find((x) => x.asm === e.id)!.targets).toHaveLength(allModules(p, e).length);
+      expect(play(name)).toEqual(dry);
+    }
+  });
+
+  it('a patch with it on is written in format 73; with it off, in the format it had; the 909 Kit\'s factory Drive has it off', () => {
+    expect(encodePatch(render('Drive', { sym: 1 }).p, true)[1]).toBe(73);
+    expect(encodePatch(render('Drive', { sym: 1, dc: 0 }).p, true)[1]).toBeLessThan(73);
+    const kit = buildFactoryBank().find((c) => c.name === '909 Kit')!.patch;
+    expect(kit.modules.filter((m) => m.type === 'shape').every((m) => (m.params.dc ?? 0) === 0)).toBe(true);
   });
 });

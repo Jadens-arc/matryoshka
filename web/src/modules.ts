@@ -2757,13 +2757,29 @@ function shapeChain(x: number, mode: number, sym: number, stages: number): numbe
   return y;
 }
 
+/** the corner of the Waveshaper's DC filter (`dc`, #1469), Hz */
+export const SHAPE_DC_HZ = 5;
+/** the DC filter's input is held to ±this (its output stays within twice it: engine.c keeps its state in Q28 in 32 bits) */
+export const SHAPE_DC_LIM = 2;
+/** the DC filter's pole: y = x - x1 + (1 - a) y, a = 1 - e^(-2 pi SHAPE_DC_HZ / sr), rounded to Q32 as engine.c has it
+ *  (defs.h SHAPE_DC_A_Q32 at the FM-1's rate) */
+export const shapeDcA = (sr: number): number => Math.round(-Math.expm1((-2 * Math.PI * SHAPE_DC_HZ) / sr) * 2 ** 32) / 2 ** 32;
+
+interface ShapeState extends OsState {
+  /** the DC filter: its previous input, its output */
+  dx: number;
+  dy: number;
+}
+
 /**
  * A waveshaper: drive into a cubic soft clip, a hard clip or a triangle fold; the peak stays at 1; `os` runs it 2x oversampled.
- * `sym` adds an offset before the curve (asymmetry: even harmonics, and a DC part that a high pass after it removes), `stages`
- * cascades the curve 1..4 times with a gain of 2 between stages: a fold folds its folds (a denser wavefolder), a clip saturates
- * like cascaded gain stages.
+ * `sym` adds an offset before the curve (asymmetry: even harmonics, and a DC part), `stages` cascades the curve 1..4 times
+ * with a gain of 2 between stages: a fold folds its folds (a denser wavefolder), a clip saturates like cascaded gain stages.
+ * `dc` on (#1469, format 73; on in a Drive or an Overdrive added to an FX drawer, fx-drawer.ts) runs the output through a
+ * one-pole high pass at SHAPE_DC_HZ, y = x - x1 + (1 - a) y, which removes that DC part (off: a control signal keeps its
+ * offset). engine.c m_shape runs it in fixed point, a constant input ending at exactly zero.
  */
-const shape: ModuleImpl<OsState> = {
+const shape: ModuleImpl<ShapeState> = {
   def: {
     type: 'shape',
     label: 'Waveshaper',
@@ -2777,9 +2793,10 @@ const shape: ModuleImpl<OsState> = {
       param('os', 0, 1, 0, { step: 1, choices: OS_CHOICES, toggle: true }),
       param('sym', -1, 1, 0, { step: 0.01 }),
       param('stages', 1, 4, 1, { step: 1 }),
+      param('dc', 0, 1, 0, { step: 1, choices: ['off', 'on'], toggle: true, since: 73 }),
     ],
   },
-  init: osInit,
+  init: () => ({ ...osInit(), dx: 0, dy: 0 }),
   process(c, s) {
     const drive = c.p.drive ?? 1;
     const mode = Math.round(c.p.mode ?? 0);
@@ -2788,10 +2805,22 @@ const shape: ModuleImpl<OsState> = {
     const sym = c.p.sym ?? 0;
     const stages = Math.max(1, Math.min(4, Math.round(c.p.stages ?? 1)));
     const f = (v: number): number => shapeChain(v, mode, sym, stages);
+    const out = c.out.out;
     for (let i = 0; i < c.n; i++) {
       const x = c.inp.in[i] * drive;
-      c.out.out[i] = (os ? os2(s, x, f) : f(x)) * lvl;
+      out[i] = (os ? os2(s, x, f) : f(x)) * lvl;
     }
+    if ((c.p.dc ?? 0) < 0.5) return;
+    const a = shapeDcA(c.sr);
+    let { dx, dy } = s;
+    for (let i = 0; i < c.n; i++) {
+      const x = Math.max(-SHAPE_DC_LIM, Math.min(SHAPE_DC_LIM, out[i]));
+      dy += x - dx - a * dy;
+      dx = x;
+      out[i] = dy;
+    }
+    s.dx = dx;
+    s.dy = dy;
   },
 };
 

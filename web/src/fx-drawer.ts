@@ -69,24 +69,27 @@ export type WetForm = 'helpers' | 'stereo-dry';
 export const WET_DRAWER_FORM: WetForm = 'stereo-dry';
 /** how wrapEffect makes an effect: `legacy`: the 1.26 forms (an in-line effect as an L/R pair, a Reverb with the helpers:
  *  what convertLegacyBus made, so presets of converted patches key on it); else the 1.27 ones, a Reverb's by `wet`
- *  (default WET_DRAWER_FORM) */
+ *  (default WET_DRAWER_FORM), a Drive's and an Overdrive's Waveshaper with its DC filter on (`dc`, #1469) */
 export interface WrapForm { legacy?: boolean; wet?: WetForm }
 
-/** an effect the Library offers: a module type or a factory assembly (the plain card the canvas gets) */
+/** an effect the Library offers: a module type or a factory assembly (the plain card the canvas gets); `dc`: its 1.27
+ *  drawer form turns its Waveshapers' DC filter on (#1469) */
 export interface EffectEntry {
   name: string;
   mode: ChainMode;
   blurb: string;
   source: { type: string } | { def: AssemblyDef };
+  dc?: true;
 }
 /** what insertEffect takes: a module or an assembly in the patch, a saved assembly, or a module type */
 export type EffectSource = { module: number } | { assembly: number } | { def: AssemblyDef } | { type: string };
 
 // ---- the effects there are ----
 
-/** module types that are audio effects: their mode, the Library name when it is not the type's label, and a blurb */
-const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: string }> = {
-  shape: { mode: 'pair', name: 'Drive', blurb: 'Pushes the sound into distortion, from warm to harsh.' },
+/** module types that are audio effects: their mode, the Library name when it is not the type's label, a blurb, and `dc`
+ *  when the drawer form turns the Waveshaper's DC filter on */
+const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: string; dc?: true }> = {
+  shape: { mode: 'pair', name: 'Drive', blurb: 'Pushes the sound into distortion, from warm to harsh.', dc: true },
   filter: { mode: 'pair', blurb: 'Cuts lows or highs; sweep it for movement.' },
   ladder: { mode: 'pair', blurb: 'A warm low-pass filter with a singing peak.' },
   vowel: { mode: 'pair', blurb: 'Makes the sound speak vowels.' },
@@ -105,9 +108,9 @@ const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: st
   grain: { mode: 'wet', blurb: 'Breaks the sound into tiny grains and scatters them.' },
 };
 /** factory assemblies (src/assemblies/<file>.json, Effects and Textures shelves) that are audio effects */
-const ASSEMBLY_EFFECTS: Record<string, { mode: ChainMode; name: string; blurb: string }> = {
+const ASSEMBLY_EFFECTS: Record<string, { mode: ChainMode; name: string; blurb: string; dc?: true }> = {
   'auto-pan': { mode: 'stereo', name: 'Auto pan', blurb: 'Moves the sound from side to side.' },
-  'overdrive': { mode: 'pair', name: 'Overdrive', blurb: 'Smooth drive with a tone filter.' },
+  'overdrive': { mode: 'pair', name: 'Overdrive', blurb: 'Smooth drive with a tone filter.', dc: true },
   'octave-fuzz': { mode: 'pair', name: 'Octave fuzz', blurb: 'Fuzz with an octave above.' },
   'eq': { mode: 'pair', name: 'Three-band EQ', blurb: 'Shapes the lows, mids and highs.' },
   'envelope-filter': { mode: 'pair', name: 'Envelope filter', blurb: 'A filter that opens the louder you play.' },
@@ -132,12 +135,12 @@ const FACTORY_FILES = import.meta.glob('./assemblies/*.json', { eager: true, imp
 /** every audio effect the Library offers, module types first (each mode's entries in this order) */
 export const EFFECT_CATALOG: EffectEntry[] = [
   ...Object.entries(MODULE_EFFECTS).filter(([type]) => DEFS[type]).map(([type, e]): EffectEntry =>
-    ({ name: e.name ?? DEFS[type].label, mode: e.mode, blurb: e.blurb, source: { type } })),
+    ({ name: e.name ?? DEFS[type].label, mode: e.mode, blurb: e.blurb, source: { type }, ...(e.dc ? { dc: e.dc } : {}) })),
   ...Object.entries(ASSEMBLY_EFFECTS).flatMap(([file, e]): EffectEntry[] => {
     const raw = FACTORY_FILES[`./assemblies/${file}.json`];
     if (!raw) return [];
     const def = validateAssemblyDef(structuredClone(raw), DEFS);
-    return [{ name: e.name, mode: e.mode, blurb: def.blurb ?? e.blurb, source: { def } }];
+    return [{ name: e.name, mode: e.mode, blurb: def.blurb ?? e.blurb, source: { def }, ...(e.dc ? { dc: e.dc } : {}) }];
   }),
 ];
 
@@ -781,7 +784,7 @@ export function wrapEffect(p: Patch, target: { module: number } | { assembly: nu
     const info = MODULE_EFFECTS[m.type];
     const ports = audioPorts(p, { module: m });
     if (!info || !ports) throw new Error(`A ${DEFS[m.type]?.label ?? m.type} is no audio effect: it cannot go in an FX drawer.`);
-    return wrapModule(p, m, mode ?? info.mode, name ?? info.name ?? DEFS[m.type].label, ports, form);
+    return wrapModule(p, m, mode ?? info.mode, name ?? info.name ?? DEFS[m.type].label, ports, form, !!info.dc);
   }
   const a = assemblyById(p, target.assembly);
   if (!a) throw new Error(`No assembly ${target.assembly}.`);
@@ -796,7 +799,7 @@ export function wrapEffect(p: Patch, target: { module: number } | { assembly: nu
   }
   const ports = audioPorts(p, { assembly: a });
   if (!ports) throw new Error(`"${a.label}" has no audio input and output: it cannot go in an FX drawer.`);
-  return wrapAssembly(p, a, chosen, name ?? known?.name ?? ownName(a), ports, form);
+  return wrapAssembly(p, a, chosen, name ?? known?.name ?? ownName(a), ports, form, !!known?.dc);
 }
 
 /** the user's stereo assembly as an effect as it is: its first two audio inputs and outputs become the chain's L / R
@@ -813,7 +816,8 @@ function cutAudio(p: Patch, inside: Set<number>, input: Endpoint[], outputs: End
   p.cables = p.cables.filter((c) => !(has(input, c.to) && !inside.has(c.from.module)) && !(has(outputs, c.from) && !inside.has(c.to.module)));
 }
 
-function wrapModule(p: Patch, m: ModuleInst, mode: ChainMode, name: string, ports: { input: Endpoint[]; outputs: Endpoint[][] }, form: WrapForm): AssemblyInst {
+/** `dc`: a stereo form turns the Waveshaper's DC filter on (#1469) */
+function wrapModule(p: Patch, m: ModuleInst, mode: ChainMode, name: string, ports: { input: Endpoint[]; outputs: Endpoint[][] }, form: WrapForm, dc: boolean): AssemblyInst {
   cutAudio(p, new Set([m.id]), ports.input, ports.outputs.flat());
   const rows = moduleRowNames(m.type);
   const alone = (ins: Endpoint[][], outs: Endpoint[][]): AssemblyInst => {
@@ -825,6 +829,7 @@ function wrapModule(p: Patch, m: ModuleInst, mode: ChainMode, name: string, port
     return alone([[{ module: m.id, port: 'in' }], [{ module: m.id, port: 'r' }]], [[{ module: m.id, port: 'out' }], [{ module: m.id, port: 'r' }]]);
   if (!form.legacy && mode === 'pair' && DEFS[m.type].stereo) {
     m.stereo = true;
+    if (dc && m.type === 'shape') m.params.dc = 1;
     return alone([ports.input, ports.input], [ports.outputs[0], ports.outputs[0]]);
   }
   if (mode === 'wet') {
@@ -859,7 +864,8 @@ function wrapModule(p: Patch, m: ModuleInst, mode: ChainMode, name: string, port
   return finish(p, a, [ports.input, bEnds(ports.input)], outs, helpers, !!m.bypass, new Map([[m.id, b.id]]));
 }
 
-function wrapAssembly(p: Patch, src: AssemblyInst, mode: ChainMode, name: string, ports: { input: Endpoint[]; outputs: Endpoint[][] }, form: WrapForm): AssemblyInst {
+/** `dc`: a stereo form turns its Waveshapers' DC filter on (#1469) */
+function wrapAssembly(p: Patch, src: AssemblyInst, mode: ChainMode, name: string, ports: { input: Endpoint[]; outputs: Endpoint[][] }, form: WrapForm, dc: boolean): AssemblyInst {
   const inside = new Set(allModules(p, src));
   cutAudio(p, inside, ports.input, ports.outputs.flat());
   const x = src.x, y = src.y;
@@ -869,7 +875,11 @@ function wrapAssembly(p: Patch, src: AssemblyInst, mode: ChainMode, name: string
   };
   const shown = (): ParamRef[] => src.params.map((r) => ({ ...layout(r), module: r.module, param: r.param, label: r.label, ...(r.also ? { also: r.also.map((t) => ({ ...t })) } : {}) }));
   if (!form.legacy && mode === 'pair' && [...inside].every((id) => DEFS[moduleById(p, id)!.type].stereo)) {
-    for (const id of inside) moduleById(p, id)!.stereo = true;
+    for (const id of inside) {
+      const m = moduleById(p, id)!;
+      m.stereo = true;
+      if (dc && m.type === 'shape') m.params.dc = 1;
+    }
     const a = makeAssembly(p, [], name, [src.id]);
     a.params = shown();
     return finish(p, a, [ports.input, ports.input], [ports.outputs[0], ports.outputs[0]], [], false, new Map());

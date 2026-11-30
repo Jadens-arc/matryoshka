@@ -52,4 +52,11 @@ for p in build/golden/*.m1p; do
   err="$(echo "$out" | sed 's/.*rel_rms \([0-9.]*\).*/\1/')"
   if awk "BEGIN{exit !($err > $TOL)}"; then echo "FAIL $(basename "$n"): $out"; fail=1; else echo "ok   $(basename "$n"): $out"; fi
 done
+# (#1469) the Waveshaper's DC filter: a drawer Drive at SYM 1.00, an Overdrive, and a quiet note at a tiny SYM leave the
+# C engine's last second, after the note, exactly silent (no DC, no limit cycle; full scale and -22 dBFS without it)
+for k in fx-drawer-dc-drive fx-drawer-dc-overdrive shape-dc-quiet; do
+  n="build/golden/$k"
+  t="$(HOST_TEST_FLOOR=1 build/host_test "$n.m1p" "$n.ev" "$n.f32" | sed -n 's/^tail: C \([-0-9.]*\) dBFS.*/\1/p')"
+  if [ "$t" != "-999.0" ]; then echo "FAIL $k: the C engine's last second is not silent (${t:-no tail} dBFS)"; fail=1; else echo "ok   $k: the C engine's last second is silent"; fi
+done
 exit $fail

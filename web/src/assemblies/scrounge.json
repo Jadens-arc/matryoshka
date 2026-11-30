@@ -165,7 +165,8 @@
         "level": 0.61,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,
@@ -191,7 +192,8 @@
         "level": 0.61,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,

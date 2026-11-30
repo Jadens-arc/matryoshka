@@ -172,7 +172,8 @@
         "level": 0.58,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,
@@ -198,7 +199,8 @@
         "level": 0.58,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,
@@ -1863,7 +1865,8 @@
         "level": 0.7,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,
@@ -2121,7 +2124,8 @@
         "level": 0.6,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,
@@ -2383,7 +2387,8 @@
         "level": 0.8,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,
@@ -3124,7 +3129,8 @@
         "level": 0.8,
         "os": 0,
         "sym": 0,
-        "stages": 1
+        "stages": 1,
+        "dc": 0
       },
       "att": [
         1,

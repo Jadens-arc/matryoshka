@@ -5,7 +5,7 @@ import AUDIT from '../factory/fx-audit.json';
 import { setKind, kindOf, setSwitches, setTarget, switches } from './buttons';
 import { addDrawer, convertLegacyBus, insertEffect, legacyStageName, promoteLegacyRows } from './fx-drawer';
 import { fxBusOf, LEGACY_STAGE_ROWS, type FxStageKind } from './fx-legacy';
-import { assembliesOf, bypassAssembly, exposePort, makeAssembly, parentOf, type AssemblyInst, type RowTarget } from './assembly';
+import { allModules, assembliesOf, bypassAssembly, exposePort, makeAssembly, parentOf, type AssemblyInst, type RowTarget } from './assembly';
 import { sharedFilterFactory } from './factory-paraphony';
 import { sharedCassiaContours } from './factory-cassia-sharing';
 import { sharedAlgoContours } from './factory-algo-sharing';
@@ -280,14 +280,19 @@ function withFxDrawer(source: Patch, omit: readonly FxStageKind[]): Patch {
 }
 
 /** A kit's FX drawer of the 1.27 forms on its one card: `types`' Library effects in chain order, each off (its switch's
- * own form, bypassAssembly: none of its members was off, so all come back with it). Off, the kit plays sample for sample
- * as without it (kit-drawer.test.ts); the FM-1's FX button opens the rack. */
+ * own form, bypassAssembly: none of its members was off, so all come back with it), a Waveshaper's DC filter off as the
+ * kit was released (#1469). Off, the kit plays sample for sample as without it (kit-drawer.test.ts); the FM-1's FX button
+ * opens the rack. */
 function withKitDrawer(p: Patch, types: readonly string[]): Patch {
   const cards = assembliesOf(p).filter((a) => !parentOf(p, a.id) && !a.drawer && !a.chain);
   if (cards.length !== 1) throw new Error(`${p.name}: a kit's FX drawer is for its one card`);
   const drawer = addDrawer(p, cards[0].id);
   for (const type of types) {
     const e = insertEffect(p, drawer, { type });
+    for (const id of allModules(p, e)) {
+      const m = p.modules.find((x) => x.id === id)!;
+      if (m.type === 'shape') m.params.dc = 0;
+    }
     bypassAssembly(p, e, true);
     // (`kept` after `bypass`, as the editor's card check writes them: the factory patch is what the editor opens, #465)
     const kept = e.kept!;

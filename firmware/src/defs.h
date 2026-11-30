@@ -347,9 +347,10 @@ enum {
 #define SHAPE_P_OS 3
 #define SHAPE_P_SYM 4
 #define SHAPE_P_STAGES 5
+#define SHAPE_P_DC 6
 #define SHAPE_NIN 3
 #define SHAPE_NOUT 1
-#define SHAPE_NPAR 6
+#define SHAPE_NPAR 7
 #define SHAPE_CVBASE 1
 #define SHAPE_NDATA 0
 
@@ -1346,6 +1347,8 @@ static const uint8_t EUCLID_RATE_TICKS[7] = {24, 16, 12, 8, 6, 4, 3};   /* its r
 #define LPG_ATTACK_Q16 131   /* the Low pass gate's vactrol attack, s (#1018) */
 #define LPG_RES_K_Q16 1572864   /* its resonance feedback at res 1 with the gate closed */
 #define LPG_CLIP_Q24 536870912   /* its filter's input and inner signal are held to +-this */
+#define SHAPE_DC_A_Q32 3057309   /* the Waveshaper's DC filter (dc, #1469): 1 - its pole, Q32 */
+#define SHAPE_DC_LIM_Q16 131072   /* its input is held to +-this */
 #define ADSR_LONG_Q16 157286   /* the ADSR's long: decay and release x 2.4 */
 
 #define TRACK_STEPS 64        /* a Steps track's most steps (track.ts); its name follows its pins in the record */
@@ -1571,16 +1574,17 @@ static const char *const GLIDE_UNIT[] = {"S", "", "S"};
 static const char *const GLIDE_CH1[] = {"EXP", "LIN", 0};
 static const char *const *const GLIDE_CH[] = {0, GLIDE_CH1, 0};
 static const char *const SHAPE_INNAMES[] = {"IN", "P1", "P2"};
-static const int32_t SHAPE_MIN[] = {65536, 0, 0, 0, -65536, 65536};
-static const int32_t SHAPE_MAX[] = {2097152, 131072, 65536, 65536, 65536, 262144};
-static const int32_t SHAPE_DEF[] = {131072, 0, 45875, 0, 0, 65536};
-static const int32_t SHAPE_INC[] = {20316, 65536, 655, 65536, 1311, 65536};
-static const int32_t SHAPE_STEP[] = {655, 65536, 655, 65536, 655, 65536};
-static const char *const SHAPE_PN[] = {"DRIVE", "MODE", "LEVEL", "OS", "SYM", "STAGES"};
-static const uint8_t SHAPE_LOG[] = {1, 0, 0, 0, 0, 0};
-static const char *const SHAPE_UNIT[] = {"", "", "", "", "", ""};
+static const int32_t SHAPE_MIN[] = {65536, 0, 0, 0, -65536, 65536, 0};
+static const int32_t SHAPE_MAX[] = {2097152, 131072, 65536, 65536, 65536, 262144, 65536};
+static const int32_t SHAPE_DEF[] = {131072, 0, 45875, 0, 0, 65536, 0};
+static const int32_t SHAPE_INC[] = {20316, 65536, 655, 65536, 1311, 65536, 65536};
+static const int32_t SHAPE_STEP[] = {655, 65536, 655, 65536, 655, 65536, 65536};
+static const uint8_t SHAPE_SINCE[] = {0, 0, 0, 0, 0, 0, 73};
+static const char *const SHAPE_PN[] = {"DRIVE", "MODE", "LEVEL", "OS", "SYM", "STAGES", "DC"};
+static const uint8_t SHAPE_LOG[] = {1, 0, 0, 0, 0, 0, 0};
+static const char *const SHAPE_UNIT[] = {"", "", "", "", "", "", ""};
 static const char *const SHAPE_CH1[] = {"SOFT", "HARD", "FOLD", 0};
-static const char *const *const SHAPE_CH[] = {0, SHAPE_CH1, 0, ADSR_CH4, 0, 0};
+static const char *const *const SHAPE_CH[] = {0, SHAPE_CH1, 0, ADSR_CH4, 0, 0, ADSR_CH4};
 static const char *const ENV_INNAMES[] = {"GATE", "P1", "P2"};
 static const int32_t ENV_MIN[] = {0, 66, 0, 66, 0, 66, 0, 66, 0, 0};
 static const int32_t ENV_MAX[] = {65536, 655360, 65536, 655360, 65536, 655360, 65536, 655360, 65536, 65536};
@@ -2106,7 +2110,7 @@ static const def_t DEFS[N_TYPES] = {
     {REVERB_NIN, REVERB_NOUT, REVERB_NPAR, 0, REVERB_CVBASE, 0, REVERB_NDATA, 3, REVERB_MIN, REVERB_MAX, REVERB_DEF, REVERB_INC, "REVERB", REVERB_PN, REVERB_INNAMES, REVERB_LOG, REVERB_UNIT, REVERB_CH, 0, REVERB_SINCE, REVERB_STEP},   /* reverb */
     {OUTPUT_NIN, OUTPUT_NOUT, OUTPUT_NPAR, 0, OUTPUT_CVBASE, -1, OUTPUT_NDATA, 0, OUTPUT_MIN, OUTPUT_MAX, OUTPUT_DEF, OUTPUT_INC, "OUTPUT", OUTPUT_PN, OUTPUT_INNAMES, OUTPUT_LOG, OUTPUT_UNIT, OUTPUT_CH, 0, 0, OUTPUT_STEP},   /* output */
     {GLIDE_NIN, GLIDE_NOUT, GLIDE_NPAR, 0, GLIDE_CVBASE, 0, GLIDE_NDATA, 0, GLIDE_MIN, GLIDE_MAX, GLIDE_DEF, GLIDE_INC, "SLEW LIMITER", GLIDE_PN, GLIDE_INNAMES, GLIDE_LOG, GLIDE_UNIT, GLIDE_CH, 0, GLIDE_SINCE, GLIDE_STEP},   /* glide */
-    {SHAPE_NIN, SHAPE_NOUT, SHAPE_NPAR, 0, SHAPE_CVBASE, 0, SHAPE_NDATA, 1, SHAPE_MIN, SHAPE_MAX, SHAPE_DEF, SHAPE_INC, "WAVESHAPER", SHAPE_PN, SHAPE_INNAMES, SHAPE_LOG, SHAPE_UNIT, SHAPE_CH, 0, 0, SHAPE_STEP},   /* shape */
+    {SHAPE_NIN, SHAPE_NOUT, SHAPE_NPAR, 0, SHAPE_CVBASE, 0, SHAPE_NDATA, 1, SHAPE_MIN, SHAPE_MAX, SHAPE_DEF, SHAPE_INC, "WAVESHAPER", SHAPE_PN, SHAPE_INNAMES, SHAPE_LOG, SHAPE_UNIT, SHAPE_CH, 0, SHAPE_SINCE, SHAPE_STEP},   /* shape */
     {ENV_NIN, ENV_NOUT, ENV_NPAR, 0, ENV_CVBASE, -1, ENV_NDATA, 0, ENV_MIN, ENV_MAX, ENV_DEF, ENV_INC, "ENV L/R", ENV_PN, ENV_INNAMES, ENV_LOG, ENV_UNIT, ENV_CH, 0, ENV_SINCE, ENV_STEP},   /* env */
     {STRING_NIN, STRING_NOUT, STRING_NPAR, 0, STRING_CVBASE, -1, STRING_NDATA, 1, STRING_MIN, STRING_MAX, STRING_DEF, STRING_INC, "STRING", STRING_PN, STRING_INNAMES, STRING_LOG, STRING_UNIT, STRING_CH, 0, 0, STRING_STEP},   /* string */
     {WAVETABLE_NIN, WAVETABLE_NOUT, WAVETABLE_NPAR, 0, WAVETABLE_CVBASE, -1, WAVETABLE_NDATA, 1, WAVETABLE_MIN, WAVETABLE_MAX, WAVETABLE_DEF, WAVETABLE_INC, "WAVETABLE", WAVETABLE_PN, WAVETABLE_INNAMES, WAVETABLE_LOG, WAVETABLE_UNIT, WAVETABLE_CH, WAVETABLE_TOP, 0, WAVETABLE_STEP},   /* wavetable */

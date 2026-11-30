@@ -4858,6 +4858,8 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
   const drawer = addDrawer(p, synth.id);
   const stereo = key === 'fx-drawers-stereo';
   const drive = stereo ? insertEffect(p, drawer, fx('shape')) : undefined;
+  // (its Drive as 1.27 made it, its DC filter off, #1469: the kit stays format 67)
+  for (const id of drive ? allModules(p, drive) : []) p.modules.find((m) => m.id === id)!.params.dc = 0;
   insertEffect(p, drawer, fx('phaser'));
   const chorus = insertEffect(p, drawer, fx('chorus'));
   const reverb = insertEffect(p, drawer, fx('reverb'));
@@ -4887,6 +4889,35 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
   ];
   ends[key] = 128 * 1200;
 }
+
+// The Waveshaper's DC filter (`dc`, #1469), on in a Drive and an Overdrive added to a drawer: a note through the Output
+// drawer's Drive at SYM 1.00 (level 1, full scale of DC without the filter), or its Overdrive (its own SYM 0.1: 0.075),
+// then nothing for two seconds; and a Waveshaper with it on hearing a quiet note (about 100 Q16 steps) at a tiny SYM, then
+// ten seconds of nothing (limit cycles). golden.sh checks that the C engine's last second is exactly silent.
+for (const [key, name] of [['fx-drawer-dc-drive', 'Drive'], ['fx-drawer-dc-overdrive', 'Overdrive']] as const) {
+  const p = make(key, (add, wire) => {
+    const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 1 });
+    const osc = add('osc', 0, 0, { wave: 1, level: 0.5 }), env = add('adsr', 0, 0, { a: 0.004, d: 0.06, s: 0.7, r: 0.04 }), vca = add('vca', 0, 0);
+    wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate');
+    wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+  });
+  const e = insertEffect(p, addDrawer(p, 'output'), EFFECT_CATALOG.find((x) => x.name === name)!.source);
+  for (const id of allModules(p, e)) {
+    const m = p.modules.find((x) => x.id === id)!;
+    if (m.type === 'shape' && name === 'Drive') m.params.sym = 1;
+  }
+  if (!allModules(p, e).some((id) => p.modules.find((x) => x.id === id)!.params.dc === 1)) throw new Error(`${key}: the DC filter is off`);
+  tests[key] = p;
+  ends[key] = 128 * 1040;
+}
+tests['shape-dc-quiet'] = make('shape-dc-quiet', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 1 });
+  const osc = add('osc', 0, 0, { wave: 1, level: 0.001 }), env = add('adsr', 0, 0, { a: 0.004, d: 0.06, s: 0.7, r: 0.04 }), vca = add('vca', 0, 0);
+  const sh = add('shape', 0, 0, { drive: 1, level: 1, sym: 0.0005, dc: 1 });
+  wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate');
+  wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', sh, 'in'); wire(sh, 'out', out, 'l');
+});
+ends['shape-dc-quiet'] = 128 * 3450;
 
 // Stereo mode, jack pairs and side cables (#1141, design 127-phase2 §2, §2a), format 67 each. `build` gets `side` (a side
 // cable) and `st` (a module in stereo mode) beside make's add and wire; `S` makes the stereo source most kits play: two

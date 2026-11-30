@@ -603,7 +603,7 @@ typedef struct {
         struct { float ic1[3], ic2[3]; } vow;         /* three band passes (float in steps of Q16, D-1112) */
         struct { uint32_t phase; int32_t ap[4], fbv; } phs;   /* the sweep LFO, the four allpasses' states and the feedback sample (Q20) */
         struct { int32_t held, cnt, xb, ap[16]; } crush;   /* xb, ap: the 2x oversampling (os_up / os_down) */
-        struct { int32_t xb, ap[16]; } shp;
+        struct { int32_t xb, ap[16], dx, dy; } shp;   /* dx, dy: the DC filter's previous input (Q16) and output (Q28) */
         struct { int32_t v, ka, kd, kr, ainc, ad, ar; uint8_t stage, prev, ok; } adsr;   /* k*: the A D R the rates (ainc, ad, ar) were
                                                                                        * worked out for, ok: which are (the divisions run only on a change) */
         struct { float ic1, ic2, jc1, jc2; } flt;     /* stage 1 and stage 2 integrators (float in steps of Q16, D-1112) */
@@ -8357,7 +8357,7 @@ static inline int32_t shape_chain(int32_t x, int32_t mode, int32_t sym, int32_t 
     return y;
 }
 
-static void m_shape(const node_t *nd, inst_t *it, uint32_t n)
+static void shape_run(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *in = it->in[SHAPE_I_IN];
     esig_t *out = it->out[0];
@@ -8399,6 +8399,32 @@ static void m_shape(const node_t *nd, inst_t *it, uint32_t n)
             y = shape_chain(x, mode, sym, stages);
         out[i] = mul16(y, lvl);
     }
+}
+
+/* The Waveshaper's DC filter (dc, #1469; modules.ts shape): y = x - x1 + (1 - a) y, a one-pole high pass at 5 Hz. The
+ * input (held to +-SHAPE_DC_LIM_Q16) is differenced exactly, so a constant input adds nothing; the output y is kept in
+ * Q28 (its magnitude stays within twice the input's: 2^30 at most) and a y is taken off it rounded to nearest, so the
+ * state has no bias and decays to within 2^31 / a of zero (0.17 of a Q16 step), where it stands still: the output, y
+ * rounded to Q16, is then exactly 0. No limit cycle: with a constant input the state only shrinks or stands. */
+#define SHAPE_DC_SHIFT 12
+static void m_shape(const node_t *nd, inst_t *it, uint32_t n)
+{
+    esig_t *out = it->out[0];
+    int32_t dx, dy;
+    uint32_t i;
+    shape_run(nd, it, n);
+    if (EF(it, SHAPE_P_DC) < 32768)
+        return;
+    dx = it->s.shp.dx;
+    dy = it->s.shp.dy;
+    for (i = 0; i < n; i++) {
+        int32_t x = clampi(out[i], -SHAPE_DC_LIM_Q16, SHAPE_DC_LIM_Q16);
+        dy += (int32_t)((uint32_t)(x - dx) << SHAPE_DC_SHIFT) - mulr(dy, SHAPE_DC_A_Q32, 32);
+        dx = x;
+        out[i] = (dy + (1 << (SHAPE_DC_SHIFT - 1))) >> SHAPE_DC_SHIFT;
+    }
+    it->s.shp.dx = dx;
+    it->s.shp.dy = dy;
 }
 
 /* 1 - exp(-4.6 / samples) in Q30, samples in Q8 (at least 1) */
