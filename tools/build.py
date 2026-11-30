@@ -521,31 +521,39 @@ def ram_code_check(rt, c1):
 
 # ---- the main stack's deepest call chain (#1450). The main loop runs on the main stack (fm1_cstart, app.ld _ustack_lo..
 # _ustack_top); the interrupts have their own. Each function's frame is what its code takes from sp: the registers it
-# pushes (4 B each) and its `sp += -N`. A chain follows every call and tail jump to a named function. A function never
-# appears twice on one chain, so recursion and a callback that re-enters (lcd_sync -> midi_yield -> midi_drain_mode,
-# which midi_draining guards) are cut. Calls through a register are not seen. On 1.31 the chain (12,352 B) was above
-# the most the rig and the emulator measured (10,500 B, 10,344 B: docs/measurements/2026-11-29-stack.md), so the gate
-# keeps the main stack STACK_MARGIN times the chain (D-1124).
+# pushes (4 B each) and its `sp += -N`. A chain follows every call and tail jump to a named function, also one the
+# compiler made conditional (`if (..) {` / `call N` / `} <name : ..>`: the name on the line that closes it). A function
+# never appears twice on one chain, so recursion and a callback that re-enters (lcd_sync -> midi_yield ->
+# midi_drain_mode, which midi_draining guards) are cut. Calls through a register are not seen, so the rig's and the
+# emulator's readings stay the evidence (docs/measurements/2026-11-30-stack.md); the gate keeps the main stack
+# STACK_MARGIN times the chain (D-1124).
 STACK_ROOT = "fm1_cstart"
 STACK_MARGIN = 1.5
 FUNC = re.compile(r"^([A-Za-z_][\w$]*):\s*$")       # a function's label; local labels (.GJTI.., fn.X) stay in theirs
 PUSH = re.compile(r"^\[--sp\] = \{?([^}]*)\}?$")
 CALLED = re.compile(r"^(?:call|goto) -?\d+ <([A-Za-z_][\w$]*) :")   # (no +offset: the start of a function)
+CALL_BARE = re.compile(r"^(?:call|goto) -?\d+$")                     # a conditional one: its target on the next line
+CALL_CLOSE = re.compile(r"^\s+\}(?: else \{)? <([A-Za-z_][\w$]*) : ")   # ... which closes the condition
 
 
 def stack_frames(dis):
     """{function: (frame bytes, the functions it calls or jumps to by name)} from an objdump listing"""
-    funcs, fn = {}, None
+    funcs, fn, bare = {}, None, False
     for ln in dis.splitlines():
         mm = FUNC.match(ln)
         if mm:
             fn = mm.group(1)
             funcs.setdefault(fn, [0, set()])
+            bare = False
             continue
         mm = LINE.match(ln)
         if not mm or fn is None:
+            if bare and fn is not None and (cm := CALL_CLOSE.match(ln)) and cm.group(1) != fn:
+                funcs[fn][1].add(cm.group(1))
+            bare = False
             continue
         ins = mm.group(3).strip()
+        bare = bool(CALL_BARE.match(ins))
         if pm := PUSH.match(ins):
             for reg in filter(None, (r.strip() for r in pm.group(1).split(","))):
                 rm = re.fullmatch(r"r(\d+)-r(\d+)", reg)

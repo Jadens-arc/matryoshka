@@ -2800,7 +2800,7 @@ static void env_open(void)
 /* K turned on the environment: "DEVICE: ROW VALUE" in the top bar for a second. The bar takes 26 characters: the value
  * whole (up to 14), the device's name cut to 8 when both names do not fit, the row's name to what is left, and a short
  * row name leaves the device more */
-static void env_knob_msg(uint32_t k)
+static __attribute__((noinline)) void env_knob_msg(uint32_t k)   /* (not inlined: its text off panel_encoders' frame, #1452) */
 {
     const ppage_t *pg = pages_now();
     const pdev_t *dv = &pg_dev[pg_cur_dev];
@@ -3498,7 +3498,7 @@ static uint32_t ds_fx_stage(const dp_at_t *s, uint32_t kind)
     for (st = 0; st < ds_fx_count(s); st++) if (ds_fx_kind(s, st) == kind) return st;
     return UINT32_MAX;
 }
-static uint32_t dp_fx_stage(uint32_t kind)
+static __attribute__((noinline)) uint32_t dp_fx_stage(uint32_t kind)   /* (not inlined: its dp_at_t off its callers' frames, #1452) */
 {
     dp_at_t s;
     return ds_fx_stage(dp_eng(&s, 0), kind);
@@ -3534,7 +3534,7 @@ static int ds_fx_binding(const dp_at_t *s, uint32_t stage, uint32_t control, uin
     }
     return ds_row_ok(s, *mod, *par);
 }
-static int dp_fx_binding(uint32_t stage, uint32_t control, uint32_t target, uint32_t *mod, uint32_t *par)
+static __attribute__((noinline)) int dp_fx_binding(uint32_t stage, uint32_t control, uint32_t target, uint32_t *mod, uint32_t *par)   /* (#1452) */
 {
     dp_at_t s;
     return ds_fx_binding(dp_eng(&s, 0), stage, control, target, mod, par);
@@ -3596,7 +3596,7 @@ static int ds_check(dp_at_t *s, int n)
     }
     return 1;
 }
-static int dp_validate(uint32_t d, int n)
+static __attribute__((noinline)) int dp_validate(uint32_t d, int n)   /* (not inlined: its dp_at_t off its callers' frames, #1452) */
 {
     dp_at_t s;
     return ds_check(dp_eng(&s, d), n);
@@ -3694,7 +3694,7 @@ static int dp_rows_same(uint32_t d, uint32_t at, uint32_t n)
     }
     return 1;
 }
-static uint32_t dp_fx_mask(uint32_t d)
+static __attribute__((noinline)) uint32_t dp_fx_mask(uint32_t d)   /* (not inlined: its dp_at_t off its callers' frames, #1452) */
 {
     dp_at_t s;
     return ds_fx_mask(dp_eng(&s, d));
@@ -3893,7 +3893,7 @@ static int dp_room_rows(uint32_t *written, uint32_t d)
 
 /* Exact native growth before any recall mutation: missing A parameters, sparse B preservation,
  * factory pattern growth, and the remembered name. No patch-size copy or speculative engine load. */
-static int dp_room(uint32_t d, const char *name, int factory)
+static __attribute__((noinline)) int dp_room(uint32_t d, const char *name, int factory)   /* (not inlined: #1452) */
 {
     uint32_t written[ENG_MAX_MODULES] = {0}, len, total, at, i, j, kind, c, t, m, par, old_name = 0, first, cnt;
     const uint8_t *bin = pages_src(&len);
@@ -4046,7 +4046,7 @@ static void ds_fx_switch(dp_at_t *s, uint32_t e, int on)
  * module (FX_SEL_MODULE | m) switches by that module's bypass, as its card's ⏻ does. An effect of no runtime targets
  * switches by its members' bypass, which the FM-1 cannot tell from its helpers (ds_fx_switch), nor those of a canvas
  * device of several effect modules (FX_SEL_TOGGLE, fx_sel_effect): a Toggle on it switches it, SEL says so */
-static void fx_sel_switch(uint32_t e)
+static __attribute__((noinline)) void fx_sel_switch(uint32_t e)   /* (not inlined: its dp_at_t off panel_edges' frame, #1452) */
 {
     dp_at_t s;
     char m[32];

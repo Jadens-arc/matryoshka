@@ -872,6 +872,7 @@ int eng_steps_muted(uint32_t module);
 int eng_steps_hit(uint32_t module, int accent, int record);
 int eng_steps_notes(uint32_t module, const uint32_t **w);
 int eng_steps_set_notes(uint32_t module, const uint32_t *notes, uint32_t n);
+int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n);   /* as set, w (the caller's scratch) sorted in place */
 /* Patterns and songs (format 48; modules.ts StepsState, engine.ts setPattern / setSong): the patch's pattern (0-based)
  * plays on each track from the end of its pass (at once while the transport is stopped); a song (1..ENG_SONGS, 0 none)
  * plays its entries, a pattern and a shift each, a pass each, from its first again after its last. */
@@ -889,6 +890,7 @@ int eng_pattern_len(uint32_t module, uint32_t p);
 int eng_steps_len(uint32_t module);                  /* the length of the pattern a track plays, -1 */
 int eng_pattern_notes(uint32_t module, uint32_t p, const uint32_t **w);   /* pattern p's notes as eng_steps_notes, -1 */
 int eng_pattern_set_notes(uint32_t module, uint32_t p, const uint32_t *notes, uint32_t n);   /* as eng_steps_set_notes */
+int eng_pattern_put_notes(uint32_t module, uint32_t p, uint32_t *w, uint32_t n);   /* as eng_steps_put_notes */
 /* the glue of the pattern store (#901, patlink.c): pattern p (1..) of a track gets its own length (0 the track's, else
  * 1..TRACK_STEPS) and rate (0xFF the track's, else a STEPS_RATES index), 0 done, -1 the track has not got it or out of
  * range; the track no longer has pattern p (1..): its notes go, it plays its pattern 1 there; n note words are all short

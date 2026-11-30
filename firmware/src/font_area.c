@@ -116,7 +116,7 @@ static int m1_font_sum(uint32_t s, uint32_t *crc)
 
 /* FONT COMMIT: the 64-byte header h checked (this firmware's font: S_LOAD otherwise), its bytes 4..63 programmed, the
  * image's CRC checked as the read window shows it (S_CRC), then the magic. A status (S_OK ..) */
-static uint32_t m1_font_commit(const uint8_t *h)
+static __attribute__((noinline)) uint32_t m1_font_commit(const uint8_t *h)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     uint8_t b[FA_HDR];
     uint32_t i;

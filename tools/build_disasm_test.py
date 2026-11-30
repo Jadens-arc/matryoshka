@@ -242,6 +242,27 @@ leaf:
  2000802:    80 00             \trts
 """
 
+# A call the compiler made conditional (#1452): objdump prints its target on the line that closes the condition.
+COND = """\
+fm1_cstart:
+ 2000000:    c8 04             \t[--sp] = {rets}
+ 2000002:    30 e9 56 0a       \tif (r0 >= 2646) {
+ 2000006:    bf ea a7 eb       \t\tcall -10418
+                               \t} <deep : 2000100 >
+ 200000a:    30 e9 56 0a       \tif (r0 == 0) {
+ 200000e:    bf ea a7 eb       \t\tcall -10418
+                               \t} else { <other : 2000200 >
+ 2000012:    30 e9 56 0a       \tif (r0 == 1) {
+ 2000016:    4a e0 7f 00       \t\tr10 = 127
+                               \t} <fm1_cstart+0x1E : 200001e >
+
+deep:
+ 2000100:    c2 88             \tsp += -100
+
+other:
+ 2000200:    c2 88             \tsp += -8
+"""
+
 
 class MainStack(unittest.TestCase):
     def test_frames_count_pushes_and_sp_and_keep_local_labels_in_their_function(self):
@@ -252,6 +273,11 @@ class MainStack(unittest.TestCase):
 
     def test_deepest_chain_cuts_recursion(self):
         self.assertEqual(build.deepest_chain(build.stack_frames(STACKS)), (4 + 276 + 1012 + 4, ["fm1_cstart", "fm1_main", "big", "leaf"]))
+
+    def test_a_conditional_call_is_a_call(self):
+        f = build.stack_frames(COND)
+        self.assertEqual(f["fm1_cstart"], (4, ["deep", "other"]))         # (the third condition holds no call)
+        self.assertEqual(build.deepest_chain(f), (104, ["fm1_cstart", "deep"]))
 
     def test_gate_wants_the_margin(self):
         self.assertEqual(build.stack_check(STACKS, 1944)[0], [])

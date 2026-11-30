@@ -268,7 +268,7 @@ static void pal_unnamed(char *name, uint32_t slot)
     put(p, num)[0] = 0;
 }
 
-static void pal_save(uint32_t pos)
+static __attribute__((noinline)) void pal_save(uint32_t pos)   /* (not inlined: off panel_status's frame, #1452) */
 {
     uint8_t e[PAL_ENTRY_MAX], from[PAL_N];
     uint32_t i, slot = PAL_NONE, n;
@@ -345,8 +345,19 @@ static void pal_boot(void)
     (void)pal_check();
 }
 
+/* the PALETTE command's ENTRY_GET pos (its reply in a frame of its own, not on GO's chain to a load: #1452) */
+static __attribute__((noinline)) void m1_palette_entry(uint32_t pos, uint32_t len)
+{
+    uint8_t p[1u + PAL_ENTRY_MAX];
+    if (len < 2u || pos >= PAL_N) {
+        m1_ack(C_PALETTE, pos, S_RANGE, 0);
+        return;
+    }
+    p[0] = (uint8_t)pos;
+    m1_reply_long(R_PALETTE_ENTRY, p, 1u + pal_entry(pos, p + 1));
+}
 /* the link's PALETTE command (proto.c C_PALETTE): op, then its payload (docs/ARCHITECTURE.md "The palette") */
-static void m1_palette(const uint8_t *d, uint32_t len)
+static __attribute__((noinline)) void m1_palette(const uint8_t *d, uint32_t len)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     uint32_t op = len ? d[0] : 0xFFu, pos = len > 1u ? d[1] : 0u, st = S_OK, aux = 0, i;
     uint8_t from[PAL_N];
@@ -356,16 +367,9 @@ static void m1_palette(const uint8_t *d, uint32_t len)
         m1_pal_asked = 1;
         pal_now_due = 1;
         break;
-    case 1: {                                    /* ENTRY_GET pos */
-        uint8_t p[1u + PAL_ENTRY_MAX];
-        if (len < 2u || pos >= PAL_N) {
-            m1_ack(C_PALETTE, pos, S_RANGE, 0);
-            break;
-        }
-        p[0] = (uint8_t)pos;
-        m1_reply_long(R_PALETTE_ENTRY, p, 1u + pal_entry(pos, p + 1));
+    case 1:                                      /* ENTRY_GET pos */
+        m1_palette_entry(pos, len);
         break;
-    }
     case 2: {                                    /* PUT pos, ENTRY (none: empty the position) */
         uint32_t n = len > 2u ? len - 2u : 0u, l;
         char name[PAL_NAME + 1];

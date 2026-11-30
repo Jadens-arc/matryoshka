@@ -463,7 +463,7 @@ static void help_follow(void)
 }
 
 /* SELECT on the sheet: whole rows, as far as the last row; ALGO: the other tab */
-static void help_knobs_turn(int32_t select, int32_t algo)
+static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t algo)   /* (not inlined: #1452) */
 {
     const char *r[HC_ROWS];
     if (help_on != HELP_SHEET)

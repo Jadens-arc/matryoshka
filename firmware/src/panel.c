@@ -1474,7 +1474,7 @@ static void panel_edges(uint32_t p, uint32_t rel)
 
 /* the loop's bookkeeping before the inputs are read: what was just moved, the beat, the overload guard, the toasts
  * ending, the live ticks of modulated rows */
-static void panel_status(void)
+static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off fm1_main's frame, #1452) */
 {
     static uint8_t ovl_seen;
     static uint32_t shed_seen;
@@ -1640,7 +1640,7 @@ static void panel_draw_yield(void)
 
 static void panel_draw_now(void);
 /* the loop's drawing after the inputs: the message ends, the page is redrawn when something changed */
-static void panel_draw(void)
+static __attribute__((noinline)) void panel_draw(void)   /* (not inlined: off fm1_main's frame, #1452) */
 {
     lcd_yield = panel_yield ? panel_draw_yield : 0;
     panel_draw_now();

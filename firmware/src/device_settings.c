@@ -5,7 +5,7 @@
  * came later (D-1460). Reply status, name[16], percent, physical serial[16]; to the one-byte read also VEL TO LEVEL in %
  * (cfg.vel_level, 0 off). A firmware before it answers that read status 1 with the 34 bytes, so the editor knows it
  * cannot report them. Save before replying. */
-static int m1_device_settings(const uint8_t *p, uint32_t n, uint8_t *out)
+static __attribute__((noinline)) int m1_device_settings(const uint8_t *p, uint32_t n, uint8_t *out)   /* (not inlined: #1452) */
 {
     uint8_t status=0, more=n==1 && p[0]==1;
     if (n && !more) {

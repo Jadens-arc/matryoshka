@@ -638,7 +638,7 @@ static int m1_fact_read(uint32_t off, uint8_t *p, uint32_t n)
 
 /* FACT_COMMIT: the 64-byte header h checked (ours, an image for the region, a layout and format this firmware reads, the
  * body's CRC-32 as the flash holds it), then programmed: bytes 4..63, then the magic. A status (S_OK ..) */
-static uint32_t m1_fact_commit(const uint8_t *h)
+static __attribute__((noinline)) uint32_t m1_fact_commit(const uint8_t *h)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     uint8_t b[FC_HDR];
     fc_hdr_t x;

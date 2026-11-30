@@ -545,7 +545,7 @@ static uint8_t *m1_voice_at(uint32_t mod)
 }
 /* a DX7's voice changed here (a voice row turned, pages_ui.c dx7_turn): every copy plays it, SAVE keeps it, and the
  * editor follows: unasked VOICE_NOW, module u8 and the DX7_NDATA bytes */
-static void m1_voice_edited(uint32_t mod)
+static __attribute__((noinline)) void m1_voice_edited(uint32_t mod)   /* (not inlined: off panel_encoders' frame, #1452) */
 {
     uint8_t p[1u + DX7_NDATA], *f = m1_tx;
     const uint8_t *v = m1_voice_at(mod);
@@ -741,20 +741,27 @@ static int m1_preset_name(uint32_t dev, const char *name)
     return 0;
 }
 
-/* track mod's pattern 1 back to what the running binary holds (an edit it had no room for): the notes section's entry,
- * or the stored entry's when pattern 1 is a clean link the binary leaves out (#1292, patlink.c m1_pat_back) */
-static void m1_track_back(uint32_t mod)
+/* m1_track_back's notes section entry: its notes from `at` (the section, 0 none) into the engine (in a frame of its own,
+ * not on m1_pat_back's chain: #1452) */
+static __attribute__((noinline)) void m1_track_back_notes(uint32_t mod, uint32_t at)
 {
-    uint32_t keep[TRACK_NOTES_MAX], k = 0, c = 0, b = 1, at = (m1_cur[6] & 16u) ? m1_notes_at() : 0u, cnt = at ? m1_cur[at++] : 0u;
-    if (!at && m1_pat_back(mod))
-        return;
+    uint32_t keep[TRACK_NOTES_MAX], k = 0, c = 0, b = 1, cnt = at ? m1_cur[at++] : 0u;
     for (; cnt; cnt--, at += 1u + b + 4u * c)
         if ((c = eng_count_at(m1_cur, at + 1u, &b)) && m1_cur[at] == mod)
             break;
     for (; cnt && k < c && k < TRACK_NOTES_MAX; k++)
         keep[k] = (uint32_t)m1_cur[at + 1u + b + 4u * k] | (uint32_t)m1_cur[at + 2u + b + 4u * k] << 8
                   | (uint32_t)m1_cur[at + 3u + b + 4u * k] << 16 | (uint32_t)m1_cur[at + 4u + b + 4u * k] << 24;
-    (void)eng_pattern_set_notes(mod, 0, keep, k);
+    (void)eng_pattern_put_notes(mod, 0, keep, k);
+}
+/* track mod's pattern 1 back to what the running binary holds (an edit it had no room for): the notes section's entry,
+ * or the stored entry's when pattern 1 is a clean link the binary leaves out (#1292, patlink.c m1_pat_back) */
+static void m1_track_back(uint32_t mod)
+{
+    uint32_t at = (m1_cur[6] & 16u) ? m1_notes_at() : 0u;
+    if (!at && m1_pat_back(mod))
+        return;
+    m1_track_back_notes(mod, at);
 }
 /* a track's notes as the engine has them into the binary (SAVE keeps them): the notes section written again from the
  * engine (m1_steps_sec: pattern 1 left out while it is a clean link, #1292); what follows (device pages, button kinds,
@@ -1191,6 +1198,86 @@ static void m1_pads(const uint8_t *d, uint32_t len)
     m1_pads_now();
 }
 
+/* m1_handle's commands that need a buffer of their own, each in a frame of its own: m1_handle's frame is on every
+ * command's chain (an editor COMMIT's down to eng_load), so it holds none of them (#1452). d, len: the frame's payload */
+static __attribute__((noinline)) void m1_cmd_slot_get(const uint8_t *d, uint32_t len)   /* #1202 P2 (C_SLOT_GET's comment) */
+{
+    uint8_t p[5u + 256u];
+    uint32_t off, mode, total = 0xFFFFu, n = 0, i;
+    const uint8_t *b;
+    if (len < 3u)
+        return;
+    off = (uint32_t)d[1] | (uint32_t)d[2] << 8;
+    mode = len > 3u ? d[3] : 0u;
+    b = mode <= 1u ? m1_slot_get(d[0], mode, off, &total) : 0;
+    if (b && off < total)
+        n = total - off < 256u ? total - off : 256u;
+    p[0] = d[0];
+    p[1] = (uint8_t)total;
+    p[2] = (uint8_t)(total >> 8);
+    p[3] = d[1];
+    p[4] = d[2];
+    for (i = 0; i < n; i++)
+        p[5u + i] = b[off + i];
+    m1_reply_long(R_SLOT_DATA, p, 5u + n);
+    if (mode == 1u && b && off + n >= total)
+        m1_slot_back();                                      /* (the last chunk sent: the running patch back) */
+}
+/* module u8, n u8, n u32 LE notes (track.ts noteWord), [pattern u8 (format 48; without it: the one the track plays); bit
+ * 7 (#1292): the words go after the pattern's, M1_TRACK_WORDS] */
+static __attribute__((noinline)) void m1_cmd_track(const uint8_t *d, uint32_t len)
+{
+    uint32_t w[TRACK_NOTES_MAX], i, k = 0, n = d[1] < M1_TRACK_WORDS ? d[1] : M1_TRACK_WORDS;
+    uint32_t b = len >= 3u + 4u * d[1] ? d[2u + 4u * d[1]] : 0u;
+    int pat = len >= 3u + 4u * d[1] ? (int)(b & 0x7Fu) : eng_pattern_playing(d[0]), c;
+    const uint32_t *o;
+    if ((b & 0x80u) && pat >= 0 && (c = eng_pattern_notes(d[0], (uint32_t)pat, &o)) > 0)
+        for (; k < (uint32_t)c && k < TRACK_NOTES_MAX; k++)
+            w[k] = o[k];
+    for (i = 0; i < n && k < TRACK_NOTES_MAX; i++)
+        w[k++] = (uint32_t)d[2 + 4 * i] | (uint32_t)d[3 + 4 * i] << 8 | (uint32_t)d[4 + 4 * i] << 16 | (uint32_t)d[5 + 4 * i] << 24;
+    if (pat >= 0 && eng_pattern_put_notes(d[0], (uint32_t)pat, w, k))
+        m1_patch_track(d[0]);
+    m1_ui_changed();
+}
+/* #901: id u16, offset u16 -> PAT_DATA id, total (0xFFFF none), offset, up to 256 payload bytes from there */
+static __attribute__((noinline)) void m1_cmd_pat_get(const uint8_t *d, uint32_t len)
+{
+    uint8_t p[6u + 256u];
+    uint32_t id, off, total = 0xFFFFu, n = 0, i;
+    const uint8_t *b;
+    if (len < 4u)
+        return;
+    id = (uint32_t)d[0] | (uint32_t)d[1] << 8;
+    off = (uint32_t)d[2] | (uint32_t)d[3] << 8;
+    if ((b = m1_pat_get(id, &total)) != 0 && off < total)
+        n = total - off < 256u ? total - off : 256u;
+    p[0] = d[0];
+    p[1] = d[1];
+    p[2] = (uint8_t)total;
+    p[3] = (uint8_t)(total >> 8);
+    p[4] = d[2];
+    p[5] = d[3];
+    for (i = 0; i < n; i++)
+        p[6u + i] = b[off + i];
+    m1_reply_long(R_PAT_DATA, p, 6u + n);
+}
+/* #915: offset u32, n u8 (1..128) -> FACT_DATA offset u32, the bytes (none: not readable) */
+static __attribute__((noinline)) void m1_cmd_fact_read(const uint8_t *d, uint32_t len)
+{
+    uint8_t p[4u + 128u];
+    uint32_t off, n, i;
+    if (len < 5u)
+        return;
+    off = (uint32_t)d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24;
+    n = d[4] > 128u ? 128u : d[4];
+    for (i = 0; i < 4u; i++)
+        p[i] = d[i];
+    if (m1_fact_read(off, p + 4, n))
+        n = 0;
+    m1_reply_long(R_FACT_DATA, p, 4u + n);
+}
+
 /* f: the bytes between F0 and F7. Returns 1 if the frame was ours (and is consumed). */
 #define M1_RX_A (2u + 4u * M1_TRACK_WORDS + 8u)                 /* TRACK */
 #define M1_RX_B (5u + M1_PNAME + 4u * M1_PVALS)                 /* PRESET_PUT (PRESET_GET builds its reply, as long, in d) */
@@ -1381,29 +1468,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_reply(R_SLOT, r, sizeof r);
         break;
     }
-    case C_SLOT_GET: {                                       /* #1202 P2 (C_SLOT_GET's comment) */
-        uint8_t p[5u + 256u];
-        uint32_t off, mode, total = 0xFFFFu, n = 0, i;
-        const uint8_t *b;
-        if (len < 3u)
-            break;
-        off = (uint32_t)d[1] | (uint32_t)d[2] << 8;
-        mode = len > 3u ? d[3] : 0u;
-        b = mode <= 1u ? m1_slot_get(d[0], mode, off, &total) : 0;
-        if (b && off < total)
-            n = total - off < 256u ? total - off : 256u;
-        p[0] = d[0];
-        p[1] = (uint8_t)total;
-        p[2] = (uint8_t)(total >> 8);
-        p[3] = d[1];
-        p[4] = d[2];
-        for (i = 0; i < n; i++)
-            p[5u + i] = b[off + i];
-        m1_reply_long(R_SLOT_DATA, p, 5u + n);
-        if (mode == 1u && b && off + n >= total)
-            m1_slot_back();                                  /* (the last chunk sent: the running patch back) */
+    case C_SLOT_GET:
+        m1_cmd_slot_get(d, len);
         break;
-    }
     case C_ATT:
         if (len >= 6u) {
             int32_t v = (int32_t)((uint32_t)d[2] | (uint32_t)d[3] << 8 | (uint32_t)d[4] << 16 | (uint32_t)d[5] << 24);
@@ -1442,23 +1509,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             }
         }
         break;
-    case C_TRACK:                                            /* module u8, n u8, n u32 LE notes (track.ts noteWord), [pattern u8
-                                                              * (format 48; without it: the one the track plays); bit 7 (#1292):
-                                                              * the words go after the pattern's, M1_TRACK_WORDS] */
-        if (len >= 2u && len >= 2u + 4u * d[1]) {
-            uint32_t w[TRACK_NOTES_MAX], i, k = 0, n = d[1] < M1_TRACK_WORDS ? d[1] : M1_TRACK_WORDS;
-            uint32_t b = len >= 3u + 4u * d[1] ? d[2u + 4u * d[1]] : 0u;
-            int pat = len >= 3u + 4u * d[1] ? (int)(b & 0x7Fu) : eng_pattern_playing(d[0]), c;
-            const uint32_t *o;
-            if ((b & 0x80u) && pat >= 0 && (c = eng_pattern_notes(d[0], (uint32_t)pat, &o)) > 0)
-                for (; k < (uint32_t)c && k < TRACK_NOTES_MAX; k++)
-                    w[k] = o[k];
-            for (i = 0; i < n && k < TRACK_NOTES_MAX; i++)
-                w[k++] = (uint32_t)d[2 + 4 * i] | (uint32_t)d[3 + 4 * i] << 8 | (uint32_t)d[4 + 4 * i] << 16 | (uint32_t)d[5 + 4 * i] << 24;
-            if (pat >= 0 && eng_pattern_set_notes(d[0], (uint32_t)pat, w, k))
-                m1_patch_track(d[0]);
-            m1_ui_changed();
-        }
+    case C_TRACK:
+        if (len >= 2u && len >= 2u + 4u * d[1])
+            m1_cmd_track(d, len);
         break;
     case C_PATTERN:                                          /* pattern u8 (0-based), song u8 (0 none): as PRESET / the SONG
                                                               * page choose them (each track from the end of its pass) */
@@ -1571,28 +1624,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         }
         break;
     }
-    case C_PAT_GET: {                                        /* #901: id u16, offset u16 -> PAT_DATA id, total (0xFFFF none),
-                                                              * offset, up to 256 payload bytes from there */
-        uint8_t p[6u + 256u];
-        uint32_t id, off, total = 0xFFFFu, n = 0, i;
-        const uint8_t *b;
-        if (len < 4u)
-            break;
-        id = (uint32_t)d[0] | (uint32_t)d[1] << 8;
-        off = (uint32_t)d[2] | (uint32_t)d[3] << 8;
-        if ((b = m1_pat_get(id, &total)) != 0 && off < total)
-            n = total - off < 256u ? total - off : 256u;
-        p[0] = d[0];
-        p[1] = d[1];
-        p[2] = (uint8_t)total;
-        p[3] = (uint8_t)(total >> 8);
-        p[4] = d[2];
-        p[5] = d[3];
-        for (i = 0; i < n; i++)
-            p[6u + i] = b[off + i];
-        m1_reply_long(R_PAT_DATA, p, 6u + n);
+    case C_PAT_GET:
+        m1_cmd_pat_get(d, len);
         break;
-    }
     case C_PAT_PUT: {                                        /* #901: id u16 (0 new), total u16, offset u16, name[16], up to 256
                                                               * bytes, gathered in m1_up -> PAT_STORED (a chunk taken: S_OK, id
                                                               * 0xFFFF; the last: the store's answer). total's bit 15 (PAT_KEPT,
@@ -1668,21 +1702,9 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_reply(R_FACT_SUM, p, 4);
         break;
     }
-    case C_FACT_READ: {                                      /* #915: offset u32, n u8 (1..128) -> FACT_DATA offset u32, the
-                                                              * bytes (none: not readable) */
-        uint8_t p[4u + 128u];
-        uint32_t off, n, i;
-        if (len < 5u)
-            break;
-        off = (uint32_t)d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24;
-        n = d[4] > 128u ? 128u : d[4];
-        for (i = 0; i < 4u; i++)
-            p[i] = d[i];
-        if (m1_fact_read(off, p + 4, n))
-            n = 0;
-        m1_reply_long(R_FACT_DATA, p, 4u + n);
+    case C_FACT_READ:
+        m1_cmd_fact_read(d, len);
         break;
-    }
     case C_FACT_COMMIT:                                      /* #915: the 64-byte header -> ACK */
         m1_ack(C_FACT_COMMIT, 0, len < 64u ? S_RANGE : m1_fact_commit(d), 0);
         break;

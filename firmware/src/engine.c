@@ -44,7 +44,9 @@ _Static_assert(sizeof(dx7_t) == 1328, "patchbin.ts LINES.dx7");
 #define ENG_MAX_INST 254u           /* module instances (copies): a shared module has one, a per-note module one per note
                                      * (node_t inst0 is a byte, and copy 0 of the arena is the spare: inst_pool) */
 #define ENG_NBUF 1023u              /* signal buffers of ENG_BLOCK samples (a connected output, a summed input) */
-#define ENG_MAX_LINES 128u          /* lines (eng_load's lists of them are on the main loop's stack) */
+#define ENG_MAX_LINES 128u          /* lines (eng_load's lists of them are on the main loop's stack, load_scratch_t) */
+#define SCH_KMAX 4u                 /* Reverb kernels with an item of their own (D-1103; a further one runs in m_reverb) */
+#define SCH_KIX (ENG_MAX_INST + 1u) /* (the first kernel's place in the schedule's fin and at, after the copies') */
 /* the lines of the Delays, reverbs, choruses, strings, combs and granulars: as many as the two line areas hold (line_place) */
 #define GRAIN_LEN 44118u            /* GRAIN_SECONDS x ENG_SR */
 #define GRAIN_MAX 8
@@ -1308,19 +1310,33 @@ static esig_t dummy_out[ENG_BLOCK], dummy_out1[ENG_BLOCK];   /* every unconnecte
 /* ------------------------------------------------------------------ patch loading */
 
 /* each module after its sources; a cable into a Part (assign, unison, priority: read after the block, group_cables)
- * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder) */
-static void visit(uint32_t id, uint8_t *st)
+ * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder).
+ * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
+ * main stack per module, #1452): node[d] is the module at depth d, next[d] the cable its search goes on from (cables and
+ * modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
+static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
 {
-    uint32_t c;
+    uint32_t c, d = 0;
+    node[0] = (uint8_t)id;
+    next[0] = 0;
     st[id] = 1;
-    for (c = 0; c < E.ncab; c++) {
-        if (E.to_m[c] != id || E.node[id].type == T_PART)
+    for (;;) {
+        uint32_t m = node[d];
+        for (c = next[d]; c < E.ncab; c++)
+            if (E.to_m[c] == m && E.node[m].type != T_PART && st[E.from_m[c]] == 0)
+                break;
+        if (c < E.ncab) {                        /* a source not visited yet: it first */
+            next[d++] = (uint8_t)(c + 1u);
+            node[d] = E.from_m[c];
+            next[d] = 0;
+            st[node[d]] = 1;
             continue;
-        if (st[E.from_m[c]] == 0)
-            visit(E.from_m[c], st);
+        }
+        st[m] = 2;
+        E.order[E.norder++] = (uint8_t)m;
+        if (!d--)
+            return;
     }
-    st[id] = 2;
-    E.order[E.norder++] = (uint8_t)id;
 }
 
 /* Signal buffers by lifetime (#800). A value (a connected output of one copy, or a summed input of one copy) lives from
@@ -2451,7 +2467,22 @@ static void pat_shift(uint32_t t, uint32_t p, uint32_t d)
 
 static int aot_buffer_guard(const uint8_t *p, uint32_t len);
 static void aot_bind(const uint8_t *p, uint32_t len, uint32_t lines);   /* aot.c (#808) */
-static void sched_build(void);                                          /* the patch's two-core schedule (#802) */
+/* eng_load's scratch on the main loop's stack (#1452): one area its phases take in turn, as none needs another's lists */
+typedef union {
+    struct {                                     /* reading the records: each module's poly group, the parameters its
+                                                  * record holds; then the order's marks (visit) */
+        uint8_t member[ENG_MAX_MODULES], held[ENG_MAX_MODULES], st[ENG_MAX_MODULES];
+    } rd;
+    struct {                                     /* the two-core schedule (sched_build, sch_build_t) */
+        uint32_t fin[SCH_KIX + SCH_KMAX];
+        uint8_t at[SCH_KIX + SCH_KMAX], pos[ENG_MAX_MODULES];
+    } sch;
+    struct {                                     /* the lines: their bytes, places and areas; bufs_place's pos and seg_end */
+        uint32_t sz[ENG_MAX_LINES], off[ENG_MAX_LINES];
+        uint8_t reg[ENG_MAX_LINES], pos[ENG_MAX_MODULES], seg_end[ENG_MAX_MODULES];
+    } ln;
+} load_scratch_t;
+static void sched_build(load_scratch_t *s);                             /* the patch's two-core schedule (#802) */
 static void sched_off(void);
 uint32_t eng_origins_end(const uint8_t *p, uint32_t len, uint32_t at)
 {
@@ -2825,10 +2856,11 @@ ENG_RARE const uint8_t *dx7_data(const uint8_t *p, uint32_t len, uint32_t i)
 int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
-    uint8_t st[ENG_MAX_MODULES], member[ENG_MAX_MODULES], held[ENG_MAX_MODULES];   /* held: the parameters each record holds */
-    uint32_t line_sz[ENG_MAX_LINES], line_off[ENG_MAX_LINES];   /* the lines: their bytes and places (on the main loop's
-                                                                 * stack, 1 KB: not the RAM region's, which the interrupts need) */
-    uint8_t line_reg[ENG_MAX_LINES];
+    load_scratch_t s;                            /* (on the main loop's stack: not the RAM region's, which the interrupts need) */
+    uint8_t *const member = s.rd.member, *const held = s.rd.held, *const st = s.rd.st;   /* held: the parameters each record
+                                                  * holds (member and held until the morph set, st until the order) */
+    uint32_t *const line_sz = s.ln.sz, *const line_off = s.ln.off;   /* the lines: their bytes and places (after sched_build) */
+    uint8_t *const line_reg = s.ln.reg;
     E.loaded = 0;
     E.frames = 0;
     fx.count = fx.nrack = fx.legacy = 0;
@@ -3528,24 +3560,25 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.norder = 0;
     for (i = 0; i < E.nmod; i++)
         if (st[i] == 0)
-            visit(i, st);
-    /* the lines' bytes (placed last: line_place) */
+            visit(i, st, member, held);          /* (member and held: its walk's, not needed past the morph set) */
+    /* the lines (placed last: line_place): counted here, their bytes listed once the schedule no longer needs the scratch */
+    nl = 0;
+    for (i = 0; i < E.nmod; i++)
+        if (line_bytes(E.node[i].type, E.node[i].par) && (nl += E.node[i].ninst) > ENG_MAX_LINES)
+            return -4;
+    /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
+     * (which the editor's budget counts) */
+    sched_build(&s);
     nl = 0;
     for (i = 0; i < E.nmod; i++) {
         uint32_t b = line_bytes(E.node[i].type, E.node[i].par);
-        for (k = 0; b && k < E.node[i].ninst; k++) {
-            if (nl >= ENG_MAX_LINES)
-                return -4;
+        for (k = 0; b && k < E.node[i].ninst; k++)
             line_sz[nl++] = b;
-        }
     }
-    /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
-     * (which the editor's budget counts) */
-    sched_build();
     {
         uint32_t lo = ar_lo;
         for (;; ar_lo = lo) {
-            int rc = bufs_place(p, len, member, held);  /* (member and held are not needed past here) */
+            int rc = bufs_place(p, len, s.ln.pos, s.ln.seg_end);
             if (!sch.on) {
                 if (rc)
                     return rc;
@@ -6335,6 +6368,12 @@ int eng_steps_set_notes(uint32_t module, const uint32_t *notes, uint32_t n)
 {
     return steps_inst(module) ? eng_pattern_set_notes(module, E.trk_pat[E.node[module].trk], notes, n) : 0;
 }
+/* as eng_steps_set_notes, sorting the caller's words in place: the caller's scratch, never the engine's own notes (no
+ * copy of them on the main loop's stack, #1452) */
+int eng_steps_put_notes(uint32_t module, uint32_t *w, uint32_t n)
+{
+    return steps_inst(module) ? eng_pattern_put_notes(module, E.trk_pat[E.node[module].trk], w, n) : 0;
+}
 /* ------------------------------------------------------------------ patterns and songs (format 48) */
 void eng_pattern_set(uint32_t p)
 {
@@ -6384,13 +6423,20 @@ int eng_pattern_notes(uint32_t module, uint32_t p, const uint32_t **w)
     *w = &E.trk_note[E.pat_first[t][p]];
     return (int)PAT_N(t, p);
 }
-int eng_pattern_set_notes(uint32_t module, uint32_t p, const uint32_t *notes, uint32_t n)
+/* (not inlined: its copy of the notes stays off its callers' frames, #1452) */
+__attribute__((noinline)) int eng_pattern_set_notes(uint32_t module, uint32_t p, const uint32_t *notes, uint32_t n)
 {
     uint32_t w[TRACK_NOTES_MAX], i;
-    if (!steps_inst(module) || n > TRACK_NOTES_MAX || p >= ENG_PATTERNS)
+    if (n > TRACK_NOTES_MAX)
         return 0;
     for (i = 0; i < n; i++)                       /* (velocity 0: a condition word, kept after its note: trk_put_at) */
         w[i] = notes[i];
+    return eng_pattern_put_notes(module, p, w, n);
+}
+int eng_pattern_put_notes(uint32_t module, uint32_t p, uint32_t *w, uint32_t n)
+{
+    if (!steps_inst(module) || n > TRACK_NOTES_MAX || p >= ENG_PATTERNS)
+        return 0;
     return trk_put_at(E.node[module].trk, p, w, n);
 }
 int eng_pattern_shape(uint32_t module, uint32_t p, uint32_t len, uint32_t rate)
@@ -13708,15 +13754,13 @@ static int eng_lane_wait(void) { return 0; }                    /* 0: done; else
 #if ENG_SCHED
 #define SCH_SYNC 6u                     /* (DEF_COST units, 64 cycles: about 400 cycles) */
 #define SCH_FORK 24u                    /* (about 1,500 cycles) */
-#define SCH_KMAX 4u                     /* Reverb kernels with an item of their own (D-1103; a further one runs in m_reverb) */
-#define SCH_KIX (ENG_MAX_INST + 1u)     /* (the first kernel's place in fin and at, after the copies') */
 #define SCH_RV_MIX 16u                  /* a Reverb's own turn once its kernel has an item: the mix (about 1,000 cycles) */
 #define SCH_ITEM 4u                     /* the rig's plan: rendering an item beyond its module's own time (about 1 us) */
 #define SCH_GAIN 25u                    /* the rig's plan is kept when it ends sooner by 1 / SCH_GAIN (4 %) */
-typedef struct {                        /* (sched_build's, on the main loop's stack) */
-    uint32_t fin[SCH_KIX + SCH_KMAX];   /* when each copy (then each kernel) would end, DEF_COST units */
-    uint8_t at[SCH_KIX + SCH_KMAX];     /* its place in its lane */
-    uint8_t pos[ENG_MAX_MODULES];       /* a module's place in E.order */
+typedef struct {                        /* (sched_build's, on the main loop's stack; its lists in eng_load's scratch) */
+    uint32_t *fin;                      /* [SCH_KIX + SCH_KMAX] when each copy (then each kernel) would end, DEF_COST units */
+    uint8_t *at;                        /* [SCH_KIX + SCH_KMAX] its place in its lane */
+    uint8_t *pos;                       /* [ENG_MAX_MODULES] a module's place in E.order */
     uint8_t km[SCH_KMAX], kl[SCH_KMAX], nk;   /* the kernels: their Reverb, their lane; how many */
     const uint16_t *wl, *wat, *wn;      /* each copy's waits as sch_deps finds them (wl from wat[ix], wn[ix] of them), recorded
                                          * once in the arena's free bytes; wl 0: no room, found again each time */
@@ -13877,15 +13921,20 @@ static void sched_off(void)
         for (k = 0; k < E.node[i].ninst; k++)
             lane_set(E.node[i].inst0 + k, buf_split(&E.node[i]) ? k & 1u : 0u);
 }
-static void sched_build(void)
+static void sched_build(load_scratch_t *s)
 {
 #if ENG_SCHED
     sch_build_t b;
     uint32_t k, v, n0, copies = 0, end_t, total_t, end_r, total_r, t_at_rig = 0, lo = ar_lo;
     int on_t, on_r;
+#else
+    (void)s;
 #endif
     sched_off();
 #if ENG_SCHED
+    b.fin = s->sch.fin;
+    b.at = s->sch.at;
+    b.pos = s->sch.pos;
     for (k = 0; k < E.norder; k++) {
         b.pos[E.order[k]] = (uint8_t)k;
         copies += E.node[E.order[k]].ninst;

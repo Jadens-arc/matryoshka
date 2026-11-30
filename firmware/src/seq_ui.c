@@ -638,7 +638,7 @@ static void seq_roll_toggle(int mod, uint32_t k, uint32_t note, uint32_t vel)
     for (i = 0; i < nn; i++)
         w[i] = ws[i];
     w[t] = eng_note_cut_before(w[t], k, len);
-    (void)eng_steps_set_notes((uint32_t)mod, w, (uint32_t)nn);
+    (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)nn);
     eng_steps_toggle((uint32_t)mod, k, note, vel);
 }
 
@@ -661,8 +661,9 @@ static void seq_held_tap_done(int mod)
  * (TIED). Else the row's last note starting before k ends on k (one press ties step 1 to 16), a note of its own starting
  * on k joining it (TIED). With no note of the row before k the tie wraps round the loop: the row's last note is tied
  * across the loop point to end on k (TIED), or, starting on k itself, becomes a drone that never starts again (DRONE; a
- * drone there already: one step again, TIE OFF). No note in the row: NOTHING TO TIE */
-static void seq_roll_tie(int mod, uint32_t k, uint32_t note)
+ * drone there already: one step again, TIE OFF). No note in the row: NOTHING TO TIE (not inlined: its notes off
+ * panel_key's frame, #1452) */
+static __attribute__((noinline)) void seq_roll_tie(int mod, uint32_t k, uint32_t note)
 {
     uint32_t w[TRACK_NOTES_MAX], len = (uint32_t)seq_len(mod);
     const uint32_t *ws;
@@ -700,7 +701,7 @@ static void seq_roll_tie(int mod, uint32_t k, uint32_t note)
                 w[prev] |= ENG_NOTE_WRAP | 63u << 6;
                 seq_msg_due = MSG_DRONE;
             }
-            (void)eng_steps_set_notes((uint32_t)mod, w, (uint32_t)nn);
+            (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)nn);
             return;
         }
         {
@@ -723,19 +724,20 @@ static void seq_roll_tie(int mod, uint32_t k, uint32_t note)
         }
         seq_msg_due = MSG_TIED;
     }
-    (void)eng_steps_set_notes((uint32_t)mod, w, (uint32_t)nn);
+    (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)nn);
 }
 
 /* LFO + FX with no step held, outside step record (#384, D-819: the owner's ruling of 2026-11-04): the selected row's
  * first note becomes a drone, the row's other notes go (DRONE); a row that is one drone already is an ordinary one-step
- * note on that step again (DRONE OFF); a row without notes: NOTHING TO DRONE (track.ts droneRow) */
-static void seq_row_drone(void)
+ * note on that step again (DRONE OFF); a row without notes: NOTHING TO DRONE (track.ts droneRow). Into the engine: the
+ * track's module, -1 nothing done (its notes in a frame of its own, not under seq_sync: #1452) */
+static __attribute__((noinline)) int seq_row_drone_put(void)
 {
     uint32_t w[TRACK_NOTES_MAX], note;
     const uint32_t *ws;
     int mod = seq_module(), i, m, nn, first = -1, count = 0;
     if (mod < 0 || seq_held >= 0)
-        return;
+        return -1;
     note = seq_grid_note(seq_map(), seq_row);
     nn = eng_steps_notes((uint32_t)mod, &ws);
     for (i = 0; i < nn; i++)
@@ -746,7 +748,7 @@ static void seq_row_drone(void)
         }
     if (first < 0) {
         seq_msg_due = MSG_NOTHING_TO_DRONE;
-        return;
+        return -1;
     }
     for (i = m = 0; i < nn; i++)
         if (i == first) {
@@ -761,7 +763,14 @@ static void seq_row_drone(void)
         } else if (((ws[i] >> 12) & 127u) != note || (!(ws[i] >> 19 & 127u) && !((ws[i] ^ ws[first]) & 0x7F03Fu)))   /* (its
                                                      * condition and timing words stay: #674, #675) */
             w[m++] = ws[i];
-    (void)eng_steps_set_notes((uint32_t)mod, w, (uint32_t)m);
+    (void)eng_steps_put_notes((uint32_t)mod, w, (uint32_t)m);
+    return mod;
+}
+static void seq_row_drone(void)
+{
+    int mod = seq_row_drone_put();
+    if (mod < 0)
+        return;
     seq_sync(mod);
     ui_dirty = ui_dirty ? ui_dirty : 1;
 }
@@ -815,11 +824,10 @@ static int sr_pitch(int map, uint32_t n)
 
 /* steps from..to replaced: the notes in seq_held_notes (the track as it was) less those starting on them, one starting
  * before `from` and sounding into it ending before it (a tie through a written step is cut, as a plain white key cuts it,
- * D-531), plus the chord's notes (with chord: a note still held ends on the cursor's step). Into the engine, the patch
- * and the editor (TRACK_NOW) */
-static int sr_put(int mod, uint32_t from, uint32_t to, int chord)
+ * D-531), plus the chord's notes (with chord: a note still held ends on the cursor's step). Into the engine: 1, 0 not
+ * (sr_put's first half: its notes in a frame of its own, not under seq_sync, #1452) */
+static __attribute__((noinline)) int sr_write(int mod, uint32_t from, uint32_t to, int chord)
 {
-    if (!sr_guard()) return 0;
     uint32_t w[TRACK_NOTES_MAX];
     uint32_t i, m = 0, len = (uint32_t)seq_len(mod);
     for (i = 0; i < seq_held_n; i++) {
@@ -835,10 +843,16 @@ static int sr_put(int mod, uint32_t from, uint32_t to, int chord)
         uint32_t end = sr_hold[i] ? sr_k : sr_end[i];
         w[m++] = sr_at[i] | (end - sr_at[i]) << 6 | (uint32_t)sr_note[i] << 12 | (uint32_t)sr_vel[i] << 19;
     }
-    if (!eng_steps_set_notes((uint32_t)mod, w, m)) {
+    if (!eng_steps_put_notes((uint32_t)mod, w, m)) {
         seq_msg_due = MSG_NOTE_MEMORY_FULL;
         return 0;
     }
+    return 1;
+}
+/* sr_write's notes into the engine, then the patch and the editor (TRACK_NOW) */
+static int sr_put(int mod, uint32_t from, uint32_t to, int chord)
+{
+    if (!sr_guard() || !sr_write(mod, from, to, chord)) return 0;
     seq_sync(mod);
     ui_dirty = ui_dirty ? ui_dirty : 1;
     return 1;
@@ -1551,7 +1565,7 @@ static void seq_cin_poll(void)
 }
 
 /* REC held + a black key (any page): that track armed, or disarmed if it was */
-static void seq_arm_key(uint32_t n)
+static __attribute__((noinline)) void seq_arm_key(uint32_t n)   /* (not inlined: its locals off panel_key's frame, #1452) */
 {
     int b = seq_black(n), mod;
     char m[32], name[TRACK_NAME_MAX + 8];
@@ -1975,7 +1989,7 @@ static void seq_held_undo(int mod)
     seq_sync(mod);
 }
 /* ALGO with a step held: the next / previous stop (0 the note, then the device's pages; it stays at the ends) */
-static void seq_lock_step(int32_t d)
+static __attribute__((noinline)) void seq_lock_step(int32_t d)   /* (not inlined: its locals off panel_encoders' frame, #1452) */
 {
     uint16_t l[PG_PAGES];
     int mod = seq_module();
@@ -2012,7 +2026,7 @@ static void seq_lock_step(int32_t d)
 }
 /* K1..K4 (knob k) with a step held on a lock page: its row locked on the step, from the lock's value or the normal one;
  * its bar on the lock view moves in place (pages_draw) */
-static void seq_lock_turn(uint32_t k, int32_t clicks, int fast)
+static __attribute__((noinline)) void seq_lock_turn(uint32_t k, int32_t clicks, int fast)   /* (not inlined: #1452) */
 {
     const ppage_t *pg;
     int mod = seq_module(), had, p, made;

@@ -423,7 +423,7 @@ static void bt_spin(uint32_t *v)                /* DIAG 139: TIMER4 back to back
 }
 
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out);   /* clock_in.h: the MIDI clock-in log (#870) */
-static uint32_t m1_diag(uint32_t page, uint8_t *out)
+static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
     uint32_t i, off = page * 32u, n = sizeof diag_prev > off ? sizeof diag_prev - off : 0u;
@@ -1118,7 +1118,7 @@ static int m1_slot_erase(uint32_t slot)
     pal_bank_changed();
     return rc;
 }
-static int m1_slot_info(uint32_t slot, char *name, uint32_t *len)
+static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uint32_t *len)   /* (not inlined: #1452) */
 {
     sl_hdr_t h;
     uint32_t i;
@@ -1750,7 +1750,7 @@ static void m1_ui_changed(void) { ui_dirty = 2; }    /* proto.c: the editor bypa
 static void m1_font_changed(void) { ui_full = 1; }   /* font_area.c: an install began or committed: the whole screen anew */
 /* ARMS from the editor (proto.c, #191): its armed set becomes the FM-1's, so the panel's keys and the editor's notes play
  * the same devices; REC records into it from now on (seq_rec_sync). Not reported back (no ARMS_NOW) */
-static void m1_arms(eng_mset_t mask)
+static __attribute__((noinline)) void m1_arms(eng_mset_t mask)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     if (mset_eq(mask, eng_arm_mask_get()))
         return;
