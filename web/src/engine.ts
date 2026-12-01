@@ -9,7 +9,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // held). A module reading another group's per-part output gets the sum over those parts; a per-part module reading a
 // shared output gets that one buffer.
 
-import { CLICK_ACCENT_HZ, CLICK_HZ, CLICK_MS, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
+import { CLICK_ACCENT_HZ, CLICK_HZ, CLICK_MS, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
 import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, processingOrder, rangeShare, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
@@ -891,11 +891,19 @@ export class Engine {
   private pattern = 0;
   /** what trig conditions read (#674): FILL, and the tracks in module order (a load makes the list again); the hits to come
    * of ratchets and micro timing (#675, #677) */
-  private conds: StepsConds = { fill: false, tracks: [], hits: Array(STEPS_HITS).fill(null) };
+  private conds: StepsConds = { fill: false, tracks: [], hits: Array(STEPS_HITS).fill(null), quant: REC_QUANT_FULL };
   /** FILL held or let go (#674, the FM-1's SEQ + FX, the editor's FILL): notes with a FILL condition play while it is
    * held, NOT FILL ones while it is not */
   setFill(on: boolean): void {
     this.conds.fill = on;
+  }
+  /** QUANTIZE (D-843; engine.c eng_rec_quantize): how much a live take snaps to the steps, REC_QUANT_FULL (as made),
+   * REC_QUANT_HALF or REC_QUANT_OFF; kept across loads */
+  get recQuantize(): number {
+    return this.conds.quant;
+  }
+  set recQuantize(q: number) {
+    this.conds.quant = q === REC_QUANT_HALF || q === REC_QUANT_OFF ? q : REC_QUANT_FULL;
   }
   /** the patch's pattern (0-based; track.ts SeqState.pattern): each track plays it from the end of its pass, at once while
    * the transport is stopped (from the next block) */
@@ -1250,12 +1258,13 @@ export class Engine {
     if (s) s.rec = on;
   }
 
-  /** the notes the tracks recorded since the last call, by track, with the time round the pattern each was played on */
-  takeRecorded(): { id: number; loop: number; note: StepNote }[] {
-    const out: { id: number; loop: number; note: StepNote }[] = [];
+  /** the notes the tracks recorded since the last call, by track, with the time round the pattern each was played on;
+   * timed: QUANTIZE kept its micro timing (D-843, track.ts overdub) */
+  takeRecorded(): { id: number; loop: number; note: StepNote; timed?: boolean }[] {
+    const out: { id: number; loop: number; note: StepNote; timed?: boolean }[] = [];
     for (const node of this.tracks) {
       const s = node.inst[0].state as StepsState;
-      for (const x of s.took) out.push({ id: node.id, loop: x.loop, note: x.note });
+      for (const x of s.took) out.push({ id: node.id, loop: x.loop, note: x.note, ...(x.timed ? { timed: true } : {}) });
       s.took.length = 0;
     }
     return out;

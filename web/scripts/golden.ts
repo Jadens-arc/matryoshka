@@ -48,8 +48,9 @@ mkdirSync(OUT, { recursive: true });
  * engine.c ENG_CTL_AT, #851); MPE (#1404, engine.ts mpe, engine.c eng_mpe): mpe: the lower zone's `note` member channels
  * (0 off), mrange: the member bend range in semitones, mbend / mpress / mtimbre: member channel `note`'s bend (-8192..8191)
  * / pressure / timbre (0..127) `ch`; polyat: key `note`'s poly aftertouch `ch` 0..127 (engine.ts polyAftertouch, engine.c
- * eng_poly_at, D-453); vlev: the velocity to level, `note` % (D-1460) */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev', number, number?];
+ * eng_poly_at, D-453); vlev: the velocity to level, `note` % (D-1460); quant: QUANTIZE, `note` REC_QUANT_* (D-843,
+ * engine.ts recQuantize, engine.c eng_rec_quantize) */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -3838,6 +3839,33 @@ tests['drum-thru'] = make('drum-thru', (add, wire) => {
   ends['drum-thru'] = 128 * 540;
 }
 
+// QUANTIZE (D-843): the same drum track swung (62 %), recording a live take with QUANTIZE OFF, then 50 %. Each played
+// note goes on the step whose swung start is nearer and keeps its distance from it (half of it at 50 %) as micro timing,
+// the swing's delay taken out. The snare lands over a note with a ratchet and micro timing: it keeps the ratchet and takes
+// its own timing. The next passes play the take back with that timing.
+tests['drum-thru-unquant'] = make('drum-thru-unquant', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 150 });
+  const st = add('steps', 200, 0, { len: 8, rate: 4, gate: 0.5, swing: 62 });
+  const dm = add('drummap', 400, 0);
+  const ml = add('mixer', 600, 0, { l1: 0.4, l2: 0.3, l3: 0.3 });
+  const out = add('output', 800, 0, { level: 1 });
+  wire(st, 'keys', dm, 'keys');
+  wire(dm, 'g1', ml, 'in1');
+  wire(dm, 'v1', ml, 'in2');
+  wire(dm, 'g2', ml, 'in3');
+  wire(ml, 'out', out, 'l');
+  wire(dm, 'g3', out, 'r');
+});
+{
+  const p = tests['drum-thru-unquant'], st = p.modules.findIndex((m) => m.type === 'steps');
+  p.modules[st].notes = [{ at: 1, len: 1, note: 38, vel: 100, ratchet: 2, micro: 6 }];
+  events['drum-thru-unquant'] = [[128 * 2, 'quant', 2], [128 * 4, 'run', 0], [128 * 6, 'rec', st, 1], [128 * 20, 'thon', st, 36],
+    [128 * 30, 'thoff', st, 36], [128 * 50, 'thon', st, 38], [128 * 58, 'thoff', st, 38], [128 * 85, 'thon', st, 39],
+    [128 * 90, 'thoff', st, 39], [128 * 100, 'quant', 1], [128 * 112, 'thon', st, 36], [128 * 118, 'thoff', st, 36],
+    [128 * 160, 'take', 0], [128 * 170, 'rec', st, 0], [128 * 600, 'stop', 0]];
+  ends['drum-thru-unquant'] = 128 * 640;
+}
+
 // Drum map repeat (#184): Main's keys into two maps that repeat their rows. The left one's rows are on the white keys
 // F3..F4 (blocks of eight white keys, a black key plays the white key's row below it): G4 and F3 both play row 1 (the
 // second held key neither restarts it nor lets it fall when the first goes), F#4 row 8, F2 row 2, F#5 row 7. The right
@@ -5372,7 +5400,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'thon' || kind === 'thoff') e.thru(patch.modules[note].id, ch ?? 60, kind === 'thon' ? 100 : 0);
     else if (kind === 'take')
       for (const r of e.takeRecorded()) {
-        notes.set(r.id, overdub(notes.get(r.id), [r.note]));
+        notes.set(r.id, overdub(notes.get(r.id), [r.note], r.timed));
         e.setTrack(r.id, notes.get(r.id));
       }
     else if (kind === 'cc') e.cc(note, ch ?? 0);
@@ -5396,6 +5424,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'cin') e.countIn(note);
     else if (kind === 'meter') e.meter = note;
     else if (kind === 'vlev') e.velLevel = note / 100;   // (D-1460: the velocity to level, %)
+    else if (kind === 'quant') e.recQuantize = note;   // (D-843: QUANTIZE)
     else if (kind === 'fill') e.setFill(!!note);
     else e.transport(kind === 'run');
   }
@@ -5414,7 +5443,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

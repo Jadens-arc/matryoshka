@@ -2406,10 +2406,10 @@ export class Editor {
     if (p) this.commit(p.before);
   }
 
-  /** notes a track recorded live (Engine.takeRecorded): laid over its notes (overdub); each time round the pattern is one
-   * undo step */
-  recorded(took: { id: number; loop: number; note: StepNote }[]): void {
-    for (const { id, loop, note } of took) {
+  /** notes a track recorded live (Engine.takeRecorded): laid over its notes (overdub; timed: with the micro timing
+   * QUANTIZE kept, D-843); each time round the pattern is one undo step */
+  recorded(took: { id: number; loop: number; note: StepNote; timed?: boolean }[]): void {
+    for (const { id, loop, note, timed } of took) {
       const m = this.patch.modules.find((x) => x.id === id && x.type === 'steps');
       if (!m) continue;
       if (this.pass && (this.pass.id !== id || this.pass.loop !== loop)) this.endPass();
@@ -2417,7 +2417,7 @@ export class Editor {
         this.endGesture();
         this.pass = { id, loop, before: this.snap() };
       }
-      this.setNotes(m, overdub(patternOf(m, this.pattern).notes, [note]));
+      this.setNotes(m, overdub(patternOf(m, this.pattern).notes, [note], timed));
       this.stepGrids.get(id)?.refresh();
     }
   }

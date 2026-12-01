@@ -286,6 +286,10 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   held black key must sound its row while held and record nothing. REC alone (no PLAY) must then start the transport
   and record: black key 2 held about 450 ms must land as one note of 3 to 5 steps on its row, and a white key must then
   place a step on the row that black key picked. PLAY stops the transport and the recording.
+- **A live take without quantizing (`quantizeOff`, [D-843](ledger/steps.md#D-843)):** GLO › PANEL 2/2 › QUANTIZE is
+  turned to OFF. On 8 Lire's cleared grid a live take of four black-key hits a little off the grid must record at least
+  three notes on the row, at least one with micro timing and none past 23/24. QUANTIZE goes back to 100 % at the end, so
+  later scenarios record snapped.
 - **Play once (`playOnce`, issue #632, [D-820](ledger/steps.md#D-820)):** on the 808 Kit, SEQ held + PLAY must count in
   with a click on each beat (the peak in 25 ms windows over the first 1.2 s: one onset a beat, a beat apart, the beat
   read from the first two; on the rig the click check is skipped, below), the bar must say `COUNT-IN`, and the transport must stay stopped meanwhile (no Start reaches

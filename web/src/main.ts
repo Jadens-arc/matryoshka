@@ -4383,6 +4383,31 @@ velSel.onchange = () => {
   readFm1Vel();   // (a moment to look at the FM-1's again)
 };
 
+// The editor's QUANTIZE for a live take (D-843): FM-1 & MIDI > Live recording, 100 % (as made), 50 % or Off. This browser
+// keeps it; the FM-1 has its own (GLO > PANEL 2/2 > QUANTIZE) and no message sets one from the other.
+const QUANTIZE = 'matryoshka.quantize';
+const quantSel = $<HTMLSelectElement>('quantize-sel');
+const quantize = ((): number => {
+  try {
+    const v = Number(localStorage.getItem(QUANTIZE) ?? 0);
+    return v === 1 || v === 2 ? v : 0;
+  } catch {
+    return 0;   // (storage blocked: 100 %)
+  }
+})();
+quantSel.value = String(quantize);
+host.recQuantize(quantize);
+quantSel.onchange = () => {
+  const v = Number(quantSel.value);
+  try {
+    if (v) localStorage.setItem(QUANTIZE, String(v));
+    else localStorage.removeItem(QUANTIZE);
+  } catch {
+    /* storage blocked: the setting lasts until the page is reloaded */
+  }
+  host.recQuantize(v);
+};
+
 // MIDI clock out: on, the ticked MIDI outputs get clock at Main's tempo and Start / Stop with Play, so several FM-1s play in
 // time with this page and each other. An output nobody ticked or unticked is ticked when it looks like an FM-1. The switch
 // and the ticks are remembered by this browser; switched on, the clock starts again with the page.

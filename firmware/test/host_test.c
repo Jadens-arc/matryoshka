@@ -142,7 +142,7 @@ int main(int argc, char **argv)
                 int b;
                 fscanf(ev, "%u %d", &note, &b);
             }
-            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev"))
+            else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev") || !strcmp(kind, "quant"))
                 fscanf(ev, "%u", &note);
         }
         rewind(ev);
@@ -299,10 +299,21 @@ int main(int argc, char **argv)
 #ifdef ENG_NOTE_COND /* engine_exact.sh also builds this harness with older engine headers */
             eng_fill((int)note);
 #endif
+        } else if (!strcmp(kind, "quant")) {    /* (D-843) QUANTIZE: ENG_QUANT_FULL, _HALF or _OFF */
+            fscanf(ev, "%u", &note);
+#ifdef ENG_REC_QUANT /* engine_exact.sh also builds this harness with older engine headers */
+            eng_rec_quantize(note);
+#endif
         } else if (!strcmp(kind, "take")) {
             uint32_t m, w;
+#ifdef ENG_REC_QUANT
+            int32_t micro;
+            while (eng_steps_took(&m, &w, &micro))
+                eng_steps_overdub_at(m, w, micro);
+#else
             while (eng_steps_take(&m, &w))
                 eng_steps_overdub(m, w);
+#endif
         }
     }
     for (i = 0; i < total; i++) {

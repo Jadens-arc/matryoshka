@@ -1804,6 +1804,44 @@ async function main() {
       await emu.tap(B.seq, 120);
       await emu.waitOwnPage(3000);
     },
+    async quantizeOff() {   // D-843 (Dilla mode): GLO > PANEL 2/2 > QUANTIZE OFF; a live take's hits keep how early or late they came
+      await check('quant: 8 Lire opens (its delay dry), synced', await openSynced('8 Lire', openDry));
+      const shown = await menuTo('QUANTIZE');
+      await check('quant: GLO, ALGO to PANEL 2/2: the QUANTIZE row', shown);
+      if (!shown) return;
+      const set = async (d, want) => {                // (a setting steps once a turn: menu.c setting_step)
+        for (let i = 0; i < 2; i++) {
+          await emu.turn(ENC.k3, d);
+          await emu.elapse(250);
+        }
+        const v = await rowValue('QUANTIZE');
+        return v === undefined || v === want;          // (undefined: the emulator's screen has no text boxes to read)
+      };
+      await check('quant: K3 right twice: QUANTIZE OFF', await set(1, 'OFF'), `QUANTIZE reads ${await rowValue('QUANTIZE')}`);
+      await check('quant: GLO again: the device page', await menuClose());
+      await check('quant: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
+      await emu.tap(B.rec);                           // (stopped: step record; PLAY makes it a live take, D-548, D-804)
+      await emu.waitText('STEP 1', 3000);
+      await emu.tap(B.play);
+      await emu.elapse(300);
+      for (const gap of [233, 311, 157, 389]) {       // four hits a little off the grid, more than a step apart
+        await emu.key(BLACK[1], true);
+        await emu.elapse(60);
+        await emu.key(BLACK[1], false);
+        await emu.elapse(gap);
+      }
+      const ns = await notesUntil((x) => x.length >= 3);
+      const timed = ns.filter((n) => n.micro);
+      const desc = ns.map((n) => `${n.note}@${n.at}${n.micro ? `${n.micro > 0 ? '+' : ''}${n.micro}/24` : ''}`).join(' ') || 'none';
+      await check('quant: QUANTIZE OFF: the hits record on their row, at least one with micro timing, none past 23/24',
+        ns.length >= 3 && ns.every((n) => n.note === 55 && Math.abs(n.micro ?? 0) <= 23) && timed.length >= 1, desc);
+      await emu.tap(B.play);                          // PLAY stops the transport and the recording
+      await emu.elapse(300);
+      await emu.tap(B.seq, 120);
+      await emu.waitOwnPage(3000);
+      const back = (await menuTo('QUANTIZE')) && (await set(-1, '100%'));
+      await check('quant: QUANTIZE back to 100 % (later scenarios count on it, #779)', back && (await menuClose()));
+    },
     async drumBanks() {   // D-520 (banks, the owner 2026-11-19; 11 keys 2026-11-27): the 909 Kit's 17 rows from the black keys
       await check('banks: the 909 Kit opens, synced', await openSynced('909 Kit'));
       await check('banks: the footer reads ROWS 1-11 (black keys 1..11 its first 11 rows, not the octave)', await emu.waitText('ROWS 1-11', 3000));

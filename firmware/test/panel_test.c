@@ -2014,8 +2014,8 @@ int main(void)
         {                                                   /* PANEL's second page: TIME SIG (#1011) */
             uint32_t told = host_tempo_told;
             enc(1, 1);
-            check("ALGO again: PANEL's second page, TIME SIG on K1, 4/4 as made (#1011), VEL TO LEVEL on K2, OFF as made (D-1460)", menu_tab == MT_PANEL
-                  && menu_page2 && menu_page() && pages_now()->nrows == 2u && pages_now()->par[0] == MR_METER && pages_now()->par[1] == MR_VEL_LEVEL
+            check("ALGO again: PANEL's second page, TIME SIG on K1, 4/4 as made (#1011), VEL TO LEVEL on K2, OFF as made (D-1460), QUANTIZE on K3 (D-843)", menu_tab == MT_PANEL
+                  && menu_page2 && menu_page() && pages_now()->nrows == 3u && pages_now()->par[0] == MR_METER && pages_now()->par[1] == MR_VEL_LEVEL && pages_now()->par[2] == MR_QUANT
                   && on_screen("PANEL 2/2") && on_screen("TIME SIG") && on_screen("4/4") && on_screen("VEL TO LEVEL") && on_screen("OFF")
                   && !cfg.vel_level && !eng_vel_level_get()
                   && gt_meter == METER_DEFAULT && setting_bar(MR_METER, 70u) == METER_DEFAULT * 70u / (METER_N - 1u));
@@ -2047,6 +2047,16 @@ int main(void)
             for (uint32_t k = 0; k < 25u; k++)
                 enc(3, -1);
             check("  and back to OFF, the engine off", !cfg.vel_level && on_screen("OFF") && !eng_vel_level_get());
+            check("QUANTIZE reads 100% as made, the engine snapping (D-843)", cfg.quantize == ENG_QUANT_FULL && on_screen("QUANTIZE")
+                  && on_screen("100%") && eng_rec_quantize_get() == ENG_QUANT_FULL && setting_bar(MR_QUANT, 70u) == 0u);
+            enc(4, 1);
+            check("K3 right: QUANTIZE 50%, the engine at once", cfg.quantize == ENG_QUANT_HALF && on_screen("50%")
+                  && eng_rec_quantize_get() == ENG_QUANT_HALF && setting_bar(MR_QUANT, 70u) == 35u);
+            enc(4, 1);
+            enc(4, 1);
+            check("  then OFF, and stays", cfg.quantize == ENG_QUANT_OFF && eng_rec_quantize_get() == ENG_QUANT_OFF && setting_bar(MR_QUANT, 70u) == 70u);
+            cfg_defaults();
+            check("  FACTORY RESET's defaults: QUANTIZE 100%", cfg.quantize == ENG_QUANT_FULL && eng_rec_quantize_get() == ENG_QUANT_FULL);
             enc(1, -1);
             check("ALGO back: PANEL 1/2", menu_tab == MT_PANEL && !menu_page2 && pages_now()->par[3] == MR_TEMPO && on_screen("PANEL 1/2"));
             enc(1, 1);
@@ -5919,6 +5929,24 @@ int main(void)
                 check("panel drum hit records ahead at reverse step 3", eng_steps_hit_note(st, 61u, 0, 1) == 2);
                 for (i = 0; i < 24u; i++) eng_render(l, r, 128);
                 check("reverse reaches the recorded step next", eng_steps_pos(st) == 2);
+                {                                    /* D-843: QUANTIZE OFF, a drum hit keeps its distance from the step */
+                    const inst_t *it = &inst_pool[E.node[st].inst0];
+                    int32_t ago, sl, t, m;
+                    int k;
+                    uint32_t tw;
+                    for (i = 0; i < 10u; i++) eng_render(l, r, 128);
+                    ago = it->s.stp.sst;
+                    sl = it->s.stp.slen;
+                    t = 2 * ago >= sl ? ago - sl : ago;
+                    m = (int32_t)(((int64_t)t * 24 + (t >= 0 ? sl / 2 : -(sl / 2))) / sl);
+                    eng_rec_quantize(ENG_QUANT_OFF);
+                    k = eng_steps_hit_note(st, 64u, 0, 1);
+                    tw = k >= 0 ? eng_steps_time(st, (uint32_t)k, 64u) : 0u;
+                    check("QUANTIZE OFF: a drum hit off the step keeps its micro timing", m != 0 && tw && ENG_TIME_MICRO(tw) == m);
+                    eng_rec_quantize(ENG_QUANT_FULL);
+                    k = eng_steps_hit_note(st, 65u, 0, 1);
+                    check("QUANTIZE 100 %: a drum hit snaps, no timing word", k >= 0 && !eng_steps_time(st, (uint32_t)k, 65u));
+                }
             }
         }
     }

@@ -1366,6 +1366,7 @@ static void patch_boot(void)                    /* the slot the settings record 
         sel = module;
         settings_ext_load();                     /* (the master EQ, before factory_sync may write the record again) */
         vel_level_apply();                       /* (VEL TO LEVEL to the engine, D-1460) */
+        quantize_apply();                        /* (QUANTIZE to the engine, D-843) */
         if ((msg = factory_sync(&boot_msg_then, &up)) != 0) {   /* (the slots it rewrote load from the bank next) */
             boot_msg = msg;
             boot_msg_ms = 4000;

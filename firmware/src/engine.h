@@ -1003,6 +1003,18 @@ void eng_steps_thru(uint32_t module, uint32_t note, uint32_t vel);
 int eng_steps_take(uint32_t *module, uint32_t *word);
 void eng_steps_chord(uint32_t module, uint32_t k, const uint8_t *notes, uint32_t n, uint32_t vel);
 void eng_steps_overdub(uint32_t module, uint32_t word);
+/* QUANTIZE (Dilla mode, D-843): how much a live take's notes and the panel's recorded hits snap to their step.
+ * ENG_QUANT_FULL (as made) snaps them; ENG_QUANT_HALF keeps half their distance from the step and ENG_QUANT_OFF all of
+ * it, as micro timing (24ths of a step, at most 23 either way; a swung step's delay taken out). eng_steps_took is
+ * eng_steps_take with that micro timing (*micro ENG_MICRO_KEEP: snapped, the note keeps the timing it had);
+ * eng_steps_overdub_at lays such a note over its track (ENG_MICRO_KEEP: as eng_steps_overdub) */
+enum { ENG_QUANT_FULL, ENG_QUANT_HALF, ENG_QUANT_OFF, ENG_QUANT_N };
+#define ENG_MICRO_KEEP 127
+void eng_rec_quantize(uint32_t q);
+uint32_t eng_rec_quantize_get(void);
+int eng_steps_took(uint32_t *module, uint32_t *word, int32_t *micro);
+void eng_steps_overdub_at(uint32_t module, uint32_t word, int32_t micro);
+#define ENG_REC_QUANT 1
 /* the performance controls: ENG_CTL_BEND (-1..1 Q16: +-2 semitones on the Main module's pitch and its bend
  * output), ENG_CTL_MOD (the mod wheel, 0..1, the mod output), ENG_CTL_AT (channel aftertouch), ENG_CTL_BREATH / SUSTAIN / FOOT (CC 2 / 64 / 65), all 0..1 */
 enum { ENG_CTL_BEND, ENG_CTL_MOD, ENG_CTL_AT, ENG_CTL_BREATH, ENG_CTL_SUSTAIN, ENG_CTL_FOOT, ENG_NCTL };

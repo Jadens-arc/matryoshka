@@ -53,6 +53,8 @@ export type HostMsg =
   | { t: 'arm'; devices: string[] }
   /** live recording on a Steps track (#135) */
   | { t: 'rec'; id: number; on: boolean }
+  /** the editor's QUANTIZE for a live take (D-843, Engine.recQuantize: REC_QUANT_*); the browser's own setting */
+  | { t: 'quant'; q: number }
   /** a note into a Steps track's keys in, to hear its instrument (the roll, #136; vel 1..127, 0: let go) */
   | { t: 'thru'; id: number; note: number; vel: number }
   /** voices: also each voice of a module that runs once per voice (#54), sent as `voices` beside `data` */
@@ -246,6 +248,7 @@ class ModularProcessor extends AudioWorkletProcessor {
         else if (m.t === 'fill') this.engine.setFill(m.on);
         else if (m.t === 'arm') this.engine.arm(m.devices);
         else if (m.t === 'rec') this.engine.setRec(m.id, m.on);
+        else if (m.t === 'quant') this.engine.recQuantize = m.q;
         else if (m.t === 'thru') this.engine.thru(m.id, m.note, m.vel);
         else if (m.t === 'entry') {
           const notes = this.engine.entryNotes(m.id, m.note, m.down, m.root);

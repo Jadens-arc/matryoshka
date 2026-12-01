@@ -5,7 +5,7 @@ import { fixedDoes } from './controls';
 import { ARP_MODES, ARP_RATE_CHOICES, ARP_RATES } from './arpeggiator';
 import { HARM_EXT, HARM_RETRIG, HARM_SUS, HARM_TYPES, HARM_VOICING } from './harmonizer';
 import { DRUM_ROWS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, TRACK_NAME_MAX, type ModuleDef, type ParamDef, type PortDef } from './patch';
-import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, isDrone, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
+import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, isDrone, MICRO_MAX, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
@@ -3776,8 +3776,14 @@ export interface StepsPattern { notes: StepNote[]; len?: number; rate?: number; 
 export interface StepsSong { song: number; songs: SongEntry[][] }
 /** what the engine shares with its tracks: for trig conditions (#674, D-830) FILL held (Engine.setFill) and the tracks'
  * states in module order (a NEI condition reads the track before its own, StepsState.trk); for ratchets and micro timing
- * (#675, #677) the hits to come, STEPS_HITS slots for every track together (engine.c steps_hits) */
-export interface StepsConds { fill: boolean; tracks: StepsState[]; hits: (StepsHit | null)[] }
+ * (#675, #677) the hits to come, STEPS_HITS slots for every track together (engine.c steps_hits); QUANTIZE for a live
+ * take (D-843, Engine.recQuantize: REC_QUANT_*) */
+export interface StepsConds { fill: boolean; tracks: StepsState[]; hits: (StepsHit | null)[]; quant: number }
+/** QUANTIZE (D-843; engine.h ENG_QUANT_*): a live take's notes snap to their step (100 %, as made), keep half their
+ * distance from it (50 %) or all of it (OFF) as micro timing */
+export const REC_QUANT_FULL = 0, REC_QUANT_HALF = 1, REC_QUANT_OFF = 2;
+/** a note being recorded stops counting the samples it is held here (engine.c RIN_T_MAX: a note held 6 minutes) */
+const RIN_T_MAX = 1 << 24;
 /** a note's hits to come (a ratchet's further hits, a note played late or early by its micro timing): its track, its note
  * (before a song entry's shift) and velocity, the steps it lasts after the one it starts on (as StepsSound.left: the last
  * hit's; every step that starts before the hit counts it down), hits still to play, samples between hits (0: one hit,
@@ -3864,11 +3870,13 @@ export interface StepsState {
   /** samples since the last step began and a step's length then (where a played note lands: the nearest step) */
   ago: number;
   sl: number;
-  /** the notes being recorded: the step they landed on, samples since that step's start (negative: before it), velocity */
-  rin: { note: number; at: number; t: number; vel: number; loop: number }[];
+  /** the notes being recorded: the step they landed on, samples since that step's start (negative: before it), velocity,
+   * and the micro timing QUANTIZE keeps (undefined: snapped, D-843) */
+  rin: { note: number; at: number; t: number; vel: number; loop: number; micro?: number }[];
   /** recorded notes (lengths in whole steps, at least one) and the time round the pattern they were played on, for the
-   * editor to take (Engine.takeRecorded) */
-  took: { note: StepNote; loop: number }[];
+   * editor to take (Engine.takeRecorded); timed: QUANTIZE kept its micro timing (the note's `micro`, absent 0), which
+   * replaces the timing of a note it lays over (track.ts overdub) */
+  took: { note: StepNote; loop: number; timed?: boolean }[];
 }
 
 /** does note j of step k (in stored order) play on time `loop` round the pattern (firmware: steps_plays); note 0 hashes as
@@ -3952,6 +3960,24 @@ function nextStep(s: StepsState, len: number, dir: number): { visit: number; pos
   const visit = s.pos < 0 || s.visit + 1 >= stepCycle(len, dir) ? 0 : s.visit + 1;
   const loop = (s.loop + (visit === 0 ? 1 : 0)) >>> 0;
   return { visit, pos: stepPos(s, len, dir, visit, loop), loop };
+}
+
+/** where a note played now into a running track lands (a live take: D-507, D-843; engine.c steps_rec_at, the same): its
+ * step and that step's time round the pattern, t the samples from the step's start on the grid (negative: before it) and
+ * the micro timing QUANTIZE keeps (undefined: snapped). Snapped (as made), the step is the one playing, or the next once
+ * half of this one has passed. Otherwise it is the one whose swung start is nearer (swing: the track's, Q16 past 50 %),
+ * and the note keeps all (OFF) or half (50 %) of its distance from that start, in 24ths of a step, at most 23 either way */
+function recAt(s: StepsState, len: number, dir: number, swing: number): { at: number; loop: number; t: number; micro?: number } {
+  const y = nextStep(s, len, dir), sl = s.sl, ago = s.ago;
+  if (s.conds.quant === REC_QUANT_FULL || sl <= 0) {
+    const next = sl > 0 && ago * 2 >= sl;
+    return next ? { at: y.pos, loop: y.loop, t: ago - sl } : { at: s.pos, loop: s.loop, t: ago };
+  }
+  const sw = (visit: number): number => (visit & 1 && swing > 0 ? Math.floor((swing * sl) / (50 * 65536)) : 0);
+  const d0 = sw(s.visit), d1 = sw(y.visit), next = ago * 2 >= d0 + sl + d1, t = next ? ago - sl : ago, h = Math.floor(sl / 2);
+  const x = (t - (next ? d1 : d0)) * (s.conds.quant === REC_QUANT_HALF ? MICRO_STEPS / 2 : MICRO_STEPS);
+  const micro = Math.max(-MICRO_MAX, Math.min(MICRO_MAX, Math.trunc((x >= 0 ? x + h : x - h) / sl)));
+  return { at: next ? y.pos : s.pos, loop: next ? y.loop : s.loop, t, micro };
 }
 
 /** the length and the half ticks a step of the pattern a track plays: its own, else the track's parameters p */
@@ -4058,7 +4084,7 @@ const steps: ModuleImpl<StepsState> = {
     ],
     data: TRACK_NAME_MAX,
   },
-  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [] }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
+  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
   seed(s, seed) {
     s.seed = seed;
   },
@@ -4222,7 +4248,7 @@ const steps: ModuleImpl<StepsState> = {
     const live = s.rec && s.pos >= 0 && s.sl > 0 && (ext || v.run);
     if (s.thru.length) {
       // the armed track's keys in: each into keys out (transposed as the track's notes) and the mono outputs; recording
-      // live, a note lands on the nearest step and lasts the whole steps it was held (at least one)
+      // live, a note lands on the nearest step (recAt) and lasts the whole steps it was held (at least one)
       const semis = Math.floor((q16(transpose[0]) * 12 + 32768) / 65536);
       for (let e = 0; e < s.thru.length; e += 2) {
         const note = s.thru[e] & 0x7f, vel = s.thru[e + 1] & 0x7f;
@@ -4231,16 +4257,13 @@ const steps: ModuleImpl<StepsState> = {
         const r = s.rin.findIndex((x) => x.note === note);
         if (r >= 0) {
           const x = s.rin.splice(r, 1)[0];
-          // held round the loop back to where it started, or beyond: a drone (#384, D-819)
-          const held = Math.max(1, Math.round(x.t / s.sl));
-          s.took.push({ note: held >= stepCycle(len, dir) ? { at: x.at, len: STEPS_MAX, note, vel: x.vel, wrap: true } : { at: x.at, len: Math.min(STEPS_MAX, held), note, vel: x.vel }, loop: x.loop });
+          // held round the loop back to where it started, or beyond: a drone (#384, D-819), which has no micro timing
+          const held = Math.max(1, Math.round(x.t / s.sl)), drone = held >= stepCycle(len, dir);
+          const n: StepNote = drone ? { at: x.at, len: STEPS_MAX, note, vel: x.vel, wrap: true } : { at: x.at, len: Math.min(STEPS_MAX, held), note, vel: x.vel, ...(x.micro ? { micro: x.micro } : {}) };
+          s.took.push({ note: n, loop: x.loop, ...(!drone && x.micro !== undefined ? { timed: true } : {}) });
         }
         if (!(s.thru[e] & 0x80)) continue;
-        if (live) {
-          const next = s.ago * 2 >= s.sl;
-          const target = next ? nextStep(s, len, dir) : s;
-          s.rin.push({ note, at: target.pos, t: next ? s.ago - s.sl : s.ago, vel, loop: target.loop });
-        }
+        if (live) s.rin.push({ ...recAt(s, len, dir, swing), note, vel });
         const was = s.snd.some((x) => x.cnt > 0);
         const key = Math.max(0, Math.min(127, note + semis));
         const same = s.snd.findIndex((x) => x.key === key);
@@ -4337,7 +4360,7 @@ const steps: ModuleImpl<StepsState> = {
         for (let j = s.snd.length - 1; j >= 0; j--)
           if (s.snd[j].cnt > 0 && s.snd[j].thru === undefined && --s.snd[j].cnt === 0) end(j);
     }
-    for (const x of s.rin) x.t += c.n;
+    for (const x of s.rin) if (x.t < RIN_T_MAX) x.t += c.n;
     s.run = v.run;
   },
 };

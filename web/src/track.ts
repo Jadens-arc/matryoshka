@@ -428,15 +428,17 @@ export function setChord(notes: readonly StepNote[] | undefined, k: number, keys
 }
 
 /** live-recorded notes laid over a track (#135, overdub): a recorded note replaces one on the same step and key, keeping
- * its ratchet and micro timing (#675, #677; engine.c eng_steps_overdub, the same) */
-export function overdub(notes: readonly StepNote[] | undefined, add: readonly StepNote[]): StepNote[] | undefined {
+ * its ratchet and micro timing (#675, #677; engine.c eng_steps_overdub_at, the same). timed: QUANTIZE kept the recorded
+ * notes' own micro timing (D-843), which replaces the old note's; only its ratchet stays */
+export function overdub(notes: readonly StepNote[] | undefined, add: readonly StepNote[], timed = false): StepNote[] | undefined {
   const same = (a: StepNote, n: StepNote): boolean => a.at === n.at && a.note === n.note;
   const kept = (notes ?? []).filter((n) => !add.some((a) => same(a, n)));
-  const timed = add.map((a) => {
+  const laid = add.map((a) => {
     const o = notes?.find((n) => same(a, n));
-    return o && hasTiming(o) ? { ...a, ...(o.ratchet ? { ratchet: o.ratchet } : {}), ...(o.micro ? { micro: o.micro } : {}) } : a;
+    if (!o || !hasTiming(o)) return a;
+    return { ...a, ...(o.ratchet ? { ratchet: o.ratchet } : {}), ...(!timed && o.micro ? { micro: o.micro } : {}) };
   });
-  return fixNotes([...timed, ...kept]);
+  return fixNotes([...laid, ...kept]);
 }
 
 /** a drum pattern from a string, a step per character: x a note (C4, the default velocity), X an accented one (full

@@ -37,14 +37,14 @@ static void sandbox_bar(void);
 enum { MR_LEDS, MR_ACCEL, MR_CIN, MR_CH, MR_CLOCK, MR_MOUT, MR_VERSION, MR_CPU, MR_PEAK, MR_SLOTS, MR_BATT, MR_UPDATE, MR_DEFAULTS, MR_QUICK, MR_TEMPO,
        MR_CLKOUT, MR_OUTPUT, MR_CORES, MR_EDITOR, MR_OUT35, MR_USB_RETURN, MR_DEVICE_NAME, MR_METER, MR_EQ_LOW, MR_EQ_MID, MR_EQ_HIGH,
        MR_EQ_FREQ, MR_TIN, MR_TOUT, MR_LEARN, MR_MAPS, MR_MAP_CLEAR, MR_PADS_ON, MR_PAD_ROW, MR_PAD_CLEAR, MR_PADS_CLEAR, MR_CLK_DELAY,
-       MR_MPE, MR_VEL_LEVEL, MR_COUNT };
+       MR_MPE, MR_VEL_LEVEL, MR_QUANT, MR_COUNT };
 /* the menu's tabs (menu.c, #395): MIDI, PANEL, SYSTEM and EQ (the master EQ, master_eq.h, #1107) are pages of settings on
  * K1..K4, INFO a list of readings, GUIDE a text (the ideas behind the controls, D-248) */
 enum { MT_MIDI, MT_PANEL, MT_SYSTEM, MT_EQ, MT_INFO, MT_GUIDE, MT_COUNT };
 static uint8_t menu_tab;
 static uint8_t menu_page2;                      /* the tab's page past its first, 0 on the first (ALGO steps MIDI 1/4, 2/4: TRANSPORT
                                                  * IN and OUT, #596, CLOCK IN DELAY, #870, MPE, #1404, 3/4: MIDI learn, 4/4: the pad map, #1067; PANEL 1/2, 2/2: TIME
-                                                 * SIG, #1011, VEL TO LEVEL, D-1460; SYSTEM 1/2, 2/2: EDITOR, #702, 3.5MM OUT, #631) */
+                                                 * SIG, #1011, VEL TO LEVEL, D-1460, QUANTIZE, D-843; SYSTEM 1/2, 2/2: EDITOR, #702, 3.5MM OUT, #631) */
 static uint32_t menu_pages(uint32_t t) { return t == MT_MIDI ? 4u : t <= MT_SYSTEM ? 2u : 1u; }   /* a tab's pages */
 static int menu_two(uint32_t t) { return menu_pages(t) > 1u; }   /* the tabs with more than one page: MIDI, PANEL, SYSTEM */
 static int menu_page(void) { return page == PAGE_MENU && menu_tab <= MT_EQ; }   /* the menu on a tab drawn as a device page */
@@ -74,11 +74,14 @@ static struct {
                                          * extension */
     uint8_t vel_level;                  /* VEL TO LEVEL (D-1460): every patch's level follows velocity by this many %, 0 (off)
                                          * ..100 in VEL_LEVEL_STEP steps (engine.h eng_vel_level); kept in the settings extension */
+    uint8_t quantize;                   /* QUANTIZE (D-843): how much a live take snaps to the steps, ENG_QUANT_FULL (100 %), _HALF
+                                         * (50 %) or _OFF (engine.h eng_rec_quantize); kept in the settings extension */
 } cfg = {2, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0, MPE_AUTO};
 static uint8_t mpe_zone_n;               /* MPE: the member channels of the zone now (midi_input.h mpe_zone; RPN 6 sets it), for the menu */
 #define CIN_DELAY_MAX 200u              /* CLOCK IN DELAY's top, ms */
 #define VEL_LEVEL_STEP 5u               /* VEL TO LEVEL's step, % */
 static void vel_level_apply(void) { eng_vel_level((int32_t)(cfg.vel_level * 65536u / 100u)); }   /* (to the engine, now) */
+static void quantize_apply(void) { eng_rec_quantize(cfg.quantize); }   /* (to the engine, now) */
 static uint8_t editor_info_due;         /* EDITOR changed (menu.c): INFO goes to an editor that said HELLO (main.c editor_poll, #702) */
 static void cfg_defaults(void)
 {
@@ -87,6 +90,8 @@ static void cfg_defaults(void)
     cfg.clock_delay = 0;                /* (and CLOCK IN DELAY at 0 ms, #870) */
     cfg.vel_level = 0;                  /* (and VEL TO LEVEL off, D-1460) */
     vel_level_apply();
+    cfg.quantize = ENG_QUANT_FULL;      /* (and QUANTIZE at 100 %, D-843) */
+    quantize_apply();
     cfg.leds = 2;
     cfg.ch = 0;
     cfg.count_in = 0;

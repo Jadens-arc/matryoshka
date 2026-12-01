@@ -203,6 +203,10 @@
         <span class="menu-heading">Velocity</span>
         <div class="row"><label for="vel-level-sel">Velocity to level</label><select id="vel-level-sel" aria-describedby="vel-level-note"></select></div>
         <p id="vel-level-note" class="muted">Off as made. On, every patch with a Voicing gets quieter the softer you play: at 100 % a note’s level follows its velocity all the way, at 50 % it falls half as far, and a note played at full velocity always sounds as made. It adds to what the patch already does with velocity; drum kits and patches played straight from Main’s keys stay as they are. It belongs to this browser and plays in both engines here. The FM-1 has its own (GLO, PANEL, then ALGO to its second page, K2): neither changes the other.</p>
+        <!-- the editor's QUANTIZE for a live take (main.ts, D-843): this browser's own; the FM-1 keeps its own (GLO > PANEL 2/2 > QUANTIZE) -->
+        <span class="menu-heading">Live recording</span>
+        <div class="row"><label for="quantize-sel">Quantize</label><select id="quantize-sel" aria-describedby="quantize-note"><option value="0">100 %</option><option value="1">50 %</option><option value="2">Off</option></select></div>
+        <p id="quantize-note" class="muted">How much REC snaps what you play along to the steps. 100 % as made: every note lands on its step. Off keeps your timing: each note goes on the nearest step and remembers how early or late you played it, in 24ths of a step (swing is taken out first, so it still plays swung). 50 % keeps half of it. For “Dilla mode”, record with Quantize off. It belongs to this browser. The FM-1 has its own (GLO, PANEL, then ALGO to its second page, K3): neither changes the other.</p>
         <!-- MIDI clock out (main.ts, clock-out.ts): the ticked outputs get clock at Main's tempo and Start / Stop with Play -->
         <span class="menu-heading">MIDI clock out</span>
         <button id="clock-out-btn" type="button" aria-pressed="false">Send MIDI clock: off</button>

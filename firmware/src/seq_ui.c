@@ -1956,9 +1956,10 @@ static void seq_lrec_poll(void);                /* (live P-lock recording, below
 static void seq_take(void)
 {
     uint32_t m, w, done = 0;
+    int32_t micro;
     int last = -1;
-    while (eng_steps_take(&m, &w)) {
-        eng_steps_overdub(m, w);
+    while (eng_steps_took(&m, &w, &micro)) {     /* (with the micro timing QUANTIZE kept: D-843) */
+        eng_steps_overdub_at(m, w, micro);
         if ((int)m != last && last >= 0)
             seq_sync(last);
         last = (int)m;

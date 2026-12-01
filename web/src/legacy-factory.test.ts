@@ -134,6 +134,7 @@ static const char *bank_patterns(const char **then) { (void)then; return 0; }
 static const struct { uint32_t slots; } SL_L48 = { 48u };
 static void settings_ext_load(void) {}   /* (the settings record's extension, main.c settings_ext.h: the master EQ, none here) */
 static void vel_level_apply(void) {}     /* (VEL TO LEVEL to the engine, ui.c, D-1460: no engine here) */
+static void quantize_apply(void) {}     /* (QUANTIZE to the engine, ui.c, D-843: no engine here) */
 static int sl_read(uint32_t s, uint8_t *data, uint32_t *len, char *name) {
  (void)s; (void)data; (void)name; *len = SET_LEN; return 0;
 }

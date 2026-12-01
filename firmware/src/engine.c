@@ -798,12 +798,16 @@ static uint32_t thru_reserved;
  * right after SEL armed its device, before the next block, was cut with the old set's keys */
 static volatile uint16_t thru_kill_at[ENG_MAX_TRACKS];
 /* live recording (#135, #139): the notes being recorded (track, note, the step they landed on, velocity, samples since
- * that step began, negative before it) and the recorded ones for the main loop (eng_steps_take: module, note word) */
+ * that step began, negative before it, and their micro timing + 32 when QUANTIZE keeps it, 0 snapped: D-843) and the
+ * recorded ones for the main loop (eng_steps_take: module, with that micro code in bits 8..13, and note word) */
 #define ENG_RIN (key_memory ? 128u : 16u)
-typedef struct { uint8_t trk, note, at, vel; int32_t t; } rin_t;
+typedef struct { uint8_t trk, note, at, vel; int32_t t : 26; uint32_t mc : 6; } rin_t;
+#define RIN_T_MAX (1 << 24)                      /* (t stops counting there: a note held 6 minutes) */
 #define ENG_TOOK (key_memory ? 256u : 32u)
 static uint32_t took_legacy[32][2];
 static volatile uint16_t took_head, took_tail;
+static uint8_t rec_quant;                         /* QUANTIZE (D-843, eng_rec_quantize): ENG_QUANT_* */
+static int32_t steps_rec_at(const inst_t *it, int32_t len, int32_t *micro, int32_t *t, int *next);
 
 /* Chained routing pays for its own queues and gesture snapshots in the patch arena. Legacy patches retain their
  * fixed buffers and arena allowance. Keep this byte count in patchbin.ts KEY_ROUTING_BYTES. */
@@ -6102,17 +6106,28 @@ void eng_steps_thru(uint32_t module, uint32_t note, uint32_t vel)
         return;
     thru_put(module, vel ? note | 0x80u : note, vel ? (vel > 127u ? 127u : vel) : 0u);
 }
-/* a recorded note (module index, note word: one step at least, chance 100 %), 0 when none is waiting */
-int eng_steps_take(uint32_t *module, uint32_t *word)
+/* a recorded note (module index, note word: one step at least, chance 100 %, and its micro timing as QUANTIZE kept it,
+ * ENG_MICRO_KEEP snapped: D-843), 0 when none is waiting */
+int eng_steps_took(uint32_t *module, uint32_t *word, int32_t *micro)
 {
     uint16_t t = took_tail;
+    uint32_t m;
     if (t == took_head)
         return 0;
-    *module = took_ring[t % ENG_TOOK][0];
+    m = took_ring[t % ENG_TOOK][0];
+    *module = m & 0xFFu;
+    *micro = m >> 8 ? (int32_t)(m >> 8) - 32 : ENG_MICRO_KEEP;
     *word = took_ring[t % ENG_TOOK][1];
     took_tail = (uint16_t)(t + 1u);
     return 1;
 }
+int eng_steps_take(uint32_t *module, uint32_t *word)
+{
+    int32_t micro;
+    return eng_steps_took(module, word, &micro);
+}
+void eng_rec_quantize(uint32_t q) { rec_quant = (uint8_t)(q < ENG_QUANT_N ? q : ENG_QUANT_FULL); }
+uint32_t eng_rec_quantize_get(void) { return rec_quant; }
 
 void eng_clock_tick(void)
 {
@@ -7091,23 +7106,28 @@ int eng_steps_muted(uint32_t module)
 int eng_steps_hit(uint32_t module, int accent, int record)
 {
     inst_t *it = steps_inst(module);
-    int32_t k, len;
+    int32_t k, len, m = ENG_MICRO_KEEP, at;
+    int next = 0;
     if (!it)
         return -1;
     it->s.stp.hit = accent ? 2u : 1u;
     if (!record || eng_steps_pos(module) < 0)
         return -1;
     len = steps_len(it, E.node[module].trk);
-    k = it->s.stp.pos < 0 ? 0 : it->s.stp.pos;
-    if (it->s.stp.pos >= 0 && it->s.stp.slen > 0 && 2 * it->s.stp.sst >= it->s.stp.slen) {
-        k = steps_next(it, len, clampi(round_q16(it->eff[STEPS_P_DIR]), 0, 3)).pos;
+    k = it->s.stp.pos < 0 ? 0 : steps_rec_at(it, len, &m, &at, &next);   /* (QUANTIZE: D-843) */
+    if (next) {
         it->s.stp.skip = (int8_t)k;
         it->s.stp.skipn = 0;                     /* (the whole step) */
     }
     {                                            /* into the step: on (C4 if it had no note), accented when ENV is held */
-        int b = eng_steps_get(module, (uint32_t)k);
-        if (!(b & 0x80))
-            eng_steps_set(module, (uint32_t)k, (uint32_t)b | (accent ? 3u : 1u));
+        int b = eng_steps_get(module, (uint32_t)k), f;
+        if (b & 0x80)
+            return k;
+        eng_steps_set(module, (uint32_t)k, (uint32_t)b | (accent ? 3u : 1u));
+        if (m != ENG_MICRO_KEEP && (f = steps_first(E.node[module].trk, (uint32_t)k)) >= 0) {   /* (its note's micro timing) */
+            uint32_t note = NW_NOTE(E.trk_note[f]), tw = eng_steps_time(module, (uint32_t)k, note);
+            (void)eng_steps_time_set(module, (uint32_t)k, note, tw ? ENG_TIME_RATCHET(tw) : 1u, m);
+        }
     }
     return k;
 }
@@ -7283,7 +7303,8 @@ void eng_steps_toggle(uint32_t module, uint32_t k, uint32_t note, uint32_t vel)
 int eng_steps_hit_note(uint32_t module, uint32_t note, int accent, int record)
 {
     inst_t *it = steps_inst(module);
-    int32_t k, len;
+    int32_t k, len, m = ENG_MICRO_KEEP, at;
+    int next = 0;
     if (!it || note > 127u)
         return -1;
     E.trk_last[E.node[module].trk] = (uint8_t)note;  /* (the hit plays the track's last note: this one) */
@@ -7291,13 +7312,12 @@ int eng_steps_hit_note(uint32_t module, uint32_t note, int accent, int record)
     if (!record || eng_steps_pos(module) < 0)
         return -1;
     len = steps_len(it, E.node[module].trk);
-    k = it->s.stp.pos < 0 ? 0 : it->s.stp.pos;
-    if (it->s.stp.pos >= 0 && it->s.stp.slen > 0 && 2 * it->s.stp.sst >= it->s.stp.slen) {
-        k = steps_next(it, len, clampi(round_q16(it->eff[STEPS_P_DIR]), 0, 3)).pos;
+    k = it->s.stp.pos < 0 ? 0 : steps_rec_at(it, len, &m, &at, &next);   /* (QUANTIZE: D-843) */
+    if (next) {
         it->s.stp.skip = (int8_t)k;
         it->s.stp.skipn = (uint8_t)(note + 1u);
     }
-    eng_steps_overdub(module, NW((uint32_t)k, 1u, note, accent ? ACCENT_VEL : STEP_VEL, 0u));
+    eng_steps_overdub_at(module, NW((uint32_t)k, 1u, note, accent ? ACCENT_VEL : STEP_VEL, 0u), m);
     return k;
 }
 
@@ -7329,21 +7349,30 @@ void eng_steps_chord(uint32_t module, uint32_t k, const uint8_t *notes, uint32_t
     }
     (void)trk_put(t, w, m);
 }
-/* a live-recorded note laid over the track (#135 overdub): it replaces a note on the same step and key, whose ratchet and
- * micro timing it keeps */
-void eng_steps_overdub(uint32_t module, uint32_t word)
+/* a live-recorded note laid over the track (#135 overdub): it replaces a note on the same step and key, whose ratchet it
+ * keeps, and its micro timing too unless the note brings its own (micro: ENG_MICRO_KEEP none; QUANTIZE, D-843) */
+void eng_steps_overdub_at(uint32_t module, uint32_t word, int32_t micro)
 {
-    uint32_t w[TRACK_NOTES_MAX + 1u], n, i, m, t;
+    uint32_t w[TRACK_NOTES_MAX + 2u], n, i, m = 1u, t, r = 1u;
+    int keep = micro == ENG_MICRO_KEEP;
     if (!steps_inst(module) || !NW_VEL(word))
         return;
     t = E.node[module].trk;
-    n = trk_copy(t, w + 1);
+    n = trk_copy(t, w + 2);
     w[0] = word;                                  /* (a full track keeps its first notes by step: trk_put) */
-    for (i = 0, m = 1; i < n; i++)
-        if (((w[1u + i] ^ word) & NW_KEY) || ENG_IS_TIME(w[1u + i]) || (!NW_VEL(w[1u + i]) && NW_MARKED(word)))   /* (a note keeping its mark keeps its condition) */
-            w[m++] = w[1u + i];
+    for (i = 0; !keep && i < n; i++)
+        if (ENG_IS_TIME(w[2u + i]) && !((w[2u + i] ^ word) & NW_KEY))
+            r = ENG_TIME_RATCHET(w[2u + i]);
+    if (!keep && (r > 1u || micro))
+        w[m++] = ENG_TIME_WORD(word, r, clampi(micro, -MICRO_MAX, MICRO_MAX));
+    for (i = 0; i < n; i++) {                     /* (a note keeping its mark keeps its condition) */
+        uint32_t x = w[2u + i];
+        if (((x ^ word) & NW_KEY) || (ENG_IS_TIME(x) ? keep : !NW_VEL(x) && NW_MARKED(word)))
+            w[m++] = x;
+    }
     (void)trk_put(t, w, m);
 }
+void eng_steps_overdub(uint32_t module, uint32_t word) { eng_steps_overdub_at(module, word, ENG_MICRO_KEEP); }
 /* trig conditions (#674, engine.h): FILL held, a note's condition and setting it */
 void eng_fill(int on) { fill_on = (uint8_t)(on != 0); }
 int eng_fill_on(void) { return fill_on; }
@@ -11636,7 +11665,7 @@ static void steps_thru_off(uint32_t t, uint32_t node, const inst_t *it, uint32_t
                 E.rin[j] = E.rin[j + 1u];
             E.nrin--;
             if ((uint16_t)(h - took_tail) < ENG_TOOK) {
-                took_ring[h % ENG_TOOK][0] = node;
+                took_ring[h % ENG_TOOK][0] = node | (drone ? 0u : (uint32_t)x.mc << 8);   /* (a drone has no micro timing) */
                 took_ring[h % ENG_TOOK][1] = drone ? NW(x.at, TRACK_STEPS, note, x.vel, 0u) | ENG_NOTE_WRAP : NW(x.at, (uint32_t)len, note, x.vel, 0u);
                 took_head = (uint16_t)(h + 1u);
             }
@@ -11646,7 +11675,7 @@ static void steps_thru_off(uint32_t t, uint32_t node, const inst_t *it, uint32_t
 
 /* the keys played into a Steps module this block (modules.ts steps, keys in), before its samples: each one straight
  * through, as the track's own note (transposed, into keys out and the mono outputs), held until let go (muted too);
- * recording live, a played note lands on the nearest step (the next one when more than half of this one has passed) */
+ * recording live, a played note lands on the nearest step, its micro timing as QUANTIZE keeps it (steps_rec_at) */
 static void steps_thru(const node_t *nd, inst_t *it, int32_t len, int ext, int32_t tr)
 {
     uint32_t t = nd->trk, node = (uint32_t)(nd - E.node), e;
@@ -11680,15 +11709,15 @@ static void steps_thru(const node_t *nd, inst_t *it, int32_t len, int ext, int32
         if (!(E.blk_thru[e][1] & 0x80u))
             continue;
         if (live && E.nrin < ENG_RIN) {
-            int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, pos = it->s.stp.pos;
-            int next = ago * 2 >= sl;
-            int32_t target = next ? steps_next(it, len, clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3)).pos : pos;
+            int nx;
+            int32_t m, at, target = steps_rec_at(it, len, &m, &at, &nx);
             rin_t *x = &E.rin[E.nrin++];
             x->trk = (uint8_t)t;
             x->note = (uint8_t)note;
             x->at = (uint8_t)target;
             x->vel = (uint8_t)vel;
-            x->t = next ? ago - sl : ago;
+            x->t = at;
+            x->mc = m == ENG_MICRO_KEEP ? 0u : (uint32_t)(m + 32);
         }
         was = steps_sounding(t);
         steps_emit_snapshot = key_memory ? key_memory->block_snapshot[e] : 0;
@@ -11752,6 +11781,31 @@ static int32_t steps_swing(uint32_t visit, int32_t swing, int32_t sw)
 }
 static uint32_t steps_ratchet(uint32_t tw) { return tw ? (ENG_TIME_RATCHET(tw) < RATCHET_MAX ? ENG_TIME_RATCHET(tw) : RATCHET_MAX) : 1u; }
 static int32_t steps_micro(uint32_t tw) { return tw ? clampi(ENG_TIME_MICRO(tw), -MICRO_MAX, MICRO_MAX) : 0; }
+/* where a note played now into a running track lands (a live take, the panel's recorded hits: D-507, D-843; modules.ts
+ * recAt, the same): the step it goes on (*next: the one after the step playing), *t the samples from that step's start
+ * on the grid (negative: before it) and *micro its micro timing, ENG_MICRO_KEEP when QUANTIZE snaps it. Snapped (as
+ * made), the step is the one playing, or the next once half of this one has passed. Otherwise it is the one whose swung
+ * start is nearer, and the note keeps all (OFF) or half (50 %) of its distance from that start, rounded to 24ths of a
+ * step, at most 23 either way */
+static int32_t steps_rec_at(const inst_t *it, int32_t len, int32_t *micro, int32_t *t, int *next)
+{
+    int32_t ago = it->s.stp.sst, sl = it->s.stp.slen, swing = EF(it, STEPS_P_SWING) - 50 * ENG_ONE, d0, d1;
+    step_visit_t y = steps_next(it, len, clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3));
+    int64_t x;
+    *micro = ENG_MICRO_KEEP;
+    if (rec_quant == ENG_QUANT_FULL || sl <= 0) {
+        *next = sl > 0 && ago * 2 >= sl;
+        *t = *next ? ago - sl : ago;
+    } else {
+        d0 = steps_swing(it->s.stp.visit, swing, sl);
+        d1 = steps_swing((uint32_t)y.visit, swing, sl);
+        *next = (int64_t)ago * 2 >= (int64_t)d0 + sl + d1;
+        *t = *next ? ago - sl : ago;
+        x = (int64_t)(*t - (*next ? d1 : d0)) * (rec_quant == ENG_QUANT_HALF ? MICRO_STEPS / 2 : MICRO_STEPS);
+        *micro = clampi((int32_t)((x >= 0 ? x + sl / 2 : x - sl / 2) / sl), -MICRO_MAX, MICRO_MAX);
+    }
+    return *next ? y.pos : it->s.stp.pos;
+}
 /* note word w's hits queued in the first free slot, the first `cnt` samples from now (none free: they are not played) */
 static void steps_queue(uint32_t t, uint32_t w, int32_t cnt, int32_t every, uint32_t hits, uint32_t left, int32_t early)
 {
@@ -12301,7 +12355,7 @@ static void m_steps(const node_t *nd, inst_t *it, uint32_t n)
     }
 stopped:
     for (i = 0; i < E.nrin; i++)
-        if (E.rin[i].trk == t)
+        if (E.rin[i].trk == t && E.rin[i].t < RIN_T_MAX)
             E.rin[i].t += (int32_t)n;
     it->s.stp.run = E.running;
 }

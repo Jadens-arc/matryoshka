@@ -53,8 +53,8 @@ export class AudioHost {
   onSteps: (view: { id: number; pos: number; mute: boolean }[], pats?: PatternView) => void = () => {};
   /** the transport started or stopped in the engine (play once's own start and stop, #632; also an echo of transport()) */
   onRun: (on: boolean) => void = () => {};
-  /** notes a Steps track recorded live (#135, Engine.takeRecorded) */
-  onRecorded: (took: { id: number; loop: number; note: StepNote }[]) => void = () => {};
+  /** notes a Steps track recorded live (#135, Engine.takeRecorded; timed: QUANTIZE kept their micro timing, D-843) */
+  onRecorded: (took: { id: number; loop: number; note: StepNote; timed?: boolean }[]) => void = () => {};
   onEntry: (e: { id: number; token: number; note: number; notes: number[]; vel: number; down: boolean }) => void = () => {};
   /** an envelope display's copies (Engine.envStates) */
   onEnv: (key: string, states: { stage: number; v: number; newest: boolean }[] | null) => void = () => {};
@@ -210,6 +210,7 @@ export class AudioHost {
       this.send({ t: 'meter', meter: this.meterOn });
       if (this.mpeMode !== 'off') this.send({ t: 'mpe', mode: this.mpeMode });   // (the worklet starts with it off)
       if (this.velOn) this.send({ t: 'vlev', pct: this.velOn });   // (off is what the worklet starts with)
+      if (this.quantOn) this.send({ t: 'quant', q: this.quantOn });   // (100 %, REC_QUANT_FULL, is what it starts with)
       if (this.listenOn) this.send({ t: 'listen', srcs: this.listenOn });
       for (const msg of this.early) this.send(msg);
       this.early = [];
@@ -314,6 +315,13 @@ export class AudioHost {
   velLevel(pct: number): void {
     this.velOn = pct;
     this.send({ t: 'vlev', pct });
+  }
+
+  /** the editor's QUANTIZE for a live take (D-843, main.ts): REC_QUANT_*; kept for when the worklet starts */
+  private quantOn = 0;
+  recQuantize(q: number): void {
+    this.quantOn = q;
+    this.send({ t: 'quant', q });
   }
 
   /** the outputs listened to instead of the Output (#939, listen.ts), null: the Output; kept for when the worklet starts */
