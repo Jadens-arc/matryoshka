@@ -33,6 +33,7 @@ import { validatePatch } from '../src/patch';
 import { packedListC } from './factory-lz';
 import { writeFxPanelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
+import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
 
 const SR = DEVICE_SR;
 const OUT = new URL('../../build/golden/', import.meta.url);
@@ -2876,6 +2877,60 @@ for (const mode of ['sweep', 'high', 'double-saw'] as const) {
     wire(w, 'out', out, 'l');
   });
 }
+// The patch's own wavetables (#1473). wavetable-same-*: the four original banks as above (pos swept, phase modulated,
+// synced, an octave up), played by banks 0..3 and by custom 1..4 that list each bank's eight frames in order; the two
+// render sample for sample alike (here, and tools/golden.sh for the C engine). wavetable-custom: a reordered six-frame
+// table across banks swept by pos; a table whose frames are shifted apart (two phases while pos is between them, synced);
+// a one-frame table an octave up (its higher mip levels); a custom bank the patch has not set (the first bank)
+const wtSame = (custom: boolean): Build => (add, wire) => {
+  const kb = add('fm1', 0, 0);
+  const lfo = add('lfo', 0, 0, { wave: 1, rate: 0.7, depth: 1 });
+  const mix = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 });
+  const out = add('output', 0, 0);
+  const mod = add('osc', 0, 0, { wave: 0, coarse: 7, level: 0.5 });
+  wire(kb, 'pitch', mod, 'pitch');
+  [0, 1, 2, 3].forEach((b, i) => {
+    const w = add('wavetable', 0, 0, { bank: custom ? WT_BUILTIN + b : b, pos: 0.5, coarse: i === 3 ? 12 : i * -12, fine: i * 5, pm: i === 1 ? 1.5 : 0, level: 0.7 }, { map: { p1: ['pos'] }, att: [0.5, 1] });
+    wire(kb, 'pitch', w, 'pitch');
+    wire(lfo, 'out', w, 'p1');
+    if (i === 1) wire(mod, 'out', w, 'pm');
+    if (i === 2) wire(kb, 'gate', w, 'sync');
+    wire(w, 'out', mix, `in${i + 1}`);
+  });
+  wire(mix, 'out', out, 'l');
+};
+kit('wavetable-same-builtin', wtSame(false));
+kit('wavetable-same-custom', wtSame(true));
+tests['wavetable-same-custom'].wavetables = [0, 1, 2, 3].map((b) => ({ frames: bankFrames(b) }));
+kit('wavetable-custom', (add, wire) => {
+  const kb = add('fm1', 0, 0);
+  const lfo = add('lfo', 0, 0, { wave: 1, rate: 1.3, depth: 1 });
+  const mix = add('mixer', 0, 0, { l1: 0.3, l2: 0.3, l3: 0.3, l4: 0.3 });
+  const out = add('output', 0, 0);
+  [{ bank: WT_BUILTIN, coarse: 0 }, { bank: WT_BUILTIN + 1, coarse: -12 }, { bank: WT_BUILTIN + 2, coarse: 12 }, { bank: WT_BUILTIN + 3, coarse: 0 }].forEach((p, i) => {
+    const w = add('wavetable', 0, 0, { ...p, pos: 0.4, level: 0.7 }, { map: { p1: ['pos'] }, att: [0.5, 1] });
+    wire(kb, 'pitch', w, 'pitch');
+    if (i < 2) wire(lfo, 'out', w, 'p1');
+    if (i === 1) wire(kb, 'gate', w, 'sync');
+    wire(w, 'out', mix, `in${i + 1}`);
+  });
+  wire(mix, 'out', out, 'l');
+});
+tests['wavetable-custom'].wavetables = [
+  { frames: [17, 3, 30, 9, 36, 22] },
+  { frames: [0, 8, 16, 24, 33], pitch: [0, 7, -5, 12, 0] },
+  { frames: [39] },
+];
+// the shifted table on a four-voice poly pad: every copy reads the patch's tables
+kit('wavetable-custom-poly', (add, wire) => {
+  const part = add('fm1', 0, 0);
+  const w = add('wavetable', 0, 0, { bank: WT_BUILTIN, pos: 0.6, level: 0.5 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.2, s: 0.6, r: 0.2 }), vca = add('vca', 0, 0);
+  const out = add('output', 0, 0);
+  wire(part, 'pitch', w, 'pitch'); wire(part, 'gate', env, 'gate');
+  wire(w, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', out, 'l');
+}, 4);
+tests['wavetable-custom-poly'].wavetables = [{ frames: [2, 10, 18, 26], pitch: [0, 12, 19, 24] }];
 // a shared chorus on a two-voice saw pad, l and r to the output
 kit(
   'chorus',
@@ -5327,6 +5382,10 @@ for (const [name, patch] of Object.entries(tests)) {
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))
   throw new Error('stereo-chain renders differently from stereo-chain-pair');
+// (#1473) custom tables that list each bank's frames in order render as the banks, sample for sample (tools/golden.sh
+// checks the C engine)
+if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('wavetable-same-builtin.f32', OUT)).equals(readFileSync(new URL('wavetable-same-custom.f32', OUT))))
+  throw new Error('wavetable-same-custom renders differently from wavetable-same-builtin');
 // protocol test input: upload of the acid kit, then a cutoff change on its filter
 {
   const p = acid();

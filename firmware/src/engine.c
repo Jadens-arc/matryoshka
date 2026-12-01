@@ -626,7 +626,7 @@ typedef struct {
                                                     * cached (cst: its step, 0 none; rk: the rate they are for): worked out
                                                     * again when the step changes or its rate moves */
         struct { int16_t *buf; uint32_t w, seed; int32_t lp, s1, err, burst, blen, cnt; uint16_t peak, ppeak, zc; uint8_t ex, mode; int8_t zk; } str;   /* the String's and the Comb's line with its exponent and loop state (str_run) */
-        struct { uint32_t phase; int32_t s1; } wt;
+        struct { uint32_t ph[2]; int32_t s1; const uint8_t *tab; } wt;   /* ph: the phases of the table's even and odd frames (equal unless a custom table's pair is shifted apart, m_wavetable); tab: the patch's wavetables (wt_load, 0 none) */
         struct { uint32_t phase, r; int32_t s1; uint8_t odd; } pd;   /* r: the resonance sine's phase, restarted every cycle; odd: the second waveform's cycle */
         struct { int16_t *buf; uint32_t w, phase; } ch;
         struct { uint32_t seed; int32_t c1, r1, y, period, since, gleft; int8_t pos, down; } seq;
@@ -2321,10 +2321,13 @@ static int eng_slim(uint8_t *p, uint32_t *len, uint32_t cap)
 /* a counted binary raised to format v for an FM-1 edit of a parameter appended in v (the Harmonizer's `invkeys`, format 68,
  * #1311): one before ENG_SLIM takes its layout first (eng_slim), then it is made ENG_WIDE (eng_widen); the formats after
  * ENG_WIDE only append parameters, so the format byte is then all that changes (no type's parameter masks change width
- * from ENG_COUNTED on: eng_mask_bytes). 0 done, -1 not counted, an FX bus, malformed or too big for cap (left as it was) */
+ * from ENG_COUNTED on: eng_mask_bytes). One with disabled-input masks (flag bit 2) is not raised to ENG_WTABS or later,
+ * where that bit marks the patch's wavetables (#1473). 0 done, -1 not counted, an FX bus, masks across ENG_WTABS,
+ * malformed or too big for cap (left as it was) */
 static int eng_raise(uint8_t *p, uint32_t *len, uint32_t cap, uint32_t v)
 {
-    if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || (p[1] < ENG_WIDE && *len + 1u > cap)
+    if (v > ENG_PATCH_VERSION || !eng_can_raise(p) || ((p[6] & 4u) && p[1] < ENG_WTABS && v >= ENG_WTABS)
+        || (p[1] < ENG_WIDE && *len + 1u > cap)
         || (p[1] < ENG_SLIM && eng_slim(p, len, cap - 1u)) || eng_widen(p, len, cap))
         return -1;
     if (p[1] < v)
@@ -2549,6 +2552,28 @@ uint32_t eng_origins_end(const uint8_t *p, uint32_t len, uint32_t at)
     }
     return at;
 }
+/* the end of format 73's wavetables section from `at` (ENG_WTABS, #1473: the patch's own tables, patchbin.ts
+ * wavetableRecord), 0 if malformed: a table count of 1..ENG_WT_TABLES, frame counts of 0..ENG_WT_LEN, frames under
+ * WT_FRAMES, shifts within +-48 semitones. Out of line: inlined, it grew eng_section_at (FAST_TEXT) past NOINIT */
+ENG_RARE uint32_t eng_wtab_end(const uint8_t *p, uint32_t len, uint32_t at)
+{
+    uint32_t t, n, k, h;
+    if (at >= len || p[at] < 1u || p[at] > ENG_WT_TABLES)
+        return 0;
+    for (t = p[at++]; t; t--) {
+        if (at >= len)
+            return 0;
+        h = p[at++];
+        n = h & 31u;
+        if (n > ENG_WT_LEN || (h & 0x60u) || ((h & ENG_WT_SHIFTED) && !n) || at + ((h & ENG_WT_SHIFTED) ? 2u : 1u) * n > len)
+            return 0;
+        for (k = 0; k < n; k++)
+            if (p[at + k] >= WT_FRAMES || ((h & ENG_WT_SHIFTED) && ((int8_t)p[at + n + k] < -48 || (int8_t)p[at + n + k] > 48)))
+                return 0;
+        at += ((h & ENG_WT_SHIFTED) ? 2u : 1u) * n;
+    }
+    return at;
+}
 /* the sections eng_section_at walks, in their order: the header byte and bit that say a binary has one, and its end */
 typedef uint32_t (*sec_end_t)(const uint8_t *p, uint32_t len, uint32_t at);
 static const struct { uint8_t byte, bit; sec_end_t end; } SECTIONS[ENG_SEC_FX] = {
@@ -2559,7 +2584,7 @@ uint32_t eng_section_at(const uint8_t *p, uint32_t len, uint32_t sec)
 {
     uint32_t at, k;
     if (len < 8u || !(at = eng_cables_end(p, len))) return 0;
-    if (p[6] & 4u) at += p[2];
+    if ((p[6] & 4u) && !(at = p[1] >= ENG_WTABS ? eng_wtab_end(p, len, at) : at + p[2])) return 0;   /* (the disabled-input masks; format 73: the wavetables) */
     if ((p[6] & 8u) && !(at = eng_routes_end(p, len, at))) return 0;
     for (k = 0; k < sec; k++)
         if ((p[SECTIONS[k].byte] & SECTIONS[k].bit) && !(at = SECTIONS[k].end(p, len, at))) return 0;
@@ -2902,6 +2927,27 @@ ENG_RARE const uint8_t *dx7_data(const uint8_t *p, uint32_t len, uint32_t i)
     for (j = 0; j < i; j++)
         at += eng_rec_size(p, at);
     return p + at + eng_rec_size(p, at) - DX7_NDATA;
+}
+/* format 73's wavetables section at *at (#1473, eng_wtab_end): copied to the arena's top (patchbin.ts linesOf counts its
+ * bytes, wavesBytes), where every copy of every Wavetable reads it (it->s.wt.tab; the copies are taken with the records,
+ * and init_state leaves the pointer); *at past it. 0, -3 malformed, -8 the arena is full */
+ENG_RARE int wt_load(const uint8_t *p, uint32_t len, uint32_t *at)
+{
+    uint32_t end = eng_wtab_end(p, len, *at), bytes = (end - *at + 3u) & ~3u, i, k;
+    uint8_t *w;
+    if (!end)
+        return -3;
+    if (bytes > arena_free())
+        return -8;
+    ar_hi += bytes;
+    w = (uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi;
+    for (i = 0; i < end - *at; i++)
+        w[i] = p[*at + i];
+    for (i = 0; i < E.nmod; i++)
+        for (k = 0; E.node[i].type == T_WAVETABLE && k < E.node[i].ninst; k++)
+            inst_pool[E.node[i].inst0 + k].s.wt.tab = w;
+    *at = end;
+    return 0;
 }
 int eng_load(const uint8_t *p, uint32_t len)
 {
@@ -3323,7 +3369,11 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.node[i].morph = (p[at + (i >> 3)] >> (i & 7u)) & 1u;
         at += bytes;
     }
-    if (p[6] & 4u) {                             /* fixed input links: one disabled-input mask per module */
+    if ((p[6] & 4u) && p[1] >= ENG_WTABS) {      /* format 73: the patch's own wavetables (#1473) */
+        int rc = wt_load(p, len, &at);
+        if (rc)
+            return rc;
+    } else if (p[6] & 4u) {                      /* fixed input links: one disabled-input mask per module */
         if (at + E.nmod > len)
             return -3;
         for (i = 0; i < E.nmod; i++) {
@@ -11124,38 +11174,99 @@ static void m_modal(const node_t *nd, inst_t *it, uint32_t n)
     (void)nd;
 }
 
-/* The wavetable oscillator (modules.ts wavetable): two neighbouring frames of a bank read with linear interpolation and
- * crossfaded by pos; the mip level (32 / 16 / 8 harmonics, 256 / 128 / 64 samples per cycle) from the block's first
- * pitch. Phase modulation as the plain oscillator's (no oversampling). */
+/* custom table t (0-based) of the wavetables section at w (wt_load's copy, 0 none, ENG_WTABS): its frames (head & 31 of
+ * them, then with ENG_WT_SHIFTED their pitch shifts), its head byte in *h; 0 when the patch has not set it */
+static const uint8_t *wt_custom(const uint8_t *w, uint32_t t, uint32_t *h)
+{
+    uint32_t k;
+    if (!w || t >= w[0])
+        return 0;
+    for (w++, k = 0; k < t; k++)
+        w += 1u + (*w & 31u) * ((*w & ENG_WT_SHIFTED) ? 2u : 1u);
+    *h = *w;
+    return *w & 31u ? w + 1 : 0;
+}
+/* The wavetable oscillator (modules.ts wavetable): two neighbouring frames read with linear interpolation and crossfaded
+ * by pos; the mip level (32 / 16 / 8 harmonics, 256 / 128 / 64 samples per cycle) from the block's first pitch. Phase
+ * modulation as the plain oscillator's (no oversampling). A built-in bank has eight frames; a custom bank (#1473) reads
+ * the patch's table of that number (wt_custom), pos across its frames, each the built-in frame it points at with its own
+ * pitch shift; a table the patch has not set plays the first bank. A pair of frames with the same shift reads one phase,
+ * as a built-in bank does; a pair shifted apart runs a phase per frame at its own pitch (ph[0] the table's even frames',
+ * ph[1] its odd ones', so the frame pos moves onto keeps its phase), the mip level the higher one's. */
 static void m_wavetable(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *pitch = it->in[WAVETABLE_I_PITCH], *pm = it->in[WAVETABLE_I_PM], *sync = it->in[WAVETABLE_I_SYNC];
     esig_t *out = it->out[0];
-    int32_t base = EF(it, WAVETABLE_P_COARSE) / 12 + EF(it, WAVETABLE_P_FINE) / 1200;
-    int32_t bank = clampi(round_q16(EF(it, WAVETABLE_P_BANK)), 0, WT_FRAMES / 8 - 1), lvl = EF(it, WAVETABLE_P_LEVEL);
-    int32_t pos7 = clampi(EF(it, WAVETABLE_P_POS), 0, ENG_ONE) * 7, f0 = pos7 >> 16, f1 = f0 < 7 ? f0 + 1 : 7, fm = pos7 & 0xFFFF;
+    int32_t crs = EF(it, WAVETABLE_P_COARSE), fine = EF(it, WAVETABLE_P_FINE) / 1200;
+    int32_t bank = clampi(round_q16(EF(it, WAVETABLE_P_BANK)), 0, WT_FRAMES / 8 + ENG_WT_TABLES - 1), lvl = EF(it, WAVETABLE_P_LEVEL);
+    uint32_t h = 0, top = 7u, i;
+    const uint8_t *tf = bank >= WT_FRAMES / 8 ? wt_custom(it->s.wt.tab, (uint32_t)bank - WT_FRAMES / 8, &h) : 0;
+    int32_t posn, f0, f1, fm, oa = 0, ob = 0, base, based;
+    if (tf)
+        top = (h & 31u) - 1u;
+    else if (bank >= WT_FRAMES / 8)
+        bank = 0;
+    posn = clampi(EF(it, WAVETABLE_P_POS), 0, ENG_ONE) * (int32_t)top;
+    f0 = posn >> 16;
+    f1 = f0 < (int32_t)top ? f0 + 1 : (int32_t)top;
+    fm = posn & 0xFFFF;
+    if (tf && (h & ENG_WT_SHIFTED)) {
+        oa = (int8_t)tf[top + 1u + (uint32_t)f0];
+        ob = (int8_t)tf[top + 1u + (uint32_t)f1];
+    }
+    base = (crs + oa * ENG_ONE) / 12 + fine;
+    based = (crs + ob * ENG_ONE) / 12 + fine;
     int32_t idx = nd->conn & (1u << WAVETABLE_I_PM) ? EF(it, WAVETABLE_P_PM) : 0, s1 = it->s.wt.s1;
-    uint32_t dt0 = exp2_scale(INC_C4, pitch[0] + base), phase = it->s.wt.phase, i;
+    uint32_t dt0 = exp2_scale(INC_C4, pitch[0] + (ob > oa ? based : base));
     uint32_t mip = dt0 < 67108864u ? 0u : dt0 < 134217728u ? 1u : 2u, lg = WT_LOG2N[mip], sh = 16u - lg;
     const uint32_t len = (1u << lg) + 1u;                                       /* (a cycle and its guard sample) */
-    const int16_t *ta = WT_T + WT_OFF[mip] + (uint32_t)(bank * 8 + f0) * len, *tb = WT_T + WT_OFF[mip] + (uint32_t)(bank * 8 + f1) * len;
-    inc_ramp_t rp;
-    INC_LOOP(rp, base) {
-        uint32_t dt = dt_, ph, x, xi, xf;
-        int32_t ya, yb;
-        if (sync[i] >= 32768 && s1 < 32768)
-            phase = 0;
-        s1 = sync[i];
-        phase += dt;
-        ph = phase + (uint32_t)(((int64_t)mul16(idx, pm[i]) * TURN_PER_RAD) >> 16);
-        x = ph >> sh;                                                           /* (the sample, 16 fraction bits) */
-        xi = x >> 16;
-        xf = x & 0xFFFFu;
-        ya = ta[xi] * 2 + (int32_t)(((int64_t)(ta[xi + 1] - ta[xi]) * 2 * (int32_t)xf) >> 16);
-        yb = tb[xi] * 2 + (int32_t)(((int64_t)(tb[xi + 1] - tb[xi]) * 2 * (int32_t)xf) >> 16);
-        out[i] = mul16(ya + mul16(yb - ya, fm), lvl);
+    const int16_t *ta = WT_T + WT_OFF[mip] + (tf ? tf[f0] : (uint32_t)(bank * 8 + f0)) * len;
+    const int16_t *tb = WT_T + WT_OFF[mip] + (tf ? tf[f1] : (uint32_t)(bank * 8 + f1)) * len;
+    if (oa == ob) {
+        uint32_t phase = it->s.wt.ph[f0 & 1];
+        inc_ramp_t rp;
+        INC_LOOP(rp, base) {
+            uint32_t dt = dt_, ph, x, xi, xf;
+            int32_t ya, yb;
+            if (sync[i] >= 32768 && s1 < 32768)
+                phase = 0;
+            s1 = sync[i];
+            phase += dt;
+            ph = phase + (uint32_t)(((int64_t)mul16(idx, pm[i]) * TURN_PER_RAD) >> 16);
+            x = ph >> sh;                                                       /* (the sample, 16 fraction bits) */
+            xi = x >> 16;
+            xf = x & 0xFFFFu;
+            ya = ta[xi] * 2 + (int32_t)(((int64_t)(ta[xi + 1] - ta[xi]) * 2 * (int32_t)xf) >> 16);
+            yb = tb[xi] * 2 + (int32_t)(((int64_t)(tb[xi + 1] - tb[xi]) * 2 * (int32_t)xf) >> 16);
+            out[i] = mul16(ya + mul16(yb - ya, fm), lvl);
+        }
+        it->s.wt.ph[0] = it->s.wt.ph[1] = phase;
+    } else {                                     /* (a pair shifted apart: each frame its own phase and increment) */
+        uint32_t pa = it->s.wt.ph[f0 & 1], pb = it->s.wt.ph[f1 & 1];
+        inc_ramp_t ra, rb;
+        inc_start(&ra, pitch, base);
+        inc_start(&rb, pitch, based);
+        for (i = 0; i < n;) {
+            uint32_t e = INC_END(i), da = inc_span(&ra, pitch, base, INC_TO(e)), db = inc_span(&rb, pitch, based, INC_TO(e));
+            for (; i < e; i++, da += (uint32_t)ra.d, db += (uint32_t)rb.d) {
+                uint32_t off, xa, xb;
+                int32_t ya, yb;
+                if (sync[i] >= 32768 && s1 < 32768)
+                    pa = pb = 0;
+                s1 = sync[i];
+                pa += da;
+                pb += db;
+                off = (uint32_t)(((int64_t)mul16(idx, pm[i]) * TURN_PER_RAD) >> 16);
+                xa = (pa + off) >> sh;
+                xb = (pb + off) >> sh;
+                ya = ta[xa >> 16] * 2 + (int32_t)(((int64_t)(ta[(xa >> 16) + 1] - ta[xa >> 16]) * 2 * (int32_t)(xa & 0xFFFFu)) >> 16);
+                yb = tb[xb >> 16] * 2 + (int32_t)(((int64_t)(tb[(xb >> 16) + 1] - tb[xb >> 16]) * 2 * (int32_t)(xb & 0xFFFFu)) >> 16);
+                out[i] = mul16(ya + mul16(yb - ya, fm), lvl);
+            }
+        }
+        it->s.wt.ph[f0 & 1] = pa;
+        it->s.wt.ph[f1 & 1] = pb;
     }
-    it->s.wt.phase = phase;
     it->s.wt.s1 = s1;
 }
 

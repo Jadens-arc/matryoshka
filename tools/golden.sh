@@ -44,6 +44,10 @@ for p in build/golden/stereo-*.m1p build/golden/fx-drawers-stereo.m1p; do
   dump build/golden-st.b "$p" "$p" 2
   if [ ! -s build/golden-st.a ] || ! cmp -s build/golden-st.a build/golden-st.b; then echo "FAIL $(basename "$p"): two lanes render differently from one"; fail=1; fi
 done
+# (#1473) custom tables that list each bank's eight frames in order play exactly as the banks
+dump build/golden-st.a build/golden/wavetable-same-builtin.m1p build/golden/wavetable-same-builtin.m1p 1
+dump build/golden-st.b build/golden/wavetable-same-custom.m1p build/golden/wavetable-same-builtin.m1p 1
+if [ ! -s build/golden-st.a ] || ! cmp -s build/golden-st.a build/golden-st.b; then echo "FAIL wavetable-same-custom: renders differently from wavetable-same-builtin"; fail=1; fi
 rm -f build/golden-st.a build/golden-st.b
 for p in build/golden/*.m1p; do
   n="${p%.m1p}"

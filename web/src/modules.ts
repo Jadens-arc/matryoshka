@@ -7,6 +7,7 @@ import { HARM_EXT, HARM_RETRIG, HARM_SUS, HARM_TYPES, HARM_VOICING } from './har
 import { DRUM_ROWS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, TRACK_NAME_MAX, type ModuleDef, type ParamDef, type PortDef } from './patch';
 import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, isDrone, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
 import WT from './wavetables.json';
+import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
 import { formatValue } from './labels';
 import { DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
@@ -3005,7 +3006,9 @@ const string: ModuleImpl<StringState> = {
  */
 const WT_MIPS = WT.mips as [number, number][];
 const WT_BANKS: string[] = WT.banks;
-const WT_T: Float32Array[][] = WT_MIPS.map(([nh, n]) =>
+/** the wavetables' frames at each mip level (0: 32 harmonics, 256 samples and a guard sample), frame f = bank × 8 + its
+ *  place (the card's custom table editor draws mip 0) */
+export const WT_T: Float32Array[][] = WT_MIPS.map(([nh, n]) =>
   (WT.frames as number[][][]).map((f) => {
     const t = new Float32Array(n + 1);
     for (let i = 0; i < n; i++) {
@@ -3018,11 +3021,22 @@ const WT_T: Float32Array[][] = WT_MIPS.map(([nh, n]) =>
   }),
 );
 
+/** ph: the phases of the table's even and odd frames (wt-custom.ts: a pair of frames shifted apart each runs its own; equal
+ *  otherwise); tabs: the patch's custom tables (Patch.wavetables, engine.ts load) */
 interface WtState {
-  phase: number;
+  ph: [number, number];
   s1: number;
+  tabs: readonly WaveTable[];
 }
 
+/**
+ * The Wavetable (engine.c m_wavetable): two neighbouring frames read with linear interpolation and crossfaded by pos. A
+ * built-in bank has eight frames; a custom bank (#1473) reads the patch's table of that number, pos across its frames,
+ * each the built-in frame it points at with its own pitch shift; a table the patch has not set plays the first bank. When
+ * the pair of frames pos is between have the same shift, one phase reads both, as for a built-in bank; when they differ,
+ * each runs its own phase at its own pitch (the table's even frames one, its odd frames the other, so the frame pos moves
+ * onto keeps its phase), and the mip level is the higher one's.
+ */
 const wavetable: ModuleImpl<WtState> = {
   def: {
     type: 'wavetable',
@@ -3030,7 +3044,7 @@ const wavetable: ModuleImpl<WtState> = {
     inputs: [control('pitch'), audio('pm'), gate('sync')],
     outputs: [audio('out')],
     params: [
-      param('bank', 0, 3, 0, { step: 1, choices: WT_BANKS, top: WT_BANKS.length - 1 }),
+      param('bank', 0, 3, 0, { step: 1, choices: [...WT_BANKS, ...WT_CUSTOM_NAMES], top: WT_BUILTIN + WT_CUSTOM_MAX - 1 }),
       param('pos', 0, 1, 0, { step: 0.01 }),
       param('coarse', -48, 48, 0, { step: 1, unit: 'st', pitch: 'semitones' }),
       param('fine', -100, 100, 0, { step: 1, unit: 'ct', pitch: 'cents' }),
@@ -3038,41 +3052,78 @@ const wavetable: ModuleImpl<WtState> = {
       param('level', 0, 1, 0.8, { step: 0.01 }),
     ],
   },
-  init: () => ({ phase: 0, s1: 0 }),
+  init: () => ({ ph: [0, 0], s1: 0, tabs: [] }),
   process(c, s) {
     const { pitch, pm, sync } = c.inp;
-    const base = (c.p.coarse ?? 0) / 12 + (c.p.fine ?? 0) / 1200;
-    const bank = Math.round(c.p.bank ?? 0);
-    const posf = Math.min(7, Math.max(0, (c.p.pos ?? 0) * 7));
+    const coarse = c.p.coarse ?? 0, fine = (c.p.fine ?? 0) / 1200;
+    let bank = Math.max(0, Math.min(WT_BUILTIN + WT_CUSTOM_MAX - 1, Math.round(c.p.bank ?? 0)));
+    const tab = bank >= WT_BUILTIN && s.tabs[bank - WT_BUILTIN]?.frames.length ? s.tabs[bank - WT_BUILTIN] : null;
+    if (bank >= WT_BUILTIN && !tab) bank = 0;
+    const top = tab ? tab.frames.length - 1 : 7;
+    const posf = Math.min(top, Math.max(0, (c.p.pos ?? 0) * top));
     const f0 = Math.floor(posf);
-    const f1 = Math.min(7, f0 + 1);
+    const f1 = Math.min(top, f0 + 1);
     const fm = posf - f0;
+    const oa = tab ? shiftOf(tab, f0) : 0, ob = tab ? shiftOf(tab, f1) : 0;
+    const base = (coarse + oa) / 12 + fine, baseB = (coarse + ob) / 12 + fine;
     const idx = c.connected.pm ? (c.p.pm ?? 0) : 0;
     const lvl = c.p.level ?? 1;
     const K = 1 / (2 * Math.PI);
-    // the mip level from the block's first pitch: 32 harmonics below sr / 64, 16 below sr / 32, else 8
-    const dt0 = (C4 * Math.pow(2, pitch[0] + base)) / c.sr;
+    // the mip level from the block's first pitch (the higher frame's): 32 harmonics below sr / 64, 16 below sr / 32, else 8
+    const dt0 = (C4 * Math.pow(2, pitch[0] + (ob > oa ? baseB : base))) / c.sr;
     const mip = dt0 < 1 / 64 ? 0 : dt0 < 1 / 32 ? 1 : 2;
-    const ta = WT_T[mip][bank * 8 + f0];
-    const tb = WT_T[mip][bank * 8 + f1];
+    const ta = WT_T[mip][tab ? tab.frames[f0] : bank * 8 + f0];
+    const tb = WT_T[mip][tab ? tab.frames[f1] : bank * 8 + f1];
     const len = WT_MIPS[mip][1];
-    const dts = incRamp(0, pitch, c.n, base, c.sr);
-    for (let i = 0; i < c.n; i++) {
-      const dt = dts[i];
-      if (sync[i] >= 0.5 && s.s1 < 0.5) s.phase = 0;
-      s.s1 = sync[i];
-      s.phase += dt;
-      if (s.phase >= 1) s.phase -= 1;
-      let ph = s.phase + idx * pm[i] * K;
-      ph -= Math.floor(ph);
-      const x = ph * len;
+    const read = (t: Float32Array, p: number): number => {
+      const x = p * len;
       const xi = Math.floor(x);
-      const xf = x - xi;
-      const ya = ta[xi] + (ta[xi + 1] - ta[xi]) * xf;
-      const yb = tb[xi] + (tb[xi + 1] - tb[xi]) * xf;
+      return t[xi] + (t[xi + 1] - t[xi]) * (x - xi);
+    };
+    const dts = incRamp(0, pitch, c.n, base, c.sr);
+    if (oa === ob) {
+      let phase = s.ph[f0 & 1];
+      for (let i = 0; i < c.n; i++) {
+        const dt = dts[i];
+        if (sync[i] >= 0.5 && s.s1 < 0.5) phase = 0;
+        s.s1 = sync[i];
+        phase += dt;
+        if (phase >= 1) phase -= 1;
+        let ph = phase + idx * pm[i] * K;
+        ph -= Math.floor(ph);
+        const x = ph * len;
+        const xi = Math.floor(x);
+        const xf = x - xi;
+        const ya = ta[xi] + (ta[xi + 1] - ta[xi]) * xf;
+        const yb = tb[xi] + (tb[xi + 1] - tb[xi]) * xf;
+        c.out.out[i] = (ya + (yb - ya) * fm) * lvl;
+      }
+      s.ph[0] = s.ph[1] = phase;
+      return;
+    }
+    const dtb = incRamp(1, pitch, c.n, baseB, c.sr);
+    let pa = s.ph[f0 & 1], pb = s.ph[f1 & 1];
+    for (let i = 0; i < c.n; i++) {
+      if (sync[i] >= 0.5 && s.s1 < 0.5) pa = pb = 0;
+      s.s1 = sync[i];
+      pa += dts[i];
+      if (pa >= 1) pa -= 1;
+      pb += dtb[i];
+      if (pb >= 1) pb -= 1;
+      const off = idx * pm[i] * K;
+      let qa = pa + off, qb = pb + off;
+      qa -= Math.floor(qa);
+      qb -= Math.floor(qb);
+      const ya = read(ta, qa), yb = read(tb, qb);
       c.out.out[i] = (ya + (yb - ya) * fm) * lvl;
     }
+    s.ph[f0 & 1] = pa;
+    s.ph[f1 & 1] = pb;
   },
+};
+/** a Wavetable copy's custom tables: the patch's (engine.ts load, every copy of every Wavetable) */
+export const wtTables = (st: unknown, tabs: readonly WaveTable[] | undefined): void => {
+  (st as WtState).tabs = tabs ?? [];
 };
 
 /**

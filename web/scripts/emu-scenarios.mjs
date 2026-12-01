@@ -1239,6 +1239,36 @@ async function main() {
       await check('note out: the patch change sends note 50\'s Note Off, once, and nothing after', d.log.filter((x) => off(x, 50)).length === 1
         && !d.log.some((x) => on(x, 50) || x[1] === 36), show(d));
     },
+    async customWavetable() {   // #1473 (format 73): a patch's own wavetables reach the FM-1 and play the frames they point at.
+                                // A Wavetable drone on custom 1 at pos 0.5 mixes its table's two frames half and half:
+                                // [analog 4, organ 7] nearly cancel (the mix peaks at 0.284 of a frame, wavetables.json at
+                                // mip 0), [analog 4, analog 4] peaks at 1
+      const fixture = (name, frames) => page.evaluate(async ([nm, f]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, nm);
+        const w = addModule(p, DEFS.wavetable, 300, 0), out = p.modules.find((m) => m.type === 'output');
+        Object.assign(w.params, { bank: 5, pos: 0.5 });
+        connect(p, DEFS, { module: w.id, port: 'out' }, { module: out.id, port: 'l' });
+        p.wavetables = [{ frames: f }];
+        window.__m1test.save(JSON.stringify(p));
+        return p.name;
+      }, [name, frames]);
+      const level = async () => {
+        await emu.elapse(500);
+        const m = await emu.mark();
+        await emu.elapse(500);
+        return emu.peak(m);
+      };
+      await check('custom wavetable: custom 1 = [analog 4, analog 4] opens, synced', await openSynced(await fixture('T1473 WT SAME', [3, 3])));
+      const same = await level();
+      await loudCheck('custom wavetable: it plays', same, same > LOUD, `peak ${same}`);
+      await check('custom wavetable: custom 1 = [analog 4, organ 7] opens, synced', await openSynced(await fixture('T1473 WT PAIR', [3, 14])));
+      const pair = await level();
+      await emu.snap('custom-wavetable');
+      await check('custom wavetable: the two frames it points at, mixed half and half, peak at 0.284 of one',
+        Math.abs(pair / same - 0.284) < 0.04, `peak ${same} -> ${pair} (${(pair / same).toFixed(3)})`);
+    },
     async seqSidechain() {   // D-1367 (owner bug, 1.33-dev): a sidechain's Voicing on its own channel (channel 5, C1 only, as
                              // the other FM-1's Note Out plays it) keeps taking its notes after the SEQ page armed the track
                              // (D-545) and after leaving it; the armed track still takes the device's channel

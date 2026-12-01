@@ -120,6 +120,8 @@ import { rowOrder } from './structure';
 import { cableSides, runsStereo, setStereo, stereoJack, stereoModule, stereoProblem } from './stereo';
 import type { Card } from './quick-patch';
 import { Dx7Card } from './dx7-view';
+import { WtCard } from './wt-view';
+import type { WaveTable } from './wt-custom';
 import { EXCLUDED_TYPES,
   addChild,
   addMember,
@@ -1603,8 +1605,11 @@ export class Editor {
       return { el: this.paramRow(m, def, pd, { open, ...named, ...pos }), input: pd.input ? { module: m.id, port: pd.input } : undefined, gap: i > 0 && starts[i] };
     });
     // a second Main card (from an old patch) keeps its B side under the rows
-    // the Output card: its loudness readout under the level (#940); a Limiter's: its gain reduction (#1019); a DX7's voice (#1338)
-    const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : undefined;
+    // the Output card: its loudness readout under the level (#940); a Limiter's: its gain reduction (#1019); a DX7's voice (#1338);
+    // a Wavetable's frames, and the custom table it plays (#1473)
+    const wt = def.type === 'wavetable' ? this.wt.element(m) : null;
+    if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update });
+    const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
     const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
     body.append(...this.edgeLayout(ins, outs, params, extra));
@@ -1623,6 +1628,25 @@ export class Editor {
     say: (msg) => this.ev.onError(msg),
     redraw: () => this.rebuild(),
   });
+
+  /** the Wavetable cards' table views (wt-view.ts): an edit is one undoable change of the patch's wavetables */
+  private wt = new WtCard({
+    tables: () => this.patch.wavetables,
+    setTables: (t, bank) => this.setWavetables(t, bank),
+    say: (msg) => showToast(msg, 4000),
+    redraw: () => this.rebuild(),
+  });
+
+  /** the patch's own wavetables become `t` (#1473), and module `bank.id`'s bank row `bank.bank` with them: one undo step,
+   *  out as a structural change (the engines and a Live FM-1 take the whole patch) */
+  setWavetables(t: WaveTable[] | undefined, bank?: { id: number; bank: number }): void {
+    this.change(() => {
+      if (t?.length) this.patch.wavetables = t;
+      else delete this.patch.wavetables;
+      const m = bank && this.patch.modules.find((x) => x.id === bank.id && x.type === 'wavetable');
+      if (m) m.params.bank = bank.bank;
+    });
+  }
 
   /** module id's DX7 voice becomes `hex` (the card's edit, the FM-1's VOICE_NOW, #1338): one undo step, redrawn, out as
    *  onVoice (live, no reload; the host sends nothing back for the FM-1's own) */

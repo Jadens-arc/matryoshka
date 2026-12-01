@@ -2013,6 +2013,31 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .dx7-grid.dx7-two { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
 .dx7-bank { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .dx7 .dx7-bank button { justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: pre; text-align: left; font-family: ui-monospace, monospace; font-weight: 500; }
+/* the Wavetable card's frames and custom table (#1473, wt-view.ts) */
+.wt { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; padding: 0 8px; font: 500 10px/1.25 'Barlow', system-ui, sans-serif; color: var(--muted); }
+.wt-head { display: flex; align-items: center; gap: 4px; }
+.wt-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.wt-title small { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.wt button { min-height: 18px; padding: 0 6px; font: 600 10px/1 'Barlow', system-ui, sans-serif; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
+.module .wt select { height: 18px; padding: 0 1px; font: 500 10px/1.2 'Barlow', system-ui, sans-serif; color: var(--ink); border: 1px solid var(--line); border-radius: 3px; }
+.wt-strip { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+.wt .wt-cell { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+.wt-strip > .wt-cell.at { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.wt .wt-cell.sel { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); border-color: var(--accent); }
+.wt .wt-cell.over { outline: 2px dashed var(--accent); }
+.wt .wt-add { color: var(--muted); font-size: 13px; }
+.wt .wt-add.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.wt-wave { display: block; max-width: 100%; }
+.wt-wave path { fill: none; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+.wt-wave .wt-mid { stroke: var(--line); stroke-width: .6; }
+.wt-shift { position: absolute; right: 1px; bottom: 0; font: 700 8px/1 'Barlow', system-ui, sans-serif; color: var(--accent); pointer-events: none; }
+.wt-tools { display: flex; align-items: center; gap: 3px; }
+.wt-f { flex: 1 1 auto; display: flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap; color: var(--ink); }
+.wt input[type=number] { width: 3.2em; padding: 1px 2px; font: 600 11px/1.2 'Barlow', system-ui, sans-serif; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 3px; }
+.wt-pick { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; border-top: 1px solid var(--line); }
+.wt-row { display: grid; grid-template-columns: 52px repeat(8, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.wt-bank { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; letter-spacing: .03em; font-size: 9px; }
+.wt-row .wt-cell { height: 18px; }
 /* listening to one signal (#939): the chip under the view switch, the jack and cable listened to ringed in the accent */
 .listen-chip { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 8px;
   max-width: calc(100% - 32px); padding: 4px 4px 4px 10px; border: 1.5px solid var(--accent); border-radius: 8px; background: var(--panel); color: var(--ink);

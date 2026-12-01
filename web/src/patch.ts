@@ -7,6 +7,7 @@ import { migrateKnobs } from './knob-migrate';
 import { fixLocks, fixNotes, fixPatterns, fixSeq, migrateSteps, type Pattern, type SeqState, type StepLock, type StepNote } from './track';
 import { fixMidiLearn, type MidiBinding } from './midi-learn';
 import { convertLegacyBus } from './fx-legacy';
+import { fixWavetables, type WaveTable } from './wt-custom';
 // Patch data model, shared by the editor, the WebAudio engine and (later) the firmware encoder.
 
 /** keys: the held keys from Main to a Voice allocator (only into a keys input) */
@@ -449,6 +450,10 @@ export interface Patch {
    * while there are none. It travels in a link, a .json file and undo; the binary carries those on rows the FM-1's pages
    * show (patchbin.ts mapRecord) */
   midiLearn?: MidiBinding[];
+  /** the patch's own wavetables (#1473, wt-custom.ts): the Wavetable's bank choices custom 1 .. custom 4 play
+   * wavetables[0..3], each a list of the built-in frames with a pitch shift each; absent while none is set. The binary
+   * carries them (patchbin.ts wavetableRecord, format 73) */
+  wavetables?: WaveTable[];
 }
 
 /** a comment box on the canvas (Patch.comments): its id (its own series, not a module id), top left and size in layout
@@ -1005,6 +1010,9 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   const learn = fixMidiLearn(p.midiLearn, p.modules, defs);
   if (learn.length) p.midiLearn = learn;
   else delete p.midiLearn;
+  const tables = fixWavetables(p.wavetables);
+  if (tables) p.wavetables = tables;
+  else delete p.wavetables;
   for (const a of p.assemblies ?? []) if (a && a.mutateLockAll !== true) delete a.mutateLockAll;
   if (!hasMorph(p as Patch) || typeof p.morphName !== 'string') delete p.morphName;
   for (const k of SIDE_KEYS) if (!sideSourceOk(p as Patch, k, defs)) delete p[k];

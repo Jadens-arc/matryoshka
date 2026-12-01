@@ -8,9 +8,9 @@ import WT from './wavetables.json';
 
 it('appends the EML COLOR bank while preserving old modulation ranges', () => {
   const bank = DEFS.wavetable.params.find((p) => p.name === 'bank')!;
-  expect(bank.choices).toEqual(['analog', 'organ', 'formant', 'digital', 'eml color']);
+  expect(bank.choices!.slice(0, 5)).toEqual(['analog', 'organ', 'formant', 'digital', 'eml color']);   // (then custom 1..4, #1473)
   expect(bank.max).toBe(3);
-  expect(bank.top).toBe(4);
+  expect(bank.top).toBe(8);
 });
 
 it('COLOR ends with a double saw: its fundamental vanishes and its pitch rises an octave', () => {

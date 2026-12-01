@@ -9,10 +9,11 @@ import { DEFS } from './modules';
 import { PANEL_LABEL_KEYS, PANEL_LABEL_MAX } from './patch';
 import { COUNTED, FLAG_LINKS, FORMAT_1_27, FORMAT_1_33, GROUP_REC, PANEL_BYTES, paramsAt, PRES_ATT1, PRES_ATT2, PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER } from './patchbin';
 import { COUNT_ESC } from './track';
+import { readWavetables } from './wt-custom';
 
 const REC_COUNT = 0x3f, PRES_ALL = 15;
-/** header byte 6's bits and byte 7's (engine.h): morph B set, fixed links, routes, notes; cables 3, morph modules,
- *  patterns, P-locks, links */
+/** header byte 6's bits and byte 7's (engine.h): morph B set, fixed links (format 73: the patch's wavetables, #1473), routes,
+ *  notes; cables 3, morph modules, patterns, P-locks, links */
 const F6_MORPH = 1, F6_FIXED = 4, F6_ROUTES = 8, F6_NOTES = 16;
 const F7_MORPH_MODULES = 2, F7_PATTERNS = 4, F7_LOCKS = 8, F7_CABLES3 = 16, F7_LINKS = FLAG_LINKS >> 8;
 
@@ -197,7 +198,11 @@ export function linksAt(p: Uint8Array): number {
   if (at && p[6] & F6_MORPH) at = bsetEnd(p, recs.at, at);
   else if (at && p[7] & F7_MORPH_MODULES) at += (p[2] + 7) >> 3;
   if (!at || at > p.length) return 0;
-  if (p[6] & F6_FIXED) at += p[2];
+  if (p[6] & F6_FIXED && p[1] >= FORMAT_1_33) {   // (format 73: the patch's wavetables there instead, #1473)
+    const w = readWavetables(p, at);
+    if (!w) return 0;
+    at = w.end;
+  } else if (p[6] & F6_FIXED) at += p[2];
   const walk: [boolean, End][] = [[!!(p[6] & F6_ROUTES), routesEnd(recs.at)], [!!(p[6] & F6_NOTES), notesEnd], [!!(p[7] & F7_PATTERNS), patternsEnd], [!!(p[7] & F7_LOCKS), locksEnd]];
   for (const [has, end] of walk) if (has && !(at = end(p, at))) return 0;
   return at < p.length && at + 1 + 3 * p[at] <= p.length ? at : 0;

@@ -14,6 +14,7 @@ import { schedule, scheduleTime, scheduleWork, SCH_FORK, SCH_SYNC, type PlanCost
 import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './feeds';
 import { rackTargets } from './rack-plan';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
+import { shifted, WT_BUILTIN } from './wt-custom';
 
 /** what changes a module's cost: a choice / switch / small integer (its measured values, the nearest one counts), a number
  * being above its minimum (the oscillator's FM index turns FM mode on), a number across its range (measured points,
@@ -294,6 +295,15 @@ export function runCost(m: ModuleInst, t: TypeCost, inputs: Set<string>, outputs
 /** modules whose output may move every sample (a noisy or audio-rate signal; a glide, an envelope or a Random walk while it
  * moves, which can be all the time: a slow or modulated glide is, and the estimate is a worst case) */
 const MOVERS = new Set(['osc', 'pd', 'noise', 'wavetable', 'string', 'grain', 'glide', 'adsr', 'env', 'env8', 'rateenv', 'random']);
+/** a Wavetable's extra cycles on a custom table whose frames are shifted apart (#1473, two phases): measured on the cpu-costs
+ *  model (tools/cpu, clang 22.1.7, C5) against the same table unshifted, 11,699 -> 13,732 with the pitch still and
+ *  12,531 -> 15,767 with it moving */
+const WT_SHIFT_STILL = 2033, WT_SHIFT_MOVING = 3236;
+/** module m (a Wavetable) plays one of the patch's custom tables that has a pitch shift */
+function wtShiftedTable(p: Patch, m: ModuleInst): boolean {
+  const t = p.wavetables?.[Math.round(m.params.bank ?? 0) - WT_BUILTIN];
+  return !!t && shifted(t);
+}
 
 /** outputs that need the same work as the first output (TypeCost.firstOff): the filter's mix is made from its lp24 */
 export const FIRST_ALSO: Record<string, string[]> = { filter: ['mix'] };
@@ -443,6 +453,12 @@ export function cpuEstimate(source: Patch, table: CpuTable = CPU, cores: 1 | 2 =
     if (t.moving && !m.bypass && p.cables.some((c) => c.to.module === m.id && c.to.port === 'pitch' && keepsMoving(p, c.from.module))) {
       const copies = m.type === 'osc' ? Math.max(Math.round(m.params.unison ?? 1), STACKS[Math.round(m.params.stack ?? 0)]?.length ?? 1) : 1;
       one += t.movingCopies?.[copies - 1] ?? t.moving * copies;
+    }
+    // a Wavetable on a custom table with pitch shifts (#1473): a pair shifted apart runs two phases (engine.c m_wavetable),
+    // counted as the worst case for any such table, at its cost on the cpu-costs model (tools/cpu, C5)
+    if (m.type === 'wavetable' && !m.bypass && wtShiftedTable(p, m)) {
+      const moving = p.cables.some((c) => c.to.module === m.id && c.to.port === 'pitch' && keepsMoving(p, c.from.module));
+      one += moving ? WT_SHIFT_MOVING : WT_SHIFT_STILL;
     }
     if (t.glide && !m.bypass && moved.has('time')) one += t.glide;
     if (t.recompute && !m.bypass && moved.size) one += t.recompute;

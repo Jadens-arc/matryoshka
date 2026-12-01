@@ -40,6 +40,14 @@ eng_step_entry_t *eng_steps_entry_memory(void); /* NULL for legacy routes */
                                        * (0: no side cable) */
 #define ENG_WIDE 67                   /* the first format with patterns of more than ENG_NOTES_1_26 words (ENG_COUNT_ESC) and a
                                        * link of pattern 1 (index 0) to the pattern store (#1292, patchbin.ts FORMAT_1_27) */
+#define ENG_WTABS 73                  /* the first format where flag bit 2 (p[6] & 4, before it the disabled-input masks) says
+                                       * the patch's own wavetables follow the morph B set (#1473, patchbin.ts wavetableRecord,
+                                       * eng_wtab_end): u8 T (1..ENG_WT_TABLES), per table u8 head (bits 0..4 its frame count
+                                       * n, 0..ENG_WT_LEN, 0 a table not set; bit 7 ENG_WT_SHIFTED: shifts follow), n u8 frames
+                                       * (< WT_FRAMES, wt_tables.h), with bit 7 n i8 pitch shifts (semitones, -48..48) */
+#define ENG_WT_TABLES 4u              /* the custom tables: the Wavetable's banks after the built-in ones (wt-custom.ts) */
+#define ENG_WT_LEN 16u                /* the frames a custom table lists */
+#define ENG_WT_SHIFTED 0x80u
 #define ENG_SCALED 73                 /* the first format whose side section lists the scaled cables too (#1475, patchbin.ts
                                        * sideRecord): an entry's side byte holds the side in bits 0..1 (0: none), and with
                                        * ENG_SIDE_GAIN an i32 LE gain (Q16.16) follows it, then with ENG_SIDE_OFFSET an i32 LE

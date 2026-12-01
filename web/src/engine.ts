@@ -18,7 +18,7 @@ import { fixNotes, PATTERNS_MAX, SONGS_MAX, type SongEntry, type StepNote } from
 import { lockPlan, lockValue } from './locks';
 import { arpBlock, arpClear, arpInit, arpKeyDrop, arpKeyOff, arpKeyOn, type ArpParams, type ArpState, PPQN } from './arpeggiator';
 import { harmButton, harmButtonOf, harmChord, harmSnapshot, harmClear, harmInit, harmKey, harmRetrig, type HarmParams, type HarmState } from './harmonizer';
-import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, dx7Done, dx7Voice, RIGHT_IN, stutilSize, stutilThru } from './modules';
+import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, dx7Done, dx7Voice, RIGHT_IN, stutilSize, stutilThru, wtTables } from './modules';
 import { voiceBytes } from './dx7-voice';
 import { rackPlan } from './rack-plan';
 import { cableFeeds, feedModel } from './feeds';
@@ -436,6 +436,7 @@ export class Engine {
       node.inputRoutes = Object.entries(m.inputMap ?? {}).map(([port, params]) => ({ port, params: [...params], mean: 0 }));
       for (const inst of node.inst) inst.dspInp = { ...inst.inp };
       if (m.type === 'dx7') for (const inst of node.inst) dx7Voice(inst.state, voiceBytes(m.voice));
+      if (m.type === 'wavetable') for (const inst of node.inst) wtTables(inst.state, source.wavetables);   // (the patch's own tables, #1473)
       if (m.type === 'stutil') for (const inst of node.inst) stutilSize(inst.state, node.params, this.sampleRate);
       if (m.type === 'steps')
         for (const inst of node.inst) {

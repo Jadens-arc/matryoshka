@@ -8,10 +8,11 @@ import { MAX_PARTS, PANEL_LABEL_KEYS, PANEL_LABEL_MAX, TRACK_NAME_MAX } from './
 import {
   BYPASS_BIT, COUNTED, FLAG_CABLES3, FLAG_DEVICES, FLAG_EXTRAS, FLAG_INPUT_MAP, FLAG_INPUTS, FLAG_LINKS, FLAG_LOCKS, FLAG_MORPH,
   FLAG_MORPH_MODULES, FLAG_NAMES, FLAG_NOTES, FLAG_PATTERN_ORIGINS, FLAG_PATTERNS, FLAG_RACK, FLAG_RANGE, FLAG_BUTTONS, FORMAT_1_23,
-  FORMAT_1_27, FORMAT_1_33, FORMAT_RACK, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, OLD_MASKS, POLY_ROW, PRES_ATT1, PRES_ATT2, PRES_P1,
-  PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
+  FORMAT_1_27, FORMAT_1_33, FLAG_WAVETABLES, FORMAT_RACK, MEMBER_RUN, MEMBER_WIDE, NAMED_MODULE, OLD_MASKS, POLY_ROW, PRES_ATT1, PRES_ATT2,
+  PRES_P1, PRES_P2, REC_STEREO, REC_TEMPLATE, ROW_MORE, SIDE_GAIN, SIDE_OFFSET, SLIM, TYPE_ORDER, VERSION, WRITE_FLOOR, maskBytes, paramsAt,
 } from './patchbin';
 import { COUNT_ESC } from './track';
+import { readWavetables, type WaveTable } from './wt-custom';
 
 /** a poly group's record (patchbin.ts GROUP_REC) */
 export interface BinGroup {
@@ -84,6 +85,8 @@ export interface BinPatch {
   bus?: { kind: number; targets: number[] }[];
   ranges: { module: number; pin: number; bi: boolean; par: number; lo: number; hi: number }[];
   maps: { src: number; module: number; par: number; lo: number; hi: number }[];
+  /** format 73's wavetables section (#1473, wt-custom.ts): the patch's own tables; undefined: none */
+  wavetables?: WaveTable[];
 }
 
 class Reader {
@@ -201,7 +204,13 @@ function parse(bin: ArrayLike<number>): BinPatch | null {
       });
     }
   }
-  if (flags & FLAG_INPUTS) r.at += nmod;
+  let wavetables: WaveTable[] | undefined;
+  if (flags & FLAG_WAVETABLES && v >= FORMAT_1_33) {   // (format 73: the patch's wavetables, where the disabled-input masks were)
+    const w = readWavetables(bin, r.at);
+    if (!w) return null;
+    wavetables = w.tables;
+    r.at = w.end;
+  } else if (flags & FLAG_INPUTS) r.at += nmod;
   const routes: BinPatch['routes'] = [];
   if (flags & FLAG_INPUT_MAP) for (let k = r.u8(); k > 0; k--) {
     const module = r.u8(), input = r.u8();
@@ -343,7 +352,7 @@ function parse(bin: ArrayLike<number>): BinPatch | null {
   const maps: BinPatch['maps'] = [];
   if (v >= FORMAT_1_23 && r.left > 0) for (let k = r.u8(); k > 0; k--) maps.push({ src: r.u8(), module: r.u8(), par: r.u8(), lo: r.u8(), hi: r.u8() });
   if (r.left !== 0) return null;
-  return { version: v, flags, groups, modules, panel, cables, cableForm, routes, notes, patterns, locks, links, devices, extras, buttons, drumNames, origins, rack, bus, ranges, maps };
+  return { version: v, flags, groups, modules, panel, cables, cableForm, routes, notes, patterns, locks, links, devices, extras, buttons, drumNames, origins, rack, bus, ranges, maps, ...(wavetables ? { wavetables } : {}) };
 }
 
 /** the stored pattern ids a binary links (its links section), [] none or not a binary this editor reads */
