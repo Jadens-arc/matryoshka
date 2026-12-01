@@ -1211,7 +1211,8 @@ static void load_as_device(const char *name)
 }
 static void drum_bank_suite(void)
 {
-    static const int K909[2][11] = {{53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71}, {67, 69, 71, 72, -1, -1, -1, -1, -1, -1, -1}};
+    static const int K909[3][11] = {{53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71}, {67, 69, 71, 72, 54, 56, 63, 68, 66, -1, -1},
+                                    {66, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}};
     static const int K808[2][11] = {{53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71}, {67, 69, 71, 72, -1, -1, -1, -1, -1, -1, -1}};
     uint8_t rm[ENG_DRUM_LIST], rr[ENG_DRUM_LIST];
     char nm[16];
@@ -1219,17 +1220,21 @@ static void drum_bank_suite(void)
     uint32_t w, n;
     cfg.midi_out = 1;
     drum_open("909 KIT");
-    check("909 Kit (D-520 banks): its keys reach 12 drum rows, its two Drum maps' as one list", eng_keys_rows(rm, rr) == 12u);
+    check("909 Kit (D-520 banks): its keys reach 17 drum rows, its three Drum maps' as one list", eng_keys_rows(rm, rr) == 17u);
     check("  black keys 1..11 play KICK .. RIDE (rows 1-11), the footer reads ROWS 1-11", blacks_send(K909[0]) && foot_reads(MSG_ROWS "1-11"));
     tap(BTN_OCT_UP);
-    check("  OCT+: ROWS 9-12, the nudge names its first rows, the octave stays", drum_bank == 1u && octave == 0
-          && !strcmp(msg_text, MSG_ROWS "9-12: MID TOM CRASH..") && str_len(msg_text) <= 26u && foot_reads(MSG_ROWS "9-12"));
-    check("  black keys 1..4 play MID TOM .. ACCENT (rows 9-12, MIDI out: each row's own note), 5 to 11 nothing", blacks_send(K909[1]));
-    loop();                                                 /* (the silent black keys' message passes) */
+    check("  OCT+: ROWS 9-17, the nudge names its first rows, the octave stays", drum_bank == 1u && octave == 0
+          && !strcmp(msg_text, MSG_ROWS "9-17: MID TOM CRASH..") && str_len(msg_text) <= 26u && foot_reads(MSG_ROWS "9-17"));
+    check("  black keys 1..9 play MID TOM .. HI TOM 2 (rows 9-17, MIDI out: each row's own note), 10 and 11 nothing", blacks_send(K909[1]));
+    loop();                                                 /* (black keys 10 and 11 silent: DRUMS: BLACK KEYS 1-9 first) */
     tap(BTN_OCT_UP);
-    check("  OCT+ at the last bank: it stays", drum_bank == 1u && octave == 0);
+    check("  OCT+ again: ROWS 17, HI TOM 2 on black key 1, the others silent", drum_bank == 2u && !strcmp(msg_text, MSG_ROWS "17: HI TOM 2")
+          && foot_reads(MSG_ROWS "17") && blacks_send(K909[2]));
+    tap(BTN_OCT_UP);
+    check("  OCT+ at the last bank: it stays", drum_bank == 2u && octave == 0);
     tap(BTN_OCT_DOWN);
-    check("  OCT-: ROWS 1-11 again", drum_bank == 0u && foot_reads(MSG_ROWS "1-11") && blacks_send(K909[0]));
+    tap(BTN_OCT_DOWN);
+    check("  OCT- twice: ROWS 1-11 again", drum_bank == 0u && foot_reads(MSG_ROWS "1-11") && blacks_send(K909[0]));
 
     seq_select(0);                                          /* the SEQ page on DRUMS: the grid shows 8 rows */
     tap(BTN_SEQ);
@@ -1245,8 +1250,8 @@ static void drum_bank_suite(void)
     panel_keys(0);
     loop();
     seq_row_name(seq_map(), seq_row, nm);
-    check("  black key 10: CRASH picked and heard, the grid jumps to ROWS 9-12 (D-521), the keys' bank stays", seq_rl_first() == 8u
-          && seq_row == 1 && !strcmp(nm, "CRASH") && on_screen("CRASH") && foot_reads(MSG_ROWS "9-12") && drum_bank == 0u
+    check("  black key 10: CRASH picked and heard, the grid jumps to ROWS 9-16 (D-521), the keys' bank stays", seq_rl_first() == 8u
+          && seq_row == 1 && !strcmp(nm, "CRASH") && on_screen("CRASH") && foot_reads(MSG_ROWS "9-16") && drum_bank == 0u
           && seq_row_note(seq_map(), seq_row) == 69u && w == 69u + 1u);
     w = eng_steps_note((uint32_t)drums, 1, 69);
     panel_keys(1u << 2);                                    /* G3: step 2 */
@@ -1265,33 +1270,34 @@ static void drum_bank_suite(void)
     th = thru_head;
     enc(0, 1);                                              /* past it: row 9 (option a, the owner 2026-11-27) */
     seq_row_name(seq_map(), seq_row, nm);
-    check("  SELECT past row 8: row 9, MID TOM, the grid on ROWS 9-12, nothing sounds", seq_rl_first() == 8u && seq_row == 0
-          && !strcmp(nm, "MID TOM") && on_screen("MID TOM") && foot_reads(MSG_ROWS "9-12") && thru_head == th);
+    check("  SELECT past row 8: row 9, MID TOM, the grid on ROWS 9-16, nothing sounds", seq_rl_first() == 8u && seq_row == 0
+          && !strcmp(nm, "MID TOM") && on_screen("MID TOM") && foot_reads(MSG_ROWS "9-16") && thru_head == th);
     enc(0, 20);
-    check("  SELECT on: row 12, the last (clamped), ROWS 9-12", seq_rl_first() == 8u && seq_row == 3 && foot_reads(MSG_ROWS "9-12"));
-    enc(0, -4);
+    check("  SELECT on: row 17, the last (clamped), ROWS 17", seq_rl_first() == 16u && seq_row == 0 && foot_reads(MSG_ROWS "17"));
+    enc(0, -9);
     check("  SELECT back past row 9: row 8, the grid on ROWS 1-8", seq_rl_first() == 0u && seq_row == 7);
     enc(0, -7);
     sel_oct(BTN_OCT_UP);
     seq_row_name(seq_map(), 1, nm);
-    check("  SEL + OCT+: the grid shows ROWS 9-12 by name, the keys from row 9, SEL's release does not open SONG", drum_bank == 1u
-          && page == PAGE_SEQ && !strcmp(nm, "CRASH") && on_screen("CRASH") && foot_reads(MSG_ROWS "9-12"));
+    check("  SEL + OCT+: the grid shows ROWS 9-16 by name, the keys from row 9, SEL's release does not open SONG", drum_bank == 1u
+          && page == PAGE_SEQ && !strcmp(nm, "CRASH") && on_screen("CRASH") && foot_reads(MSG_ROWS "9-16"));
     panel_keys(1u << BLACK_N[1]);                           /* black key 2: CRASH */
     panel_keys(0);
     check("  black key 2 picks CRASH (note 69), the row the white keys write", seq_row == 1 && seq_row_note(seq_map(), seq_row) == 69u);
-    panel_keys(1u << BLACK_N[3]);                           /* black key 4: row 12, ACCENT */
+    panel_keys(1u << BLACK_N[8]);                           /* black key 9: row 17, HI TOM 2 */
     panel_keys(0);
     loop();
     seq_row_name(seq_map(), seq_row, nm);
-    check("  black key 4: ACCENT, row 12 (note 72)", seq_rl_first() == 8u && seq_row == 3 && !strcmp(nm, "ACCENT")
-          && seq_row_note(seq_map(), seq_row) == 72u);
+    check("  black key 9: HI TOM 2, row 17, the grid on its bank", seq_rl_first() == 16u && seq_row == 0 && !strcmp(nm, "HI TOM 2"));
     sel_oct(BTN_OCT_UP);
-    check("  SEL + OCT+ from there: the last bank stays, the keys' bank 1", drum_bank == 1u && seq_rl_first() == 8u);
-    panel_keys(1u << BLACK_N[4]);                           /* black key 5: no row in this bank */
+    check("  SEL + OCT+ from there: the last bank stays, the keys' bank 2", drum_bank == 2u && seq_rl_first() == 16u
+          && (seq_row_name(seq_map(), 1, nm), nm[0] == 0));
+    panel_keys(1u << BLACK_N[3]);                           /* black key 4: no row in this bank */
     panel_keys(0);
-    check("  a black key past the list's rows picks nothing", seq_row == 3 && seq_rl_first() == 8u);
+    check("  a black key past the list's rows picks nothing", seq_row == 0 && seq_rl_first() == 16u);
     sel_oct(BTN_OCT_DOWN);
-    check("  SEL + OCT-: ROWS 1-8", drum_bank == 0u && seq_rl_first() == 0u);
+    sel_oct(BTN_OCT_DOWN);
+    check("  SEL + OCT- twice: ROWS 1-8", drum_bank == 0u && seq_rl_first() == 0u);
     tap(BTN_HOME);
 
     drum_open("VERONA DRUM 1");
@@ -1409,7 +1415,8 @@ static void drum_bank_suite(void)
         uint32_t leds;
         drum_open("909 KIT");
         tap(BTN_OCT_UP);
-        check("a load resets: the 909 Kit on ROWS 9-12", drum_bank == 1u && foot_reads(MSG_ROWS "9-12"));
+        tap(BTN_OCT_UP);
+        check("a load resets: the 909 Kit on ROWS 17", drum_bank == 2u && foot_reads(MSG_ROWS "17"));
         load_as_device("808 KIT");
         check("  the 808 Kit loaded: the first bank, ROWS 1-11, BD on black key 1", drum_bank == 0u && foot_reads(MSG_ROWS "1-11")
               && black_sends(0) == 53);

@@ -4734,12 +4734,12 @@ for (const [name, reverse] of [['arm-wide', false], ['arm-wide-list', true]] as 
   bins['disabled-inputs'] = bin;
 }
 
-// the 909 Kit: every Drum map row by its key on the running pattern (rows 3 and 5..8 are lean voices whose VCA gain the
-// row's velocity sets through a macro range)
-events['909 Kit'] = [[0, 'run', 0], ...[53, 55, 57, 59, 60, 62, 64, 65].flatMap((n, i): Ev[] => [[128 * (10 + 20 * i), 'on', n], [128 * (20 + 20 * i), 'off', n]])];
-// the 808 Kit: the same (each drum's velocity sets a VCA's gain through a macro range; the tom and rim strike through a
-// VCA on it; the closed hihat cuts the open one through a sample and hold)
-events['808 Kit'] = events['909 Kit'];
+// the 808 Kit: every Drum map row by its key on the running pattern (each drum's velocity sets a VCA's gain through a macro
+// range; the tom and rim strike through a VCA on it; the closed hihat cuts the open one through a sample and hold)
+events['808 Kit'] = [[0, 'run', 0], ...[53, 55, 57, 59, 60, 62, 64, 65].flatMap((n, i): Ev[] => [[128 * (10 + 20 * i), 'on', n], [128 * (20 + 20 * i), 'off', n]])];
+// the 909 Kit: the same keys and the black keys of 1.32's FLAM rows (54 56 63 66 68), which play their drum (rows 3 and
+// 5..8 are lean voices whose VCA gain the row's velocity sets through a macro range)
+events['909 Kit'] = [[0, 'run', 0], ...[53, 54, 55, 56, 57, 59, 60, 62, 63, 64, 65, 66, 68].flatMap((n, i): Ev[] => [[128 * (10 + 12 * i), 'on', n], [128 * (16 + 12 * i), 'off', n]])];
 
 // The standalone panel runner needs only these encoded patches, not an audio-golden run.
 // the Harmonizer (#598): Main's keys -> a Harmonizer -> a Voicing of six voices in a poly assembly (saw, envelope, VCA);

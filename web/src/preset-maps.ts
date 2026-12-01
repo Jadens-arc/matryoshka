@@ -91,13 +91,14 @@ export const HAND_MAPS: HandMap[] = [
     rows: { 'vca#103.gain+vca#111.gain': { from: 'vca#103.gain' } },
   },
   // ---- the 909 Kit's FLAM as the DRUMS track's flam (format 73): the FLAM Selector's position 1..8 becomes the track's
-  // flam position 0..7, the same interval; SHUFFLE, SCALE and the track's rows keep theirs, at their new places
+  // flam position 0..7, the same interval; SHUFFLE, SCALE and the track's rows keep theirs, at their new places (the card's
+  // local ids after the third Drum map and its five Crossfaders, which play 1.32's FLAM keys as plain hits)
   {
-    engine: '909 kit', from: '2b510f49', to: '561c9c23',
+    engine: '909 kit', from: '2b510f49', to: '9c14ad1b',
     why: 'format 73: FLAM is the DRUMS track\'s flam, its eight positions as they were',
     rows: {
       'steps#8.flam': { line: 'select#11.pos', mul: [1], add: [-1], min: 0, max: 7 },
-      'select#10.pos': { from: 'select#12.pos' }, 'select#11.pos': { from: 'select#13.pos' },
+      'select#16.pos': { from: 'select#12.pos' }, 'select#17.pos': { from: 'select#13.pos' },
       'steps#8.grid': { from: 'steps#9.grid' }, 'steps#8.len': { from: 'steps#9.len' },
     },
   },

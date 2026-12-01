@@ -1268,6 +1268,7 @@ async function main() {
       await emu.snap('custom-wavetable');
       await check('custom wavetable: the two frames it points at, mixed half and half, peak at 0.284 of one',
         Math.abs(pair / same - 0.284) < 0.04, `peak ${same} -> ${pair} (${(pair / same).toFixed(3)})`);
+      await openSynced('Init');   // (its drone takes no keys: the next scenario on this shard gets a playable patch)
     },
     async seqSidechain() {   // D-1367 (owner bug, 1.33-dev): a sidechain's Voicing on its own channel (channel 5, C1 only, as
                              // the other FM-1's Note Out plays it) keeps taking its notes after the SEQ page armed the track
@@ -1454,12 +1455,13 @@ async function main() {
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
                     // D-1360), a note under a dense stream of poly aftertouch (D-453), then OFF (RPN 6 ignored) and AUTO
                     // again. The streams go through the emulator's virtual port, which paces to 8 kB/s (#1418): about 1.1 s
-                    // and 0.6 s here
+                    // and 0.6 s here. On Init, whatever a scenario before left (customWavetable's drone takes no keys)
       const midi = (msgs) => page.evaluate(async (m) => {
         const a = await navigator.requestMIDIAccess({ sysex: true });
         for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
       }, msgs);
       const rpn = (ch, lsb, v) => [[0xb0 + ch - 1, 101, 0], [0xb0 + ch - 1, 100, lsb], [0xb0 + ch - 1, 6, v]];
+      await check('mpe: Init opens, synced', await openSynced('Init'));
       await emu.tap(B.glo);
       await emu.waitText('CLOCK OUT', 3000);
       await emu.turn(ENC.algo, 1);
@@ -2634,12 +2636,16 @@ async function main() {
     // Turned on in the editor under Live, the patch's format changes (66 to 68) and the whole patch goes again (no FM-1 copy
     // is left in an older format with a row it cannot hold); turned on at the FM-1, the editor keeps knowing its copy's
     // format (68 now), so turning it off in the editor is a PARAM, not an upload; turned on at the FM-1 on the factory Hera 6
-    // from its bank (format 66, as every factory patch with a Harmonizer ships), the FM-1 raises its copy and SAVE keeps it
+    // as 1.32 shipped it (format 66, as every factory patch with a Harmonizer did) stored in the bank, the FM-1 raises its
+    // copy and SAVE keeps it. Hera 6 without its DUCK throughout: DUCK (D-1244) made today's factory Hera 6 format 73
     async invKeys() {
       const NAME = 'T1311 INV KEYS';
       const fixture = (invkeys = 0) => page.evaluate(async ([nm, on]) => {
         const { PRESETS } = await import('/src/presets.ts');
+        const { assembliesOf } = await import('/src/assembly.ts');
+        const { removeEffect } = await import('/src/fx-drawer.ts');
         const p = PRESETS['Hera 6']();
+        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Duck').id);
         p.name = nm;
         const h = p.modules.find((m) => m.type === 'harm');
         delete h.bypass;
@@ -2816,19 +2822,21 @@ async function main() {
       await check('inv keys: set on the FM-1, then off in the editor: a PARAM, no upload (the copy\'s format is known: 68)',
         sent.includes(0x20) && !sent.includes(0x10) && !sent.includes(0x11) && (await invkeys()) === 0, `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
 
-      // the factory Hera 6 in the FM-1's bank (presets.ts FM1_PRESETS, encoded as export-defs encodes the factory
-      // content), its Harmonizer on so the keys reach it, stored in a free slot in the bank slot's format; Live off, HOME +
-      // PRESET to it, INVKEYS on at the FM-1: it raises its copy (no FX bus), SAVE keeps the row. (Copies older than format
-      // 64, eng_slim, are host-tested: proto_test --same, old_format.sh, panel_test I1.)
+      // the factory Hera 6 as 1.32 shipped it (presets.ts FM1_PRESETS without DUCK, encoded as export-defs encodes the
+      // factory content: format 66; the bank's own is 73 since D-1246), its Harmonizer on so the keys reach it, stored in a
+      // free slot; Live off, HOME + PRESET to it, INVKEYS on at the FM-1: it raises its copy (no FX bus), SAVE keeps the row.
+      // (Copies older than format 64, eng_slim, are host-tested: proto_test --same, old_format.sh, panel_test I1.)
       const slots = await page.evaluate(() => window.__m1test.slots());
       const factory = slots.findIndex((s) => s.used && s.name.toUpperCase() === 'HERA 6');
       const slot = slots.findIndex((s) => !s.used);
       if (factory < 0 || slot < 0) return skip('inv keys: SAVE keeps INVKEYS set on the FM-1', factory < 0 ? `no HERA 6 in the bank (${slots.filter((s) => s.used).map((s) => s.name).join(', ')})` : 'the bank has no empty slot');
-      const bank = await page.evaluate((n) => window.__m1test.slotBin(n), factory);
       const was = await page.evaluate(async () => {
         const { FM1_PRESETS } = await import('/src/presets.ts');
         const { encodePatch } = await import('/src/patchbin.ts');
+        const { assembliesOf } = await import('/src/assembly.ts');
+        const { removeEffect } = await import('/src/fx-drawer.ts');
         const p = FM1_PRESETS['Hera 6']();
+        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Duck').id);
         delete p.modules.find((m) => m.type === 'harm').bypass;
         return Array.from(encodePatch(p, true, 0, 1));
       });
@@ -2855,7 +2863,7 @@ async function main() {
         return { ok: false, seen };
       };
       try {
-        await check(`inv keys: the factory Hera 6, its Harmonizer on, is in the format of the bank's (slot ${factory + 1}) and older than 68`, !!bank && was[1] === bank[1] && was[1] < 68, `format ${was[1]}, the bank's ${bank?.[1]}`);
+        await check('inv keys: the factory Hera 6 as 1.32 shipped it (no DUCK), its Harmonizer on, is older than 68', was[1] < 68, `format ${was[1]}`);
         await page.evaluate(([n, b]) => window.__m1test.storeBin(n, 'T1311 INV SAVE', b), [slot, was]);
         await check(`inv keys: copied into slot ${slot + 1}`, await page.evaluate((n) => window.__m1test.slots().then((x) => x[n].used), slot));
         await check('inv keys: Live off', await live(false));
@@ -2950,12 +2958,15 @@ async function main() {
     // with Hera 6's Arpeggiator on after the Harmonizer, running on the held root: its next steps play the new chord. RETRIG
     // turned on in the editor under Live moves the patch to format 69, so the whole patch goes; set on the FM-1 (K4 on the
     // Harmonizer's second page: LOCK, SPLIT, INVKEYS, RETRIG) the editor follows, and the FM-1 raised its copy to 69, so OFF
-    // from the editor is a PARAM
+    // from the editor is a PARAM. Hera 6 without its DUCK, as 1.32 shipped it: DUCK (D-1244) makes it format 73 already
     async retrig() {
       const NAME = 'T1329 RETRIG';
       const fixture = (arp) => page.evaluate(async ([nm, withArp]) => {
         const { PRESETS } = await import('/src/presets.ts');
+        const { assembliesOf } = await import('/src/assembly.ts');
+        const { removeEffect } = await import('/src/fx-drawer.ts');
         const p = PRESETS['Hera 6']();
+        removeEffect(p, assembliesOf(p).find((a) => a.label === 'Duck').id);
         p.name = nm;
         const h = p.modules.find((m) => m.type === 'harm');
         delete h.bypass;
@@ -3114,12 +3125,17 @@ async function main() {
       const back = await reverbSel();
       await check('arming: SEL on the drawer Reverb switches it, not the arming; SEL again switches it back (D-947)', !!was && !!back && was !== back, `${was} then ${back}`);
       await emu.elapse(1300);
-      await emu.turn(ENC.select, 1);                // the Output: it takes no keys
-      await check('arming: SELECT walks on to the Output', await emu.waitText('OUTPUT', 2000));
+      // past the kit's SC OUT card (D-1242: a top-level card, in the walk off as it is, as every device is) to the Output:
+      // neither takes keys
+      await emu.turn(ENC.select, 1);
+      const scOut = await emu.waitText('SC OUT', 2000);
+      await emu.elapse(300);
+      await emu.turn(ENC.select, 1);
+      await check('arming: SELECT walks on past SC OUT to the Output', scOut && await emu.waitText('OUTPUT', 2000));
       await emu.elapse(300);
       await emu.tap(B.scl);
       await check('arming: SEL on a device that takes no keys says so', await emu.waitText('NOTHING HERE TAKES KEYS', 1500));
-      await emu.turn(ENC.select, -3);
+      await emu.turn(ENC.select, -4);
       await emu.elapse(1300);
       await emu.tap(B.seq, 120);
       await check('arming: the SEQ page arms the track it shows', await emu.waitText('DRUMS ARM', 3000));
@@ -3965,7 +3981,10 @@ async function main() {
       await page.type('#commands-input', 'add to palette');
       await page.keyboard.press('Enter');
       await acceptName();
-      await check('palette editor: Commands > Add to palette puts the patch into palette 1', !!(await until(async () => (await chip(0))?.name === 'SILVER BOX', 6000)), JSON.stringify(await chip(0)));
+      // (the name: the patch's, plus the heard candidate's letter when the set holds more than one, D-1240, as on the 808 Kit below;
+      // a run's earlier scenarios can leave Silver Box with candidates)
+      await check('palette editor: Commands > Add to palette puts the patch into palette 1', !!(await until(async () => (await chip(0))?.name.startsWith('SILVER BOX'), 6000)), JSON.stringify(await chip(0)));
+      const silverName = (await chip(0))?.name;
       // a patch this FM-1 has not got, dragged from Library > Patches onto chip 4: its device set to a preset only this
       // browser has (Mine), so the drop sends that preset (PRESET_PUT), stores the patch into a free slot (SLOT), then PUTs
       // (owner 2026-11-23: adding to the palette saves on the FM-1 the presets it needs)
@@ -4013,7 +4032,7 @@ async function main() {
       // a chip dragged onto an empty one: one ORDER
       const t1 = await now();
       await drag('#snap-column .pal-chip[data-pos="0"]', '#snap-column .pal-chip[data-pos="5"]');
-      await check('palette editor: chip 1 dragged onto chip 6 moves it there', !!(await until(async () => (await chip(5))?.name === 'SILVER BOX' && (await chip(0))?.state === 'empty', 6000)));
+      await check('palette editor: chip 1 dragged onto chip 6 moves it there', !!(await until(async () => (await chip(5))?.name === silverName && (await chip(0))?.state === 'empty', 6000)));
       await check('palette editor: the move was one ORDER', (await sentSince(t1)).filter((s) => s[0] === 0x1e && s[1] === 3).length === 1);
       // playing: a click on chip 4 waits for the bar line (NEXT), then the FM-1 plays it and the editor, under Live, opens its
       // copy without sending it back (no COMMIT)
@@ -4229,7 +4248,8 @@ async function main() {
       const slots = await page.evaluate(() => window.__m1test.slots());
       const slot = slots.findIndex((s) => !s.used), pos = (await pal()).chips.findIndex((c) => c.state === 'empty');
       if (slot < 0 || pos < 0) return skip('open from FM-1: a slot this browser has no copy of opens from the FM-1', slot < 0 ? 'the bank has no empty slot' : 'the palette has no empty position');
-      // (the factory Hera 6 as the editor encodes it for this FM-1's buffers: 4 assemblies on the card, Drive, Delay, Reverb)
+      // (the factory Hera 6 as the editor encodes it for this FM-1's buffers: 5 assemblies, its card, Drive, Delay, Reverb,
+      // Duck: its FX drawer with DUCK last, D-1244)
       const bin = await page.evaluate(async (alloc) => {
         const { FM1_PRESETS } = await import('/src/presets.ts');
         const { encodePatch } = await import('/src/patchbin.ts');
@@ -4271,8 +4291,8 @@ async function main() {
         await emu.elapse(60);
         await emu.key(B.home, false);
         await check(`open from FM-1: HOME + black key ${pos + 1}: the FM-1 plays ${NAME}`, !!(await until(async () => (await pal()).cur === pos, 4000)) && (await emu.waitText(NAME, 3000)));
-        const want = `FM-1 switched to palette ${pos + 1} · ${NAME}: Read from the FM-1 · layout rebuilt · 4 of 4 assemblies recognised`;
-        await check('open from FM-1: the editor reads it back: layout rebuilt, 4 of 4 assemblies recognised', !!(await until(async () => (await statusText()) === want, 8000)), await statusText());
+        const want = `FM-1 switched to palette ${pos + 1} · ${NAME}: Read from the FM-1 · layout rebuilt · 5 of 5 assemblies recognised`;
+        await check('open from FM-1: the editor reads it back: layout rebuilt, 5 of 5 assemblies recognised', !!(await until(async () => (await statusText()) === want, 8000)), await statusText());
         const s = await T();
         await check(`open from FM-1: the editor plays ${NAME}, Live still on, synced`, s.patch === NAME && s.live && s.chip === 'synced', JSON.stringify([s.patch, s.live, s.chip, s.status]));
         const card = await page.evaluate(async () => {
@@ -4282,7 +4302,7 @@ async function main() {
           const level = top?.pages.find((g) => g.name === 'vca')?.rows.find((r) => r.label === 'level');
           return { top: top?.name ?? null, asm: top?.asm !== undefined, cards: devs.filter((d) => d.asm !== undefined).map((d) => d.name), level: level ? { module: level.module, param: level.param, v: p.modules.find((m) => m.id === level.module)?.params[level.param] } : null };
         });
-        await check('open from FM-1: its top card is the factory assembly Hera 6, then Drive, Delay, Reverb', card.top === 'Hera 6' && card.asm && JSON.stringify(card.cards) === JSON.stringify(['Hera 6', 'Drive', 'Delay', 'Reverb']), JSON.stringify(card));
+        await check('open from FM-1: its top card is the factory assembly Hera 6, then Drive, Delay, Reverb, Duck', card.top === 'Hera 6' && card.asm && JSON.stringify(card.cards) === JSON.stringify(['Hera 6', 'Drive', 'Delay', 'Reverb', 'Duck']), JSON.stringify(card));
         await check('open from FM-1: following sent nothing back (no upload)', !(await sentSince(t0)).some((c) => c === 0x10 || c === 0x11), hex(await sentSince(t0)));
         // a Live edit on the rebuilt card: Hera 6 > vca > level down to 0 reaches the FM-1 as a PARAM, the slot not uploaded
         await emu.elapse(1500);

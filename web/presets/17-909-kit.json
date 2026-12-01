@@ -17,7 +17,7 @@
     },
     "targets": {
      "arp": {
-      "module": 158
+      "module": 164
      }
     },
     "toggle": [
@@ -2649,6 +2649,128 @@
   },
   {
    "id": 156,
+   "type": "drummap",
+   "x": 260,
+   "y": 1154,
+   "params": {
+    "n1": 54,
+    "n2": 56,
+    "n3": 63,
+    "n4": 68,
+    "n5": 66,
+    "n6": 0,
+    "n7": 0,
+    "n8": 0,
+    "repeat": 0
+   },
+   "names": [
+    "KICK 2",
+    "SNARE 2",
+    "LOW TOM 2",
+    "MID TOM 2",
+    "HI TOM 2",
+    "-",
+    "-",
+    "-"
+   ]
+  },
+  {
+   "id": 157,
+   "type": "xfade",
+   "x": 260,
+   "y": 1314,
+   "params": {
+    "mix": 0
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "mix"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 158,
+   "type": "xfade",
+   "x": 380,
+   "y": 1314,
+   "params": {
+    "mix": 0
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "mix"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 159,
+   "type": "xfade",
+   "x": 500,
+   "y": 1314,
+   "params": {
+    "mix": 0
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "mix"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 160,
+   "type": "xfade",
+   "x": 620,
+   "y": 1314,
+   "params": {
+    "mix": 0
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "mix"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 161,
+   "type": "xfade",
+   "x": 740,
+   "y": 1314,
+   "params": {
+    "mix": 0
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "mix"
+    ],
+    "p2": []
+   }
+  },
+  {
+   "id": 162,
    "type": "shape",
    "x": 20,
    "y": 20,
@@ -2677,7 +2799,7 @@
    "bypass": true
   },
   {
-   "id": 157,
+   "id": 163,
    "type": "reverb",
    "x": 20,
    "y": 20,
@@ -2704,7 +2826,7 @@
    "bypass": true
   },
   {
-   "id": 158,
+   "id": 164,
    "type": "nout",
    "x": 20,
    "y": 561,
@@ -3083,16 +3205,6 @@
   },
   {
    "from": {
-    "module": 34,
-    "port": "v1"
-   },
-   "to": {
-    "module": 48,
-    "port": "a"
-   }
-  },
-  {
-   "from": {
     "module": 43,
     "port": "add"
    },
@@ -3109,16 +3221,6 @@
    "to": {
     "module": 53,
     "port": "in"
-   }
-  },
-  {
-   "from": {
-    "module": 34,
-    "port": "v2"
-   },
-   "to": {
-    "module": 54,
-    "port": "a"
    }
   },
   {
@@ -3183,16 +3285,6 @@
   },
   {
    "from": {
-    "module": 34,
-    "port": "v6"
-   },
-   "to": {
-    "module": 64,
-    "port": "a"
-   }
-  },
-  {
-   "from": {
     "module": 43,
     "port": "add"
    },
@@ -3213,16 +3305,6 @@
   },
   {
    "from": {
-    "module": 40,
-    "port": "v1"
-   },
-   "to": {
-    "module": 70,
-    "port": "a"
-   }
-  },
-  {
-   "from": {
     "module": 43,
     "port": "add"
    },
@@ -3239,16 +3321,6 @@
    "to": {
     "module": 75,
     "port": "in"
-   }
-  },
-  {
-   "from": {
-    "module": 34,
-    "port": "v8"
-   },
-   "to": {
-    "module": 76,
-    "port": "a"
    }
   },
   {
@@ -4273,32 +4345,12 @@
   },
   {
    "from": {
-    "module": 34,
-    "port": "v1"
-   },
-   "to": {
-    "module": 106,
-    "port": "in1"
-   }
-  },
-  {
-   "from": {
     "module": 106,
     "port": "out1"
    },
    "to": {
     "module": 47,
     "port": "in"
-   }
-  },
-  {
-   "from": {
-    "module": 34,
-    "port": "v2"
-   },
-   "to": {
-    "module": 106,
-    "port": "in2"
    }
   },
   {
@@ -4383,16 +4435,6 @@
   },
   {
    "from": {
-    "module": 34,
-    "port": "v6"
-   },
-   "to": {
-    "module": 140,
-    "port": "in2"
-   }
-  },
-  {
-   "from": {
     "module": 140,
     "port": "out2"
    },
@@ -4423,16 +4465,6 @@
   },
   {
    "from": {
-    "module": 34,
-    "port": "v8"
-   },
-   "to": {
-    "module": 140,
-    "port": "in4"
-   }
-  },
-  {
-   "from": {
     "module": 140,
     "port": "out4"
    },
@@ -4449,16 +4481,6 @@
    "to": {
     "module": 148,
     "port": "p1"
-   }
-  },
-  {
-   "from": {
-    "module": 40,
-    "port": "v1"
-   },
-   "to": {
-    "module": 148,
-    "port": "in1"
    }
   },
   {
@@ -4633,11 +4655,431 @@
   },
   {
    "from": {
+    "module": 35,
+    "port": "keys"
+   },
+   "to": {
+    "module": 156,
+    "port": "keys"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g1"
+   },
+   "to": {
+    "module": 9,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g1"
+   },
+   "to": {
+    "module": 7,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g1"
+   },
+   "to": {
+    "module": 13,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g1"
+   },
+   "to": {
+    "module": 47,
+    "port": "clock"
+   }
+  },
+  {
+   "from": {
+    "module": 34,
+    "port": "v1"
+   },
+   "to": {
+    "module": 157,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "v1"
+   },
+   "to": {
+    "module": 157,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g1"
+   },
+   "to": {
+    "module": 157,
+    "port": "pos"
+   }
+  },
+  {
+   "from": {
+    "module": 157,
+    "port": "out"
+   },
+   "to": {
+    "module": 48,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 157,
+    "port": "out"
+   },
+   "to": {
+    "module": 106,
+    "port": "in1"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g2"
+   },
+   "to": {
+    "module": 19,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g2"
+   },
+   "to": {
+    "module": 22,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g2"
+   },
+   "to": {
+    "module": 53,
+    "port": "clock"
+   }
+  },
+  {
+   "from": {
+    "module": 34,
+    "port": "v2"
+   },
+   "to": {
+    "module": 158,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "v2"
+   },
+   "to": {
+    "module": 158,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g2"
+   },
+   "to": {
+    "module": 158,
+    "port": "pos"
+   }
+  },
+  {
+   "from": {
+    "module": 158,
+    "port": "out"
+   },
+   "to": {
+    "module": 54,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 158,
+    "port": "out"
+   },
+   "to": {
+    "module": 106,
+    "port": "in2"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g3"
+   },
+   "to": {
+    "module": 63,
+    "port": "clock"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g3"
+   },
+   "to": {
+    "module": 109,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g3"
+   },
+   "to": {
+    "module": 105,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 34,
+    "port": "v6"
+   },
+   "to": {
+    "module": 159,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "v3"
+   },
+   "to": {
+    "module": 159,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g3"
+   },
+   "to": {
+    "module": 159,
+    "port": "pos"
+   }
+  },
+  {
+   "from": {
+    "module": 159,
+    "port": "out"
+   },
+   "to": {
+    "module": 64,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 159,
+    "port": "out"
+   },
+   "to": {
+    "module": 140,
+    "port": "in2"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g4"
+   },
+   "to": {
+    "module": 69,
+    "port": "clock"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g4"
+   },
+   "to": {
+    "module": 117,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g4"
+   },
+   "to": {
+    "module": 113,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 40,
+    "port": "v1"
+   },
+   "to": {
+    "module": 160,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "v4"
+   },
+   "to": {
+    "module": 160,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g4"
+   },
+   "to": {
+    "module": 160,
+    "port": "pos"
+   }
+  },
+  {
+   "from": {
+    "module": 160,
+    "port": "out"
+   },
+   "to": {
+    "module": 70,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 160,
+    "port": "out"
+   },
+   "to": {
+    "module": 148,
+    "port": "in1"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g5"
+   },
+   "to": {
+    "module": 75,
+    "port": "clock"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g5"
+   },
+   "to": {
+    "module": 125,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g5"
+   },
+   "to": {
+    "module": 121,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 34,
+    "port": "v8"
+   },
+   "to": {
+    "module": 161,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "v5"
+   },
+   "to": {
+    "module": 161,
+    "port": "b"
+   }
+  },
+  {
+   "from": {
+    "module": 156,
+    "port": "g5"
+   },
+   "to": {
+    "module": 161,
+    "port": "pos"
+   }
+  },
+  {
+   "from": {
+    "module": 161,
+    "port": "out"
+   },
+   "to": {
+    "module": 76,
+    "port": "a"
+   }
+  },
+  {
+   "from": {
+    "module": 161,
+    "port": "out"
+   },
+   "to": {
+    "module": 140,
+    "port": "in4"
+   }
+  },
+  {
+   "from": {
     "module": 36,
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4647,7 +5089,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4657,7 +5099,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4667,7 +5109,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4677,7 +5119,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4687,7 +5129,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4697,7 +5139,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4707,7 +5149,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4717,7 +5159,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4727,7 +5169,7 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
@@ -4737,35 +5179,35 @@
     "port": "out"
    },
    "to": {
-    "module": 156,
+    "module": 162,
     "port": "in"
    }
   },
   {
    "from": {
-    "module": 156,
+    "module": 162,
     "port": "out"
    },
    "to": {
-    "module": 157,
+    "module": 163,
     "port": "in"
    },
    "side": "l"
   },
   {
    "from": {
-    "module": 156,
+    "module": 162,
     "port": "out"
    },
    "to": {
-    "module": 157,
+    "module": 163,
     "port": "r"
    },
    "side": "r"
   },
   {
    "from": {
-    "module": 157,
+    "module": 163,
     "port": "out"
    },
    "to": {
@@ -4775,7 +5217,7 @@
   },
   {
    "from": {
-    "module": 157,
+    "module": 163,
     "port": "r"
    },
    "to": {
@@ -4789,7 +5231,7 @@
     "port": "g1"
    },
    "to": {
-    "module": 158,
+    "module": 164,
     "port": "gate"
    }
   },
@@ -4799,7 +5241,7 @@
     "port": "v1"
    },
    "to": {
-    "module": 158,
+    "module": 164,
     "port": "vel"
    }
   }
@@ -5797,7 +6239,13 @@
     106,
     140,
     148,
-    35
+    35,
+    156,
+    157,
+    158,
+    159,
+    160,
+    161
    ],
    "inputs": [
     {
@@ -6125,40 +6573,40 @@
    "y": 20,
    "open": false,
    "modules": [
-    156
+    162
    ],
    "inputs": [
     {
-     "module": 156,
+     "module": 162,
      "port": "in",
      "label": "in"
     }
    ],
    "outputs": [
     {
-     "module": 156,
+     "module": 162,
      "port": "out",
      "label": "out"
     }
    ],
    "params": [
     {
-     "module": 156,
+     "module": 162,
      "param": "drive",
      "label": "drive"
     },
     {
-     "module": 156,
+     "module": 162,
      "param": "mode",
      "label": "mode"
     },
     {
-     "module": 156,
+     "module": 162,
      "param": "level",
      "label": "level"
     },
     {
-     "module": 156,
+     "module": 162,
      "param": "sym",
      "label": "sym"
     }
@@ -6185,60 +6633,60 @@
    "y": 20,
    "open": false,
    "modules": [
-    157
+    163
    ],
    "inputs": [
     {
-     "module": 157,
+     "module": 163,
      "port": "in",
      "label": "in L"
     },
     {
-     "module": 157,
+     "module": 163,
      "port": "r",
      "label": "in R"
     }
    ],
    "outputs": [
     {
-     "module": 157,
+     "module": 163,
      "port": "out",
      "label": "out L"
     },
     {
-     "module": 157,
+     "module": 163,
      "port": "r",
      "label": "out R"
     }
    ],
    "params": [
     {
-     "module": 157,
+     "module": 163,
      "param": "size",
      "label": "size"
     },
     {
-     "module": 157,
+     "module": 163,
      "param": "damp",
      "label": "damp"
     },
     {
-     "module": 157,
+     "module": 163,
      "param": "mix",
      "label": "mix"
     },
     {
-     "module": 157,
+     "module": 163,
      "param": "pre",
      "label": "pre"
     },
     {
-     "module": 157,
+     "module": 163,
      "param": "mod",
      "label": "mod"
     },
     {
-     "module": 157,
+     "module": 163,
      "param": "freeze",
      "label": "freeze"
     }

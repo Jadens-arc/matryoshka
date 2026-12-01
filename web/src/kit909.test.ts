@@ -18,6 +18,8 @@ import { assembliesOf, fixAssemblies, rowTargets, type AssemblyInst } from './as
 import { applyPreset, currentValues } from './device-presets';
 import { DEFS } from './modules';
 import { devicesOf } from './pages';
+import { parseBinary } from './bin-parse';
+import { plainPatch } from './patch-reader';
 import { validatePatch, type Patch } from './patch';
 import { FLAM_MS } from './track';
 
@@ -89,12 +91,12 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     expect(shipped.some((b) => b.length === bin.length && b.every((x, i) => x === bin[i]))).toBe(true);
   });
 
-  it('has one DRUMS track into both Drum maps, FLAM on its flam, SHUFFLE and SCALE on its swing and rate, and no Arpeggiator', () => {
+  it('has one DRUMS track into its three Drum maps, FLAM on its flam, SHUFFLE and SCALE on its swing and rate, and no Arpeggiator', () => {
     const p = kit();
     const tracks = p.modules.filter((m) => m.type === 'steps');
     expect(tracks.map((m) => m.name)).toEqual(['DRUMS']);
     const maps = p.modules.filter((m) => m.type === 'drummap');
-    expect(maps.map((m) => m.names?.[0])).toEqual(['KICK', 'MID TOM']);
+    expect(maps.map((m) => m.names?.[0])).toEqual(['KICK', 'MID TOM', 'KICK 2']);
     for (const m of maps) expect(p.cables.some((c) => c.from.module === tracks[0].id && c.from.port === 'keys' && c.to.module === m.id)).toBe(true);
     const card = assembliesOf(p).find((a) => a.name === '909 kit')!;
     const flam = card.params.find((r) => r.label === 'flam')!;
@@ -113,6 +115,24 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
 
   it('plays all eleven voices', () => {
     for (const key of VOICES) expect(peak(play(kit(), [[0, key, 0.79]], 0.4)), `key ${key}`).toBeGreaterThan(0.01);
+  });
+
+  it('sounds on every key the 909 Kit of 1.32.0 answered: 1.32\'s FLAM keys play their drum (D-1055)', () => {
+    // the 909 Kit as 1.29.0 to 1.32.0 shipped it (src/test-fixtures, sha-256 f3c258fb…), its FLAM rows on 54 56 63 66 68
+    const bin = new Uint8Array(readFileSync(new URL('./test-fixtures/909-kit-1.32.0.bin', import.meta.url)));
+    const was = validatePatch(plainPatch(parseBinary(bin)!, '909 Kit').patch, DEFS);
+    const answered = Array.from({ length: 128 }, (_, k) => k).filter((k) => peak(play(was, [[0, k, 0.79]], 0.3)) > 0.01);
+    expect(answered).toEqual([...VOICES, BD + 1, SD + 1, LT + 1, HT + 1, MT + 1].sort((a, b) => a - b));
+    for (const key of answered) expect(peak(play(kit(), [[0, key, 0.79]], 0.3)), `key ${key}`).toBeGreaterThan(0.01);
+    // a plain hit of its drum, at the key's own velocity whatever the drum's own key played last (VELOCITY up): as the
+    // drum's own key after the same loud hit
+    for (const [key, drum] of [[BD + 1, BD], [SD + 1, SD], [LT + 1, LT], [HT + 1, HT], [MT + 1, MT]]) {
+      const p = kit();
+      setRow(p, 'velocity', 'velocity', 1);
+      const own = play(p, [[0, drum, 1], [0.3, drum, 0.3]], 0.9), black = play(p, [[0, drum, 1], [0.3, key, 0.3]], 0.9);
+      expect(differ(own, black), `key ${key}`).toBeLessThan(1e-6);
+      expect(differ(own, play(p, [[0, drum, 1], [0.3, drum, 1]], 0.9)), `key ${key}`).toBeGreaterThan(0.01);
+    }
   });
 
   it('plays what 909 Kit XL plays: every key plain and with ACCENT, and with TOTAL ACCENT', () => {
@@ -170,11 +190,11 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     const was = (target: string): number => old[before.rows.findIndex((r) => r[0] === target)];
     const at = (target: string): number => values[now.rows.findIndex((r) => r[0] === target)];
     const atInit = (target: string): number => init.values[now.rows.findIndex((r) => r[0] === target)];
-    // (local ids from DRUMS on are one higher since DRUMS joined the card, #1202 K2, and 22 lower since FLAM's modules went,
-    // format 73)
-    for (const [to, from] of [['osc#29.coarse', 'osc#2.coarse'], ['mixer#37.l2', 'mixer#11.l2'], ['env#32.r3', 'env#5.r3'],
-      ['osc#43.coarse', 'osc#17.coarse'], ['mixer#46.l1', 'mixer#20.l1'], ['env#83.r3', 'env#25.r3']]) expect(at(to), to).toBe(was(from));
-    for (const t of ['filter#40.cutoff', 'vca#38.gain', 'env#88.r3', 'steps#8.len']) expect(at(t), t).toBe(atInit(t));
+    // (local ids from DRUMS on are one higher since DRUMS joined the card, #1202 K2, 22 lower since FLAM's modules went,
+    // format 73, and from the card's first voice on six higher since the Drum map and Crossfaders of 1.32's FLAM keys came)
+    for (const [to, from] of [['osc#35.coarse', 'osc#2.coarse'], ['mixer#43.l2', 'mixer#11.l2'], ['env#38.r3', 'env#5.r3'],
+      ['osc#49.coarse', 'osc#17.coarse'], ['mixer#52.l1', 'mixer#20.l1'], ['env#89.r3', 'env#25.r3']]) expect(at(to), to).toBe(was(from));
+    for (const t of ['filter#46.cutoff', 'vca#44.gain', 'env#94.r3', 'steps#8.len']) expect(at(t), t).toBe(atInit(t));
     expect(migration.rows.filter((r) => typeof r === 'number' && r >= 0)).toHaveLength(6);
   });
 
