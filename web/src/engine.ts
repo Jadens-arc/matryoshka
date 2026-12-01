@@ -172,6 +172,9 @@ interface Group {
 }
 /** a group's unison setting as one number: 0 off, 1 on, 2 share (engine.c grp_t unison) */
 const unisonOf = (cfg: PolyCfg): number => (cfg.unisonShare ? 2 : cfg.unison ? 1 : 0);
+/** a group takes a note from MIDI channel ch (1..16; 0 none: a Steps track's own note) that reaches it through a
+ * Harmonizer, a Steps track or an Arpeggiator: on its own channel only, if it has one (D-454; engine.c ch_takes) */
+const chTakes = (cfg: PolyCfg, ch: number): boolean => !ch || !cfg.channel || cfg.channel === ch;
 
 /** an Arpeggiator module as it runs: its note logic (arpeggiator.ts) and the groups it plays. `feed`: the Steps track
  * cabled into its keys in (its id: it plays that track's notes, not Main's keys), -1 Main's keys. Bypassed it hands the
@@ -594,12 +597,13 @@ export class Engine {
       for (const n of notes) if (!h.st.count[n]) need += this.thruHeld.get(t.id)?.has(n) ? 1 : 2;
     return this.thruRoom(need);
   }
-  /** a Harmonizer's note into its groups (an arpeggiator's way: their key range judges it); `again`: RETRIG ALL starts a
-   * note it just ended, so the part it lands on restarts its envelopes (as an arpeggiator's note does: arpOn) */
-  private harmOn(h: HarmRun, note: number, vel: number, again = false): void {
-    this.processorKeys(h.node.id, note, vel);
+  /** a Harmonizer's note into its groups (an arpeggiator's way: their key range judges it, and their channel its root's
+   * channel `ch`); `again`: RETRIG ALL starts a note it just ended, so the part it lands on restarts its envelopes (as an
+   * arpeggiator's note does: arpOn) */
+  private harmOn(h: HarmRun, note: number, vel: number, again = false, ch = 0): void {
+    this.processorKeys(h.node.id, note, vel, undefined, false, ch);
     this.mapKeys(h.node.id, note | 128, Math.round(vel * 127));
-    for (const g of this.groups) if (this.effSrc(g.src) === h.node.id && takesKey(g.cfg, note)) {
+    for (const g of this.groups) if (this.effSrc(g.src) === h.node.id && takesKey(g.cfg, note) && chTakes(g.cfg, ch)) {
       this.groupOn(g, note, vel);
       if (again) for (const x of g.parts) if (x.on && x.note === note && x.onStamp === this.stamp) x.retrig = true;
     }
@@ -613,7 +617,7 @@ export class Engine {
   /** RETRIG (harmonizer.ts harmRetrig; engine.c harm_retrig): each Harmonizer's held chords follow what is set now */
   private harmRetrigs(): void {
     for (const h of this.harms) if (!h.node.bypass)
-      harmRetrig(h.st, this.harmParams(h), (n, v, again) => this.harmOn(h, n, v, again), n => this.harmOff(h, n, true), notes => this.harmRoom(h, notes));
+      harmRetrig(h.st, this.harmParams(h), (n, v, again, ch) => this.harmOn(h, n, v, again, ch), n => this.harmOff(h, n, true), notes => this.harmRoom(h, notes));
   }
   /** a Harmonizer's groups let go of every note (its roots too; its buttons and latch stay) */
   private harmDrop(h: HarmRun): void {
@@ -691,18 +695,19 @@ export class Engine {
   }
 
   /** Pass a generated note to the next processor. Generated pitches are always roots, never split-zone controls. `drop`:
-   * a note off an Arpeggiator drops even when latched (a Harmonizer's RETRIG) */
-  private processorKeys(src: number, note: number, vel: number, snapshot?: ReadonlyMap<number, number>, drop = false): void {
+   * a note off an Arpeggiator drops even when latched (a Harmonizer's RETRIG); `ch`: the MIDI channel of the key it came
+   * from (0 none), which the processors' notes keep */
+  private processorKeys(src: number, note: number, vel: number, snapshot?: ReadonlyMap<number, number>, drop = false, ch = 0): void {
     for (const a of this.arps) if (this.effSrc(a.feed) === src) {
-      if (vel) arpKeyOn(a.st, note, vel, this.arpParams(a));
+      if (vel) arpKeyOn(a.st, note, vel, this.arpParams(a), ch);
       else if (drop) arpKeyDrop(a.st, note);
       else arpKeyOff(a.st, note, this.arpParams(a));
     }
     for (const h of this.harms) if (this.effSrc(h.feed) === src && !h.node.bypass)
-      harmKey(h.st, note, !!vel, this.harmParams(h), false, n => this.harmOn(h, n, vel), n => this.harmOff(h, n), notes => this.harmRoom(h, notes), snapshot?.get(h.node.id) ?? 0, vel);
+      harmKey(h.st, note, !!vel, this.harmParams(h), false, n => this.harmOn(h, n, vel, false, ch), n => this.harmOff(h, n), notes => this.harmRoom(h, notes), snapshot?.get(h.node.id) ?? 0, vel, ch);
     for (const t of this.tracks) {
       const from = this.src && keyFeed(this.src, t);
-      if (from && this.effSrc(from.id) === src) this.thru(t.id, note, Math.round(vel * 127));
+      if (from && this.effSrc(from.id) === src) this.thru(t.id, note, Math.round(vel * 127), ch);
     }
   }
 
@@ -751,9 +756,9 @@ export class Engine {
 
   /**
    * The notes the Steps tracks started and ended in the last block, into the groups they play (DeviceGroup.src), in
-   * order; a group's key range judges them, as an arpeggiator's. A part that a track's note let go and one of its notes
-   * took again in the same delivery restarts its envelopes (its gate had no low sample); a note that starts while another
-   * still sounds is legato, as the allocator's legato setting says.
+   * order; a group's key range judges them, as an arpeggiator's, and its channel a played key's (thru). A part that a
+   * track's note let go and one of its notes took again in the same delivery restarts its envelopes (its gate had no low
+   * sample); a note that starts while another still sounds is legato, as the allocator's legato setting says.
    */
   private trackKeys(): void {
     for (const node of this.tracks) {
@@ -762,9 +767,10 @@ export class Engine {
       const gs = this.groups.filter((g) => this.effSrc(g.src) === node.id);
       const freed = gs.map(() => 0);
       for (let i = 0; i < st.ev.length; i += 2) {
-        this.mapKeys(node.id, st.ev[i], st.ev[i + 1]);
+        const vel = st.ev[i + 1] & 0x7f, ch = st.ev[i + 1] >> 8;
+        this.mapKeys(node.id, st.ev[i], vel);
         const key = st.ev[i] & 0x7f;
-        this.processorKeys(node.id, key, st.ev[i] & 0x80 ? st.ev[i + 1] / 127 : 0, st.evSnapshot[i / 2]);
+        this.processorKeys(node.id, key, st.ev[i] & 0x80 ? vel / 127 : 0, st.evSnapshot[i / 2], false, ch);
         gs.forEach((g, gi) => {
           if (!(st.ev[i] & 0x80)) {
             const was = g.parts.map((x) => x.on);
@@ -772,8 +778,8 @@ export class Engine {
             g.parts.forEach((x, v) => {
               if (was[v] && !x.on) freed[gi] |= 1 << v;
             });
-          } else if (takesKey(g.cfg, key)) {
-            this.groupOn(g, key, st.ev[i + 1] / 127, this.mpeKey[key]); // (MPE: the key's channel, engine.c mpe_key_ch)
+          } else if (takesKey(g.cfg, key) && chTakes(g.cfg, ch)) {
+            this.groupOn(g, key, vel / 127, this.mpeKey[key]); // (MPE: the key's channel, engine.c mpe_key_ch)
             g.parts.forEach((x, v) => {
               if (x.on && x.note === key && x.onStamp === this.stamp && (freed[gi] >> v) & 1) x.retrig = true;
             });
@@ -1136,11 +1142,11 @@ export class Engine {
     if (this.mpeN) this.mpeKey[note] = this.mpeCh(ch);
     if (note >= 0 && note < 128) this.polyAt[note] = 0; // (a new press starts with no poly aftertouch, engine.c eng_note_on)
     for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && this.takes(g.cfg, note, ch)) this.groupOn(g, note, velocity, this.mpeCh(ch));
-    if (this.listens(ch)) for (const h of this.keyHarms()) if (!h.node.bypass) harmKey(h.st, note, true, this.harmParams(h), !root, (n) => this.harmOn(h, n, velocity), (n) => this.harmOff(h, n), notes => this.harmRoom(h, notes), 0, velocity);
-    if (this.listens(ch)) for (const a of this.keyArps()) arpKeyOn(a.st, note, velocity, this.arpParams(a));
+    if (this.listens(ch)) for (const h of this.keyHarms()) if (!h.node.bypass) harmKey(h.st, note, true, this.harmParams(h), !root, (n) => this.harmOn(h, n, velocity, false, ch), (n) => this.harmOff(h, n), notes => this.harmRoom(h, notes), 0, velocity, ch);
+    if (this.listens(ch)) for (const a of this.keyArps()) arpKeyOn(a.st, note, velocity, this.arpParams(a), ch);
     if (this.listens(ch)) this.mapKeys(-1, note | 0x80, Math.max(1, Math.min(127, Math.round(velocity * 127))));
     if (this.listens(ch)) for (const n of this.tracks.filter(n => this.fed.includes(n.inst[0].state as StepsState)))
-      if (this.entryNotes(n.id, note, true, root).length) this.thru(n.id, note, Math.round(velocity * 127));
+      if (this.entryNotes(n.id, note, true, root).length) this.thru(n.id, note, Math.round(velocity * 127), ch);
   }
 
   noteOff(note: number, ch = 1, root = false): void {
@@ -1255,8 +1261,9 @@ export class Engine {
     return out;
   }
 
-  /** a note into a track's keys in, armed or not (the roll's keys, to hear the instrument: #136); vel 0 lets it go */
-  thru(id: number, note: number, vel: number): void {
+  /** a note into a track's keys in, armed or not (the roll's keys, to hear the instrument: #136); vel 0 lets it go; ch:
+   * the MIDI channel of the key it came from (1..16; 0 none: the roll's keys), which the track's note keeps */
+  thru(id: number, note: number, vel: number, ch = 0): void {
     const s = this.stepsOf(id);
     if (!s) return;
     const held = this.thruHeld.get(id) ?? new Set<number>();
@@ -1273,7 +1280,7 @@ export class Engine {
       });
     }
     s.thruSnapshot.push(snapshot);
-    s.thru.push(vel > 0 ? (note & 0x7f) | 0x80 : note & 0x7f, vel > 0 ? Math.max(1, Math.min(127, Math.round(vel))) : 0);
+    s.thru.push(vel > 0 ? (note & 0x7f) | 0x80 : note & 0x7f, vel > 0 ? Math.max(1, Math.min(127, Math.round(vel))) | (ch << 8) : 0);
   }
 
   /** a track's keys played through end (at its next block) */
@@ -1366,12 +1373,12 @@ export class Engine {
     x.mtimbre = this.mpeTimbre[x.ch - 1];
   }
 
-  /** an arpeggiator's note into its groups; a part it lands on restarts its envelopes (one note after another, also
-   * at gate 100 %, where the next note follows the last in the same block) */
-  private arpOn(a: ArpRun, note: number, vel: number): void {
+  /** an arpeggiator's note into its groups (from its key's MIDI channel `ch`, 0 none); a part it lands on restarts its
+   * envelopes (one note after another, also at gate 100 %, where the next note follows the last in the same block) */
+  private arpOn(a: ArpRun, note: number, vel: number, ch = 0): void {
     this.mapKeys(a.node.id, note | 0x80, Math.max(1, Math.min(127, Math.round(vel * 127))));
     for (const g of this.arpGroups(a)) {
-      if (!takesKey(g.cfg, note)) continue; // an arpeggiated allocator's key range judges the arpeggiator's notes
+      if (!takesKey(g.cfg, note) || !chTakes(g.cfg, ch)) continue; // an arpeggiated allocator's key range judges the arpeggiator's notes
       this.groupOn(g, note, vel);
       for (const x of g.parts) if (x.on && x.note === note && x.onStamp === this.stamp) x.retrig = true;
     }
@@ -2069,7 +2076,7 @@ export class Engine {
         for (const a of this.arps)
           if (!a.node.bypass) // (bypassed it plays nothing of its own: the keys it hears went straight on)
             arpBlock(a.st, this.arpParams(a), n, clock, a.node.connected.clk ? a.node.inst[0].inp.clk : null, a.clk,
-              (note, vel) => this.arpOn(a, note, vel), (note) => { this.mapKeys(a.node.id, note, 0); for (const g of this.arpGroups(a)) this.groupOff(g, note); }, a.node.connected.rate ? a.node.inst[0].inp.rate : null);
+              (note, vel, ch) => this.arpOn(a, note, vel, ch), (note) => { this.mapKeys(a.node.id, note, 0); for (const g of this.arpGroups(a)) this.groupOff(g, note); }, a.node.connected.rate ? a.node.inst[0].inp.rate : null);
       }
       this.morphT = this.hasB ? this.morphPosition(n) : 0;
       const hold = walkHold(this.sampleRate, DRIFT_RATE);

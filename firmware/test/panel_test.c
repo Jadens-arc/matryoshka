@@ -228,12 +228,12 @@ static void later(uint32_t ms)
 }
 static uint16_t px(uint32_t x, uint32_t y) { return fb[y * 240u + x]; }
 /* #368: a black key on a drum track's page sounds through the track (eng_steps_thru): its note into the track's keys
- * since the thru ring stood at `from` (thru_head) */
+ * since the thru ring stood at `from` (thru_head; an entry names the track in its low nibble, engine.c thru_put) */
 static int thru_heard(uint16_t from, uint32_t mod, uint32_t note)
 {
     uint16_t h;
     for (h = from; h != thru_head; h++)
-        if (thru_ring[h % ENG_THRU][0] == mod && thru_ring[h % ENG_THRU][1] == (note | 0x80u))
+        if ((thru_ring[h % ENG_THRU][0] & 15u) == E.node[mod].trk && thru_ring[h % ENG_THRU][1] == (note | 0x80u))
             return 1;
     return 0;
 }
@@ -5980,8 +5980,8 @@ int main(void)
             {
                 uint16_t h;
                 for (h = th; h != thru_head; h++) {
-                    hd |= thru_ring[h % ENG_THRU][0] == (uint8_t)drums && (thru_ring[h % ENG_THRU][1] & 0x80u);
-                    hp |= thru_ring[h % ENG_THRU][0] == (uint8_t)pat && (thru_ring[h % ENG_THRU][1] & 0x80u);
+                    hd |= (thru_ring[h % ENG_THRU][0] & 15u) == E.node[drums].trk && (thru_ring[h % ENG_THRU][1] & 0x80u);
+                    hp |= (thru_ring[h % ENG_THRU][0] & 15u) == E.node[pat].trk && (thru_ring[h % ENG_THRU][1] & 0x80u);
                 }
             }
             panel_keys(0);

@@ -36,6 +36,9 @@ export interface ArpKey {
   vel: number;
   /** the key is down now (a latched key that was let go: false) */
   down: boolean;
+  /** the MIDI channel of the key it came from (1..16), which its notes keep (D-454; engine.c VEL_CH); absent: none (a
+   * Steps track's own note) */
+  ch?: number;
 }
 
 export interface ArpState {
@@ -113,11 +116,11 @@ const latched = (p: ArpParams): boolean => q16(p.latch) >= 32768;
 const modeOf = (p: ArpParams): number => Math.min(ARP_MODES.length - 1, Math.max(0, Math.round(p.mode)));
 const octavesOf = (p: ArpParams): number => Math.min(4, Math.max(1, Math.round(p.octaves)));
 
-export function arpKeyOn(s: ArpState, note: number, vel: number, p: ArpParams): void {
+export function arpKeyOn(s: ArpState, note: number, vel: number, p: ArpParams, ch = 0): void {
   if (latched(p) && !s.held.some((k) => k.down)) s.held = []; // a new chord after all keys were let go replaces the latched one
   s.held = s.held.filter((k) => k.note !== note);
   if (s.held.length >= ARP_HELD) s.held.shift();
-  s.held.push({ note, vel, down: true });
+  s.held.push(ch ? { note, vel, down: true, ch } : { note, vel, down: true });
 }
 
 export function arpKeyOff(s: ArpState, note: number, p: ArpParams): void {
@@ -144,14 +147,14 @@ export function arpSteps(keys: readonly ArpKey[], p: ArpParams): number {
   return modeOf(p) === 2 && len > 2 ? 2 * len - 2 : Math.max(1, len);
 }
 
-/** the note of step `pos` of `keys` and its velocity (mode, octaves); null when nothing is held */
-export function arpNote(s: ArpState, p: ArpParams, keys: readonly ArpKey[] = s.held): { note: number; vel: number } | null {
+/** the note of step `pos` of `keys`, its velocity and its key's channel (mode, octaves); null when nothing is held */
+export function arpNote(s: ArpState, p: ArpParams, keys: readonly ArpKey[] = s.held): ArpKey | null {
   if (!keys.length) return null;
   const mode = modeOf(p);
   const oct = octavesOf(p);
   const base = mode === 4 ? keys : [...keys].sort((a, b) => a.note - b.note);
   const list: ArpKey[] = [];
-  for (let o = 0; o < oct; o++) for (const k of base) if (k.note + 12 * o <= 127) list.push({ note: k.note + 12 * o, vel: k.vel, down: k.down });
+  for (let o = 0; o < oct; o++) for (const k of base) if (k.note + 12 * o <= 127) list.push({ ...k, note: k.note + 12 * o });
   if (!list.length) return null;
   let i: number;
   if (mode === 1) {
@@ -176,7 +179,7 @@ export function arpNote(s: ArpState, p: ArpParams, keys: readonly ArpKey[] = s.h
  */
 export function arpBlock(
   s: ArpState, p: ArpParams, n: number, c: ArpClock, clk: Float32Array | null, clkPrev: { hi: boolean },
-  on: (note: number, vel: number) => void, off: (note: number) => void, rateCv: Float32Array | null = null,
+  on: (note: number, vel: number, ch: number) => void, off: (note: number) => void, rateCv: Float32Array | null = null,
 ): void {
   const r = Math.min(ARP_RATE_CHOICES.length - 1, Math.max(0, Math.round(p.rate)));
   const fitI = r - ARP_RATES.length;
@@ -292,7 +295,7 @@ export function arpBlock(
     s.pend = false;
     s.late = s.since;
     if (!x) return;
-    on(x.note, x.vel);
+    on(x.note, x.vel, x.ch ?? 0);
     s.cur = x.note;
   };
   if (step) {

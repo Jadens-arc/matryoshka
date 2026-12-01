@@ -66,8 +66,9 @@ export interface HarmState {
   /** press order of the buttons (the quality pressed last wins over another held), and the counter */
   stamp: number[];
   clock: number;
-  /** the roots held, oldest first: the key, the notes its chord started and its velocity */
-  roots: { key: number; notes: number[]; vel: number }[];
+  /** the roots held, oldest first: the key, the notes its chord started, its velocity and its key's MIDI channel (0 none),
+   * which its notes keep (D-454) */
+  roots: { key: number; notes: number[]; vel: number; ch: number }[];
   /** per note, how many held roots sound it */
   count: number[];
   /** MIDI note -> button at press time plus one, or zero (the split can move while a key is held) */
@@ -202,14 +203,14 @@ export function harmRootOff(s: HarmState, key: number, off: (note: number) => vo
   for (const n of r.notes) if (--s.count[n] === 0) off(n);
 }
 
-/** a root pressed (at velocity `vel`, which RETRIG's re-formed notes take too): its chord's notes that no held root
- * sounds yet start (`on`); one already held plays again */
-export function harmRootOn(s: HarmState, key: number, p: HarmParams, on: (note: number) => void, off: (note: number) => void, room: (notes: number[]) => boolean = () => true, snapshot = 0, vel = 1): void {
+/** a root pressed (at velocity `vel`, which RETRIG's re-formed notes take too, and from MIDI channel `ch`, 0 none): its
+ * chord's notes that no held root sounds yet start (`on`); one already held plays again */
+export function harmRootOn(s: HarmState, key: number, p: HarmParams, on: (note: number) => void, off: (note: number) => void, room: (notes: number[]) => boolean = () => true, snapshot = 0, vel = 1, ch = 0): void {
   harmRootOff(s, key, off);
   if (s.roots.length >= HARM_ROOTS) return;
   const notes = snapshot ? harmSnapshotChord(snapshot, key) : harmChord(s, key, p);
   if (!room(notes)) return;
-  s.roots.push({ key, notes, vel });
+  s.roots.push({ key, notes, vel, ch });
   for (const n of notes) if (s.count[n]++ === 0) on(n);
 }
 
@@ -217,12 +218,12 @@ export function harmRootOn(s: HarmState, key: number, p: HarmParams, on: (note: 
  * RETRIG (`retrig` ALL or DIFF; OFF: nothing, a root's chord stays as it went down): when the chord a held root would
  * get now differs from the one it sounds for any of them (a chord button, an inversion key, the type, sus, ext, voicing or
  * lock row changed), every held root takes its new chord. ALL ends every note they sounded (`off`, oldest root first, in
- * chord order) and then starts every note of the new chords (`on`, oldest root first, at its root's velocity; `again`:
- * the note sounded before, a re-attack). DIFF ends only the notes no new chord has and starts only those no old chord
+ * chord order) and then starts every note of the new chords (`on`, oldest root first, at its root's velocity and channel;
+ * `again`: the note sounded before, a re-attack). DIFF ends only the notes no new chord has and starts only those no old chord
  * had; the shared ones keep sounding. Nothing changes when `room` refuses the notes that would start. The engines run it
  * at the start of every block, before the Arpeggiators (engine.c harm_retrig). Whether anything changed.
  */
-export function harmRetrig(s: HarmState, p: HarmParams, on: (note: number, vel: number, again: boolean) => void, off: (note: number) => void, room: (notes: number[]) => boolean = () => true): boolean {
+export function harmRetrig(s: HarmState, p: HarmParams, on: (note: number, vel: number, again: boolean, ch: number) => void, off: (note: number) => void, room: (notes: number[]) => boolean = () => true): boolean {
   const mode = int(p.retrig, 0, 2);
   if (!mode || !s.roots.length) return false;
   const fresh = s.roots.map((r) => harmChord(s, r.key, p));
@@ -238,15 +239,15 @@ export function harmRetrig(s: HarmState, p: HarmParams, on: (note: number, vel: 
   for (const r of s.roots) for (const n of r.notes) s.count[n] = 0;
   s.roots.forEach((r, i) => {
     r.notes = fresh[i];
-    for (const n of r.notes) if (s.count[n]++ === 0 && (mode === 1 || !was[n])) on(n, r.vel, was[n]);
+    for (const n of r.notes) if (s.count[n]++ === 0 && (mode === 1 || !was[n])) on(n, r.vel, was[n], r.ch);
   });
   return true;
 }
 
 /** a key from Main (`zone`: the keys under the split are buttons, and with the inversion keys on the three at split + 17;
  * the FM-1's keys come without it: its seven lowest and three highest keys are the buttons, engine.c eng_chord_button);
- * `vel`: a root's velocity (harmRootOn) */
-export function harmKey(s: HarmState, note: number, down: boolean, p: HarmParams, zone: boolean, on: (note: number) => void, off: (note: number) => void, room: (notes: number[]) => boolean = () => true, snapshot = 0, vel = 1): void {
+ * `vel`, `ch`: a root's velocity and MIDI channel (harmRootOn) */
+export function harmKey(s: HarmState, note: number, down: boolean, p: HarmParams, zone: boolean, on: (note: number) => void, off: (note: number) => void, room: (notes: number[]) => boolean = () => true, snapshot = 0, vel = 1, ch = 0): void {
   if (zone && s.buttonKeys[note]) {
     const held = s.buttonKeys[note];
     if (!down) {
@@ -261,7 +262,7 @@ export function harmKey(s: HarmState, note: number, down: boolean, p: HarmParams
     harmRootOff(s, note, off);
     s.buttonKeys[note] = b + 1;
     harmButton(s, b, true, p);
-  } else harmRootOn(s, note, p, on, off, room, snapshot, vel);
+  } else harmRootOn(s, note, p, on, off, room, snapshot, vel, ch);
 }
 
 /** every root and button let go, the latch cleared (what sounded is the caller's to end) */

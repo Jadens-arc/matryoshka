@@ -744,8 +744,10 @@ in the browser.
 3. Receiver: a Voicing set to channel 5, with `low` and `high` both on C1, plays only that note. Cable its `gate` (or
    `trig`) into a Pulse's `trig`, and the Pulse's `out` into a Compressor's `side`: each note from the sender ducks what
    goes through that Compressor.
-4. Set the receiver's MIDI channel (GLO > MIDI > MIDI CHANNEL) to its own channel. While it is omni, its other Voicings,
-   Drum maps and Steps tracks hear the sender's note too.
+4. Keep the sender's note out of the receiver's instrument: set its other Voicings to another channel (they then ignore
+   channel 5 also when a Steps track, a Harmonizer or an Arpeggiator plays them, [D-454](ledger/link-and-midi.md#D-454)),
+   or set the receiver's MIDI channel (GLO > MIDI > MIDI CHANNEL) to its own channel. While it is omni, Voicings on "the
+   device's" channel, Drum maps and Steps tracks hear the sender's note too.
 
 - Timing (`firmware/src/engine.c` `m_nout`, `eng_note_out`; `firmware/src/clock_out.h`): the engine reports each Note On
   and Note Off with its sample in the render, as it does the clock's ticks, and `clk_out_block` queues them in the same

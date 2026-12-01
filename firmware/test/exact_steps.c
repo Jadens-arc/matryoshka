@@ -19,6 +19,24 @@ static void emit(const void *p, size_t n)
     if (fwrite(p, 1, n, stdout) != n) exit(2);
 }
 
+/* the key events as module index, note word, velocity: an engine whose entries name the track and the key's channel
+ * (VEL_CH, engine.c steps_key) is read back to that form, so both engines compare */
+static void emit_kev(void)
+{
+    uint32_t e;
+    for (e = 0; e < E.nkev; e++) {
+        uint8_t x[3] = {E.kev[e][0], E.kev[e][1], E.kev[e][2]};
+#ifdef VEL_CH
+        uint32_t m;
+        for (m = 0; m < E.nmod && (E.node[m].type != T_STEPS || E.node[m].trk != (x[0] & 15u)); m++)
+            ;
+        x[0] = (uint8_t)(m < E.nmod ? m : x[0] & 15u);
+        x[2] &= 0x7Fu;
+#endif
+        emit(x, sizeof x);
+    }
+}
+
 static void emit_track(const inst_t *it, uint32_t t)
 {
     uint32_t j;
@@ -37,7 +55,7 @@ static void emit_track(const inst_t *it, uint32_t t)
         int32_t x[] = {E.rin[j].trk, E.rin[j].t};
         emit(x, sizeof x);
     }
-    emit(E.kev, E.nkev * sizeof E.kev[0]);
+    emit_kev();
 }
 
 static uint32_t eligible, blocks;

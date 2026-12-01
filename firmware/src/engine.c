@@ -4423,6 +4423,14 @@ static void mpe_key_set(uint32_t note, uint32_t ch)    /* ch: a member channel, 
     E.mpe_key[note >> 1] = (uint8_t)((E.mpe_key[note >> 1] & ~(15u << s)) | (ch ? ch - 1u : 0u) << s);
 }
 
+/* a keys velocity (Q16, 17 bits at most) carries the MIDI channel of the key it comes from in its top byte (1..16; 0 none:
+ * a note a Steps track plays from its pattern) through the Harmonizers, the Steps tracks' keys in and the Arpeggiators
+ * (D-454; engine.ts the same): a Voicing on a channel of its own takes only the notes of its channel and those of none */
+#define VEL_Q(v) ((int32_t)((uint32_t)(v) & 0xFFFFFFu))
+#define VEL_CH(v) ((uint32_t)(v) >> 24)
+#define VEL_WITH(v, ch) ((int32_t)((uint32_t)(v) | (uint32_t)(ch) << 24))
+static int ch_takes(const grp_t *g, uint32_t ch) { return !ch || !g->ch || g->ch == ch; }
+
 /* one part: the gate stays up while any key is down; the sounding key is the last, lowest or highest held (priority). A
  * change of key while the gate is up is a legato transition: the legato output goes high and, with legato off (1), the
  * envelopes restart (one low gate sample); auto (0) and on (2) keep them running. Unison: every part the same way, with the
@@ -4837,13 +4845,15 @@ static int arp_pick(arp_t *a, const arp_key_t *k, uint32_t n, int32_t *vel)
     return note[idx];
 }
 
-/* its note into the groups and Drum maps it plays; a part it lands on restarts its envelopes */
+/* its note into the groups and Drum maps it plays (vel: with its key's channel, VEL_CH); a part it lands on restarts its
+ * envelopes */
 static void arp_emit_on(const arp_t *a, uint32_t note, int32_t vel)
 {
-    uint32_t g, v;
+    uint32_t g, v, ch = VEL_CH(vel);
+    vel = VEL_Q(vel);
     dm_keys(2u + a->node, note | 0x80u, (uint32_t)clampi((int32_t)(((int64_t)vel * 127 + 32768) >> 16), 1, 127));
     for (g = 1; g <= E.ngrp; g++)
-        if (E.grp[g].src == a->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi) {   /* the range judges the arpeggiator's notes */
+        if (E.grp[g].src == a->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi && ch_takes(&E.grp[g], ch)) {   /* the range judges the arpeggiator's notes */
             E.mpe ? group_on_mpe(&E.grp[g], note, vel, 0u) : group_on(&E.grp[g], note, vel);
             for (v = 0; v < E.grp[g].parts; v++) {
                 pv_t *x = &E.pv[E.grp[g].pv0 + v];
@@ -5035,12 +5045,13 @@ static uint32_t harm_chord(const harm_t *h, uint32_t root, uint8_t *out) { retur
  * note it just ended, so the part it lands on restarts its envelopes (as arp_emit_on's note does) */
 static void harm_emit_on(const harm_t *h, uint32_t note, int32_t vel, int again)
 {
-    uint32_t g, v;
+    uint32_t g, v, ch = VEL_CH(vel);
+    int32_t q = VEL_Q(vel);
     processor_keys(h->node, note, vel, 0);
-    dm_keys(h->node + 2u, note | 128u, (uint32_t)(((int64_t)vel * 127 + 32768) >> 16));
+    dm_keys(h->node + 2u, note | 128u, (uint32_t)(((int64_t)q * 127 + 32768) >> 16));
     for (g = 1; g <= E.ngrp; g++)
-        if (grp_src(g) == h->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi) {
-            E.mpe ? group_on_mpe(&E.grp[g], note, vel, 0u) : group_on(&E.grp[g], note, vel);
+        if (grp_src(g) == h->node + 1u && note >= E.grp[g].lo && note <= E.grp[g].hi && ch_takes(&E.grp[g], ch)) {
+            E.mpe ? group_on_mpe(&E.grp[g], note, q, 0u) : group_on(&E.grp[g], note, q);
             for (v = 0; again && v < E.grp[g].parts; v++) {
                 pv_t *x = &E.pv[E.grp[g].pv0 + v];
                 if (x->on && x->note == note && x->on_stamp == E.stamp)
@@ -5212,8 +5223,9 @@ static void harm_key(harm_t *h, uint32_t note, int32_t vel, int down)
         harm_root_on(h, note, vel);
 }
 
-/* The editor permits one of each processor in an acyclic path. Output pitches never become chord controls. proc_drop: a
- * note off leaves an Arpeggiator's keys even when latched (a Harmonizer's RETRIG, harm_retrig; engine.ts processorKeys) */
+/* The editor permits one of each processor in an acyclic path. Output pitches never become chord controls. vel: with the
+ * key's channel (VEL_CH), which the processors' notes keep. proc_drop: a note off leaves an Arpeggiator's keys even when
+ * latched (a Harmonizer's RETRIG, harm_retrig; engine.ts processorKeys) */
 static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t snapshot)
 {
     uint32_t i, m, feed;
@@ -5236,7 +5248,7 @@ static void processor_keys(uint32_t src, uint32_t note, int32_t vel, uint32_t sn
     }
     for (m = 0; m < E.nmod; m++)
         if (E.node[m].type == T_STEPS && E.node[m].ksrc >= 2u && key_src(E.node[m].ksrc - 1u) == src + 1u)
-            thru_put(m, note | (vel ? 0x80u : 0u), vel ? (uint32_t)clampi((int32_t)(((int64_t)vel * 127 + 32768) >> 16), 1, 127) : 0u);
+            thru_put(m, note | (vel ? 0x80u : 0u), vel ? (uint32_t)clampi((int32_t)(((int64_t)VEL_Q(vel) * 127 + 32768) >> 16), 1, 127) | VEL_CH(vel) << 8 : 0u);
 }
 
 /* its groups let go of every note, its roots too (the buttons and the latch stay; engine.ts harmDrop) */
@@ -5482,20 +5494,24 @@ static void dm_keys(uint32_t src, uint32_t kv, uint32_t vel)
 }
 
 /* the notes the Steps tracks started and ended in the last block, into the groups they play, in order (engine.ts
- * trackKeys); a group's key range judges them. A part that a track's note let go and one of its notes took again in the
- * same delivery restarts its envelopes (its gate had no low sample); a note over one still sounding is legato as the
- * allocator says */
+ * trackKeys); a group's key range judges them, and a group on a channel of its own a played key's channel (steps_key). A
+ * part that a track's note let go and one of its notes took again in the same delivery restarts its envelopes (its gate
+ * had no low sample); a note over one still sounding is legato as the allocator says */
 static void steps_keys(void)
 {
     uint16_t freed[1 + ENG_MAX_GROUPS];
-    uint32_t e, g, v;
+    uint32_t e, g, v, node = 0;
     for (e = 0; e < E.nkev; e++) {
-        uint32_t node = E.kev[e][0], key = E.kev[e][1] & 0x7Fu;
-        dm_keys(2u + node, E.kev[e][1], E.kev[e][2]);
-        if (!e || node != E.kev[e - 1u][0])
+        uint32_t t = E.kev[e][0] & 15u, key = E.kev[e][1] & 0x7Fu, vel = E.kev[e][2] & 0x7Fu;
+        uint32_t ch = E.kev[e][2] & 0x80u ? ((uint32_t)E.kev[e][0] >> 4) + 1u : 0u;
+        if (!e || t != (E.kev[e - 1u][0] & 15u)) {
+            for (node = 0; node < E.nmod && (E.node[node].type != T_STEPS || E.node[node].trk != t); node++)
+                ;
             for (g = 0; g <= E.ngrp; g++)
                 freed[g] = 0;
-        processor_keys(node, key, E.kev[e][1] & 0x80u ? (int32_t)(((uint32_t)E.kev[e][2] << 16) / 127u) : 0, (key_memory ? key_memory->event_snapshot[e] : 0u));
+        }
+        dm_keys(2u + node, E.kev[e][1], vel);
+        processor_keys(node, key, E.kev[e][1] & 0x80u ? VEL_WITH((vel << 16) / 127u, ch) : 0, (key_memory ? key_memory->event_snapshot[e] : 0u));
         for (g = 1; g <= E.ngrp; g++) {
             grp_t *gr = &E.grp[g];
             if (grp_src(g) != node + 1u)
@@ -5508,9 +5524,9 @@ static void steps_keys(void)
                 for (v = 0; v < gr->parts; v++)
                     if ((was >> v & 1u) && !E.pv[gr->pv0 + v].on)
                         freed[g] |= (uint16_t)(1u << v);
-            } else if (key >= gr->lo && key <= gr->hi) {
-                E.mpe ? group_on_mpe(gr, key, (int32_t)(((uint32_t)E.kev[e][2] << 16) / 127u), mpe_key_ch(key))
-                      : group_on(gr, key, (int32_t)(((uint32_t)E.kev[e][2] << 16) / 127u));
+            } else if (key >= gr->lo && key <= gr->hi && ch_takes(gr, ch)) {
+                E.mpe ? group_on_mpe(gr, key, (int32_t)((vel << 16) / 127u), mpe_key_ch(key))
+                      : group_on(gr, key, (int32_t)((vel << 16) / 127u));
                 for (v = 0; v < gr->parts; v++) {
                     pv_t *x = &E.pv[gr->pv0 + v];
                     if (x->on && x->note == key && x->on_stamp == E.stamp && (freed[g] >> v & 1u))
@@ -5745,14 +5761,17 @@ static int takes_key(const grp_t *g, uint32_t note, uint32_t ch)
     return g->ch ? g->ch == ch : dev_hears(ch);
 }
 
-/* a key into a track's keys in (module index, note | 0x80 with velocity 1..127, or note and 0), taken at the next block */
+/* a key into a track's keys in (module index, note | 0x80 with velocity 1..127 | its channel (1..16, 0 none) << 8, or note
+ * and 0), taken at the next block. A ring entry: the track | (channel - 1) << 4, the note word, the velocity | 0x80 when it
+ * has a channel (steps_thru) */
 static void thru_put(uint32_t module, uint32_t kv, uint32_t vel)
 {
     uint16_t h = thru_head;
+    uint32_t t = E.node[module].trk, ch = vel >> 8;
     if (!key_memory) {
         if ((uint16_t)(h - thru_tail) >= ENG_THRU) return;
     } else {
-        uint32_t t = E.node[module].trk, note = kv & 127u, bit = 1u << (note & 31u);
+        uint32_t note = kv & 127u, bit = 1u << (note & 31u);
         uint32_t held = (thru_down[t][note >> 5] & bit) != 0u;
         if (kv & 128u) {
             if ((uint16_t)(h - thru_tail) + thru_reserved + (held ? 1u : 2u) > ENG_THRU) return;
@@ -5763,9 +5782,9 @@ static void thru_put(uint32_t module, uint32_t kv, uint32_t vel)
             thru_reserved--;
         }
     }
-    thru_ring[h % ENG_THRU][0] = (uint8_t)module;
+    thru_ring[h % ENG_THRU][0] = (uint8_t)(t | (ch ? ch - 1u : 0u) << 4);
     thru_ring[h % ENG_THRU][1] = (uint8_t)kv;
-    thru_ring[h % ENG_THRU][2] = (uint8_t)vel;
+    thru_ring[h % ENG_THRU][2] = (uint8_t)((vel & 0x7Fu) | (ch ? 0x80u : 0u));
     if (key_memory) key_memory->thru_snapshot[h % ENG_THRU] = 0;
     if (key_memory && (kv & 128u)) for (uint32_t i = 0; i < E.nharm; i++)
         if (!E.node[E.harm[i].node].bypass && key_after(E.harm[i].node, module)) {
@@ -5815,9 +5834,10 @@ static int steps_control(uint32_t track, uint32_t note, int down)
     return 0;
 }
 
+/* kc: the key's channel the Harmonizers, the tracks and the Arpeggiators hand on with its notes (VEL_CH) */
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 {
-    uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127);
+    uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127), kc = ch <= 16u ? ch : 0u;
     if (note < 128u)
         E.poly_at[note] = 0;                     /* (a new press starts with no poly aftertouch, eng_poly_at) */
     if (E.mpe)
@@ -5828,14 +5848,14 @@ void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
     if (dev_hears(ch)) {
         for (g = 0; g < E.nharm; g++)            /* (the Harmonizers' chords at once, before the arpeggiators: engine.ts noteOn) */
             if (harm_hears_main(E.harm[g].node) && !E.node[E.harm[g].node].bypass)
-                harm_key(&E.harm[g], note, vel_q16, 1);
+                harm_key(&E.harm[g], note, VEL_WITH(vel_q16, kc), 1);
         for (g = 0; g < E.narp; g++)
             if (arp_hears_main(E.arp[g].node))
-                arp_note_on(&E.arp[g], note, vel_q16);
+                arp_note_on(&E.arp[g], note, VEL_WITH(vel_q16, kc));
         dm_keys(1u, note | 0x80u, v);
         for (g = 0; g < E.nmod; g++)
             if (E.node[g].type == T_STEPS && hears_trk(g) && !steps_control(g, note, 1))
-                thru_put(g, note | 0x80u, v);
+                thru_put(g, note | 0x80u, v | kc << 8);
     }
 }
 
@@ -11484,15 +11504,17 @@ static int steps_cond(uint32_t t, uint32_t c, uint32_t pass)
     return (int)r;
 }
 
-/* keys out: a note on (key | 0x80, velocity) or off of the Steps module `node`, handed to its groups at the start of the next
- * block (steps_keys) */
+/* keys out: a note on (key | 0x80, velocity | its key's channel (1..16, 0 none: one of the track's own) << 8) or off of the
+ * Steps module `node`, handed to its groups at the start of the next block (steps_keys). An entry: the track | (channel -
+ * 1) << 4, the note word, the velocity | 0x80 when it has a channel */
 static void steps_key(uint32_t node, uint32_t key, uint32_t vel)
 {
+    uint32_t t = E.node[node].trk, ch = vel >> 8;
     /* Notes which start and end before delivery never sound. Cancel that pair, preserving prior offs and retriggers.
      * This bounds output to the old and final sounding sets (2 * TRACK_POLY per track). */
     if (key_memory && !(key & 128u)) for (uint32_t j = E.nkev; j > 0u; j--) {
         uint32_t k = j - 1u;
-        if (E.kev[k][0] != node || (E.kev[k][1] & 127u) != key) continue;
+        if ((E.kev[k][0] & 15u) != t || (E.kev[k][1] & 127u) != key) continue;
         if (E.kev[k][1] & 128u) {
             for (; k + 1u < E.nkev; k++) {
                 for (uint32_t b = 0; b < 3u; b++) E.kev[k][b] = E.kev[k + 1u][b];
@@ -11503,9 +11525,9 @@ static void steps_key(uint32_t node, uint32_t key, uint32_t vel)
         break;
     }
     if (E.nkev >= ENG_KEV) return; /* unreachable under the sounding-set bound */
-    E.kev[E.nkev][0] = (uint8_t)node;
+    E.kev[E.nkev][0] = (uint8_t)(t | (ch ? ch - 1u : 0u) << 4);
     E.kev[E.nkev][1] = (uint8_t)key;
-    E.kev[E.nkev][2] = (uint8_t)vel;
+    E.kev[E.nkev][2] = (uint8_t)((vel & 0x7Fu) | (ch ? 0x80u : 0u));
     if (key_memory) key_memory->event_snapshot[E.nkev] = key & 128u ? steps_emit_snapshot : 0;
     E.nkev++;
 }
@@ -11638,8 +11660,8 @@ static void steps_thru(const node_t *nd, inst_t *it, int32_t len, int ext, int32
         if (e == E.nthru)
             break;
         note = E.blk_thru[e][1] & 0x7Fu;
-        vel = E.blk_thru[e][2];
-        if (E.blk_thru[e][0] != node)
+        vel = E.blk_thru[e][2] & 0x7Fu;
+        if ((E.blk_thru[e][0] & 15u) != t)
             continue;
         steps_thru_off(t, node, it, note);
         if (!(E.blk_thru[e][1] & 0x80u))
@@ -11657,7 +11679,8 @@ static void steps_thru(const node_t *nd, inst_t *it, int32_t len, int ext, int32
         }
         was = steps_sounding(t);
         steps_emit_snapshot = key_memory ? key_memory->block_snapshot[e] : 0;
-        steps_start(t, node, (uint32_t)clampi((int32_t)note + semis, 0, 127), vel, 0, 1);
+        steps_start(t, node, (uint32_t)clampi((int32_t)note + semis, 0, 127),   /* (with the key's channel: steps_key) */
+                    vel | (E.blk_thru[e][2] & 0x80u ? ((uint32_t)E.blk_thru[e][0] >> 4) + 1u : 0u) << 8, 0, 1);
         steps_emit_snapshot = 0;
         E.trk_snd[t][E.trk_nsnd[t] - 1u].thru = (uint8_t)(note + 1u);
         it->s.stp.pitch = steps_pitch(note);
