@@ -11,6 +11,13 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.33': [
+    'Update your FM-1 to firmware 1.33 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
+    'Sidechain across two FM-1s: ARP on a drum kit switches SC OUT on, and Duck in an instrument\'s FX drawer ducks it on every kick (factory sounds version 28).',
+    'Dilla mode: record with QUANTIZE OFF, then FEEL, a late snare row and HUMAN. Flams in Steps, and the 909 Kit refitted around them.',
+    'On the FM-1\'s SEQ page: K1–K4 set length, rate, swing and gate; SEQ + a white key solos; hold PLAY and tap GLO for the tempo; SEQ + ALGO shifts the pattern. Turn knobs while REC records to lock steps live.',
+    'Every cable can have its own gain and offset, a Wavetable can play your own frames, and saving under a name in use replaces it, with Undo.',
+  ],
   '1.32': [
     'Meridian 8 has the Landscape NOON\'s patch points: cable an LFO into odd cv or a Steps track\'s trig into a gate (factory sounds version 27).',
     'Every jack sits on its card\'s edge, however many: inputs on the left, outputs on the right and along the bottom. Zoomed out to the sliders level, cards show only their wired jacks.',
