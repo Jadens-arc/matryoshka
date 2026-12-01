@@ -418,6 +418,11 @@ export const FORMAT_1_31 = 72;
  *  on, its own wavetables or a Wavetable on a custom bank is written in it (typesSince, cableScaled, usesWavetables);
  *  otherwise it has format 67's layout */
 export const FORMAT_1_33 = 73;
+/** the first format whose appended parameters (ParamDef.since) a plain module's device does not keep in its record at
+ *  their defaults (fm1Edits, D-1049): such a parameter costs bytes only in a patch that sets it, as in any binary of an
+ *  older format, and the FM-1 grows the record when one is turned there (engine.c eng_rec_grow). The parameters appended
+ *  before stay kept (D-299), so every binary written before 1.33 keeps its bytes */
+export const PLAIN_UNKEPT = FORMAT_1_33;
 /** bits 2 and 3 of a side section entry's second byte (format 73, #1475; engine.h ENG_SIDE_GAIN, ENG_SIDE_OFFSET): an
  *  i32 LE gain (Q16.16) follows, then an i32 LE offset (Q16.16) */
 export const SIDE_GAIN = 4, SIDE_OFFSET = 8;
@@ -690,33 +695,35 @@ export function morphRoom(p: Patch, v: number, edits: Map<number, Set<number>>, 
 /**
  * Per module id, how many of its first parameters the FM-1 can change in its copy of the patch (proto.c m1_patch_param):
  * up to the last one a device page row (or a parameter the row also sets) or a device's card row names, every one of a
- * plain module's device (the FM-1 makes its pages from all of them), and Main's tempo.
- * A counted record keeps them (storedParams), so the binary keeps its size when the FM-1 turns a knob or loads a preset.
- * `dev`: the device form; `devs`: its device pages (deviceSection).
+ * plain module's device (the FM-1 makes its pages from all of them) but those appended from PLAIN_UNKEPT on, and Main's
+ * tempo. A counted record keeps them (storedParams), so the binary keeps its size when the FM-1 turns a knob or loads a
+ * preset. `dev`: the device form; `devs`: its device pages (deviceSection).
  */
 export function fm1Rows(source: Patch, dev: Patch, devs: Device[]): Map<number, number> {
   const out = new Map<number, number>();
   for (const [id, e] of fm1Edits(source, dev, devs)) out.set(id, e.size ? Math.max(...e) + 1 : 0);
   return out;
 }
-/** per module id, the parameters (indices) the FM-1 can change in its copy of the patch (fm1Rows: up to the last of them) */
+/** per module id, the parameters (indices) the FM-1 can change in its copy of the patch that its record keeps (fm1Rows:
+ * up to the last of them) */
 export function fm1Edits(source: Patch, dev: Patch, devs: Device[]): Map<number, Set<number>> {
   const out = new Map<number, Set<number>>();
   const byId = new Map(dev.modules.map((m) => [m.id, m]));
   const add = (id: number, i: number): void => { let e = out.get(id); if (!e) out.set(id, (e = new Set())); e.add(i); };
-  const take = (module: number, param: string): void => {
+  // (`plain`: a row of a plain module's device on its own module, which leaves out what was appended from PLAIN_UNKEPT on)
+  const take = (module: number, param: string, plain = false): void => {
     const m = byId.get(module);
     const i = m ? rowParam(m.type, param) : -1;
-    if (m && i >= 0 && !(i & POLY_ROW) && m.type !== 'part') add(module, i);
+    if (m && i >= 0 && !(i & POLY_ROW) && m.type !== 'part' && !(plain && (DEFS[m.type].params[i].since ?? 0) >= PLAIN_UNKEPT)) add(module, i);
   };
   for (const d of devs) {
     const own = d.module === undefined ? undefined : byId.get(d.module);
     if (own) {   // (a plain module's device: the FM-1 pages all its parameters)
       if (!out.has(own.id)) out.set(own.id, new Set());
-      DEFS[own.type].params.forEach((q, i) => add(own.id, i));
+      DEFS[own.type].params.forEach((q, i) => { if ((q.since ?? 0) < PLAIN_UNKEPT) add(own.id, i); });
     }
     for (const pg of d.pages) for (const r of pg.rows) {
-      take(r.module, r.param);
+      take(r.module, r.param, r.module === own?.id);
       for (const t of r.also ?? []) take(t.module, t.param);
     }
     const a = d.asm === undefined ? undefined : assemblyById(source, d.asm);

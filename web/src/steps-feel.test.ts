@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { DEFS, REC_QUANT_HALF, REC_QUANT_OFF } from './modules';
 import { addModule, connect, emptyPatch, type Patch } from './patch';
-import { encodePatch, formatOf } from './patchbin';
+import { encodePatch, formatOf, FORMAT_1_31, layout, moduleRecordSize, storedParams } from './patchbin';
+import { PRESETS } from './presets';
 import { overdub, type StepNote } from './track';
 
 const SR = 48000;   // (120 bpm, 1/16: 6000 samples a step)
@@ -76,6 +77,29 @@ describe('feel and humanize (D-844, D-845)', () => {
     expect(formatOf(rig({}, [n(0)], { off3: -4 }).p)).toBe(73);
     expect(formatOf(rig({}, [n(0)]).p)).toBeLessThan(73);
     expect(encodePatch(rig({ feel: 3 }, [n(0)]).p)[1]).toBe(73);
+  });
+  it("at their defaults they cost no bytes in a format-73 patch, even on a plain track's device (D-1049)", () => {
+    // Scrounge's 8 tracks are plain devices; a scaled cable raises it to format 73 without touching its module records
+    const scaled = (feel: Record<string, number> = {}): Patch => {
+      const p = PRESETS.Scrounge();
+      p.cables[0].gain = 0.5;
+      Object.assign(p.modules.find((m) => m.type === 'steps')!.params, feel);
+      return p;
+    };
+    const records = (p: Patch, v: number): number => {
+      const l = layout(p);
+      return l.p.modules.reduce((s, m) => s + moduleRecordSize(m, v, false, l.keep.get(m.id)), 0);
+    };
+    const p = scaled(), l = layout(p);
+    expect(l.v).toBe(73);
+    const tracks = l.p.modules.filter((m) => m.type === 'steps');
+    expect(tracks).toHaveLength(8);
+    for (const m of tracks) expect(storedParams(m, l.v, false, l.keep.get(m.id)).map((q) => q.name)).toEqual(['len', 'rate', 'swing', 'gate', 'dir']);
+    expect(records(p, 73)).toBe(records(p, FORMAT_1_31));   // (the module records as format 72 writes them: no feel, no human)
+    // set, each costs its 4 bytes and those of the parameters before it
+    const base = encodePatch(p).length;
+    expect(encodePatch(scaled({ feel: 3 })).length).toBe(base + 4);
+    expect(encodePatch(scaled({ human: 2 })).length).toBe(base + 8);
   });
 });
 

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFS } from './modules';
 import { addModule, connect, emptyPatch, validatePatch, type Patch } from './patch';
-import { FLAG_CABLES3, fm1Edits, morphRoom, COUNTED, presenceOf, PRES_ATT1, PRES_P2, REC_TEMPLATE, DEVICE, deviceBudget, deviceSection, encodePatch, fm1Rows, formatOf, layout, PANEL_BYTES, SLIM, storedParams, toQ16, TYPE_ORDER } from './patchbin';
+import { FLAG_CABLES3, fm1Edits, morphRoom, COUNTED, presenceOf, PRES_ATT1, PRES_P2, REC_TEMPLATE, DEVICE, deviceBudget, deviceSection, encodePatch, fm1Rows, formatOf, layout, PANEL_BYTES, PLAIN_UNKEPT, SLIM, storedParams, toQ16, TYPE_ORDER } from './patchbin';
 import { deviceView } from './poly';
 import { isVoiceRow } from './pages';
 import { PRESETS } from './presets';
@@ -133,7 +133,8 @@ describe('counted records (#667, format 51)', () => {
       const { patch: dev } = deviceView(p, true);
       const keep = fm1Rows(p, dev, deviceSection(p, dev));
       for (const d of deviceSection(p, dev)) {
-        if (d.module !== undefined) expect(keep.get(d.module), name).toBe(DEFS[dev.modules.find((m) => m.id === d.module)!.type].params.length);
+        // (all but those appended from format 73 on, which cost bytes only when set: D-1049)
+        if (d.module !== undefined) expect(keep.get(d.module), name).toBe(DEFS[dev.modules.find((m) => m.id === d.module)!.type].params.filter((q) => (q.since ?? 0) < PLAIN_UNKEPT).length);
         for (const pg of d.pages) for (const r of pg.rows) {
           const m = dev.modules.find((x) => x.id === r.module)!;
           if (m.type === 'part' || isVoiceRow(r.param)) continue;   // (a DX7's voice row is its voice's, not a parameter)
