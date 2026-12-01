@@ -145,3 +145,9 @@ v1.32.0 stereo-util-exact-decode
 v1.32.0 stereo-util-exact-encode
 v1.32.0 stereo-util-exact-lr
 v1.32.0 stereo-util-pan
+
+# v1.32.0: 1.33.0 changed the engine on purpose, and the change reaches these 2 golden kits.
+#   D-832 amended (Dilla mode, #1488): the tracks share 32 slots of hits to come, not 16; these kits ran out of the 16 and
+#   dropped later hits of their ratchets, which now play.
+v1.32.0 steps-ratchets
+v1.32.0 steps-ratchets-trig

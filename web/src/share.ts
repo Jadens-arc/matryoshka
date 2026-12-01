@@ -4,6 +4,7 @@
 // Over LINK_MAX characters (a Reddit comment, GitHub's issue form) the whole patch is stored on the site instead
 // (share-store.ts, web/functions/) and the link is `#s=<id>`; when the site cannot be reached, a `#p=` link without the
 // card positions (the assemblies stay; the editor tidies the pile it opens as) is the fallback while that fits.
+import { DEFS } from './modules';
 import { validatePatch, type ModuleDef, type Patch } from './patch';
 import { SITE_URL } from './site';
 import { b64url, inflateCapped, isStoreId, STORE_MAX } from './share-store';
@@ -46,9 +47,16 @@ export interface Share {
 
 /** the patch without its card positions (and frame sizes, and the view): the cards open as a pile the editor tidies.
  *  The assemblies stay: which modules they hold is the patch's structure (device pages, poly racks), not layout. The
- *  comment boxes go: placed among cards that are tidied anew, they would point at the wrong ones (#518; the notes stay) */
+ *  comment boxes go: placed among cards that are tidied anew, they would point at the wrong ones (#518; the notes stay).
+ *  A parameter appended in a later format (`since`) that sits at its default goes too, as a patch binary leaves it out;
+ *  validatePatch puts it back on opening. One whose absence migrates an older patch (`grew`: the Delay's length) stays */
 const slim = (p: Patch): Patch => {
-  const s: Patch = { ...p, modules: p.modules.map((m) => ({ ...m, x: 0, y: 0 })) };
+  const lean = (m: Patch['modules'][number]): Patch['modules'][number]['params'] => {
+    const out = { ...m.params };
+    for (const pd of DEFS[m.type]?.params ?? []) if (pd.since !== undefined && !pd.grew && out[pd.name] === pd.default) delete out[pd.name];
+    return out;
+  };
+  const s: Patch = { ...p, modules: p.modules.map((m) => ({ ...m, x: 0, y: 0, params: lean(m) })) };
   if (p.assemblies) s.assemblies = p.assemblies.map(({ size: _s, frameSize: _f, ...a }) => ({ ...a, x: 0, y: 0 }));
   delete s.view;
   delete s.comments;

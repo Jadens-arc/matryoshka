@@ -707,7 +707,10 @@ function settingChanges(a: Patch, b: Patch): SettingChange[] {
     const state = (x: Patch['modules'][number]): string => (x.bypass ? 'off' : 'on');
     if (!!m.bypass !== !!o.bypass) out.push({ name: `${name} switched ${state(m)}`, change: `${name} ${state(m)} → ${state(o)}` });
     for (const k of new Set([...Object.keys(m.params), ...Object.keys(o.params)])) {
-      if (q16(m.params[k]) !== q16(o.params[k])) out.push({ name, param: k, change: `${name} ${k} ${shown(m.params[k])} → ${shown(o.params[k])}` });
+      // (a parameter a patch leaves out has its default, as validatePatch gives it: one appended after the patch was made)
+      const d = DEFS[m.type]?.params.find((pd) => pd.name === k)?.default;
+      const was = m.params[k] ?? d, now = o.params[k] ?? d;
+      if (was === undefined || now === undefined || q16(was) !== q16(now)) out.push({ name, param: k, change: `${name} ${k} ${shown(was)} → ${shown(now)}` });
     }
     const x = m.panel ?? {}, y = o.panel ?? {};
     const mine = buttonsOf(x), theirs = buttonsOf(y);

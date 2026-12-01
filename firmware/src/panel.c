@@ -1374,6 +1374,8 @@ static void panel_edges(uint32_t p, uint32_t rel)
             seq_timing(0, (int32_t)(oct_rel >> BTN_OCT_UP & 1u) - (int32_t)(oct_rel >> BTN_OCT_DOWN & 1u));
             oct_rel = 0;
         }
+        if (oct_rel && seq_row_offset((int32_t)(oct_rel >> BTN_OCT_UP & 1u) - (int32_t)(oct_rel >> BTN_OCT_DOWN & 1u)))
+            oct_rel = 0;                            /* (a drum row's black key held: that row's offset, D-844) */
         if (!sr_on && (!roll || !(panel_held >> BTN_ACC & 1u))) {
             if (oct_rel && seq_module() >= 0 && seq_len(seq_module()) <= 16)
                 ui_msg(MSG_ALL_STEPS_SHOWN, NUDGE_MS);   /* (one page of steps: nothing to page to, D-249) */

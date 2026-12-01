@@ -1842,6 +1842,44 @@ async function main() {
       const back = (await menuTo('QUANTIZE')) && (await set(-1, '100%'));
       await check('quant: QUANTIZE back to 100 % (later scenarios count on it, #779)', back && (await menuClose()));
     },
+    // D-844 (Dilla mode): a drum row's black key held + OCT+ moves that row's feel offset (the Drum map's off1..off8), the
+    // editor follows, and the row plays that much later. On 8 Lire's grid a hit on row 1 at step 5 and one on row 2 at step
+    // 13; row 2's offset +23/24 stretches the gap between their onsets by 23/24 of a step (an eighth of the gap, less 1/24)
+    async rowOffset() {
+      await check('row offset: 8 Lire opens (its delay dry), synced', await openSynced('8 Lire', openDry));
+      await check('row offset: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
+      await emu.tap(BLACK[0]);
+      await emu.tap(WHITE[4]);
+      await emu.tap(BLACK[1]);
+      await emu.tap(WHITE[12]);
+      const ns = await notesUntil((x) => x.length === 2);
+      await check('row offset: a hit on row 1 at step 5 and on row 2 at step 13', ns.length === 2 && !!noteAt(ns, 4) && !!noteAt(ns, 12), fmt(ns));
+      /** the time from the first onset (a window above LOUD at least twice the one before) to the next one 300 ms on */
+      const gap = (w) => {
+        const on = w.filter((x, k) => k > 0 && !x[2] && x[1] > LOUD && x[1] >= 2 * w[k - 1][1]).map((x) => x[0]);
+        const next = on.find((t) => t >= on[0] + 300);
+        return on.length && next !== undefined ? next - on[0] : 0;
+      };
+      const w0 = await passProfile(), g0 = gap(w0);
+      console.log(`  row offset: peaks per 25 ms, row 2 on time: ${prof(w0)}`);
+      await emu.key(BLACK[1], true);
+      await emu.elapse(150);
+      for (let i = 0; i < 23; i++) {
+        await emu.tap(B.octUp);
+        await emu.elapse(60);
+      }
+      const said = await emu.waitText('OFFSET +23/24', 1500);
+      await emu.key(BLACK[1], false);
+      await emu.elapse(300);
+      const synced = await until(async () => JSON.parse(await patchJson()).modules.some((m) => m.type === 'drummap' && m.params.off2 === 23), 3000);
+      await check('row offset: row 2\'s key held + OCT+ 23 times: OFFSET +23/24, and the editor\'s Drum map has off2 23', said && !!synced);
+      const w1 = await passProfile(), g1 = gap(w1), want = (g0 * 23) / 192;
+      console.log(`  row offset: peaks per 25 ms, row 2 at +23/24: ${prof(w1)}`);
+      await loudCheck('row offset: row 2 plays 23/24 of a step later: the gap between the onsets grows by that, within 40 ms', Math.max(...w1.map((x) => x[1])),
+        g0 > 0 && g1 > 0 && Math.abs(g1 - g0 - want) <= 40, `gap ${g0} ms on time, ${g1} ms at +23/24 (${Math.round(want)} ms more wanted)`);
+      await emu.tap(B.seq, 120);
+      await emu.waitOwnPage(3000);
+    },
     async drumBanks() {   // D-520 (banks, the owner 2026-11-19; 11 keys 2026-11-27): the 909 Kit's 17 rows from the black keys
       await check('banks: the 909 Kit opens, synced', await openSynced('909 Kit'));
       await check('banks: the footer reads ROWS 1-11 (black keys 1..11 its first 11 rows, not the octave)', await emu.waitText('ROWS 1-11', 3000));

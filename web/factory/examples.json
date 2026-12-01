@@ -6979,7 +6979,9 @@
       "rate": 4,
       "swing": 50,
       "gate": 0.25,
-      "dir": 0
+      "dir": 0,
+      "feel": 0,
+      "human": 0
      },
      "att": [
       1,

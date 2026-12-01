@@ -568,10 +568,27 @@ export class Engine {
     });
     // a track that plays a Drum map (directly or through the Arpeggiator it feeds) is never shifted by a song (engine.c
     // eng_steps_drummap)
-    for (const node of this.tracks)
-      (node.inst[0].state as StepsState).drum = this.maps.some(x => keyReach(source, node.id).has(x.src));
+    for (const node of this.tracks) {
+      const s = node.inst[0].state as StepsState;
+      s.drum = this.maps.some(x => keyReach(source, node.id).has(x.src));
+    }
+    // the Drum maps a track feeds, in module order, with the module their keys come from (feelRows)
+    this.feelMaps = source.modules.flatMap((m) => {
+      const from = m.type === 'drummap' ? keysInto(source, m) : null;
+      const n = from && from.type !== 'fm1' ? this.order.find((x) => x.id === m.id) : undefined;
+      return from && n ? [{ src: from.id, params: n.params }] : [];
+    });
     for (const a of this.arps) if (a.byp !== a.node.bypass) this.arpSwitched(a); // (an edit switched it while the patch reloaded)
     for (const h of this.harms) if (h.byp !== h.node.bypass) this.harmSwitched(h);
+    this.feelRows();
+  }
+
+  private feelMaps: { src: number; params: Record<string, number> }[] = [];
+  /** each track's Drum maps whose rows' feel offsets move its notes (D-844, engine.c steps_feel): those it plays directly
+   * or through a bypassed Arpeggiator, in module order; again whenever an Arpeggiator or Harmonizer is switched */
+  private feelRows(): void {
+    for (const node of this.tracks)
+      (node.inst[0].state as StepsState).rows = this.feelMaps.filter((x) => this.effSrc(x.src) === node.id).map((x) => x.params);
   }
 
   /** the Harmonizers that hear Main's keys: all while nothing is armed, else the armed devices' */
@@ -636,10 +653,11 @@ export class Engine {
       }
     }
   }
-  /** a Harmonizer was switched (bypassed, or back): what it played lets go */
+  /** a Harmonizer was switched (bypassed, or back): what it played lets go; the tracks' feel rows again */
   private harmSwitched(h: HarmRun): void {
     h.byp = h.node.bypass;
     this.harmDrop(h);
+    this.feelRows();
   }
 
   /**
@@ -675,7 +693,7 @@ export class Engine {
   }
 
   /** an Arpeggiator was switched (bypassed, or back): what it played lets go, its groups' parts and its Drum maps' rows
-   * (the keys held stay with it: switched on it plays them) */
+   * (the keys held stay with it: switched on it plays them); the tracks' feel rows again */
   private arpSwitched(a: ArpRun): void {
     a.byp = a.node.bypass;
     a.st.cur = -1;
@@ -692,6 +710,7 @@ export class Engine {
         x.keyTrig = false;
       }
     }
+    this.feelRows();
   }
 
   /** Pass a generated note to the next processor. Generated pitches are always roots, never split-zone controls. `drop`:

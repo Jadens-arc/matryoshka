@@ -290,6 +290,10 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   turned to OFF. On 8 Lire's cleared grid a live take of four black-key hits a little off the grid must record at least
   three notes on the row, at least one with micro timing and none past 23/24. QUANTIZE goes back to 100 % at the end, so
   later scenarios record snapped.
+- **A drum row's feel offset (`rowOffset`, [D-844](ledger/steps.md#D-844)):** on 8 Lire's cleared grid (its track plays
+  the Drum map through its bypassed Arpeggiator), a hit on row 1 at step 5 and one on row 2 at step 13. Row 2's black key
+  held + OCT+ 23 times must say `OFFSET +23/24` and give the editor's Drum map `off2` 23. Over a pass (the peak in 25 ms
+  windows) the gap between the two onsets must then grow by 23/24 of a step, an eighth of the gap less 1/24, within 40 ms.
 - **Play once (`playOnce`, issue #632, [D-820](ledger/steps.md#D-820)):** on the 808 Kit, SEQ held + PLAY must count in
   with a click on each beat (the peak in 25 ms windows over the first 1.2 s: one onset a beat, a beat apart, the beat
   read from the first two; on the rig the click check is skipped, below), the bar must say `COUNT-IN`, and the transport must stay stopped meanwhile (no Start reaches

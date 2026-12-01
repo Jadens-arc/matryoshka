@@ -3866,6 +3866,75 @@ tests['drum-thru-unquant'] = make('drum-thru-unquant', (add, wire) => {
   ends['drum-thru-unquant'] = 128 * 640;
 }
 
+// Dilla mode's feel (D-844, D-845): a drum track swung 58 % with every note 2/24 early (feel), its Drum map's snare row
+// 6/24 late and closed hat 3/24 early (off2, off4), one note with its own micro timing on top, and a little humanize
+// (3/24 either way), hashed from the seed, the time round the pattern, the step and the note: the C engine must land
+// every hit where the reference does, pass after pass (early hits queued at the step before, late ones after the step)
+tests['steps-feel'] = make('steps-feel', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 96 });
+  const st = add('steps', 200, 0, { len: 8, rate: 4, gate: 0.4, swing: 58, feel: -2, human: 3 });
+  const dm = add('drummap', 400, 0, { off2: 6, off4: -3 });
+  const ml = add('mixer', 600, 0, { l1: 0.4, l2: 0.3, l3: 0.3 });
+  const out = add('output', 800, 0, { level: 1 });
+  wire(st, 'keys', dm, 'keys');
+  wire(dm, 'g1', ml, 'in1');
+  wire(dm, 'g2', ml, 'in2');
+  wire(dm, 'g4', ml, 'in3');
+  wire(ml, 'out', out, 'l');
+  wire(dm, 'v2', out, 'r');
+});
+tests['steps-feel'].modules.find((m) => m.type === 'steps')!.notes = [
+  { at: 0, len: 1, note: 36, vel: 120 }, { at: 0, len: 1, note: 42, vel: 70 }, { at: 1, len: 1, note: 42, vel: 60 },
+  { at: 2, len: 1, note: 38, vel: 110 }, { at: 2, len: 1, note: 42, vel: 70, micro: -5 }, { at: 3, len: 1, note: 42, vel: 60, ratchet: 2 },
+  { at: 4, len: 1, note: 36, vel: 100 }, { at: 5, len: 1, note: 36, vel: 90, micro: 7 }, { at: 6, len: 1, note: 38, vel: 120 },
+  { at: 7, len: 1, note: 42, vel: 50 },
+];
+events['steps-feel'] = [[128 * 4, 'run', 0], [128 * 900, 'stop', 0]];
+ends['steps-feel'] = 128 * 960;
+
+// The row offsets through a bypassed Arpeggiator (8 Lire's track > arp > Drum map, D-844): the snare row 8/24 late and
+// the closed hat 4/24 early, as when the track plays the map directly
+tests['steps-feel-arp'] = make('steps-feel-arp', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 110 });
+  const st = add('steps', 200, 0, { len: 4, rate: 4, gate: 0.4 });
+  const a = add('arp', 300, 0, { mode: 0, rate: 4, gate: 0.5 });
+  const dm = add('drummap', 400, 0, { off2: 8, off4: -4 });
+  const ml = add('mixer', 600, 0, { l1: 0.4, l2: 0.3, l3: 0.3 });
+  const out = add('output', 800, 0, { level: 1 });
+  wire(st, 'keys', a, 'keys');
+  wire(a, 'keys', dm, 'keys');
+  wire(dm, 'g1', ml, 'in1');
+  wire(dm, 'g2', ml, 'in2');
+  wire(dm, 'g4', ml, 'in3');
+  wire(ml, 'out', out, 'l');
+});
+tests['steps-feel-arp'].modules.find((m) => m.type === 'arp')!.bypass = true;
+tests['steps-feel-arp'].modules.find((m) => m.type === 'steps')!.notes = [
+  { at: 0, len: 1, note: 36, vel: 120 }, { at: 1, len: 1, note: 42, vel: 70 }, { at: 2, len: 1, note: 38, vel: 110 },
+  { at: 3, len: 1, note: 42, vel: 60 },
+];
+events['steps-feel-arp'] = [[128 * 4, 'run', 0], [128 * 500, 'stop', 0]];
+ends['steps-feel-arp'] = 128 * 540;
+
+// Humanize on a melodic track (no Drum map: no row offsets), the most (23/24), so hits move a lot, early and late, chords
+// too: the hits to come share the slots (STEPS_HITS) as a dense humanize does
+tests['steps-human'] = make('steps-human', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 132 });
+  const st = add('steps', 200, 0, { len: 4, rate: 4, gate: 0.5, human: 23 });
+  const vc = add('osc', 400, 0, { wave: 0 });
+  const out = add('output', 600, 0, { level: 0.5 });
+  wire(st, 'pitch', vc, 'pitch');
+  wire(vc, 'out', out, 'l');
+  wire(st, 'trig', out, 'r');
+});
+tests['steps-human'].modules.find((m) => m.type === 'steps')!.notes = [
+  { at: 0, len: 1, note: 60, vel: 100 }, { at: 0, len: 1, note: 64, vel: 100 }, { at: 0, len: 1, note: 67, vel: 100 },
+  { at: 1, len: 1, note: 62, vel: 90 }, { at: 2, len: 2, note: 65, vel: 80 }, { at: 2, len: 1, note: 69, vel: 80, ratchet: 3 },
+  { at: 3, len: 1, note: 72, vel: 70 },
+];
+events['steps-human'] = [[128 * 2, 'run', 0], [128 * 700, 'stop', 0]];
+ends['steps-human'] = 128 * 760;
+
 // Drum map repeat (#184): Main's keys into two maps that repeat their rows. The left one's rows are on the white keys
 // F3..F4 (blocks of eight white keys, a black key plays the white key's row below it): G4 and F3 both play row 1 (the
 // second held key neither restarts it nor lets it fall when the first goes), F#4 row 8, F2 row 2, F#5 row 7. The right

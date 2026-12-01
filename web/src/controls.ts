@@ -38,7 +38,7 @@ export type Part =
  * the page ENV opens) */
 export interface Gesture {
   first?: Button;
-  hold?: Button | 'step';
+  hold?: Button | 'step' | 'row';                       // 'step': a step's white key held; 'row': a drum row's black key held
   do: Part[];
   join?: 'or' | 'list' | 'together';
   how?: 'tap' | 'held' | 'hold 1 s' | 'hold 2 s';
@@ -59,7 +59,7 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase',
-  'tap_tempo', 'shift',
+  'tap_tempo', 'shift', 'row_offset',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -258,6 +258,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'the selected row’s note on the held step plays 1 to 5 times inside its step, evenly spaced, each hit the gate of its slice (the roll: the note of the selected pitch); one click one more or one fewer. The bar names it (RATCHET X3, at one RATCHET OFF) and the cell is cut into as many slices' },
   { id: 'held-micro', gesture: { hold: 'step', do: [B('OCT-'), B('OCT+')] }, does: 'microtiming', plain: 'micro timing', sheet: { drum: 127 }, effect: 'micro', hint: 'OCT micro',
     help: 'micro timing: the selected row’s note on the held step plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way (the roll: the note of the selected pitch). An early note on a pass’s first step plays at the end of the pass before when the pattern plays again. The bar names it (MICRO +5/24, MICRO OFF) and the cell gets a lilac foot, left early, right late' },
+  { id: 'held-row-offset', gesture: { hold: 'row', do: [B('OCT-'), B('OCT+')] }, does: 'row offset', plain: 'the drum row’s feel offset', sheet: { drum: 128 }, effect: 'row_offset',
+    help: 'the held row’s feel offset (the Drum map’s OFF 1..8 row for it): every note of that row plays 1/24 of a step earlier (OCT-) or later (OCT+) a press, up to 23/24 either way, on top of each note’s own micro timing, the track’s FEEL and HUMAN. The row sounds as its key goes down, as a black key does. The bar names it (SNARE OFFSET +5/24, SNARE OFFSET 0); the Drum map’s device page shows the same row' },
   { id: 'lock-pages', gesture: { hold: 'step', do: [E('ALGO')] }, does: 'p-lock pages', sheet: { drum: 150 }, effect: 'lock_page', hint: 'ALGO lock',
     help: 'P-locks: pages through the device the track plays, one stop a click: first the step’s note on the grid (K2 velocity, SELECT chance), then each of the device’s pages, shown as the device page shows it, its bars at the held step’s values. Letting the step go returns to the grid at the steps and row it showed' },
   { id: 'lock-rows', gesture: { hold: 'step', do: [K('1234')] }, does: 'p-lock rows', sheet: { drum: 160 }, effect: 'lock', hint: 'K1-K4 lock',
@@ -401,7 +403,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   'drum-bank': 'play the next or previous 8 drum sounds from the black keys', 'drum-bank-seq': 'show the next or previous 8 drum sounds',
   tie: 'tie the note on through that step (on its own step: a drone)', 'row-drone': 'make the selected row one long held note (a drone)', 'held-pitch': "change this step's pitch", 'held-velocity': "change this step's velocity",
   'held-chance': 'change the chance this step plays', 'held-chance-select': 'change the chance this step plays', 'held-cond': 'choose when this step plays: FILL, 1ST, every Nth pass',
-  'held-ratchet': 'repeat this step 2 to 5 times inside the step', 'held-micro': 'push this step a little earlier or later',
+  'held-ratchet': 'repeat this step 2 to 5 times inside the step', 'held-micro': 'push this step a little earlier or later', 'held-row-offset': 'push every hit of this drum row a little earlier or later',
   track: 'pick which track to edit (the keys play it)', 'lock-pages': 'pick a device page to lock values on this step',
   'lock-rows': 'lock these values on this step only (P-lock)', 'roll-view': 'show the next or previous 8 pitches',
   'roll-pitch': 'scroll the view one pitch', pen: "jump the view to that key's pitch", 'keys-octave': "move the keys' octave instead of the grid",
@@ -500,6 +502,7 @@ export function gestureSpec(g: Gesture): string {
   if (g.first) out.push(`k:${g.first}`, 't:then');
   if (g.how === 'hold 2 s' && g.join !== 'together') out.push('t:hold');   // (buttons together: joined by "+", then 2 s)
   if (g.hold === 'step') out.push('t:hold step +');
+  else if (g.hold === 'row') out.push('t:hold row +');
   else if (g.hold) out.push(`k:${g.hold}`, 't:+');
   out.push(g.do.map(part).join(g.join === 'list' ? '|' : g.join === 'together' ? '|t:+|' : '|t:/|'));
   if (g.how === 'tap') out.push('t:tap');
@@ -580,7 +583,7 @@ export function gestureText(g: Gesture): string {
   if (g.how === 'held') t += ' held + the keys';
   if (g.how === 'hold 1 s') t += ' held 1 s';
   if (g.how === 'hold 2 s') t += ' held 2 s';
-  if (g.hold) t = `${g.hold === 'step' ? 'a held step' : `${g.hold} held`} + ${t}`;
+  if (g.hold) t = `${g.hold === 'step' ? 'a held step' : g.hold === 'row' ? 'a held row key' : `${g.hold} held`} + ${t}`;
   if (g.where) t += ` ${g.where}`;
   if (g.first) t = `${g.first} then ${t}`;
   return t;
@@ -619,7 +622,7 @@ export function fixedDoes(b: Button): string {
   return CONTROLS.filter((r) => r.gesture.join !== 'list' && (r.gesture.first === b || r.gesture.hold === b || r.gesture.do.some(mine))).map((r) => {
     const g = r.gesture;
     const how = g.first === b ? `then ${gestureText({ ...g, first: undefined })}: ` : g.first ? `after ${g.first}: ` : g.hold === b ? `held + ${gestureText({ ...g, hold: undefined })}: ` : g.join === 'together' ? `${gestureText(g)}: ` : g.how === 'hold 2 s' ? 'held 2 s: '
-      : g.how === 'tap' ? 'tapped: ' : g.hold ? `with ${g.hold === 'step' ? 'a held step' : `${g.hold} held`}: ` : '';
+      : g.how === 'tap' ? 'tapped: ' : g.hold ? `with ${g.hold === 'step' ? 'a held step' : g.hold === 'row' ? 'a held row key' : `${g.hold} held`}: ` : '';
     const where = Object.keys(r.sheet ?? {}).map((s) => HELP_STATE_NAME[s as HelpState].toLowerCase());
     return `${how}${plainDoes(r)}${where.length ? ` (${where.join(', ')})` : ''}`;
   }).join('; ');

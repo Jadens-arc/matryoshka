@@ -30,6 +30,7 @@ typedef struct {
     uint32_t pal_go, pal_save;                          /* the palette (#1196): palette.c's switches and saves asked (the stubs) */
     int32_t slen;                                       /* the shown track's length (D-838: a double), 0 none */
     uint32_t br;                                        /* the stored patterns' browser's cursor (#1202 G8), 0 closed */
+    int32_t rowoff_sum;                                 /* every Drum map's row offsets, off1..off8 (D-844), Q16 */
 } ct_snap_t;
 static int ct_mod;                                      /* the track shown when the gesture began, -1 none */
 static uint32_t ct_pre_dev, ct_pre_pg;                  /* the device page before the Page button's press (ct_page_button) */
@@ -78,6 +79,9 @@ static void ct_take(ct_snap_t *s)
     for (i = 0; i < eng_fx_count(); i++)
         s->fx_on |= (uint32_t)eng_fx_on(i) << i;
     s->bank = drum_bank;
+    for (i = 0; (int)i < eng_nmodules(); i++)
+        for (k = 0; eng_type(i) == T_DRUMMAP && k < ENG_DRUM_ROWS; k++)
+            s->rowoff_sum += eng_get_param(i, DRUMMAP_P_OFF1 + k);
     s->arms = eng_arm_mask_get();
     for (i = 0; (int)i < eng_steps_count(); i++)
         s->mutes |= (uint32_t)(eng_steps_muted((uint32_t)eng_steps_module(i)) != 0) << i;
@@ -249,6 +253,8 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
     case CE_SHIFT: return a->notes_n == b->notes_n && a->notes_sum != b->notes_sum && a->trk == b->trk && a->row == b->row
                           && a->page == b->page;   /* (D-848: the notes moved, the track and row as they were) */
     case CE_DRUM_BANK: return a->bank != b->bank && a->octave == b->octave && a->seq_pg == b->seq_pg && a->page == b->page;
+    case CE_ROW_OFFSET: return a->rowoff_sum != b->rowoff_sum && a->notes_sum == b->notes_sum && a->bank == b->bank
+                               && a->octave == b->octave && a->seq_pg == b->seq_pg && a->page == b->page;   /* (OCT's own jobs not done) */
     case CE_FILL: return a->msg_sum != b->msg_sum && a->page == b->page && a->notes_sum == b->notes_sum && a->mutes == b->mutes
                          && a->params == b->params && !eng_fill_on();   /* (FILL said, and let go with FX; FX's own job not done) */
     case CE_CHORD_BUTTON: {                             /* (#598) a chord button: its key under the split out, no note played;
@@ -770,6 +776,11 @@ static void ct_drive(const ctl_row_t *r, uint32_t alt, int dir)
             enc(1, 1);
         ct_part(&r->alt[alt], r->how, dir, r->hold);
         ct_held_lpg = seq_lpg;
+        ct_key(n, 0);
+    } else if (r->hold == CH_ROW) {                     /* (a drum row's black key held: the second row) */
+        uint32_t n = ct_black(1);
+        ct_key(n, 1);
+        ct_part(&r->alt[alt], r->how, dir, r->hold);
         ct_key(n, 0);
     } else if (r->hold != CH_NONE) {
         ct_down(r->hold);

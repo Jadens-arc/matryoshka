@@ -3792,7 +3792,7 @@ const RIN_T_MAX = 1 << 24;
 export interface StepsHit { trk: number; note: number; vel: number; left: number; hits: number; every: number; cnt: number; wrap: boolean; early: number }
 /** the hits to come all tracks of a patch hold at once (engine.c STEPS_HITS): a note that finds no free slot plays only
  * the hit that falls on its step's start */
-export const STEPS_HITS = 16;
+export const STEPS_HITS = 32;
 
 /** the Steps module's state: its patterns (ModuleInst.notes, .patterns, loaded by the engine), the notes of the one it
  * plays, and where it plays */
@@ -3808,6 +3808,9 @@ export interface StepsState {
   songPos: number;
   shift: number;
   drum: boolean;
+  /** the parameters of the Drum maps the track plays directly or through a bypassed Arpeggiator (Engine.feelRows): their
+   * rows' feel offsets (off1..off8, D-844) */
+  rows: Readonly<Record<string, number>>[];
   song: StepsSong;
   /** what the pitch / vel outputs hold: the last note that started (before the first: STEP_NOTE / STEP_VEL), pitch in
    * octaves from C4 */
@@ -4081,10 +4084,14 @@ const steps: ModuleImpl<StepsState> = {
       param('swing', 50, SWING_PIN_MAX, 50, { step: 1, unit: '%', top: SWING_MAX }),
       param('gate', 0.01, 1, 0.25, { step: 0.01 }),
       param('dir', 0, 3, 0, { step: 1, choices: ['fwd', 'back', 'ping-pong', 'random'], since: 44 }),
+      // Dilla mode (D-844, D-845): every note later (+) or earlier (-) by this many 24ths of a step; each hit moved at
+      // random by up to this many, the same on every play of the same pass
+      param('feel', -MICRO_MAX, MICRO_MAX, 0, { step: 1, since: 73 }),
+      param('human', 0, MICRO_MAX, 0, { step: 1, since: 73 }),
     ],
     data: TRACK_NAME_MAX,
   },
-  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
+  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
   seed(s, seed) {
     s.seed = seed;
   },
@@ -4162,6 +4169,24 @@ const steps: ModuleImpl<StepsState> = {
       if (Math.min(19, Math.max(0, Math.round((100 - (n.chance ?? 100)) / 5)))) return (s.pre = notePlays(s.seed, loop, k, j, n.chance));
       return true;
     };
+    // a note's micro timing as it plays (D-844, D-845; engine.c steps_feel, the same): its own, the track's feel, its Drum
+    // map row's offset (the first map the track plays directly or through a bypassed Arpeggiator, with a row on its note)
+    // and the humanize, hashed from the seed, the time round the pattern, the step and the note, so the same pass plays
+    // the same; at most 23 either way
+    const feel = Math.round(c.p.feel ?? 0), human = Math.round(c.p.human ?? 0);
+    const microOf = (n: StepNote, k: number, loop: number): number => {
+      let m = (n.micro ?? 0) + feel;
+      for (const p of s.rows) {
+        const r = DRUM_MAP_DEFAULT.findIndex((d, i) => Math.max(0, Math.min(127, Math.round(p[`n${i + 1}`] ?? d.note))) === n.note);
+        if (r >= 0) {
+          m += Math.round(p[`off${r + 1}`] ?? 0);
+          break;
+        }
+      }
+      if (human > 0)
+        m += (hash32((s.seed ^ Math.imul(loop, 0x9e3779b9) ^ Math.imul(k + 1, 0x85ebca6b) ^ Math.imul(n.note + 1, 0xc2b2ae35) ^ 0x68756d61) >>> 0) % (2 * human + 1)) - human;
+      return Math.max(-MICRO_MAX, Math.min(MICRO_MAX, m));
+    };
     // a swung step's delay: every second visit (engine.c, the same)
     const swingOf = (visit: number): number => {
       const sw = ext ? s.period : step;
@@ -4194,8 +4219,8 @@ const steps: ModuleImpl<StepsState> = {
       let j = 0, any = false;
       for (const n of s.notes) {
         if (n.at !== k) continue;
-        const drone = isDrone(n);
-        if (early === k && (n.micro ?? 0) < 0 && !drone) { // (judged and queued at the step before: #677)
+        const drone = isDrone(n), m = drone ? 0 : microOf(n, k, s.loop);
+        if (early === k && m < 0) { // (judged and queued at the step before: #677)
           j++;
           continue;
         }
@@ -4209,7 +4234,7 @@ const steps: ModuleImpl<StepsState> = {
           // a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length; micro
           // timing (#677) late: all of them later (early: on the step, unless queued at the step before)
           const r = drone ? 1 : n.ratchet ?? 1, every = r > 1 ? Math.max(1, Math.floor(sl / r)) : 0;
-          const off = !drone && (n.micro ?? 0) > 0 ? Math.trunc((n.micro! * sl) / MICRO_STEPS) : 0;
+          const off = m > 0 ? Math.trunc((m * sl) / MICRO_STEPS) : 0;
           if (off > 0) {
             queue(n, off, every, r, left, -1);
             continue;
@@ -4230,14 +4255,15 @@ const steps: ModuleImpl<StepsState> = {
       let jj = 0;
       for (const n of s.notes) {
         if (n.at !== y.pos) continue;
-        if ((n.micro ?? 0) >= 0 || isDrone(n) || !judge(n, y.pos, jj, y.loop, pass)) {
+        const m = isDrone(n) ? 0 : microOf(n, y.pos, y.loop);
+        if (m >= 0 || !judge(n, y.pos, jj, y.loop, pass)) {
           jj++;
           continue;
         }
         jj++;
         const left = n.wrap ? n.len - 1 : Math.min(n.len, Math.max(1, stepCycle(len, dir) - y.visit)) - 1;
         const r = n.ratchet ?? 1;
-        queue(n, Math.max(1, ahead + Math.trunc((n.micro! * sl) / MICRO_STEPS)), r > 1 ? Math.max(1, Math.floor(sl / r)) : 0, r, left > 0 ? left + 1 : 0, y.pos);
+        queue(n, Math.max(1, ahead + Math.trunc((m * sl) / MICRO_STEPS)), r > 1 ? Math.max(1, Math.floor(sl / r)) : 0, r, left > 0 ? left + 1 : 0, y.pos);
       }
       s.early = y.pos;
     };
@@ -4427,6 +4453,9 @@ const drummap: ModuleImpl<DrumMapState> = {
       ...DRUM_MAP_DEFAULT.map((d, r) => param(`n${r + 1}`, 0, 127, d.note, { step: 1, choices: NOTE_NAMES })),
       // the rows repeat over the keybed, so every key plays one (#184; off: only the rows' own keys)
       param('repeat', 0, 1, 0, { step: 1, choices: ['off', 'on'], toggle: true, since: 35 }),
+      // each row's feel (D-844): the notes of the Steps track that plays the map directly, on that row's note, later (+) or
+      // earlier (-) by this many 24ths of a step (the late snare)
+      ...DRUM_MAP_DEFAULT.map((_, r) => param(`off${r + 1}`, -MICRO_MAX, MICRO_MAX, 0, { step: 1, since: 73 })),
     ],
     data: 1,
   },

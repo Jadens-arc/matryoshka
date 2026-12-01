@@ -51,6 +51,8 @@ static void seq_cin_engine(uint32_t bars)
 }
 static uint8_t seq_thru_note[27];       /* a black key held on a drum track's page (#368): its note + 1 (0 none), sounding through */
 static uint8_t seq_thru_mod[27];        /* ... the track it sounds through, let go there */
+static int8_t seq_row_key = -1;         /* the black key held on a drum grid, its row picked (-1 none): OCT- / OCT+ move that */
+static uint8_t seq_row_list;            /* ... row's feel offset, this row of the track's list (D-844, seq_row_offset) */
 static uint8_t seq_row;                 /* the grid's selected row: a row of the drum bank shown, or the roll's (0 the top: its highest pitch) */
 static uint8_t seq_roll_lo = 57;        /* the roll (#241): the pitch of its lowest row (0..120) */
 static int8_t seq_roll_trk = -1;        /* the track its window was opened for (-1: open it again), and the patch then */
@@ -828,9 +830,12 @@ static void seq_pen(int mod, uint32_t n)
         (void)eng_steps_hit_note((uint32_t)mod, (uint32_t)note, 0, 0);
 }
 
-/* a black key let go that sounded through a drum track (#368): its note ends (recording: it is recorded now) */
+/* a black key let go that sounded through a drum track (#368): its note ends (recording: it is recorded now), and it no
+ * longer holds its row for OCT (seq_row_key) */
 static void seq_thru_up(uint32_t n)
 {
+    if ((int)n == seq_row_key)
+        seq_row_key = -1;
     if (n < 27u) {
         for (uint32_t j = 0; j < seq_aud_count(n); j++) {
             uint32_t note = seq_aud_note(n, j), held = 0;
@@ -1140,6 +1145,8 @@ static void seq_key(uint32_t n, int down)
          * at least one: eng_steps_rec, laid over the track by seq_take) */
         seq_row_show((uint32_t)k);
         seq_thru_up(n);
+        seq_row_key = (int8_t)n;                 /* (OCT meanwhile: the row's offset, D-844) */
+        seq_row_list = (uint8_t)k;
         seq_thru_mod[n] = (uint8_t)mod;
         seq_thru_note[n] = (uint8_t)(seq_list_note((uint32_t)k) + 1u);
         eng_steps_thru((uint32_t)mod, seq_thru_note[n] - 1u, fx ? ACCENT_VEL : STEP_VEL);
@@ -1319,6 +1326,40 @@ static void seq_timing(int32_t ratchet_clicks, int32_t micro_clicks)
     *p = 0;
     ui_msg(msg, 1000);
     ui_dirty = ui_dirty ? ui_dirty : 1;
+}
+
+/* OCT- / OCT+ with a drum grid's row key held (D-844): that row's feel offset (its Drum map's off1..off8) 1/24 of a step
+ * earlier / later a press, -23/24 .. +23/24, set as a device page sets it; the bar names it: SNARE OFFSET +5/24 (at 0:
+ * SNARE OFFSET 0). 0: no row key held here (OCT does its own job) */
+static int seq_row_offset(int32_t clicks)
+{
+    int mod = seq_module();
+    uint32_t map, par;
+    int32_t v;
+    char msg[32], name[ENG_DRUM_NAME + 8u], num[8], *p;
+    if (seq_row_key < 0 || sr_on || mod < 0 || seq_thru_mod[seq_row_key] != (uint8_t)mod || seq_map() < 0
+        || seq_row_list >= seq_rl_n || seq_rl_row[seq_row_list] >= ENG_DRUM_ROWS)
+        return 0;
+    map = seq_rl_map[seq_row_list];
+    par = DRUMMAP_P_OFF1 + seq_rl_row[seq_row_list];
+    v = clampi((eng_get_param(map, par) + 32768) >> 16, -MICRO_MAX, MICRO_MAX);
+    v = clampi(v + clicks, -MICRO_MAX, MICRO_MAX);
+    (void)dp_param_set(map, par, v * 65536);
+    drum_row_name(seq_rl_map, seq_rl_row, seq_row_list, name);
+    caps(msg, name, str_len(name), 10u);
+    p = put(msg + str_len(msg), " OFFSET ");
+    if (v > 0)
+        *p++ = '+';
+    fmt_int(num, v);
+    p = put(p, num);
+    if (v) {
+        fmt_int(num, MICRO_STEPS);
+        p = put(put(p, "/"), num);
+    }
+    *p = 0;
+    ui_msg(msg, 1000);
+    ui_dirty = ui_dirty ? ui_dirty : 1;
+    return 1;
 }
 
 /* a note number as the LCD writes it: C4, F#2 (60 = C4) */

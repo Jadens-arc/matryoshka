@@ -152,8 +152,11 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   w('/* a gesture part: a button (id: its matrix id), an encoder (id: panel_encoders\' index), K1..K4 (id: a mask, bit 0 K1), a');
   w(' * white key, a black key (n: black key n, 0 any), any key, the keys played, keys together, the three highest keys */');
   w('enum { CK_BUTTON, CK_ENCODER, CK_KNOBS, CK_WHITE, CK_BLACK, CK_ANY, CK_KEYS, CK_CHORD, CK_TOP };');
-  w('#define CH_NONE 255u                       /* hold: nothing held; CH_STEP a step (its white key) held; else a matrix id */');
+  w('/* hold: nothing held (CH_NONE); a step held, its white key (CH_STEP); a drum row held, its black key (CH_ROW); else a');
+  w(' * matrix id */');
+  w('#define CH_NONE 255u');
   w('#define CH_STEP 254u');
+  w('#define CH_ROW 253u');
   w('enum { CW_PRESS, CW_TAP, CW_HELD, CW_HOLD2S, CW_HOLD1S };   /* how: as the handler takes it, a tap, held while keys play, held 2 s, held 1 s */');
   w('typedef struct { uint8_t kind, id, n; } ctl_part_t;');
   w('/* first: a button tapped before the rest (ENV then SEL), CH_NONE none; all: the parts are buttons pressed together (nalt 1,');
@@ -169,7 +172,7 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   w('static const ctl_row_t CTL_ROW[CTL_NROWS] = {');
   for (const r of CONTROLS) {
     const g = r.gesture;
-    const hold = g.hold === undefined ? 'CH_NONE' : g.hold === 'step' ? 'CH_STEP' : String(BUTTON_ID[g.hold]);
+    const hold = g.hold === undefined ? 'CH_NONE' : g.hold === 'step' ? 'CH_STEP' : g.hold === 'row' ? 'CH_ROW' : String(BUTTON_ID[g.hold]);
     const how = g.how === 'tap' ? 'CW_TAP' : g.how === 'held' ? 'CW_HELD' : g.how === 'hold 2 s' ? 'CW_HOLD2S' : g.how === 'hold 1 s' ? 'CW_HOLD1S' : 'CW_PRESS';
     if (g.do.length > 5) throw new Error(`controls: ${r.id}: more than 5 parts`);
     const first = g.first === undefined ? 'CH_NONE' : String(BUTTON_ID[g.first]);

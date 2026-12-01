@@ -362,7 +362,7 @@ describe('the Steps module (#83, #133)', () => {
     connect(p, DEFS, { module: st.id, port: 'keys' }, { module: dm.id, port: 'keys' });
     connect(p, DEFS, { module: dm.id, port: 'g1' }, { module: out.id, port: 'l' });
     connect(p, DEFS, { module: dm.id, port: 'v1' }, { module: out.id, port: 'r' });
-    expect(DEFS.drummap.params.map((pd) => pd.default)).toEqual([36, 38, 39, 42, 46, 45, 37, 56, 0]); // (repeat off)
+    expect(DEFS.drummap.params.map((pd) => pd.default)).toEqual([36, 38, 39, 42, 46, 45, 37, 56, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // (repeat off; the rows' feel offsets, D-844)
     const e = new Engine(SR);
     e.load(p);
     e.transport(true);
