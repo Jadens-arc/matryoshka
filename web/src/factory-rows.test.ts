@@ -27,10 +27,12 @@ describe('every factory row sounds, at 1.32.0\'s level or better', () => {
     }
   }, 60000);
 
+  // 300 s, not 60: a release candidate runs this under coverage (D-147), about 3× slower, and there the slowest case
+  // (Scrounge's bank) took 169 s
   it.each(Object.keys(FM1_PRESETS))('%s: each track\'s patterns alone (the bank in full)', (name) => {
     for (const { track, pattern, peak } of patternPeaks(make, factoryWithPatterns(name)))
       expect(peak, `${track} pattern ${pattern}`).toBeGreaterThanOrEqual(bar(ref.patterns[name]?.[track]?.[pattern]));
-  }, 60000);
+  }, 300000);
 
   it('Scrounge with VOICE 1 armed plays every row as loud as with nothing armed (1.32.0: only the kick)', () => {
     const p = FM1_PRESETS.Scrounge();
