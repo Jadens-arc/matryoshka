@@ -15,7 +15,7 @@ export const HIGHLIGHTS: Record<string, string[]> = {
     'Update your FM-1 to firmware 1.33 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
     'Sidechain across two FM-1s: ARP on a drum kit switches SC OUT on, and Duck in an instrument\'s FX drawer ducks it on every kick (factory sounds version 28).',
     'Dilla mode: record with QUANTIZE OFF, then FEEL, a late snare row and HUMAN. Flams in Steps, and the 909 Kit refitted around them.',
-    'On the FM-1\'s SEQ page: K1–K4 set length, rate, swing and gate; SEQ + a white key solos; hold PLAY and tap GLO for the tempo; SEQ + ALGO shifts the pattern. Turn knobs while REC records to lock steps live.',
+    'On the FM-1\'s SEQ page: K1–K4 set length, rate, swing and gate; SEQ + a white key solos; hold PLAY and tap GLO for the tempo; SEQ + ALGO shifts the pattern. Turn knobs while REC records to lock steps live. Tie a note round the loop onto its own step and it drones, on the piano roll too.',
     'Every cable can have its own gain and offset, a Wavetable can play your own frames, and saving under a name in use replaces it, with Undo.',
   ],
   '1.32': [
