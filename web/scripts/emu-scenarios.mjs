@@ -1823,18 +1823,22 @@ async function main() {
       await emu.tap(B.rec);                           // (stopped: step record; PLAY makes it a live take, D-548, D-804)
       await emu.waitText('STEP 1', 3000);
       await emu.tap(B.play);
-      await emu.elapse(300);
-      for (const gap of [233, 311, 157, 389]) {       // four hits a little off the grid, more than a step apart
+      // four hits a little off the grid, each more than a step after the one before, timed in steps of the tempo the FM-1
+      // plays (the editor follows its TEMPO): at fixed gaps of about 300 ms the rig, its global tempo at 20 BPM (750 ms a
+      // step), put two hits on one step twice and recorded 2 of 4, where the emulator's 120 BPM recorded all 4
+      const step = 60000 / ((await tempo()) ?? 120) / 4;
+      await emu.elapse(Math.round(2.4 * step));       // (at 120 BPM: 300 ms, then hits held 60 ms, 233, 311, 157, 389 ms apart)
+      for (const gap of [1.864, 2.488, 1.256, 3.112]) {
         await emu.key(BLACK[1], true);
-        await emu.elapse(60);
+        await emu.elapse(Math.round(0.48 * step));
         await emu.key(BLACK[1], false);
-        await emu.elapse(gap);
+        await emu.elapse(Math.round(gap * step));
       }
-      const ns = await notesUntil((x) => x.length >= 3);
+      const ns = await notesUntil((x) => x.length >= 4);
       const timed = ns.filter((n) => n.micro);
-      const desc = ns.map((n) => `${n.note}@${n.at}${n.micro ? `${n.micro > 0 ? '+' : ''}${n.micro}/24` : ''}`).join(' ') || 'none';
-      await check('quant: QUANTIZE OFF: the hits record on their row, at least one with micro timing, none past 23/24',
-        ns.length >= 3 && ns.every((n) => n.note === 55 && Math.abs(n.micro ?? 0) <= 23) && timed.length >= 1, desc);
+      const desc = `${ns.map((n) => `${n.note}@${n.at}${n.micro ? `${n.micro > 0 ? '+' : ''}${n.micro}/24` : ''}`).join(' ') || 'none'} (${step.toFixed(1)} ms a step)`;
+      await check('quant: QUANTIZE OFF: each of the four hits records on its row, on a step of its own, at least one with micro timing, none past 23/24',
+        ns.length === 4 && new Set(ns.map((n) => n.at)).size === 4 && ns.every((n) => n.note === 55 && Math.abs(n.micro ?? 0) <= 23) && timed.length >= 1, desc);
       await emu.tap(B.play);                          // PLAY stops the transport and the recording
       await emu.elapse(300);
       await emu.tap(B.seq, 120);

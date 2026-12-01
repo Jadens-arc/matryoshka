@@ -287,9 +287,10 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   and record: black key 2 held about 450 ms must land as one note of 3 to 5 steps on its row, and a white key must then
   place a step on the row that black key picked. PLAY stops the transport and the recording.
 - **A live take without quantizing (`quantizeOff`, [D-843](ledger/steps.md#D-843)):** GLO › PANEL 2/2 › QUANTIZE is
-  turned to OFF. On 8 Lire's cleared grid a live take of four black-key hits a little off the grid must record at least
-  three notes on the row, at least one with micro timing and none past 23/24. QUANTIZE goes back to 100 % at the end, so
-  later scenarios record snapped.
+  turned to OFF. On 8 Lire's cleared grid a live take of four black-key hits a little off the grid must record all four
+  on the row, each on a step of its own, at least one with micro timing and none past 23/24. The hits are timed in steps
+  of the tempo the FM-1 plays, more than a step apart (at 120 BPM 233 to 389 ms), so a rig left at another global tempo
+  records the same take. QUANTIZE goes back to 100 % at the end, so later scenarios record snapped.
 - **A drum row's feel offset (`rowOffset`, [D-844](ledger/steps.md#D-844)):** on 8 Lire's cleared grid (its track plays
   the Drum map through its bypassed Arpeggiator), a hit on row 1 at step 5 and one on row 2 at step 13. Row 2's black key
   held + OCT+ 23 times must say `OFFSET +23/24` and give the editor's Drum map `off2` 23. Over a pass (the peak in 25 ms
