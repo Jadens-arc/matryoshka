@@ -137,3 +137,11 @@ v1.28.1 wavetable-eml-high
 # v1.31.0: 1.32.0 changed the engine on purpose, and the change reaches this golden kit.
 #   #1458 (D-1365, D-453): with MPE on, Main's `at` is channel 1's aftertouch only; other channels' pressure is per key.
 v1.31.0 mpe-mono
+
+# v1.32.0: 1.33.0 changed the engine on purpose, and the change reaches these 5 golden kits.
+#   #1482 (#1474, D-1268, D-1269 amended): the Stereo utility runs swap, delay, invert, then width and balance.
+v1.32.0 stereo-util-balance
+v1.32.0 stereo-util-exact-decode
+v1.32.0 stereo-util-exact-encode
+v1.32.0 stereo-util-exact-lr
+v1.32.0 stereo-util-pan
