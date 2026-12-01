@@ -44,8 +44,21 @@ export function factoryOffer(info: FactoryInfo, set: FactorySet | null): Factory
   if (info.state === 2) return install("This FM-1's factory sounds are for a newer firmware: install the set for the firmware it runs.");
   if (info.state === 3) return install("This FM-1's factory sounds are damaged: install them again.");
   if (parseInt(set.set, 16) !== info.set && set.version >= info.version)
-    return { text: `Newer factory sounds for this FM-1 (version ${info.version} → ${set.version}).`, action: 'Update', set };
+    return { text: set.version > info.version ? `Newer factory sounds (${info.version} → ${set.version})` : `A newer build of the factory sounds (version ${set.version})`, action: 'Update', set };
   return null;
+}
+
+/** FM-1 & MIDI's Factory sounds line (D-1503): what the FM-1 holds against the newest set it can play, and its button
+ *  (null: none). Always there, so an update never depends on noticing the connect's banner: the button is the offer's
+ *  (Install or Update) when there is one, else Install again, which writes the same set over the FM-1's */
+export function factoryLine(info: FactoryInfo, set: FactorySet | null): { text: string; action: string | null } {
+  const held = info.writing ? 'A cut-off install on this FM-1' : info.state === 1 ? `Version ${info.version} on this FM-1`
+    : info.state === 0 ? 'None on this FM-1' : info.state === 2 ? 'A set for a newer firmware on this FM-1' : 'A damaged set on this FM-1';
+  if (!set) return { text: `${held}. This copy of the editor has no factory sounds for its firmware.`, action: null };
+  const offer = factoryOffer(info, set);
+  if (offer) return { text: `${held}; the newest it can play: version ${set.version}.`, action: offer.action };
+  if (parseInt(set.set, 16) === info.set) return { text: `${held}, the newest it can play.`, action: 'Install again' };
+  return { text: `${held}, newer than this copy of the editor's (version ${set.version}).`, action: null };
 }
 
 /** the image of a set */

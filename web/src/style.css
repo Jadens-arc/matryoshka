@@ -1651,6 +1651,13 @@ input#patch-name:focus { border-color: var(--secondary); background: var(--bar);
 .toast button.toast-close { border-color: transparent; color: var(--muted); padding: 0 6px; }
 /* a toast about the palette, just above its chips (toast.ts place sets bottom and right) */
 .toast.toast-near { left: auto; transform: none; }
+/* the banner pinned at the top (pinned-banner.ts, D-1503): the factory sounds' offer, above toasts, until the user chooses */
+.pinned-banner { position: fixed; z-index: 70; top: 56px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; border: 2px solid var(--secondary); border-radius: 6px; background: var(--panel); color: var(--ink);
+  box-shadow: 0 8px 28px color-mix(in srgb, #000 30%, transparent); font-size: 14px; font-weight: 600; }
+.pinned-banner[hidden] { display: none; }
+.pinned-banner button { flex: none; min-height: 28px; padding: 0 12px; border: 1px solid var(--secondary); border-radius: 4px; background: transparent; color: var(--secondary); font: var(--cap); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
+.pinned-banner button.primary { background: var(--secondary); color: var(--panel); }
 /* a panel's contents never run past its edge, even when a scroll bar narrows the sidebar: the columns may shrink below
    their content (a select's widest option, a button's label), and a label too long is cut with an ellipsis */
 .sbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; }

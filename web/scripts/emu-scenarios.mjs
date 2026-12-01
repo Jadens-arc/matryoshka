@@ -83,7 +83,7 @@ const RIG_SCENARIOS = {
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
  *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore'];
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202) */
@@ -4584,6 +4584,35 @@ async function main() {
       await shot('preset-saves');
       for (const pos of [6, 7]) await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
       await openSynced('Init');
+    },
+    async factoryOffer() {   // D-1503 (owner 2026-12-01: "factory sounds aren't always offered"): an FM-1 on an older set gets
+      // the banner pinned at the top on connect, which Connect FM-1's toast of the last status line, Sync and the follow
+      // no longer replace; FM-1 & MIDI's Factory sounds line says the version against the newest, and Update brings it
+      if (DEVICE) return skip('factory offer: the banner offers the newer set', 'it writes the factory region twice: the emulator only');
+      const F = async () => (await T()).factory;
+      const done = (re) => until(async () => { const f = await F(); return !f.busy && re.test(f.banner ?? '') ? f : null; }, 120000);
+      // the emulated FM-1 gets 1.32's set (v27, b749a2), as the owner's FM-1 had it when he installed 1.33.0
+      const has = await page.evaluate(() => window.__m1test.installFactoryFile('factory/matryoshka-factory-v27-b749a2.bin'));
+      const old = has && (await done(/installed \(version 27\)/));
+      await check('factory offer: the set v27 installs on the FM-1', !!old, JSON.stringify(await F()));
+      if (!old) return;
+      await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
+      await page.evaluate(() => document.getElementById('dev-btn').click());   // (FM-1 & MIDI's Reconnect)
+      const offered = await until(async () => { const f = await F(); return f.banner === 'Newer factory sounds (27 → 28)' ? f : null; }, 8000);
+      await check('factory offer: on connect the banner says "Newer factory sounds (27 → 28)"', !!offered, JSON.stringify(await F()));
+      // what used to take the toast's place: Connect FM-1's toast of the status line, Sync, following the panel, another toast
+      await page.evaluate(async () => (await import('/src/toast.ts')).showAction('3 presets saved here are not on the FM-1', 'Send', () => {}, 20000));
+      await page.waitForTimeout(3000);
+      const kept = await F();
+      await check('factory offer: no toast or status line replaces the banner', kept.banner === 'Newer factory sounds (27 → 28)'
+        && (await page.evaluate(() => [...document.querySelectorAll('.pinned-banner button')].filter((b) => !b.hidden).map((b) => b.textContent).join(','))) === 'Update,Not now', JSON.stringify(kept));
+      await check('factory offer: FM-1 & MIDI\'s Factory sounds line says 27 against 28, with Update', kept.line === 'Version 27 on this FM-1; the newest it can play: version 28.' && kept.action === 'Update', JSON.stringify(kept));
+      await shot('factory-offer');
+      await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (Update)
+      const now = await done(/installed \(version 28\)/);
+      await check('factory offer: Update installs v28 and the line says it is the newest', now?.line === 'Version 28 on this FM-1, the newest it can play.' && now.action === 'Install again', JSON.stringify(await F()));
+      await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
+      await check('factory offer: Close takes the banner down', (await F()).banner === null);
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)

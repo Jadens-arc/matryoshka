@@ -4,7 +4,7 @@
 // FACT_COMMIT).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { factoryOffer, installFactory, pickSet, sectorPages, sectorSum, type Ask, type FactorySet } from './factory-content';
+import { factoryLine, factoryOffer, installFactory, pickSet, sectorPages, sectorSum, type Ask, type FactorySet } from './factory-content';
 import { crc16, FACT, FACT_HEADER, FACT_SIZE, parse, type FactoryInfo, type Parsed } from './protocol';
 import { crc32 } from '../scripts/factory-region';
 
@@ -82,6 +82,21 @@ describe('the factory set offered (#915)', () => {
     expect(factoryOffer(info({}), set({}))).toBeNull();
     expect(factoryOffer(info({ version: 12, set: 0x111111 }), set({ version: 11 }))).toBeNull();
     expect(factoryOffer(info({ state: 0 }), null)).toBeNull();
+  });
+  it('says an update as the banner says it (D-1503): the FM-1\'s version, then the newest it can play', () => {
+    expect(factoryOffer(info({ version: 27, set: 0xb749a2 }), set({ version: 28, set: '1b2ee8' }))!.text).toBe('Newer factory sounds (27 → 28)');
+    expect(factoryOffer(info({ version: 28, set: 0x111111 }), set({ version: 28, set: '1b2ee8' }))!.text).toBe('A newer build of the factory sounds (version 28)');
+  });
+  it('FM-1 & MIDI\'s line (D-1503): the version held against the newest it can play, with a button whenever there is a set', () => {
+    const v28 = set({ version: 28, set: '1b2ee8' });
+    expect(factoryLine(info({ version: 27, set: 0xb749a2 }), v28)).toEqual({ text: 'Version 27 on this FM-1; the newest it can play: version 28.', action: 'Update' });
+    expect(factoryLine(info({ version: 28, set: 0x1b2ee8 }), v28)).toEqual({ text: 'Version 28 on this FM-1, the newest it can play.', action: 'Install again' });
+    expect(factoryLine(info({ state: 0 }), v28)).toEqual({ text: 'None on this FM-1; the newest it can play: version 28.', action: 'Install' });
+    expect(factoryLine(info({ writing: true }), v28).action).toBe('Install');
+    expect(factoryLine(info({ state: 3 }), v28).text).toBe('A damaged set on this FM-1; the newest it can play: version 28.');
+    // (an FM-1 with a newer set than this copy of the editor has: no downgrade offered)
+    expect(factoryLine(info({ version: 29, set: 0x222222 }), v28)).toEqual({ text: "Version 29 on this FM-1, newer than this copy of the editor's (version 28).", action: null });
+    expect(factoryLine(info({ version: 27 }), null).action).toBeNull();
   });
 });
 

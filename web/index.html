@@ -171,6 +171,10 @@
         <button id="dev-presets" type="button" disabled>Send this patch’s presets</button>
         <button id="dev-settings" type="button">Name &amp; USB playback…</button>
         <button id="dev-meq" type="button">Master EQ…</button>
+        <!-- the FM-1's factory sounds at any time (D-1503, main.ts showFactoryLine): its version against the newest it can play -->
+        <span class="menu-heading">Factory sounds</span>
+        <div id="dev-factory" class="sync-line"><span id="dev-factory-text">Connect an FM-1 to see its factory sounds.</span><button id="dev-factory-btn" type="button" hidden>Update</button></div>
+        <p class="muted">The factory instruments, presets and drum patterns the FM-1 keeps beside its firmware. Updating adds the new patches to free slots and gives a slot that still holds a factory patch as a release wrote it today’s patch of that name; your own patches stay.</p>
         <span class="menu-heading">Follow the FM-1</span>
         <div class="row"><button id="mirror-btn">Follow its panel</button><select id="mirror-fw" aria-label="The FM-1's firmware"><option value="">firmware: detect</option><option value="matryoshka">Matryoshka</option><option value="mvave">M-VAVE</option><option value="felucca">Felucca / Sloop</option><option value="baudgirl">Baud Girl</option></select></div>
         <p class="muted">Its keys, knobs and buttons play this page, whatever firmware it runs (only what that firmware sends over MIDI).</p>

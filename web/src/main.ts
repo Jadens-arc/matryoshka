@@ -27,7 +27,7 @@ import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
 import { sandboxKey, sandboxPage, sandboxStep, sandboxTempoTurn } from './sandbox-mode';
-import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type PadMap, type PanelState, type SlotInfo } from './protocol';
+import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PanelState, type SlotInfo } from './protocol';
 import { chooseSlot } from './store-slot';
 import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
@@ -125,7 +125,8 @@ import { ClockOut, isFm1Out, portLabels } from './clock-out';
 import { currentTheme, onThemeChange, setTheme, themeChoice, toggleTheme } from './theme';
 import { INSTALL_VERSION, installLabel } from './version';
 import { runningVersion, updateOffer } from './fm1-version';
-import { factoryOffer, fetchFactoryImage, loadFactorySets, pickSet, type FactorySet } from './factory-content';
+import { factoryLine, factoryOffer, fetchFactoryImage, loadFactorySets, pickSet, type FactorySet } from './factory-content';
+import { PinnedBanner } from './pinned-banner';
 import { fetchFont, fontOffer } from './font-content';
 import { PanelAlign } from './panel-align';
 
@@ -314,6 +315,11 @@ const devStatus = (s: string): void => {
   $('dev-status').textContent = s;
   syncChip();
 };
+/** the factory sounds' offer, pinned at the top (D-1503, offerFactoryContent) */
+const factoryBanner = new PinnedBanner();
+/** the connected FM-1's FACT_INFO and the set this site has for its firmware (null: not read, or no FM-1) */
+let factoryNow: { info: FactoryInfo; set: FactorySet | null } | null = null;
+let factoryBusy = false;
 /** the FM-1 chip in the status line (#152, #171): not connected, synced, not synced, or the patch too big to sync. A click
  *  while not synced offers Live sync (offerSync); otherwise it opens FM-1 & MIDI. Every connect and disconnect reports
  *  through devStatus, and Live, the budget and the dialog's choice call it too; Release MIDI reloads the page. FM-1 & MIDI's
@@ -381,6 +387,7 @@ device.onStatus = (msg) => {
     clearDevicePatternOrigins(); installedLayout = null;
     readFm1Vel();   // (reserved again: no FM-1)
     showBudget(); libraryDeviceChanged();
+    factoryGone();
   }
 };
 /** the connected FM-1's global pad map as its last PADS_NOW said (showPads): null before that, and once it is gone */
@@ -3673,6 +3680,7 @@ async function connectFm1(ask = false): Promise<void> {
   if (device.connected) clearDevicePatternOrigins();
   installedLayout = null;
   padMap = null;   // (this FM-1's own map comes with its PADS_NOW)
+  factoryGone();   // (another FM-1, or the same one again: its offer comes again below)
   try {
     const info = await device.connect({ ask });
     showBudget();
@@ -3690,7 +3698,7 @@ async function connectFm1(ask = false): Promise<void> {
     libraryDeviceChanged();
     showPads();
     if (syncsWith(device.info)) void offerFirmwareUpdate();   // (else sayUpdate has offered the update already)
-    void offerScreenFont().then((shown) => { if (!shown) void offerFactoryContent(); });
+    void offerScreenFont().then((shown) => void (shown ? readFactory() : offerFactoryContent()));
   } catch (e) {
     showBudget();
     libraryDeviceChanged();
@@ -3734,26 +3742,65 @@ async function installScreenFont(image: Uint8Array): Promise<void> {
     devStatus(`The screen font was not installed: ${(e as Error).message}`);
   }
 }
-/** the FM-1's factory sounds (#915): none, damaged, for a newer firmware, a cut-off install, or older than this site's set
- *  for the firmware it runs: one click installs them (factory-content.ts). A saved slot changes only when it still holds a
- *  factory patch as a release wrote it: it gets today's patch of that name (D-887) */
-async function offerFactoryContent(): Promise<void> {
-  if (!device.hasFactoryRegion) return;
-  const info = await device.factoryInfo().catch(() => null);
-  const offer = info && factoryOffer(info, pickSet(await loadFactorySets().catch(() => []), info));
-  if (!offer || !device.connected) return;
-  devStatus(offer.text);
-  showAction(offer.text, offer.action, () => void installFactoryContent(offer.set), 20000);
+/** the FM-1's factory sounds (#915, D-1503): FM-1 & MIDI's Factory sounds line says what the connected FM-1 holds against
+ *  the newest set it can play, with its button (Update, Install, Install again) at any time. On connect, a set to install
+ *  (none, damaged, for a newer firmware, a cut-off install, or older than this site's set for the firmware it runs) is
+ *  offered in the banner pinned at the top: no toast or status line replaces it, and it stays until Update or Not now.
+ *  A saved slot changes only when it still holds a factory patch as a release wrote it: it gets today's patch of that
+ *  name (D-887) */
+function showFactoryLine(): void {
+  const line = !device.connected ? { text: 'Connect an FM-1 to see its factory sounds.', action: null }
+    : !device.hasFactoryRegion ? { text: "This FM-1's firmware keeps no factory sounds apart from it: update the firmware (Install).", action: null }
+    : factoryNow ? factoryLine(factoryNow.info, factoryNow.set) : { text: "Reading the FM-1's factory sounds…", action: null };
+  $('dev-factory-text').textContent = line.text;
+  const btn = $<HTMLButtonElement>('dev-factory-btn');
+  btn.hidden = !line.action;
+  btn.textContent = line.action ?? '';
+  btn.disabled = factoryBusy;
 }
+/** the FM-1 went away or another connect starts: its line and offer go (an install under way keeps the banner: it ends
+ *  there with its result) */
+function factoryGone(): void {
+  factoryNow = null;
+  showFactoryLine();
+  if (!factoryBusy) factoryBanner.hide();
+}
+async function readFactory(): Promise<void> {
+  factoryNow = null;
+  showFactoryLine();
+  if (!device.connected || !device.hasFactoryRegion) return;
+  const info = await device.factoryInfo().catch(() => null);
+  factoryNow = info && device.connected ? { info, set: pickSet(await loadFactorySets().catch(() => []), info) } : null;
+  showFactoryLine();
+}
+async function offerFactoryContent(): Promise<void> {
+  await readFactory();
+  const offer = factoryNow && factoryOffer(factoryNow.info, factoryNow.set);
+  if (!offer || !device.connected || factoryBusy) return;
+  devStatus(offer.text);
+  factoryBanner.offer(offer.text, offer.action, () => void installFactoryContent(offer.set));
+}
+$('dev-factory-btn').onclick = () => { if (factoryNow?.set) void installFactoryContent(factoryNow.set); };
+/** the install, its progress and result in the status line and the banner (closed with its Close button) */
 async function installFactoryContent(set: FactorySet): Promise<void> {
+  if (factoryBusy) return;
+  factoryBusy = true;
+  showFactoryLine();
+  const say = (text: string, done = false): void => { devStatus(text); factoryBanner.say(text, done); };
   try {
+    say('Installing the factory sounds…');
     const image = await fetchFactoryImage(set);
-    await device.installFactory(image, (done, total) => devStatus(`Installing the factory sounds: ${Math.round((100 * done) / total)} %`));
-    devStatus(`Factory sounds installed (version ${set.version}): the FM-1 adds the new patches to free slots`);
+    await device.installFactory(image, (done, total) => say(`Installing the factory sounds: ${Math.round((100 * done) / total)} %`));
+    say(`Factory sounds installed (version ${set.version}): the FM-1 adds the new patches to free slots`, true);
   } catch (e) {
-    devStatus(`The factory sounds were not installed: ${(e as Error).message}`);
+    say(`The factory sounds were not installed: ${(e as Error).message}`, true);
+  } finally {
+    await readFactory();   // (the line says what the FM-1 holds now; its button stays disabled until then)
+    factoryBusy = false;
+    showFactoryLine();
   }
 }
+showFactoryLine();
 $('dev-btn').onclick = async () => {
   await connectFm1();
   if (!device.connected) void offerInstall();
@@ -4776,6 +4823,13 @@ if (import.meta.env.DEV) {
     },
     /** the patch's module count as the FM-1 gets it (the device form) */
     deviceModules: (): number => deviceView(editor.patch, true).patch.modules.length,
+    /** the factory set of this site whose file is `file` installed on the FM-1, as the Factory sounds button installs it
+     *  (the scenario factoryOffer puts an older set on the emulated FM-1 with it); whether that set exists */
+    installFactoryFile: async (file: string): Promise<boolean> => {
+      const set = (await loadFactorySets()).find((s) => s.file === file);
+      if (set) await installFactoryContent(set);
+      return !!set;
+    },
     state: () => ({
       connected: device.connected, bufferAllocation: device.bufferAllocation, live: liveOn, fits: fitsDevice, sandbox: sandboxOn(), chip: fm1State(), following: mirror.following,
       playing: editor.playing, deviceRunning: device.running, octave: noteKeys.octave(), focus: editor.focus, patch: editor.patch.name,
@@ -4783,6 +4837,8 @@ if (import.meta.env.DEV) {
       syncAsk: syncAsk.open, status: $('dev-status').textContent, armed: [...editor.armedSet],
       loads: loadsSeen, uploadedLoad, selected: [...editor.selected], slot: deviceSlot?.slot ?? -1,
       uploadPending: linkBusy(),
+      // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
+      factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
       // the palette's chips as drawn and whether they are live (#1196, the scenario paletteEditor)
       palette: palette ? { linked: palette.linked, chips: palette.chips(), cur: palette.now?.cur ?? null, next: palette.now?.next ?? null, from: palette.from } : null,
       // the saved palettes (#1236, the scenario paletteEditor): each one's name and its sounds' names
