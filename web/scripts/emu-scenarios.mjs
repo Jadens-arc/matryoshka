@@ -25,7 +25,9 @@
 // (emu:smoke and these scenarios) instead. This install gate is separate from D-144's qualification stages;
 // consult that row before selecting targeted checks or a full release-candidate run. A release run's
 // package installs as a CI build's does (#783). Which gate a build passed goes to build/device/scenarios/install.json.
-// Before the scenarios a rig gets MIDI OUT and CLOCK OUT on and COUNT-IN OFF (#779), whatever a run before left.
+// Before the scenarios a rig gets MIDI OUT and CLOCK OUT on and COUNT-IN OFF (#779), whatever a run before left. A
+// scenario that changes another GLO setting (the tempo and its mode, QUANTIZE) reads it first and puts it back in a
+// finally, so a failed check or a throw leaves the FM-1 as the scenario found it.
 // --via-emu: the device path against the emulator (m1emu serve), to check the runner itself without a rig. --port NAME:
 // the rig's page looks only at that MIDI port (an emulator serving as a registered rig, to check the rig's path).
 // Results go to build/device/scenarios/.
@@ -769,6 +771,27 @@ async function main() {
     const g = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('matryoshka.tempo') ?? 'null'); } catch { return null; } });
     return g?.mode === 'global' ? g.bpm : JSON.parse(await patchJson()).modules.find((m) => m.type === 'fm1')?.params.tempo;
   };
+  /** the FM-1's tempo setting as the editor holds it (TEMPO_NOW, D-907): GLO > PANEL > TEMPO's mode, 'global' or 'patch',
+   *  and the tempo it plays at (the global one, else Main's) */
+  const tempoSetting = () => page.evaluate(async () => {
+    const { tempo: t, tempoNow } = await import('/src/tempo.ts');
+    return { mode: t.mode, bpm: tempoNow(t.setting, JSON.parse(window.__m1test.patchJson())) };
+  });
+  /** the tempo setting `s` (tempoSetting's) back on the FM-1 through the editor: the mode (TEMPO), and the tempo (TEMPO
+   *  under Global, Main's PARAM under Patch). The editor sends only a change, and its copy may say `s` while the FM-1
+   *  plays another: a bpm off first, then `s` */
+  const setTempo = (s) => page.evaluate(async ({ mode, bpm }) => {
+    const { tempo: t } = await import('/src/tempo.ts');
+    const off = bpm < 300 ? bpm + 1 : bpm - 1;
+    t.set({ mode });
+    if (mode === 'global') {
+      t.set({ bpm: off });
+      t.set({ bpm });
+      return;
+    }
+    const main = JSON.parse(window.__m1test.patchJson()).modules.find((m) => m.type === 'fm1');
+    if (main) for (const v of [off, bpm]) window.__m1test.param(main.id, 'tempo', v);
+  }, s);
   const shot = (n) => page.screenshot({ path: join(OUT, `${n}-page.png`) }).catch(() => {});
   async function load() {
     await page.goto(url);
@@ -827,6 +850,16 @@ async function main() {
     if (!label) return null;
     const mid = label.y + label.h / 2;
     return sc.texts.find((t) => t !== label && t.x > label.x + label.w && t.y <= mid && mid <= t.y + t.h)?.s ?? null;
+  }
+  /** GLO > PANEL > TEMPO on the FM-1's screen reads the tempo setting `s` (tempoSetting's: GLOBAL 120, PATCH 96), then
+   *  back to the device page; and what the row read (the emulator's pixels: only whether `s` showed) */
+  async function tempoShows({ mode, bpm }) {
+    const want = `${mode === 'global' ? 'GLOBAL' : 'PATCH'} ${bpm}`;
+    const tab = await menuTo('COUNT-IN');           // (PANEL 1/2: TEMPO on K4)
+    const v = tab ? await rowValue('TEMPO') : null;
+    const ok = tab && (v === undefined ? await emu.waitText(want, 2000) : v === want);
+    await menuClose();
+    return { ok, want, read: !tab ? 'no PANEL tab' : v === undefined ? (ok ? want : `not ${want}`) : v };
   }
   /** GLO > PANEL > COUNT-IN set to `bars` (0 OFF, 1, 2): K3 two steps left first, which reaches OFF from any value (menu.c
    *  menu_turn clamps it), then `bars` right, then back to the device page. Its value after (OFF, 1 BAR, 2 BARS), or null
@@ -1594,20 +1627,36 @@ async function main() {
       await emu.key(B.seq, false);
       await emu.elapse(300);
     },
-    async tapTempo() {   // D-1463: PLAY held + GLO tapped on the beat sets the tempo from the last taps
+    async tapTempo() {   // D-1463: PLAY held + GLO tapped on the beat sets the tempo from the last taps; the tempo setting
+                         // as it was again at the end, whatever failed (a run left the rig at GLOBAL 101, one before at 20)
       await check('tapTempo: Silver Box opens, synced', await openSynced('Silver Box'));
-      await emu.key(B.play, true);
-      await emu.elapse(150);
-      await emu.tap(B.glo);
-      await check('tapTempo: the first tap says TAP: TAP AGAIN', await emu.waitText('TAP AGAIN', 2000));
-      await emu.elapse(300);
-      await emu.tap(B.glo);
-      await emu.elapse(300);
-      await emu.tap(B.glo);
-      await check('tapTempo: taps 500 ms apart: TEMPO 120 (± 2)', await emu.waitText('TEMPO 1', 2000));
-      await emu.key(B.play, false);
-      await emu.elapse(300);
-      await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('MIDI 1/4')));
+      const was = await tempoSetting();
+      let held = false;
+      try {
+        await emu.key(B.play, true);
+        held = true;
+        await emu.elapse(150);
+        await emu.tap(B.glo);
+        await check('tapTempo: the first tap says TAP: TAP AGAIN', await emu.waitText('TAP AGAIN', 2000));
+        await emu.elapse(300);
+        await emu.tap(B.glo);
+        await emu.elapse(300);
+        await emu.tap(B.glo);
+        await check('tapTempo: taps 500 ms apart: TEMPO 120 (± 2)', await emu.waitText('TEMPO 1', 2000));
+        await emu.key(B.play, false);
+        held = false;
+        await emu.elapse(300);
+        await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('MIDI 1/4')));
+      } finally {
+        if (held) {
+          await emu.key(B.play, false);
+          await emu.elapse(300);
+        }
+        const tapped = await tempoSetting();
+        await setTempo(was);
+        const back = await tempoShows(was);
+        await check(`tapTempo: GLO > PANEL > TEMPO back to ${back.want}, as it was before the taps`, back.ok, `reads ${back.read} (the taps left ${tapped.bpm})`);
+      }
     },
     async seqShift() {   // D-848: SEQ held + ALGO shifts the shown track's pattern round its length; the editor shifts its copy
       const patterned = (name) => page.evaluate(async (n) => {   // (Silver Box with the patterns it shipped with: notes to shift)
@@ -1718,16 +1767,21 @@ async function main() {
         await emu.elapse(200);
         await emu.key(B.play, false);
       };
-      await turn(2);
-      const moved = await until(async () => (await tempoOf()) === want, 3000);
-      await check('sandbox: PLAY held + PRESET sets the browser patch\'s tempo', !!moved, `${t0} -> ${await tempoOf()} (want ${want})`);
-      await emu.elapse(500);
-      await check('sandbox: PLAY\'s release after it starts and stops nothing', (await T()).playing === run0, `playing ${(await T()).playing}, was ${run0}`);
-      await check('sandbox: the FM-1\'s footer shows the new tempo', await emu.waitText(String(want), 3000));
-      await emu.snap('sandbox-tempo');
-      await turn(-2);
-      await until(async () => (await tempoOf()) === Math.round(t0), 3000);
-      await emu.elapse(1700);
+      const was = await tempoSetting();   // (the editor sends the tempo it turns to the FM-1: as it was at the end, whatever failed)
+      try {
+        await turn(2);
+        const moved = await until(async () => (await tempoOf()) === want, 3000);
+        await check('sandbox: PLAY held + PRESET sets the browser patch\'s tempo', !!moved, `${t0} -> ${await tempoOf()} (want ${want})`);
+        await emu.elapse(500);
+        await check('sandbox: PLAY\'s release after it starts and stops nothing', (await T()).playing === run0, `playing ${(await T()).playing}, was ${run0}`);
+        await check('sandbox: the FM-1\'s footer shows the new tempo', await emu.waitText(String(want), 3000));
+        await emu.snap('sandbox-tempo');
+      } finally {
+        await setTempo(was);
+        const same = async () => { const s = await tempoSetting(); return s.mode === was.mode && s.bpm === was.bpm ? s : null; };
+        await check(`sandbox: the tempo setting back to ${was.mode} ${was.bpm}, as it was`, !!(await until(same, 3000)), JSON.stringify(await tempoSetting()));
+        await emu.elapse(1700);
+      }
     },
     async nudge() {
       await inSandbox();
@@ -1966,42 +2020,50 @@ async function main() {
       const shown = await menuTo('QUANTIZE');
       await check('quant: GLO, ALGO to PANEL 2/2: the QUANTIZE row', shown);
       if (!shown) return;
-      const set = async (d, want) => {                // (a setting steps once a turn: menu.c setting_step)
-        for (let i = 0; i < 2; i++) {
-          await emu.turn(ENC.k3, d);
+      const QUANT = ['100%', '50%', 'OFF'];           // (menu.c MR_QUANT: K3 right steps toward OFF and stops there)
+      /** QUANTIZE to `want`: K3 right twice reaches OFF from any value, then left to `want` (a setting steps once a turn:
+       *  menu.c setting_step) */
+      const set = async (want) => {
+        for (let i = 0; i < 4 - QUANT.indexOf(want); i++) {
+          await emu.turn(ENC.k3, i < 2 ? 1 : -1);
           await emu.elapse(250);
         }
         const v = await rowValue('QUANTIZE');
         return v === undefined || v === want;          // (undefined: the emulator's screen has no text boxes to read)
       };
-      await check('quant: K3 right twice: QUANTIZE OFF', await set(1, 'OFF'), `QUANTIZE reads ${await rowValue('QUANTIZE')}`);
-      await check('quant: GLO again: the device page', await menuClose());
-      await check('quant: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
-      await emu.tap(B.rec);                           // (stopped: step record; PLAY makes it a live take, D-548, D-804)
-      await emu.waitText('STEP 1', 3000);
-      await emu.tap(B.play);
-      // four hits a little off the grid, each more than a step after the one before, timed in steps of the tempo the FM-1
-      // plays (the editor follows its TEMPO): at fixed gaps of about 300 ms the rig, its global tempo at 20 BPM (750 ms a
-      // step), put two hits on one step twice and recorded 2 of 4, where the emulator's 120 BPM recorded all 4
-      const step = 60000 / ((await tempo()) ?? 120) / 4;
-      await emu.elapse(Math.round(2.4 * step));       // (at 120 BPM: 300 ms, then hits held 60 ms, 233, 311, 157, 389 ms apart)
-      for (const gap of [1.864, 2.488, 1.256, 3.112]) {
-        await emu.key(BLACK[1], true);
-        await emu.elapse(Math.round(0.48 * step));
-        await emu.key(BLACK[1], false);
-        await emu.elapse(Math.round(gap * step));
+      const read = await rowValue('QUANTIZE');
+      const was = QUANT.includes(read) ? read : '100%';   // (put back at the end, whatever failed; the emulator's pixels: as made)
+      try {
+        await check('quant: K3 right twice: QUANTIZE OFF', await set('OFF'), `QUANTIZE reads ${await rowValue('QUANTIZE')}`);
+        await check('quant: GLO again: the device page', await menuClose());
+        await check('quant: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));
+        await emu.tap(B.rec);                           // (stopped: step record; PLAY makes it a live take, D-548, D-804)
+        await emu.waitText('STEP 1', 3000);
+        await emu.tap(B.play);
+        // four hits a little off the grid, each more than a step after the one before, timed in steps of the tempo the FM-1
+        // plays (the editor follows its TEMPO): at fixed gaps of about 300 ms the rig, its global tempo at 20 BPM (750 ms a
+        // step), put two hits on one step twice and recorded 2 of 4, where the emulator's 120 BPM recorded all 4
+        const step = 60000 / ((await tempo()) ?? 120) / 4;
+        await emu.elapse(Math.round(2.4 * step));       // (at 120 BPM: 300 ms, then hits held 60 ms, 233, 311, 157, 389 ms apart)
+        for (const gap of [1.864, 2.488, 1.256, 3.112]) {
+          await emu.key(BLACK[1], true);
+          await emu.elapse(Math.round(0.48 * step));
+          await emu.key(BLACK[1], false);
+          await emu.elapse(Math.round(gap * step));
+        }
+        const ns = await notesUntil((x) => x.length >= 4);
+        const timed = ns.filter((n) => n.micro);
+        const desc = `${ns.map((n) => `${n.note}@${n.at}${n.micro ? `${n.micro > 0 ? '+' : ''}${n.micro}/24` : ''}`).join(' ') || 'none'} (${step.toFixed(1)} ms a step)`;
+        await check('quant: QUANTIZE OFF: each of the four hits records on its row, on a step of its own, at least one with micro timing, none past 23/24',
+          ns.length === 4 && new Set(ns.map((n) => n.at)).size === 4 && ns.every((n) => n.note === 55 && Math.abs(n.micro ?? 0) <= 23) && timed.length >= 1, desc);
+        await emu.tap(B.play);                          // PLAY stops the transport and the recording
+        await emu.elapse(300);
+        await emu.tap(B.seq, 120);
+        await emu.waitOwnPage(3000);
+      } finally {
+        const back = (await menuTo('QUANTIZE')) && (await set(was));
+        await check(`quant: QUANTIZE back to ${was}, as it was (later scenarios count on it, #779)`, back && (await menuClose()));
       }
-      const ns = await notesUntil((x) => x.length >= 4);
-      const timed = ns.filter((n) => n.micro);
-      const desc = `${ns.map((n) => `${n.note}@${n.at}${n.micro ? `${n.micro > 0 ? '+' : ''}${n.micro}/24` : ''}`).join(' ') || 'none'} (${step.toFixed(1)} ms a step)`;
-      await check('quant: QUANTIZE OFF: each of the four hits records on its row, on a step of its own, at least one with micro timing, none past 23/24',
-        ns.length === 4 && new Set(ns.map((n) => n.at)).size === 4 && ns.every((n) => n.note === 55 && Math.abs(n.micro ?? 0) <= 23) && timed.length >= 1, desc);
-      await emu.tap(B.play);                          // PLAY stops the transport and the recording
-      await emu.elapse(300);
-      await emu.tap(B.seq, 120);
-      await emu.waitOwnPage(3000);
-      const back = (await menuTo('QUANTIZE')) && (await set(-1, '100%'));
-      await check('quant: QUANTIZE back to 100 % (later scenarios count on it, #779)', back && (await menuClose()));
     },
     // D-844 (Dilla mode): a drum row's black key held + OCT+ moves that row's feel offset (the Drum map's off1..off8), the
     // editor follows, and the row plays that much later. On 8 Lire's grid a hit on row 1 at step 5 and one on row 2 at step
@@ -3829,13 +3891,13 @@ async function main() {
     // keeps its edits across the switch
     async abFlip() {
       // (Tempo: Patch for this one, D-907: with the global tempo, Main's tempo row on the FM-1 moves no patch value, and the
-      // flip is about the patch's own values; Global again at the end)
+      // flip is about the patch's own values; the setting as it was at the end, whatever failed)
       const tempoPatch = (on) => page.evaluate((p) => {
         const b = document.getElementById('tempo-btn');
         if (b && (b.getAttribute('aria-pressed') === 'true') === p) b.click();
       }, on);
+      const was = await tempoSetting();
       await tempoPatch(true);
-      await check('a/b: Init opens, synced', await openSynced('Init'));
       const commands = async (label) => {
         await page.keyboard.press('/');
         await page.waitForSelector('#commands[open]', { timeout: 2000 });
@@ -3846,34 +3908,38 @@ async function main() {
       };
       const values = async () => JSON.stringify(JSON.parse(await patchJson()).modules.map((m) => [m.id, m.params, m.att ?? null, !!m.bypass]));
       const heard = () => page.evaluate(() => [...document.querySelectorAll('#snapshot-strip .snap')].map((r) => r.dataset.letter + (r.getAttribute('aria-current') === 'true' ? '*' : '')).join(' '));
-      const a = await values();
-      const pA = await emu.notePeak();
-      await commands('Duplicate this candidate');
-      await check('a/b: Duplicate makes B, a copy of A, heard', (await until(async () => (await heard()) === 'A B*', 3000)) && (await values()) === a, await heard());
-      for (const k of [ENC.k1, ENC.k1 + 1, ENC.k1 + 2, ENC.k4]) await emu.turn(k, -40);
-      await check('a/b: K1..K4 on the FM-1 change the editor\'s patch (B)', !!(await until(async () => (await values()) !== a, 3000)));
-      await emu.elapse(800);
-      const pB = await emu.notePeak();
-      const b = await values();   // (B as edited)
-      const flip = async (to, want, peak) => {
-        await page.evaluate(() => window.__sent.splice(0));
-        await page.keyboard.press('Alt+KeyB');
-        const s = await until(async () => { const x = await T(); return x.chip === 'synced' ? x : null; }, 3000);
-        // (the values flipped and their PARAM frames out; then a moment more, for an upload that should not come)
-        await until(async () => (await values()) === want && (await page.evaluate(() => window.__sent.some((x) => x[1] === 0x20))), 3000);
-        await emu.elapse(400);
-        const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
-        await check(`a/b: Alt+B to ${to}: the editor plays ${to}`, (await values()) === want);
-        await check(`a/b: Alt+B to ${to}: PARAM frames and no upload`, sent.includes(0x20) && !sent.includes(0x10) && !sent.includes(0x11), `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
-        await check(`a/b: Alt+B to ${to}: still synced`, !!s, `chip ${(await T()).chip}`);
-        const p = await emu.notePeak();
-        await loudCheck(`a/b: Alt+B to ${to}: the FM-1 sounds as ${to} did`, p, Math.abs(p - peak) <= Math.max(QUIET, 0.15 * peak), `peak ${p}, ${to} was ${peak} (A ${pA}, B ${pB})`);
-      };
-      await flip('A', a, pA);
-      await flip('B', b, pB);   // (B's edits kept across the switch, D-1425)
-      await emu.snap('ab-flip');
-      await shot('ab-flip');
-      await tempoPatch(false);
+      try {
+        await check('a/b: Init opens, synced', await openSynced('Init'));
+        const a = await values();
+        const pA = await emu.notePeak();
+        await commands('Duplicate this candidate');
+        await check('a/b: Duplicate makes B, a copy of A, heard', (await until(async () => (await heard()) === 'A B*', 3000)) && (await values()) === a, await heard());
+        for (const k of [ENC.k1, ENC.k1 + 1, ENC.k1 + 2, ENC.k4]) await emu.turn(k, -40);
+        await check('a/b: K1..K4 on the FM-1 change the editor\'s patch (B)', !!(await until(async () => (await values()) !== a, 3000)));
+        await emu.elapse(800);
+        const pB = await emu.notePeak();
+        const b = await values();   // (B as edited)
+        const flip = async (to, want, peak) => {
+          await page.evaluate(() => window.__sent.splice(0));
+          await page.keyboard.press('Alt+KeyB');
+          const s = await until(async () => { const x = await T(); return x.chip === 'synced' ? x : null; }, 3000);
+          // (the values flipped and their PARAM frames out; then a moment more, for an upload that should not come)
+          await until(async () => (await values()) === want && (await page.evaluate(() => window.__sent.some((x) => x[1] === 0x20))), 3000);
+          await emu.elapse(400);
+          const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+          await check(`a/b: Alt+B to ${to}: the editor plays ${to}`, (await values()) === want);
+          await check(`a/b: Alt+B to ${to}: PARAM frames and no upload`, sent.includes(0x20) && !sent.includes(0x10) && !sent.includes(0x11), `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
+          await check(`a/b: Alt+B to ${to}: still synced`, !!s, `chip ${(await T()).chip}`);
+          const p = await emu.notePeak();
+          await loudCheck(`a/b: Alt+B to ${to}: the FM-1 sounds as ${to} did`, p, Math.abs(p - peak) <= Math.max(QUIET, 0.15 * peak), `peak ${p}, ${to} was ${peak} (A ${pA}, B ${pB})`);
+        };
+        await flip('A', a, pA);
+        await flip('B', b, pB);   // (B's edits kept across the switch, D-1425)
+        await emu.snap('ab-flip');
+        await shot('ab-flip');
+      } finally {
+        if (was.mode === 'global') await setTempo(was);   // (Global again, at the global tempo it had; Patch stays)
+      }
     },
     async paletteFm1() {   // #1196: the palette from the FM-1's own panel: a hold-save, the overview, a switch stopped and at the bar line
       /** HOME held, black key k (0..7: palette 1..8) held `ms`, both let go */
