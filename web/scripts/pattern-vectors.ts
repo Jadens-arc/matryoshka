@@ -187,8 +187,9 @@ export function patternCasesHeader(cases: PatternCase[] = patternCases()): strin
   // them from the editor (test material: firmware tests that play their patterns); a kit given an FX drawer since as 1.25
   // saved it, frozen in src/test-fixtures: the 909 Kit (D-1055) as export-defs wrote it at 138b7d6db, before its flam
   // refit (3,758 bytes, format 64, no drawer, its patterns linked to the legacy factory ones; sha-256 24d3489a…); today's,
-  // with the drawer and its inline flams, is past the FM-1's 3,840 bytes
-  const frozen: Record<string, string> = { '909 Kit': '909-kit-1.25.bin' };
+  // with the drawer and its inline flams, is past the FM-1's 3,840 bytes. Scrounge as export-defs wrote it at 1d0149445,
+  // before its POKE latches (D-1056 amended; 3,775 bytes, sha-256 bf28c15e…): today's with its grooves is past 3,840 too
+  const frozen: Record<string, string> = { '909 Kit': '909-kit-1.25.bin', Scrounge: 'scrounge-1.32.bin' };
   const fixture = (file: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../src/test-fixtures/${file}`, import.meta.url)));
   const patterned = UNSHIPPED_PATTERNS.map((name, i) => {
     if (selectedFactoryProfile[name]?.drawer && !frozen[name]) throw new Error(`${name}: an FX drawer since 1.25; freeze the binary 1.25 saved (src/test-fixtures)`);

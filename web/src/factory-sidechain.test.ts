@@ -118,10 +118,10 @@ describe('SC OUT in the factory drum machines (D-1241)', () => {
   }, SLOW_MS);
 
   it.each(KITS)('%s fits the FM-1 as it ships, and with its patterns if it did before, SC OUT off and on', (name) => {
-    // (the 909 Kit never fitted with the patterns of bank.json: 4,078 bytes before SC OUT; it ships without them, as every
-    // kit of UNSHIPPED_PATTERNS does)
+    // (the 909 Kit never fitted with the patterns of bank.json: 4,078 bytes before SC OUT; Scrounge no longer does with its
+    // POKE latches, D-1056 amended: 3,925 bytes. Both ship without them, as every kit of UNSHIPPED_PATTERNS does)
     const withPatterns = deviceBudget(patchOf(plain, name)).over.length === 0;
-    expect(withPatterns).toBe(name !== '909 Kit');
+    expect(withPatterns).toBe(name !== '909 Kit' && name !== 'Scrounge');
     const shipped = buildSelectedFactoryBank();
     const forms = [...(withPatterns ? [withSc] : []), shipped].flatMap((bank) => [patchOf(bank, name), patchOf(bank, name)]);
     for (let i = 1; i < forms.length; i += 2) scOut(forms[i]).bypass = false;

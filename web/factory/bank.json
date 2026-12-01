@@ -48681,6 +48681,306 @@
       "",
       ""
      ]
+    },
+    {
+     "id": 90,
+     "type": "sh",
+     "x": 380,
+     "y": 600,
+     "params": {
+      "mode": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "mode"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 91,
+     "type": "select",
+     "x": 380,
+     "y": 720,
+     "params": {
+      "pos": 1,
+      "count": 2,
+      "fade": 0,
+      "v1": 0,
+      "v2": 0,
+      "v3": 0,
+      "v4": 0,
+      "v5": 0,
+      "v6": 0,
+      "v7": 0,
+      "v8": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "pos"
+      ],
+      "p2": [
+       "count"
+      ]
+     }
+    },
+    {
+     "id": 92,
+     "type": "sh",
+     "x": 380,
+     "y": 900,
+     "params": {
+      "mode": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "mode"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 93,
+     "type": "select",
+     "x": 380,
+     "y": 1020,
+     "params": {
+      "pos": 1,
+      "count": 2,
+      "fade": 0,
+      "v1": 0,
+      "v2": 0,
+      "v3": 0,
+      "v4": 0,
+      "v5": 0,
+      "v6": 0,
+      "v7": 0,
+      "v8": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "pos"
+      ],
+      "p2": [
+       "count"
+      ]
+     }
+    },
+    {
+     "id": 94,
+     "type": "sh",
+     "x": 380,
+     "y": 1200,
+     "params": {
+      "mode": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "mode"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 95,
+     "type": "select",
+     "x": 380,
+     "y": 1320,
+     "params": {
+      "pos": 1,
+      "count": 2,
+      "fade": 0,
+      "v1": 0,
+      "v2": 0,
+      "v3": 0,
+      "v4": 0,
+      "v5": 0,
+      "v6": 0,
+      "v7": 0,
+      "v8": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "pos"
+      ],
+      "p2": [
+       "count"
+      ]
+     }
+    },
+    {
+     "id": 96,
+     "type": "sh",
+     "x": 380,
+     "y": 1500,
+     "params": {
+      "mode": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "mode"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 97,
+     "type": "select",
+     "x": 380,
+     "y": 1620,
+     "params": {
+      "pos": 1,
+      "count": 2,
+      "fade": 0,
+      "v1": 0,
+      "v2": 0,
+      "v3": 0,
+      "v4": 0,
+      "v5": 0,
+      "v6": 0,
+      "v7": 0,
+      "v8": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "pos"
+      ],
+      "p2": [
+       "count"
+      ]
+     }
+    },
+    {
+     "id": 98,
+     "type": "sh",
+     "x": 380,
+     "y": 1800,
+     "params": {
+      "mode": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "mode"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 99,
+     "type": "select",
+     "x": 380,
+     "y": 1920,
+     "params": {
+      "pos": 1,
+      "count": 2,
+      "fade": 0,
+      "v1": 0,
+      "v2": 0,
+      "v3": 0,
+      "v4": 0,
+      "v5": 0,
+      "v6": 0,
+      "v7": 0,
+      "v8": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "pos"
+      ],
+      "p2": [
+       "count"
+      ]
+     }
+    },
+    {
+     "id": 100,
+     "type": "sh",
+     "x": 380,
+     "y": 2100,
+     "params": {
+      "mode": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "mode"
+      ],
+      "p2": []
+     }
+    },
+    {
+     "id": 101,
+     "type": "select",
+     "x": 380,
+     "y": 2220,
+     "params": {
+      "pos": 1,
+      "count": 2,
+      "fade": 0,
+      "v1": 0,
+      "v2": 0,
+      "v3": 0,
+      "v4": 0,
+      "v5": 0,
+      "v6": 0,
+      "v7": 0,
+      "v8": 0
+     },
+     "att": [
+      1,
+      1
+     ],
+     "map": {
+      "p1": [
+       "pos"
+      ],
+      "p2": [
+       "count"
+      ]
+     }
     }
    ],
    "cables": [
@@ -49766,16 +50066,6 @@
     },
     {
      "from": {
-      "module": 84,
-      "port": "v1"
-     },
-     "to": {
-      "module": 20,
-      "port": "p1"
-     }
-    },
-    {
-     "from": {
       "module": 1,
       "port": "keys"
      },
@@ -49802,16 +50092,6 @@
      "to": {
       "module": 32,
       "port": "gate"
-     }
-    },
-    {
-     "from": {
-      "module": 85,
-      "port": "v1"
-     },
-     "to": {
-      "module": 32,
-      "port": "p1"
      }
     },
     {
@@ -49846,16 +50126,6 @@
     },
     {
      "from": {
-      "module": 86,
-      "port": "v1"
-     },
-     "to": {
-      "module": 43,
-      "port": "p1"
-     }
-    },
-    {
-     "from": {
       "module": 1,
       "port": "keys"
      },
@@ -49882,16 +50152,6 @@
      "to": {
       "module": 55,
       "port": "gate"
-     }
-    },
-    {
-     "from": {
-      "module": 87,
-      "port": "v1"
-     },
-     "to": {
-      "module": 55,
-      "port": "p1"
      }
     },
     {
@@ -49926,16 +50186,6 @@
     },
     {
      "from": {
-      "module": 88,
-      "port": "v1"
-     },
-     "to": {
-      "module": 3,
-      "port": "p1"
-     }
-    },
-    {
-     "from": {
       "module": 1,
       "port": "keys"
      },
@@ -49962,16 +50212,6 @@
      "to": {
       "module": 4,
       "port": "gate"
-     }
-    },
-    {
-     "from": {
-      "module": 89,
-      "port": "v1"
-     },
-     "to": {
-      "module": 4,
-      "port": "p1"
      }
     },
     {
@@ -50042,6 +50282,426 @@
      "to": {
       "module": 82,
       "port": "reset"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "g2"
+     },
+     "to": {
+      "module": 90,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 84,
+      "port": "g1"
+     },
+     "to": {
+      "module": 90,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 84,
+      "port": "g1"
+     },
+     "to": {
+      "module": 90,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 90,
+      "port": "out"
+     },
+     "to": {
+      "module": 91,
+      "port": "pos"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "v2"
+     },
+     "to": {
+      "module": 91,
+      "port": "in1"
+     }
+    },
+    {
+     "from": {
+      "module": 84,
+      "port": "v1"
+     },
+     "to": {
+      "module": 91,
+      "port": "in2"
+     }
+    },
+    {
+     "from": {
+      "module": 91,
+      "port": "out"
+     },
+     "to": {
+      "module": 20,
+      "port": "p1"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "g3"
+     },
+     "to": {
+      "module": 92,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 85,
+      "port": "g1"
+     },
+     "to": {
+      "module": 92,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 85,
+      "port": "g1"
+     },
+     "to": {
+      "module": 92,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 92,
+      "port": "out"
+     },
+     "to": {
+      "module": 93,
+      "port": "pos"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "v3"
+     },
+     "to": {
+      "module": 93,
+      "port": "in1"
+     }
+    },
+    {
+     "from": {
+      "module": 85,
+      "port": "v1"
+     },
+     "to": {
+      "module": 93,
+      "port": "in2"
+     }
+    },
+    {
+     "from": {
+      "module": 93,
+      "port": "out"
+     },
+     "to": {
+      "module": 32,
+      "port": "p1"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "g4"
+     },
+     "to": {
+      "module": 94,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 86,
+      "port": "g1"
+     },
+     "to": {
+      "module": 94,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 86,
+      "port": "g1"
+     },
+     "to": {
+      "module": 94,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 94,
+      "port": "out"
+     },
+     "to": {
+      "module": 95,
+      "port": "pos"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "v4"
+     },
+     "to": {
+      "module": 95,
+      "port": "in1"
+     }
+    },
+    {
+     "from": {
+      "module": 86,
+      "port": "v1"
+     },
+     "to": {
+      "module": 95,
+      "port": "in2"
+     }
+    },
+    {
+     "from": {
+      "module": 95,
+      "port": "out"
+     },
+     "to": {
+      "module": 43,
+      "port": "p1"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "g5"
+     },
+     "to": {
+      "module": 96,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 87,
+      "port": "g1"
+     },
+     "to": {
+      "module": 96,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 87,
+      "port": "g1"
+     },
+     "to": {
+      "module": 96,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 96,
+      "port": "out"
+     },
+     "to": {
+      "module": 97,
+      "port": "pos"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "v5"
+     },
+     "to": {
+      "module": 97,
+      "port": "in1"
+     }
+    },
+    {
+     "from": {
+      "module": 87,
+      "port": "v1"
+     },
+     "to": {
+      "module": 97,
+      "port": "in2"
+     }
+    },
+    {
+     "from": {
+      "module": 97,
+      "port": "out"
+     },
+     "to": {
+      "module": 55,
+      "port": "p1"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "g6"
+     },
+     "to": {
+      "module": 98,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 88,
+      "port": "g1"
+     },
+     "to": {
+      "module": 98,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 88,
+      "port": "g1"
+     },
+     "to": {
+      "module": 98,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 98,
+      "port": "out"
+     },
+     "to": {
+      "module": 99,
+      "port": "pos"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "v6"
+     },
+     "to": {
+      "module": 99,
+      "port": "in1"
+     }
+    },
+    {
+     "from": {
+      "module": 88,
+      "port": "v1"
+     },
+     "to": {
+      "module": 99,
+      "port": "in2"
+     }
+    },
+    {
+     "from": {
+      "module": 99,
+      "port": "out"
+     },
+     "to": {
+      "module": 3,
+      "port": "p1"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "g7"
+     },
+     "to": {
+      "module": 100,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 89,
+      "port": "g1"
+     },
+     "to": {
+      "module": 100,
+      "port": "clock"
+     }
+    },
+    {
+     "from": {
+      "module": 89,
+      "port": "g1"
+     },
+     "to": {
+      "module": 100,
+      "port": "in"
+     }
+    },
+    {
+     "from": {
+      "module": 100,
+      "port": "out"
+     },
+     "to": {
+      "module": 101,
+      "port": "pos"
+     }
+    },
+    {
+     "from": {
+      "module": 2,
+      "port": "v7"
+     },
+     "to": {
+      "module": 101,
+      "port": "in1"
+     }
+    },
+    {
+     "from": {
+      "module": 89,
+      "port": "v1"
+     },
+     "to": {
+      "module": 101,
+      "port": "in2"
+     }
+    },
+    {
+     "from": {
+      "module": 101,
+      "port": "out"
+     },
+     "to": {
+      "module": 4,
+      "port": "p1"
      }
     }
    ],
@@ -50771,6 +51431,66 @@
        "module": 73,
        "port": "out",
        "label": "r"
+      },
+      {
+       "module": 2,
+       "port": "g2",
+       "label": "voice 2"
+      },
+      {
+       "module": 2,
+       "port": "v2",
+       "label": "voice 2 vel"
+      },
+      {
+       "module": 2,
+       "port": "g3",
+       "label": "voice 3"
+      },
+      {
+       "module": 2,
+       "port": "v3",
+       "label": "voice 3 vel"
+      },
+      {
+       "module": 2,
+       "port": "g4",
+       "label": "voice 4"
+      },
+      {
+       "module": 2,
+       "port": "v4",
+       "label": "voice 4 vel"
+      },
+      {
+       "module": 2,
+       "port": "g5",
+       "label": "voice 5"
+      },
+      {
+       "module": 2,
+       "port": "v5",
+       "label": "voice 5 vel"
+      },
+      {
+       "module": 2,
+       "port": "g6",
+       "label": "mod x"
+      },
+      {
+       "module": 2,
+       "port": "v6",
+       "label": "mod x vel"
+      },
+      {
+       "module": 2,
+       "port": "g7",
+       "label": "mod y"
+      },
+      {
+       "module": 2,
+       "port": "v7",
+       "label": "mod y vel"
       }
      ],
      "params": [
@@ -51180,7 +51900,19 @@
       86,
       87,
       88,
-      89
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95,
+      96,
+      97,
+      98,
+      99,
+      100,
+      101
      ],
      "inputs": [
       {
@@ -51212,6 +51944,66 @@
        "module": 89,
        "port": "keys",
        "label": "keys 6"
+      },
+      {
+       "module": 90,
+       "port": "clock",
+       "label": "voice 2"
+      },
+      {
+       "module": 91,
+       "port": "in1",
+       "label": "voice 2 vel"
+      },
+      {
+       "module": 92,
+       "port": "clock",
+       "label": "voice 3"
+      },
+      {
+       "module": 93,
+       "port": "in1",
+       "label": "voice 3 vel"
+      },
+      {
+       "module": 94,
+       "port": "clock",
+       "label": "voice 4"
+      },
+      {
+       "module": 95,
+       "port": "in1",
+       "label": "voice 4 vel"
+      },
+      {
+       "module": 96,
+       "port": "clock",
+       "label": "voice 5"
+      },
+      {
+       "module": 97,
+       "port": "in1",
+       "label": "voice 5 vel"
+      },
+      {
+       "module": 98,
+       "port": "clock",
+       "label": "mod x"
+      },
+      {
+       "module": 99,
+       "port": "in1",
+       "label": "mod x vel"
+      },
+      {
+       "module": 100,
+       "port": "clock",
+       "label": "mod y"
+      },
+      {
+       "module": 101,
+       "port": "in1",
+       "label": "mod y vel"
       }
      ],
      "outputs": [
@@ -51221,9 +52013,9 @@
        "label": "g1"
       },
       {
-       "module": 84,
-       "port": "v1",
-       "label": "v1"
+       "module": 91,
+       "port": "out",
+       "label": "poke"
       },
       {
        "module": 85,
@@ -51231,9 +52023,9 @@
        "label": "g1 2"
       },
       {
-       "module": 85,
-       "port": "v1",
-       "label": "v1 2"
+       "module": 93,
+       "port": "out",
+       "label": "poke 2"
       },
       {
        "module": 86,
@@ -51241,9 +52033,9 @@
        "label": "g1 3"
       },
       {
-       "module": 86,
-       "port": "v1",
-       "label": "v1 3"
+       "module": 95,
+       "port": "out",
+       "label": "poke 3"
       },
       {
        "module": 87,
@@ -51251,9 +52043,9 @@
        "label": "g1 4"
       },
       {
-       "module": 87,
-       "port": "v1",
-       "label": "v1 4"
+       "module": 97,
+       "port": "out",
+       "label": "poke 4"
       },
       {
        "module": 88,
@@ -51261,9 +52053,9 @@
        "label": "g1 5"
       },
       {
-       "module": 88,
-       "port": "v1",
-       "label": "v1 5"
+       "module": 99,
+       "port": "out",
+       "label": "poke 5"
       },
       {
        "module": 89,
@@ -51271,9 +52063,9 @@
        "label": "g1 6"
       },
       {
-       "module": 89,
-       "port": "v1",
-       "label": "v1 6"
+       "module": 101,
+       "port": "out",
+       "label": "poke 6"
       }
      ],
      "params": []
