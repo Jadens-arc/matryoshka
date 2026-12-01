@@ -1395,6 +1395,61 @@ async function main() {
         cc.length >= 4 && cc.every((d, i) => (d[2] === 127 || d[2] === 0) && (i === 0 || d[2] !== cc[i - 1][2])) && !log.some((d) => (d[0] & 0xe0) === 0x80),
         `${log.length} messages: ${log.slice(0, 10).map((d) => d.map((x) => x.toString(16)).join(' ')).join(', ')}`);
     },
+    async factorySidechain() {   // D-1241: the 808 Kit as it ships sends nothing; ARP (its SC OUT Toggle) switches SC OUT on,
+                                 // and then each kick (F3, the kick row) sends CC 119 on channel 16 and nothing else; Hera 6
+                                 // with its DUCK switched on ducks a held chord to CC 119 on channel 16
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      const kicks = async () => {
+        await page.evaluate(() => { window.__noteLog = []; });
+        for (let k = 0; k < 4; k++) {
+          await midi([[0x90, 53, 100]]);
+          await emu.elapse(150);
+          await midi([[0x80, 53, 0]]);
+          await emu.elapse(250);
+        }
+        await emu.elapse(300);
+        return page.evaluate(() => window.__noteLog.splice(0));
+      };
+      const show = (log) => `${log.length} messages: ${log.slice(0, 10).map((d) => d.map((x) => x.toString(16)).join(' ')).join(', ')}`;
+      await check('factory sidechain: the 808 Kit opens, synced', await openSynced('808 Kit'));
+      await emu.elapse(500);
+      const off = await kicks();
+      await check('factory sidechain: SC OUT off as made: four kicks send nothing', !off.some((d) => (d[0] & 0xf0) === 0xb0 || (d[0] & 0xe0) === 0x80), show(off));
+      await emu.tap(B.arp);
+      await emu.elapse(300);
+      const on = await kicks();
+      const cc = on.filter((d) => d[0] === 0xbf && d[1] === 119);
+      await check('factory sidechain: ARP switches SC OUT on: each kick sends CC 119 on channel 16 (its velocity, then 0), and no note',
+        cc.filter((d) => d[2] > 0).length === 4 && cc.filter((d) => d[2] === 0).length >= 4 && !on.some((d) => (d[0] & 0xe0) === 0x80), show(on));
+      await emu.tap(B.arp);
+      await emu.elapse(300);
+      const again = await kicks();
+      await check('factory sidechain: ARP again switches it off: nothing more after the CC 0 it ends on', !again.some((d) => d[0] === 0xbf && d[2] > 0), show(again));
+      const ducked = (n) => page.evaluate(async (x) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { assembliesOf, bypassAssembly } = await import('/src/assembly.ts');
+        const p = FM1_PRESETS[x]();
+        bypassAssembly(p, assembliesOf(p).find((a) => a.label === 'Duck'), false);
+        return window.__m1test.openFactory(x, JSON.stringify(p));
+      }, n);
+      await check('factory sidechain: Hera 6 with its DUCK switched on opens, synced', await openSynced('Hera 6', ducked));
+      await midi([[0x90, 48, 100], [0x90, 60, 100], [0x90, 64, 100], [0x90, 67, 100]]);
+      await emu.elapse(1500);
+      let m = await emu.mark();
+      await emu.elapse(300);
+      const rest = await emu.peak(m);
+      await midi([[0xbf, 119, 127]]);
+      await emu.elapse(30);
+      m = await emu.mark();
+      await emu.elapse(60);
+      const after = await emu.peak(m);
+      await midi([[0x80, 48, 0], [0x80, 60, 0], [0x80, 64, 0], [0x80, 67, 0]]);
+      await loudCheck('factory sidechain: the held chord plays', rest, rest > LOUD, `peak ${rest}`);
+      await check('factory sidechain: CC 119 on channel 16 ducks it (under 0.5 of its peak within the 0.1 s hold)', after < rest * 0.5, `peak ${rest} -> ${after}`);
+    },
     async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,
                     // D-1360), a note under a dense stream of poly aftertouch (D-453), then OFF (RPN 6 ignored) and AUTO

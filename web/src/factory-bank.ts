@@ -12,10 +12,12 @@ import { sharedAlgoContours } from './factory-algo-sharing';
 import { sharedArticulationFactory } from './factory-shared-articulation';
 import { fitCanvasFactory } from './factory-canvas-fit';
 import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
+import { duckDef, DUCK_LEFT_OUT, DUCK_NAME } from './factory-duck';
 import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
 import { addModule, connect, disconnect, removeModule, type Endpoint, type ModuleInst, type Patch } from './patch';
+import { structureOf } from './structure';
 
 /** Original card bindings, including selectors controlling an existing effect. Row indices are zero-based. */
 export const factoryFxAudit = AUDIT;
@@ -37,6 +39,13 @@ export interface FactoryMeasurementOptions {
    * 1.27 forms of fx-drawer.ts insertEffect), each off, with no other change (owner via Main 2026-11-25, D-1055). The
    * only option a protected patch takes besides drumRack / omit, never with them. */
   drawer?: readonly string[];
+  /** A protected drum kit gains SC OUT, off, with no other change (owner 2026-11-30, D-1241): a top-level Note Out
+   * sending CC 119 on channel 16 from its kick row (the row's gate and velocity, exposed on the kit's card under this
+   * label), and its ARP button a Toggle of it. Taken with any other option of a protected patch. */
+  scOut?: string;
+  /** A melodic instrument's FX drawer gains DUCK, last and off (owner 2026-11-30, D-1241): the Compressor at SIDE = MIDI,
+   * ducking to CC 119 on channel 16 once switched on. */
+  duck?: true;
 }
 export type FactoryMeasurementProfile = Readonly<Record<string, FactoryMeasurementOptions>>;
 
@@ -78,6 +87,10 @@ export const selectedFactoryProfile: Readonly<Record<string, SelectedFactoryOpti
   '909 Kit': { drawer: ['shape', 'reverb'], configurationId: '909-kit-drawer-drive-reverb' },
 };
 
+/** The factory drum machines with SC OUT (owner 2026-11-30, D-1241: "808 Verona Scrounge now, 909 after" flam in Steps),
+ *  each with the label of the kick row's jacks on its card. */
+export const SC_OUT_KITS: Readonly<Record<string, string>> = { '808 Kit': 'kick', '909 Kit': 'kick', 'Verona Drum 1': 'kick', Scrounge: 'voice 1' };
+
 /** Selected names in source order, without building the patch graphs. */
 export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProfile[name]?.bankName ?? name);
 
@@ -85,7 +98,10 @@ export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProf
  *  without their patterns and songs; `full` keeps them, as bank.json holds them (test and measurement material only). Each
  *  patch's top-level cards sit as Tidy lays them out (factory-layout.ts), which sets its FM-1 page order too */
 export function buildSelectedFactoryBank(opts: { full?: boolean } = {}): FactoryCandidate[] {
-  const measurements = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, ...options }]) => [name, options]));
+  const measurements: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, ...options }]) => [name, options]));
+  // every melodic instrument's drawer gains DUCK (but those of DUCK_LEFT_OUT), every kit of SC_OUT_KITS its SC OUT (D-1241)
+  for (const { name } of AUDIT) if (!DUCK_LEFT_OUT.includes(name)) measurements[name] = { ...measurements[name], duck: true };
+  for (const [name, label] of Object.entries(SC_OUT_KITS)) measurements[name] = { ...measurements[name], scOut: label };
   const bank = buildFactoryBank(measurements);
   for (const [sourceName, options] of Object.entries(selectedFactoryProfile)) {
     if (options.outputLevel === undefined) continue;
@@ -192,21 +208,24 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
     const audit = AUDIT.find(entry => entry.name === name);
     const options = profile[name];
     const keys = Object.keys(options ?? {});
-    const allowed = options?.drawer ? ['drawer'] : options?.drumRack ? ['drumRack', 'omit'] : [];
+    const allowed = [...(options?.drawer ? ['drawer'] : options?.drumRack ? ['drumRack', 'omit'] : []), 'scOut'];
     if (!audit && keys.some(key => !allowed.includes(key))) {
       throw new Error(`${name}: protected drums/drones cannot use a measurement profile`);
     }
     if ((options?.drumRack || options?.drawer) && !FACTORY_KITS.some(kit => kit.patch === name)) throw new Error(`${name}: a drum rack needs a factory drum kit`);
+    if (options?.scOut && audit) throw new Error(`${name}: SC OUT is for a factory drum machine`);
+    if (options?.duck && !audit) throw new Error(`${name}: DUCK is for a melodic instrument's FX drawer`);
     if (options?.harmonizer && (!audit || audit.voices.length !== 1 || audit.voices[0].voices !== 1)) {
       throw new Error(`${name}: Harmony removal is limited to originally monophonic instruments`);
     }
     if (options?.canvasCaptions && name !== 'Canvas') throw new Error(`${name}: Canvas captions require Canvas`);
     if (options?.voices !== undefined) reduceVoices(p, options.voices, name === 'Expander S' ? 1 : 3);
     // Protected drums/drones never pass through validation, FX, player or button rewriting; a drum kit gets its pattern set
-    // and, when selected, the factory FX drawer (nothing else of the kit changes).
+    // and, when selected, the factory FX drawer and SC OUT (nothing else of the kit changes).
     if (!audit) {
       const kit = withKitPatterns(p);
-      return { name, patch: options?.drumRack ? withFxDrawer(kit, options.omit ?? []) : options?.drawer ? withKitDrawer(kit, options.drawer) : kit };
+      const racked = options?.drumRack ? withFxDrawer(kit, options.omit ?? []) : options?.drawer ? withKitDrawer(kit, options.drawer) : kit;
+      return { name, patch: options?.scOut ? withScOut(racked, options.scOut) : racked };
     }
     if (options?.paraphony === 'shared-filter') p = sharedFilterFactory(p);
     else if (options?.paraphony === 'shared-articulation') p = sharedArticulationFactory(p);
@@ -261,6 +280,7 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
       for (const cable of fxCables) cable.from.port = 'edit';
     }
     p = withFxDrawer(p, [...new Set([...(audit.omit as FxStageKind[]), ...(options?.omit ?? [])])]);
+    if (options?.duck) withDuck(p);
     if (options?.harmonizer === 'removed') removeHarmony(p);
     if (options?.canvasCaptions) p = fitCanvasFactory(p, options.canvasCaptions);
     if (options?.bankName) {
@@ -277,6 +297,98 @@ function withFxDrawer(source: Patch, omit: readonly FxStageKind[]): Patch {
   const main = source.modules.find(m => m.type === 'fm1')!;
   if (source.cables.some(c => c.from.module === main.id && c.from.port === 'fx')) throw new Error(`${source.name}: FX is cabled`);
   return convertLegacyBus(withFxBus(source, { omit }));
+}
+
+/** DUCK (D-1241, factory-duck.ts): a melodic instrument's FX drawer gains the Library's Compressor, last, at SIDE = MIDI
+ *  and off (its switch's own form, as withKitDrawer). Off, the instrument plays sample for sample as without it
+ *  (factory-sidechain.test.ts). */
+function withDuck(p: Patch): void {
+  const drawers = assembliesOf(p).filter((a) => a.drawer);
+  if (drawers.length !== 1) throw new Error(`${p.name}: DUCK needs the instrument's one FX drawer`);
+  const e = insertEffect(p, drawers[0], { def: duckDef() });
+  e.label = DUCK_NAME;
+  bypassAssembly(p, e, true);
+  // (`kept` after `bypass`, as the editor's card check writes them: the factory patch is what the editor opens, #465)
+  const kept = e.kept!;
+  delete e.kept;
+  e.kept = kept;
+}
+
+/** SC OUT (D-1241): a top-level Note Out as made (CC 119 on channel 16, D-1368), off (bypassed), fed by the kick row: row 1 of the
+ *  kit's first Drum map whose row 1 is F3 (note 53), its gate and velocity exposed on the kit card that holds it under
+ *  `label`. The ARP button is a Toggle of it, lit while it sends (buttons.ts litWhileEnabled). Off, the kit plays sample for
+ *  sample as without it, and nothing goes out over MIDI. */
+function withScOut(p: Patch, label: string): Patch {
+  const map = p.modules.find((m) => m.type === 'drummap' && m.params.n1 === 53);
+  const card = map && assembliesOf(p).find((a) => !parentOf(p, a.id) && !a.drawer && allModules(p, a).includes(map.id));
+  if (!map || !card) throw new Error(`${p.name}: SC OUT needs a kick row (row 1 at F3) in a card`);
+  const out = addModule(p, DEFS.nout, card.x + 320, card.y);
+  out.name = 'SC OUT';
+  out.bypass = true;
+  for (const [port, to] of [['g1', 'gate'], ['v1', 'vel']] as const) {
+    if (!connect(p, DEFS, { module: map.id, port }, { module: out.id, port: to })) throw new Error(`${p.name}: cannot cable SC OUT`);
+    card.outputs.push({ module: map.id, port, label: port === 'g1' ? label : `${label} vel` });
+  }
+  setKind(p, 'arp', 'bypass');
+  setTarget(p, 'arp', { module: out.id });
+  setSwitches(p, 'arp', true);
+  const main = p.modules.find((m) => m.type === 'fm1')!;
+  main.panel!.labels = { ...main.panel?.labels, arp: 'SC OUT' };
+  return p;
+}
+
+/** `p`'s SC OUT as withScOut makes it: the Note Out named SC OUT, off, the ARP button a Toggle of it, fed by two cables and
+ *  feeding none. Null otherwise */
+function scOutOf(p: Patch): { sc: ModuleInst; feeds: Patch['cables'] } | null {
+  const sc = p.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT');
+  const panel = p.modules.find((m) => m.type === 'fm1')?.panel, target = panel?.targets?.arp;
+  if (!sc?.bypass || !panel || panel.kinds?.arp !== 'bypass' || panel.labels?.arp !== 'SC OUT' || !target || !('module' in target) || target.module !== sc.id || !panel.toggle?.includes('arp')) return null;
+  const feeds = p.cables.filter((c) => c.to.module === sc.id);
+  return feeds.length === 2 && !p.cables.some((c) => c.from.module === sc.id) ? { sc, feeds } : null;
+}
+
+/** `p`, a kit of SC_OUT_KITS as built (withScOut), with SC OUT taken out again: the Note Out, its two cables, the kick
+ *  row's two jacks on the card and the ARP button's settings (a Main panel left empty goes too; no factory kit's source
+ *  sets ARP). What the checks that a protected kit holds its source compare (factory-bank.test.ts,
+ *  scripts/factory-bank-audition.ts). Null unless SC OUT is there as withScOut makes it (D-1241) */
+export function scOutAside(p: Patch): Patch | null {
+  const label = SC_OUT_KITS[p.name];
+  const out = structuredClone(p), found = label ? scOutOf(out) : null;
+  if (!found) return null;
+  const { sc, feeds } = found, main = out.modules.find((m) => m.type === 'fm1')!, panel = main.panel!;
+  out.modules = out.modules.filter((m) => m !== sc);
+  out.cables = out.cables.filter((c) => c.to.module !== sc.id);
+  for (const a of assembliesOf(out)) {
+    a.outputs = a.outputs.filter((o) => !feeds.some((c) => c.from.module === o.module && c.from.port === o.port && (o.label === label || o.label === `${label} vel`)));
+  }
+  for (const k of ['kinds', 'labels', 'targets'] as const) {
+    delete panel[k]!.arp;
+    if (!Object.keys(panel[k]!).length) delete panel[k];
+  }
+  panel.toggle = panel.toggle!.filter((b) => b !== 'arp');
+  if (!panel.toggle.length) delete panel.toggle;
+  if (!Object.keys(panel).length) delete main.panel;
+  return out;
+}
+
+/** `sound` with the SC OUT of `slot`, a kit that has it as withScOut makes it (D-1241), when `sound` is that kit from
+ *  before SC OUT: the card holding its kick row of the slot's card's structure, no SC OUT, its ARP button unassigned.
+ *  Off, SC OUT plays as without it, so a kit saved before 1.33 still reaches its factory slot (preset-fit.ts bringToSlot).
+ *  Its SC OUT sits where the slot's does (where the cards sit is the FM-1's device order, D-1458). Null otherwise */
+export function withSlotScOut(sound: Patch, slot: Patch): Patch | null {
+  const there = scOutOf(slot);
+  const map = there && slot.modules.find((m) => m.id === there.feeds[0].from.module);
+  const card = map && assembliesOf(slot).find((a) => !parentOf(slot, a.id) && !a.drawer && allModules(slot, a).includes(map.id));
+  const panel = sound.modules.find((m) => m.type === 'fm1')?.panel;
+  if (!there || !card || sound.modules.some((m) => m.type === 'nout' && m.name === 'SC OUT')) return null;
+  if (panel?.kinds?.arp || panel?.targets?.arp || panel?.labels?.arp || panel?.toggle?.includes('arp')) return null;
+  const kick = sound.modules.find((m) => m.type === 'drummap' && m.params.n1 === 53);
+  const own = kick && assembliesOf(sound).find((a) => !parentOf(sound, a.id) && !a.drawer && allModules(sound, a).includes(kick.id));
+  if (!own || structureOf(sound, own) !== structureOf(slot, card)) return null;
+  const out = withScOut(structuredClone(sound), card.outputs.find((o) => o.module === map.id && o.port === 'g1')?.label ?? 'g1');
+  const sc = out.modules.find((m) => m.type === 'nout' && m.name === 'SC OUT')!;
+  [sc.x, sc.y] = [there.sc.x, there.sc.y];
+  return out;
 }
 
 /** A kit's FX drawer of the 1.27 forms on its one card: `types`' Library effects in chain order, each off (its switch's

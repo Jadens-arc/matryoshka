@@ -36,7 +36,7 @@
   {
    "id": 2,
    "type": "alloc",
-   "x": 926,
+   "x": 956,
    "y": 1195,
    "params": {
     "voices": 8,
@@ -54,7 +54,7 @@
   {
    "id": 3,
    "type": "osc",
-   "x": 1246,
+   "x": 1276,
    "y": 75,
    "params": {
     "wave": 0,
@@ -89,7 +89,7 @@
   {
    "id": 4,
    "type": "env",
-   "x": 1246,
+   "x": 1276,
    "y": 635,
    "params": {
     "l1": 1,
@@ -119,7 +119,7 @@
   {
    "id": 5,
    "type": "vca",
-   "x": 1246,
+   "x": 1276,
    "y": 1195,
    "params": {
     "gain": 0.5
@@ -138,7 +138,7 @@
   {
    "id": 6,
    "type": "ratio",
-   "x": 1246,
+   "x": 1276,
    "y": -485,
    "params": {
     "ratio": 4,
@@ -160,7 +160,7 @@
   {
    "id": 7,
    "type": "osc",
-   "x": 1566,
+   "x": 1596,
    "y": 75,
    "params": {
     "wave": 0,
@@ -195,7 +195,7 @@
   {
    "id": 8,
    "type": "adsr",
-   "x": 1566,
+   "x": 1596,
    "y": 635,
    "params": {
     "a": 0.002,
@@ -221,7 +221,7 @@
   {
    "id": 9,
    "type": "vca",
-   "x": 1566,
+   "x": 1596,
    "y": 1195,
    "params": {
     "gain": 0.8
@@ -240,7 +240,7 @@
   {
    "id": 10,
    "type": "ratio",
-   "x": 1566,
+   "x": 1596,
    "y": -485,
    "params": {
     "ratio": 8,
@@ -262,7 +262,7 @@
   {
    "id": 11,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 75,
    "params": {
     "wave": 0,
@@ -297,7 +297,7 @@
   {
    "id": 12,
    "type": "env",
-   "x": 1886,
+   "x": 1916,
    "y": 635,
    "params": {
     "l1": 1,
@@ -327,7 +327,7 @@
   {
    "id": 13,
    "type": "vca",
-   "x": 1886,
+   "x": 1916,
    "y": 1195,
    "params": {
     "gain": 0.35
@@ -346,7 +346,7 @@
   {
    "id": 14,
    "type": "ratio",
-   "x": 1886,
+   "x": 1916,
    "y": -485,
    "params": {
     "ratio": 4,
@@ -368,7 +368,7 @@
   {
    "id": 15,
    "type": "osc",
-   "x": 2206,
+   "x": 2236,
    "y": 75,
    "params": {
     "wave": 0,
@@ -403,7 +403,7 @@
   {
    "id": 16,
    "type": "adsr",
-   "x": 2206,
+   "x": 2236,
    "y": 635,
    "params": {
     "a": 0.001,
@@ -429,7 +429,7 @@
   {
    "id": 17,
    "type": "vca",
-   "x": 2206,
+   "x": 2236,
    "y": 1195,
    "params": {
     "gain": 0.6
@@ -448,7 +448,7 @@
   {
    "id": 18,
    "type": "ratio",
-   "x": 2206,
+   "x": 2236,
    "y": -485,
    "params": {
     "ratio": 42,
@@ -470,7 +470,7 @@
   {
    "id": 19,
    "type": "select",
-   "x": 926,
+   "x": 956,
    "y": -485,
    "params": {
     "pos": 5,
@@ -501,7 +501,7 @@
   {
    "id": 20,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -532,7 +532,7 @@
   {
    "id": 21,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -563,7 +563,7 @@
   {
    "id": 22,
    "type": "select",
-   "x": 1886,
+   "x": 1916,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -594,7 +594,7 @@
   {
    "id": 23,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 2315,
    "params": {
     "pos": 1,
@@ -625,7 +625,7 @@
   {
    "id": 24,
    "type": "select",
-   "x": 1886,
+   "x": 1916,
    "y": 2315,
    "params": {
     "pos": 1,
@@ -656,7 +656,7 @@
   {
    "id": 25,
    "type": "select",
-   "x": 2206,
+   "x": 2236,
    "y": 2315,
    "params": {
     "pos": 1,
@@ -687,7 +687,7 @@
   {
    "id": 26,
    "type": "mixer",
-   "x": 2846,
+   "x": 2876,
    "y": 635,
    "params": {
     "l1": 0.19,
@@ -711,7 +711,7 @@
   {
    "id": 27,
    "type": "scope",
-   "x": 3166,
+   "x": 3196,
    "y": 75,
    "params": {
     "time": 16,
@@ -723,7 +723,7 @@
   {
    "id": 28,
    "type": "select",
-   "x": 926,
+   "x": 956,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -754,8 +754,8 @@
   {
    "id": 29,
    "type": "output",
-   "x": 2696,
-   "y": 240,
+   "x": 2726,
+   "y": 251,
    "params": {
     "level": 0.88
    }
@@ -763,7 +763,7 @@
   {
    "id": 30,
    "type": "arp",
-   "x": 624,
+   "x": 654,
    "y": 97,
    "params": {
     "mode": 0,
@@ -778,7 +778,7 @@
   {
    "id": 31,
    "type": "const",
-   "x": 2526,
+   "x": 2556,
    "y": 1755,
    "params": {
     "value": -1
@@ -797,7 +797,7 @@
   {
    "id": 32,
    "type": "scale",
-   "x": 2526,
+   "x": 2556,
    "y": 1195,
    "params": {
     "gain": 0.5,
@@ -819,7 +819,7 @@
   {
    "id": 33,
    "type": "vca",
-   "x": 2526,
+   "x": 2556,
    "y": 635,
    "params": {
     "gain": 1
@@ -885,7 +885,7 @@
   {
    "id": 36,
    "type": "math",
-   "x": 3866,
+   "x": 3896,
    "y": 1195,
    "params": {
     "ka": 0.25,
@@ -908,7 +908,7 @@
   {
    "id": 37,
    "type": "math",
-   "x": 4186,
+   "x": 4216,
    "y": 1195,
    "params": {
     "ka": 0.25,
@@ -931,7 +931,7 @@
   {
    "id": 38,
    "type": "shape",
-   "x": 3866,
+   "x": 3896,
    "y": -485,
    "params": {
     "drive": 1,
@@ -959,7 +959,7 @@
   {
    "id": 39,
    "type": "shape",
-   "x": 3866,
+   "x": 3896,
    "y": 75,
    "params": {
     "drive": 1,
@@ -987,7 +987,7 @@
   {
    "id": 40,
    "type": "chorus",
-   "x": 4186,
+   "x": 4216,
    "y": -485,
    "params": {
     "rate": 0.6,
@@ -1011,7 +1011,7 @@
   {
    "id": 41,
    "type": "chorus",
-   "x": 4186,
+   "x": 4216,
    "y": 75,
    "params": {
     "rate": 0.6,
@@ -1035,7 +1035,7 @@
   {
    "id": 42,
    "type": "delay",
-   "x": 4506,
+   "x": 4536,
    "y": -485,
    "params": {
     "time": 250,
@@ -1068,7 +1068,7 @@
   {
    "id": 43,
    "type": "delay",
-   "x": 4506,
+   "x": 4536,
    "y": 75,
    "params": {
     "time": 250,
@@ -1101,7 +1101,7 @@
   {
    "id": 44,
    "type": "reverb",
-   "x": 4826,
+   "x": 4856,
    "y": -485,
    "params": {
     "size": 0.5,
@@ -1128,7 +1128,7 @@
   {
    "id": 45,
    "type": "scale",
-   "x": 4826,
+   "x": 4856,
    "y": -205,
    "params": {
     "gain": 1,
@@ -1150,7 +1150,7 @@
   {
    "id": 46,
    "type": "scale",
-   "x": 4826,
+   "x": 4856,
    "y": 75,
    "params": {
     "gain": 1,
@@ -1172,7 +1172,7 @@
   {
    "id": 47,
    "type": "math",
-   "x": 4826,
+   "x": 4856,
    "y": 355,
    "params": {
     "ka": 0.5,
@@ -1195,7 +1195,7 @@
   {
    "id": 48,
    "type": "macro",
-   "x": 4826,
+   "x": 4856,
    "y": 635,
    "params": {
     "value": 0.3
@@ -1214,7 +1214,7 @@
   {
    "id": 49,
    "type": "math",
-   "x": 4826,
+   "x": 4856,
    "y": 915,
    "params": {
     "ka": 1,
@@ -1233,6 +1233,37 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 50,
+   "type": "dyn",
+   "x": 956,
+   "y": 75,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -2182,9 +2213,10 @@
     "port": "out"
    },
    "to": {
-    "module": 29,
-    "port": "l"
-   }
+    "module": 50,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -2192,8 +2224,8 @@
     "port": "mul"
    },
    "to": {
-    "module": 29,
-    "port": "l"
+    "module": 50,
+    "port": "in"
    }
   },
   {
@@ -2202,19 +2234,32 @@
     "port": "out"
    },
    "to": {
-    "module": 29,
-    "port": "r"
-   }
+    "module": 50,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 49,
-    "port": "mul"
+    "module": 50,
+    "port": "out"
+   },
+   "to": {
+    "module": 29,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 50,
+    "port": "out"
    },
    "to": {
     "module": 29,
     "port": "r"
-   }
+   },
+   "side": "r"
   }
  ],
  "assemblies": [
@@ -2223,7 +2268,7 @@
    "id": 1,
    "name": "voice",
    "label": "voice",
-   "x": 1246,
+   "x": 1276,
    "y": 1755,
    "open": false,
    "modules": [
@@ -2511,7 +2556,7 @@
    "id": 2,
    "name": "Algo Four",
    "label": "Algo Four",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "open": false,
    "modules": [
@@ -2785,7 +2830,7 @@
    "id": 3,
    "name": "Drive",
    "label": "Drive",
-   "x": 3866,
+   "x": 3896,
    "y": -485,
    "open": false,
    "modules": [
@@ -2880,7 +2925,7 @@
    "id": 4,
    "name": "Chorus",
    "label": "Chorus",
-   "x": 4186,
+   "x": 4216,
    "y": -485,
    "open": false,
    "modules": [
@@ -2980,7 +3025,7 @@
    "id": 5,
    "name": "Delay",
    "label": "Delay",
-   "x": 4506,
+   "x": 4536,
    "y": -485,
    "open": false,
    "modules": [
@@ -3113,7 +3158,7 @@
    "id": 6,
    "name": "Reverb",
    "label": "Reverb",
-   "x": 4826,
+   "x": 4856,
    "y": -485,
    "open": false,
    "modules": [
@@ -3217,7 +3262,7 @@
    "id": 7,
    "name": "FX",
    "label": "FX",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "open": false,
    "modules": [],
@@ -3240,8 +3285,94 @@
     3,
     4,
     5,
-    6
+    6,
+    8
    ]
+  },
+  {
+   "v": 1,
+   "id": 8,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 956,
+   "y": 75,
+   "open": false,
+   "modules": [
+    50
+   ],
+   "inputs": [
+    {
+     "module": 50,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 50,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 50,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 50,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 50,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 50,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 50,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 50,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 50,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 50,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 50,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ]
 }

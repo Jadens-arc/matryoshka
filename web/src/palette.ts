@@ -25,6 +25,7 @@ import { deviceBudget, layout } from './patchbin';
 import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCore, binLineage, binStructure, bringToSlot, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
+import { withSlotScOut } from './factory-bank';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import type { ConsolidateStep } from './consolidate-view';
 import { structureAndRows } from './structure';
@@ -670,7 +671,7 @@ export class Palette {
       const theirs = onFm1.get(taken) ?? (await fm1Presets(taken, d));
       onFm1.set(taken, theirs);
       const fit = presetFit(taken, held, name, encode, theirs, extra, { overFactory: d.presetsOverFactory });
-      if (!('why' in fit)) return { ...fit, slot: s.slot, label: s.name, held, known: [...theirs, ...extra], ...(off ? { off } : {}), ...(takes ? { takes } : {}) };
+      if (!('why' in fit)) return { ...fit, slot: s.slot, label: s.name, held, known: [...theirs, ...extra], ...(off?.length ? { off } : {}), ...(takes ? { takes } : {}) };
       why ||= fit.why;
     }
     return { why: why || NO_SAME_STRUCTURE };
@@ -1080,7 +1081,7 @@ export class Palette {
         if (held && binStructure(there) === key) adopted = asSlot(held.patch, sound);
         else if (held && up) [adopted, against, takes] = [asSlot(held.patch, up.patch), up.patch, up.takes];
         else if (held) {
-          const narrow = narrowTo(sound, held.patch), as = narrow && asSlot(narrow.patch, sound);
+          const narrow = narrowTo(sound, held.patch, false, bin), as = narrow && asSlot(narrow.patch, sound);
           try {
             adopted = as ? (await readFm1Bin(d, d.encodeFor(as), base.name))?.patch ?? null : null;
           } catch {
@@ -1129,7 +1130,9 @@ export class Palette {
     const d = this.ports.device, encode = (p: Patch): Uint8Array => d.encodeFor(p);
     const was = await this.readSlot(base, bins), held = was && (await readFm1Bin(d, was, base.name));
     if (!was || !held) return null;
-    const w = withSlotEffects(held.patch, sound, encode);
+    // (a kit from before its SC OUT with the slot's, off as made: D-1241, bringToSlot)
+    const kit = withSlotScOut(sound, held.patch) ?? sound;
+    const w = withSlotEffects(held.patch, kit, encode);
     if (!w) return null;
     let same = false, bin: Uint8Array;
     try {
@@ -1141,12 +1144,14 @@ export class Palette {
     if (!same) return { why: 'its binary does not come back as stored, so its stored patterns could be lost' };
     const into = addsToDrawer(held.patch, w.patch);
     if (into) return { why: `${into}'s FX drawer holds effects already, and its presets with them would no longer fit` };
+    // (every effect it adds: one the factory added since the slot's patch too, DUCK, as the slot never had it)
+    const adds = [...w.off, ...w.asMade];
     const budget = deviceBudget(w.patch);
-    if (!budget.fits) return { why: `with ${effectsSaid(w.off)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
-    const onFm1 = await fm1Presets(sound, d);
-    const fit = presetFit(sound, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory });
+    if (!budget.fits) return { why: `with ${effectsSaid(adds)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
+    const onFm1 = await fm1Presets(kit, d);
+    const fit = presetFit(kit, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory });
     if ('why' in fit) return fit;
-    return { fit: { ...fit, slot: base.slot, label: base.name, held: w.patch, known: [...onFm1, ...extra] }, bin, was, adds: w.off };
+    return { fit: { ...fit, slot: base.slot, label: base.name, held: w.patch, known: [...onFm1, ...extra] }, bin, was, adds };
   }
 
   /** the slots this browser widened (PALETTE_WIDENED), kept or dropped */

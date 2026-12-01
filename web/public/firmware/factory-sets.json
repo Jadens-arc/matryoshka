@@ -3,10 +3,10 @@
     {
       "file": "matryoshka-factory.bin",
       "version": 28,
-      "set": "828403",
+      "set": "883f9b",
       "layout": 4,
-      "format": 71,
-      "bytes": 57817
+      "format": 73,
+      "bytes": 58808
     },
     {
       "file": "factory/matryoshka-factory-v19-1072eb.bin",
@@ -47,6 +47,14 @@
       "layout": 4,
       "format": 66,
       "bytes": 57475
+    },
+    {
+      "file": "factory/matryoshka-factory-v27-b749a2.bin",
+      "version": 27,
+      "set": "b749a2",
+      "layout": 4,
+      "format": 71,
+      "bytes": 57817
     }
   ]
 }

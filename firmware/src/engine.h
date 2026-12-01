@@ -867,8 +867,9 @@ uint32_t eng_beat_ticks(void);            /* a count-in click's ticks (METER_BEA
 void eng_vel_level(int32_t q16);
 int32_t eng_vel_level_get(void);
 uint32_t eng_buttons_get(void);
-/* the patch buttons' LEDs (the FM-1, the EMU view): eng_buttons_get, but ARP as a Toggle of Arpeggiators is lit while
- * they play, not while they are bypassed (D-231; the editor: buttons.ts litWhileEnabled) */
+/* the patch buttons' LEDs (the FM-1, the EMU view): eng_buttons_get, but ARP as a Toggle of Arpeggiators or Note Outs (a
+ * factory kit's SC OUT, D-1241) is lit while they play, not while they are bypassed (D-231; the editor: buttons.ts
+ * litWhileEnabled) */
 uint32_t eng_buttons_lit(void);
 /* Steps modules (the SEQ page): how many the patch has and the module of the t-th (patch order); a step as a byte (the
  * step view of its notes, track.ts: bit 0 on, bit 1 accent, bits 2..6 the chance code, bit 7 tie; -1 if no such module /

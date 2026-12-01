@@ -36,7 +36,7 @@
   {
    "id": 2,
    "type": "lfo",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "params": {
     "wave": 1,
@@ -67,7 +67,7 @@
   {
    "id": 3,
    "type": "scale",
-   "x": 1246,
+   "x": 1276,
    "y": 75,
    "params": {
     "gain": 0,
@@ -89,7 +89,7 @@
   {
    "id": 4,
    "type": "scale",
-   "x": 1566,
+   "x": 1596,
    "y": 75,
    "params": {
     "gain": 1,
@@ -111,7 +111,7 @@
   {
    "id": 5,
    "type": "scale",
-   "x": 1886,
+   "x": 1916,
    "y": 75,
    "params": {
     "gain": 0,
@@ -133,7 +133,7 @@
   {
    "id": 6,
    "type": "noise",
-   "x": 2206,
+   "x": 2236,
    "y": 75,
    "params": {
     "level": 0,
@@ -155,7 +155,7 @@
   {
    "id": 7,
    "type": "alloc",
-   "x": 2526,
+   "x": 2556,
    "y": 75,
    "params": {
     "voices": 6,
@@ -173,7 +173,7 @@
   {
    "id": 8,
    "type": "osc",
-   "x": 2846,
+   "x": 2876,
    "y": 75,
    "params": {
     "wave": 3,
@@ -208,7 +208,7 @@
   {
    "id": 9,
    "type": "osc",
-   "x": 3166,
+   "x": 3196,
    "y": 75,
    "params": {
     "wave": 3,
@@ -243,7 +243,7 @@
   {
    "id": 10,
    "type": "filter",
-   "x": 926,
+   "x": 956,
    "y": 635,
    "params": {
     "cutoff": 1400,
@@ -270,7 +270,7 @@
   {
    "id": 11,
    "type": "adsr",
-   "x": 1246,
+   "x": 1276,
    "y": 635,
    "params": {
     "a": 0.01,
@@ -296,7 +296,7 @@
   {
    "id": 12,
    "type": "vca",
-   "x": 1566,
+   "x": 1596,
    "y": 635,
    "params": {
     "gain": 1
@@ -315,7 +315,7 @@
   {
    "id": 13,
    "type": "filter",
-   "x": 1886,
+   "x": 1916,
    "y": 635,
    "params": {
     "cutoff": 20,
@@ -342,7 +342,7 @@
   {
    "id": 14,
    "type": "chorus",
-   "x": 2206,
+   "x": 2236,
    "y": 635,
    "params": {
     "rate": 0.5,
@@ -365,7 +365,7 @@
   {
    "id": 15,
    "type": "scope",
-   "x": 2526,
+   "x": 2556,
    "y": 635,
    "params": {
     "time": 16,
@@ -377,7 +377,7 @@
   {
    "id": 16,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 635,
    "params": {
     "pos": 1,
@@ -408,7 +408,7 @@
   {
    "id": 17,
    "type": "scale",
-   "x": 3166,
+   "x": 3196,
    "y": 635,
    "params": {
     "gain": -0.5,
@@ -430,7 +430,7 @@
   {
    "id": 18,
    "type": "vca",
-   "x": 926,
+   "x": 956,
    "y": 1195,
    "params": {
     "gain": 1
@@ -449,7 +449,7 @@
   {
    "id": 19,
    "type": "scale",
-   "x": 1246,
+   "x": 1276,
    "y": 1195,
    "params": {
     "gain": 1,
@@ -471,7 +471,7 @@
   {
    "id": 20,
    "type": "scale",
-   "x": 1566,
+   "x": 1596,
    "y": 1195,
    "params": {
     "gain": -0.16666666666666666,
@@ -493,7 +493,7 @@
   {
    "id": 21,
    "type": "const",
-   "x": 1886,
+   "x": 1916,
    "y": 1195,
    "params": {
     "value": 0
@@ -512,7 +512,7 @@
   {
    "id": 22,
    "type": "quant",
-   "x": 2206,
+   "x": 2236,
    "y": 1195,
    "params": {
     "scale": 0,
@@ -534,7 +534,7 @@
   {
    "id": 23,
    "type": "glide",
-   "x": 2526,
+   "x": 2556,
    "y": 1195,
    "params": {
     "time": 0.2,
@@ -557,7 +557,7 @@
   {
    "id": 24,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 1195,
    "params": {
     "pos": 1,
@@ -588,7 +588,7 @@
   {
    "id": 25,
    "type": "scale",
-   "x": 3166,
+   "x": 3196,
    "y": 1195,
    "params": {
     "gain": 1,
@@ -610,7 +610,7 @@
   {
    "id": 26,
    "type": "select",
-   "x": 926,
+   "x": 956,
    "y": 1755,
    "params": {
     "pos": 2,
@@ -641,7 +641,7 @@
   {
    "id": 27,
    "type": "const",
-   "x": 1246,
+   "x": 1276,
    "y": 1755,
    "params": {
     "value": 0
@@ -660,7 +660,7 @@
   {
    "id": 28,
    "type": "scale",
-   "x": 1566,
+   "x": 1596,
    "y": 1755,
    "params": {
     "gain": 0.16666666666666666,
@@ -682,7 +682,7 @@
   {
    "id": 29,
    "type": "scale",
-   "x": 1886,
+   "x": 1916,
    "y": 1755,
    "params": {
     "gain": 1,
@@ -704,7 +704,7 @@
   {
    "id": 30,
    "type": "select",
-   "x": 2206,
+   "x": 2236,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -735,7 +735,7 @@
   {
    "id": 31,
    "type": "osc",
-   "x": 2526,
+   "x": 2556,
    "y": 1755,
    "params": {
     "wave": 2,
@@ -770,7 +770,7 @@
   {
    "id": 32,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 1755,
    "params": {
     "pos": 2,
@@ -801,7 +801,7 @@
   {
    "id": 33,
    "type": "scale",
-   "x": 3166,
+   "x": 3196,
    "y": 1755,
    "params": {
     "gain": 2.2,
@@ -823,7 +823,7 @@
   {
    "id": 34,
    "type": "scale",
-   "x": 926,
+   "x": 956,
    "y": 2315,
    "params": {
     "gain": 1,
@@ -845,7 +845,7 @@
   {
    "id": 35,
    "type": "scale",
-   "x": 1246,
+   "x": 1276,
    "y": 2315,
    "params": {
     "gain": -1,
@@ -867,7 +867,7 @@
   {
    "id": 36,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 2315,
    "params": {
     "pos": 1,
@@ -898,7 +898,7 @@
   {
    "id": 37,
    "type": "scale",
-   "x": 1886,
+   "x": 1916,
    "y": 2315,
    "params": {
     "gain": 1,
@@ -920,7 +920,7 @@
   {
    "id": 38,
    "type": "scale",
-   "x": 2206,
+   "x": 2236,
    "y": 2315,
    "params": {
     "gain": 0,
@@ -942,7 +942,7 @@
   {
    "id": 39,
    "type": "logic",
-   "x": 2526,
+   "x": 2556,
    "y": 2315,
    "params": {
     "thresh": 0.5
@@ -961,7 +961,7 @@
   {
    "id": 40,
    "type": "scale",
-   "x": 2846,
+   "x": 2876,
    "y": 2315,
    "params": {
     "gain": 4.4999,
@@ -983,7 +983,7 @@
   {
    "id": 41,
    "type": "logic",
-   "x": 3166,
+   "x": 3196,
    "y": 2315,
    "params": {
     "thresh": 0.5
@@ -1002,7 +1002,7 @@
   {
    "id": 42,
    "type": "select",
-   "x": 926,
+   "x": 956,
    "y": 2875,
    "params": {
     "pos": 1,
@@ -1033,7 +1033,7 @@
   {
    "id": 43,
    "type": "alloc",
-   "x": 1246,
+   "x": 1276,
    "y": 2875,
    "params": {
     "voices": 1,
@@ -1051,7 +1051,7 @@
   {
    "id": 44,
    "type": "adsr",
-   "x": 1566,
+   "x": 1596,
    "y": 2875,
    "params": {
     "a": 0.001,
@@ -1077,7 +1077,7 @@
   {
    "id": 45,
    "type": "vca",
-   "x": 1886,
+   "x": 1916,
    "y": 2875,
    "params": {
     "gain": 1
@@ -1096,7 +1096,7 @@
   {
    "id": 46,
    "type": "macro",
-   "x": 2206,
+   "x": 2236,
    "y": 2875,
    "params": {
     "value": 0.3
@@ -1115,7 +1115,7 @@
   {
    "id": 47,
    "type": "vca",
-   "x": 2526,
+   "x": 2556,
    "y": 2875,
    "params": {
     "gain": 1
@@ -1134,7 +1134,7 @@
   {
    "id": 48,
    "type": "scale",
-   "x": 2846,
+   "x": 2876,
    "y": 2875,
    "params": {
     "gain": -0.5,
@@ -1156,7 +1156,7 @@
   {
    "id": 49,
    "type": "select",
-   "x": 3166,
+   "x": 3196,
    "y": 2875,
    "params": {
     "pos": 1,
@@ -1187,7 +1187,7 @@
   {
    "id": 50,
    "type": "vca",
-   "x": 926,
+   "x": 956,
    "y": 3435,
    "params": {
     "gain": 1
@@ -1206,7 +1206,7 @@
   {
    "id": 51,
    "type": "scale",
-   "x": 1246,
+   "x": 1276,
    "y": 3435,
    "params": {
     "gain": 0.04,
@@ -1228,7 +1228,7 @@
   {
    "id": 52,
    "type": "filter",
-   "x": 1566,
+   "x": 1596,
    "y": 3435,
    "params": {
     "cutoff": 120,
@@ -1255,7 +1255,7 @@
   {
    "id": 53,
    "type": "mixer",
-   "x": 1886,
+   "x": 1916,
    "y": 3435,
    "params": {
     "l1": 1,
@@ -1279,7 +1279,7 @@
   {
    "id": 54,
    "type": "select",
-   "x": 2206,
+   "x": 2236,
    "y": 3435,
    "params": {
     "pos": 2,
@@ -1310,7 +1310,7 @@
   {
    "id": 55,
    "type": "chorus",
-   "x": 2526,
+   "x": 2556,
    "y": 3435,
    "params": {
     "rate": 0.8,
@@ -1333,7 +1333,7 @@
   {
    "id": 56,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 3435,
    "params": {
     "pos": 2,
@@ -1364,7 +1364,7 @@
   {
    "id": 57,
    "type": "select",
-   "x": 3166,
+   "x": 3196,
    "y": 3435,
    "params": {
     "pos": 2,
@@ -1395,8 +1395,8 @@
   {
    "id": 58,
    "type": "output",
-   "x": 2376,
-   "y": 208,
+   "x": 2406,
+   "y": 218,
    "params": {
     "level": 0.39
    }
@@ -1430,7 +1430,7 @@
   {
    "id": 60,
    "type": "arp",
-   "x": 624,
+   "x": 654,
    "y": 97,
    "params": {
     "mode": 0,
@@ -1462,7 +1462,7 @@
   {
    "id": 62,
    "type": "math",
-   "x": 3866,
+   "x": 3896,
    "y": 1715,
    "params": {
     "ka": 0.25,
@@ -1485,7 +1485,7 @@
   {
    "id": 63,
    "type": "shape",
-   "x": 3866,
+   "x": 3896,
    "y": 35,
    "params": {
     "drive": 1,
@@ -1513,7 +1513,7 @@
   {
    "id": 64,
    "type": "shape",
-   "x": 3866,
+   "x": 3896,
    "y": 595,
    "params": {
     "drive": 1,
@@ -1541,7 +1541,7 @@
   {
    "id": 65,
    "type": "delay",
-   "x": 4186,
+   "x": 4216,
    "y": 35,
    "params": {
     "time": 250,
@@ -1574,7 +1574,7 @@
   {
    "id": 66,
    "type": "delay",
-   "x": 4186,
+   "x": 4216,
    "y": 595,
    "params": {
     "time": 250,
@@ -1607,7 +1607,7 @@
   {
    "id": 67,
    "type": "reverb",
-   "x": 4506,
+   "x": 4536,
    "y": 35,
    "params": {
     "size": 0.5,
@@ -1634,7 +1634,7 @@
   {
    "id": 68,
    "type": "scale",
-   "x": 4506,
+   "x": 4536,
    "y": 315,
    "params": {
     "gain": 1,
@@ -1656,7 +1656,7 @@
   {
    "id": 69,
    "type": "scale",
-   "x": 4506,
+   "x": 4536,
    "y": 595,
    "params": {
     "gain": 1,
@@ -1678,7 +1678,7 @@
   {
    "id": 70,
    "type": "math",
-   "x": 4506,
+   "x": 4536,
    "y": 875,
    "params": {
     "ka": 0.5,
@@ -1701,7 +1701,7 @@
   {
    "id": 71,
    "type": "macro",
-   "x": 4506,
+   "x": 4536,
    "y": 1155,
    "params": {
     "value": 0.3
@@ -1720,7 +1720,7 @@
   {
    "id": 72,
    "type": "math",
-   "x": 4506,
+   "x": 4536,
    "y": 1435,
    "params": {
     "ka": 1,
@@ -1739,6 +1739,37 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 73,
+   "type": "dyn",
+   "x": 956,
+   "y": 75,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -2798,9 +2829,10 @@
     "port": "out"
    },
    "to": {
-    "module": 58,
-    "port": "l"
-   }
+    "module": 73,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -2808,8 +2840,8 @@
     "port": "mul"
    },
    "to": {
-    "module": 58,
-    "port": "l"
+    "module": 73,
+    "port": "in"
    }
   },
   {
@@ -2818,19 +2850,32 @@
     "port": "out"
    },
    "to": {
-    "module": 58,
-    "port": "r"
-   }
+    "module": 73,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 72,
-    "port": "mul"
+    "module": 73,
+    "port": "out"
+   },
+   "to": {
+    "module": 58,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 73,
+    "port": "out"
    },
    "to": {
     "module": 58,
     "port": "r"
-   }
+   },
+   "side": "r"
   }
  ],
  "assemblies": [
@@ -2839,7 +2884,7 @@
    "id": 1,
    "name": "voice",
    "label": "voice",
-   "x": 1566,
+   "x": 1596,
    "y": 1195,
    "open": false,
    "modules": [
@@ -3059,7 +3104,7 @@
    "id": 2,
    "name": "Hera 4",
    "label": "Hera 6",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "open": false,
    "modules": [
@@ -3387,7 +3432,7 @@
    "id": 3,
    "name": "Drive",
    "label": "Drive",
-   "x": 3866,
+   "x": 3896,
    "y": 35,
    "open": false,
    "modules": [
@@ -3482,7 +3527,7 @@
    "id": 4,
    "name": "Delay",
    "label": "Delay",
-   "x": 4186,
+   "x": 4216,
    "y": 35,
    "open": false,
    "modules": [
@@ -3615,7 +3660,7 @@
    "id": 5,
    "name": "Reverb",
    "label": "Reverb",
-   "x": 4506,
+   "x": 4536,
    "y": 35,
    "open": false,
    "modules": [
@@ -3719,7 +3764,7 @@
    "id": 6,
    "name": "FX",
    "label": "FX",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "open": false,
    "modules": [],
@@ -3741,8 +3786,94 @@
    "children": [
     3,
     4,
-    5
+    5,
+    7
    ]
+  },
+  {
+   "v": 1,
+   "id": 7,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 956,
+   "y": 75,
+   "open": false,
+   "modules": [
+    73
+   ],
+   "inputs": [
+    {
+     "module": 73,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 73,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 73,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 73,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 73,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 73,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 73,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 73,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 73,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 73,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 73,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ],
  "notes": "Juno-106 panel, four voices (the original has six; Hera 6 XL plays six in the browser). MIDI CC 64 is the hold pedal; Output sets volume. Poly 2 steals when all voices are busy. HPF 2/3 and chorus II settings are approximated by ear. Patch shift, tape, memory and the MIDI function switch are hardware or storage, not reproduced."

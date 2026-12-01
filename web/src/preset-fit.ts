@@ -10,10 +10,11 @@ import { deviceName } from './bank';
 import { KIND_LABEL, type ButtonKind } from './buttons';
 import type { DeviceLink } from './device';
 import { applyPreset, capturePreset, currentValues, factoryShadowed, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
-import { drawerScope, setEffectEnabled } from './fx-preset';
+import { withSlotScOut } from './factory-bank';
+import { drawerScope, factoryDrawerBefore, setEffectEnabled } from './fx-preset';
 import { DEFS } from './modules';
 import { cableScaleText, EDITOR_ONLY, type Patch } from './patch';
-import { placeOf } from './pages';
+import { placeOf, type Device } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
 import { devicePresetName, PALETTE_DEVS, PRESET_VALUES_MAX, type PaletteDevice, type PaletteEntry } from './protocol';
@@ -173,10 +174,12 @@ export function asSlot(sound: Patch, slot: Patch): Patch | null {
     return a ? `a${structureOf(p, a)}` : `m${p.modules.find((m) => m.id === d.module)?.type}`;
   };
   const left = theirs.map((t) => kindOf(slot, t));
-  // (the same device: an assembly of the same modules, a plain module of the same id)
+  // (the same device: an assembly of the same first module, a plain module of the same id. Its first: a slot's patch read
+  // back and narrowed after (narrowTo, withSlotEffects) lacks the modules of the effects it took out, so the modules the
+  // binary lists after them are numbered past the sound's)
   const idOf = (p: Patch, d: (typeof mine)[number]): string => {
     const a = asmOf(p, d);
-    return a ? `a${[...a.modules].sort((x, y) => x - y).join()}` : `m${d.module}`;
+    return a ? `a${Math.min(...a.modules)}` : `m${d.module}`;
   };
   const same = mine.map((d) => theirs.findIndex((t, k) => left[k] === kindOf(out, d) && idOf(slot, t) === idOf(out, d)));
   const pairs: [(typeof mine)[number], (typeof theirs)[number]][] = [];
@@ -236,34 +239,54 @@ function takePlaces(to: Patch, from: Patch): void {
   }
 }
 
+/** each of `p`'s devices `devs` with its structure: as binary `bin`, which `p` was read back from, keeps it (`listed`: the
+ *  devices the binary lists, `devs` by default), else worked out. The reader keeps a card whose definition this browser
+ *  does not have (an earlier revision) as rebuilt from its pages, so its structure worked out again is not the
+ *  factory's. Null when the binary lists other devices */
+function deviceStructures(p: Patch, devs: Device[], bin?: ArrayLike<number>, listed = devs): ((d: Device) => string) | null {
+  const kept = bin && parseBinary(bin)?.extras;
+  if (bin && kept?.length !== listed.length) return null;
+  return (d) => (kept ? (kept[listed.findIndex((x) => x.asm === d.asm && x.module === d.module)].structure >>> 0).toString(16).padStart(8, '0') : structureOf(p, assemblyById(p, d.asm!)!));
+}
+
 /** `slot` with the effects of its FX drawers that `sound`'s lack taken out, when its drawers hold every effect the
  *  sound's do, in the same order, and more; a drawer the sound has none of goes too (a Verona Drum 1 against one with a
- *  drawer holding a Drive). `off` lists those effects (their ids in `slot`, their names). Null otherwise, or when the
- *  sound lacks none */
-export function narrowTo(sound: Patch, slot: Patch): { patch: Patch; off: { id: number; name: string }[] } | null {
-  const narrowed = structuredClone(slot), off: { id: number; name: string }[] = [], gone: number[] = [];
+ *  drawer holding a Drive). Drawers pair by their owners' structures (the sound's as binary `soundBin` keeps them, when
+ *  it was read back from one: deviceStructures), or an owner's earlier structure in the factory lineage (laterInLineage:
+ *  Algo Four's velocity row), so bringToSlot can bring such a sound up after. `off` lists those effects (their ids in
+ *  `slot`, their names); `asMade`: one the factory added to the slot's drawer after the sound's (factoryDrawerBefore:
+ *  DUCK, D-1241) and the slot holds switched off, as made. `asMade` true: only those go, the rest of the slot stays. Null
+ *  otherwise, or when the sound lacks none */
+export function narrowTo(sound: Patch, slot: Patch, asMade = false, soundBin?: ArrayLike<number>): { patch: Patch; off: { id: number; name: string; asMade: boolean }[] } | null {
+  const narrowed = structuredClone(slot), off: { id: number; name: string; asMade: boolean }[] = [], gone: number[] = [];
+  const devs = layout(sound).devs, kept = soundBin ? deviceStructures(sound, devs, soundBin) : null;
   const ownerKey = (p: Patch, d: AssemblyInst): string => {
-    const o = ownerOf(p, d);
-    return o === 'output' ? 'output' : `a${structureOf(p, o)}`;
+    const o = ownerOf(p, d), dev = p === sound && o !== 'output' ? devs.find((x) => x.asm === o.id) : undefined;
+    return o === 'output' ? 'output' : `a${kept && dev ? kept(dev) : structureOf(p, o)}`;
   };
   const left = drawers(sound).map((d) => ({ key: ownerKey(sound, d), d }));
   for (const d of drawers(narrowed)) {
-    const k = left.findIndex((x) => x.key === ownerKey(narrowed, d));
+    const key = ownerKey(narrowed, d);
+    let k = left.findIndex((x) => x.key === key);
+    if (k < 0 && key !== 'output') k = left.findIndex((x) => x.key !== 'output' && laterInLineage(x.key.slice(1), key.slice(1)));
     const want = k < 0 ? [] : effectsOf(sound, left[k].d).map((e) => structureOf(sound, e));
     if (k < 0) gone.push(d.id);
     else left.splice(k, 1);
+    const effects = effectsOf(narrowed, d);
+    const before = key === 'output' ? null : factoryDrawerBefore(key.slice(1), effects.map((e) => structureOf(narrowed, e)));
     // (the sound's effects, in their order, within the slot's: the first that fits each)
     let at = 0;
-    for (const e of effectsOf(narrowed, d)) {
+    for (const [i, e] of effects.entries()) {
       if (at < want.length && structureOf(narrowed, e) === want[at]) at++;
-      else off.push({ id: e.id, name: e.label || e.name });
+      else off.push({ id: e.id, name: e.label || e.name, asMade: before !== null && i >= before && !!e.bypass });
     }
     if (at < want.length) return null;
   }
-  if (left.length || !off.length) return null;
-  for (const e of off) removeEffect(narrowed, e.id);
-  for (const id of gone) deleteAssembly(narrowed, id);
-  return { patch: narrowed, off };
+  const out = asMade ? off.filter((e) => e.asMade) : off;
+  if (left.length || !out.length) return null;
+  for (const e of out) removeEffect(narrowed, e.id);
+  if (!asMade) for (const id of gone) deleteAssembly(narrowed, id);
+  return { patch: narrowed, off: out };
 }
 
 /** a copy of `p` with its cables in one order (by the modules' places in the list, then the ports): the binary lists them
@@ -278,7 +301,9 @@ function cablesInOrder(p: Patch): Patch {
 /**
  * `sound` as a patch of `slot`'s structure when the slot's FX drawers hold every effect the sound's do, in the same order,
  * and more (owner 2026-11-28: GAUZE, a Hera 6 whose Drive was taken out): the slot with the sound's values, each effect
- * the sound lacks switched off, and `off` naming those. A switched-off effect passes its input through sample for sample
+ * the sound lacks switched off, and `off` naming those, but `asMade` those the factory added to the slot's drawer after
+ * the sound's (DUCK, D-1241) and the slot holds switched off as made: a sound saved before them never had them, and
+ * switching them off changes nothing the slot plays. A switched-off effect passes its input through sample for sample
  * in both engines (engine.c m_bypass; renders of Verona Drum 1 and Hera 6 with and without switched-off effects agree bit
  * for bit), so it plays as the sound does, and a preset (FXD1) holds those switches. Proven, not assumed: the slot with
  * those effects taken out (narrowTo) and the sound's values (asSlot) must encode to the sound's bytes, the cables' order
@@ -286,7 +311,7 @@ function cablesInOrder(p: Patch): Patch {
  * at all). The other way round (`slot` a sound with more effects than the slot `sound`): the slot widened with them,
  * switched off, which plays as the slot does (Consolidate's widening, #1406).
  */
-export function withSlotEffects(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array): { patch: Patch; off: string[] } | null {
+export function withSlotEffects(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array): { patch: Patch; off: string[]; asMade: string[] } | null {
   const narrow = narrowTo(sound, slot);
   const as = narrow && asSlot(narrow.patch, sound);
   try {
@@ -310,7 +335,7 @@ export function withSlotEffects(sound: Patch, slot: Patch, encode: (p: Patch) =>
     const a = assemblyById(out, e.id);
     if (a) setEffectEnabled(out, a, false);
   }
-  return { patch: out, off: off.map((e) => e.name) };
+  return { patch: out, off: off.filter((e) => !e.asMade).map((e) => e.name), asMade: off.filter((e) => e.asMade).map((e) => e.name) };
 }
 
 /** the instrument of `slot` whose FX drawer, holding effects already, `wide` (`slot` widened with more, withSlotEffects)
@@ -380,23 +405,21 @@ function keyChain(p: Patch): string[] | null {
  * the panel's targets and pages, notes and patterns); a module the revision added keeps the slot's. `takes` names what
  * the sound takes ("Algo Four's new velocity row"). A factory revision of the keys path (KEY_ORDER_REVISIONS) is a step
  * too: the sound's keys run as the factory's did, the slot's as they do now, every other cable the same; the sound takes
- * the slot's ("Wanderer's new key order: Harmonizer before Steps"). Null when no engine is a later revision and no keys
- * revision fits, or the revision takes something out or rewires what lies outside the engine. `bins`: the binaries the
- * sound and the slot's patch were read back from (patch-reader.ts), whose devices' structures count: the reader keeps a
- * card whose definition this browser does not have (an earlier revision) as rebuilt from its pages, so its structure
- * worked out again is not the factory's.
+ * the slot's ("Wanderer's new key order: Harmonizer before Steps"). The effects the factory added to a drawer after the
+ * sound's (DUCK, D-1241) that the slot holds switched off, as made, stay as the slot holds them, unnamed (narrowTo
+ * `asMade`): a sound saved before them never had them; on their own they are no step (withSlotEffects takes that sound).
+ * Null when no engine is a later revision and no keys revision fits, or the revision takes something out or rewires
+ * what lies outside the engine. `bins`: the binaries the sound and the slot's patch were read back from
+ * (patch-reader.ts), whose devices' structures count: the reader keeps a card whose definition this browser does not
+ * have (an earlier revision) as rebuilt from its pages, so its structure worked out again is not the factory's.
  */
-export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; takes: string[] } | null {
+export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; takes: string[] } | null {
+  // (paired without those effects: the same ids, so the slot's patch keeps them)
+  const slot = narrowTo(sound, target, true, bins.sound)?.patch ?? target;
   const mine = layout(sound).devs, theirs = layout(slot).devs;
   if (mine.length !== theirs.length) return null;
-  const asmOf = (p: Patch, d: (typeof mine)[number]): AssemblyInst | undefined => (d.asm === undefined ? undefined : assemblyById(p, d.asm));
-  /** each device's structure: as its binary keeps it, else worked out */
-  const structures = (p: Patch, devs: typeof mine, bin?: ArrayLike<number>): ((d: (typeof mine)[number]) => string) | null => {
-    const kept = bin && parseBinary(bin)?.extras;
-    if (bin && kept?.length !== devs.length) return null;
-    return (d) => (kept ? (kept[devs.indexOf(d)].structure >>> 0).toString(16).padStart(8, '0') : structureOf(p, asmOf(p, d)!));
-  };
-  const ours = structures(sound, mine, bins.sound), slots = structures(slot, theirs, bins.slot);
+  const asmOf = (p: Patch, d: Device): AssemblyInst | undefined => (d.asm === undefined ? undefined : assemblyById(p, d.asm));
+  const ours = deviceStructures(sound, mine, bins.sound), slots = deviceStructures(slot, theirs, bins.slot, slot === target ? theirs : layout(target).devs);
   if (!ours || !slots) return null;
   const typeOf = (p: Patch, id: number): string | undefined => p.modules.find((m) => m.id === id)?.type;
   const shown = (p: Patch, id: number): boolean => EDITOR_ONLY.has(typeOf(p, id) ?? '');
@@ -507,8 +530,8 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
     }
   }
   if (!changed.length && !rekeyed && !revalued.length) return null;
-  // (the slot's patch with the sound's settings on the modules it had, in the slot's places)
-  const out = structuredClone(slot);
+  // (the slot's patch with the sound's settings on the modules it had, in the slot's places; its effects as made too)
+  const out = structuredClone(target);
   const ref = (key: string): string => {
     const m = /^([am])(\d+)$/.exec(key);
     const to = m && (m[1] === 'a' ? asms : mods).get(Number(m[2]));
@@ -549,15 +572,52 @@ export function upgradeToSlot(sound: Patch, slot: Patch, bins: { sound?: ArrayLi
   return { patch: out, takes: [...takes, ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
 }
 
+/** binary patch `b`'s SC OUT, a factory kit's since D-1241 (factory-bank.ts withSlotScOut): its device and module, as
+ *  the rack lists an effect's */
+const scOutDevices = (b: BinPatch): { device: number; targets: number[] }[] =>
+  b.devices.flatMap((d, i) => (d.kind !== 1 && d.name === 'SC OUT' && b.modules[d.module]?.type === 'nout' ? [{ device: i, targets: [d.module] }] : []));
+
+/** binary patch `b` without what the factory added after `a` (D-1241): the effects it added to an FX drawer
+ *  (factoryDrawerBefore: DUCK) — a drawer of `b` that is its instrument's factory drawer today, `a`'s drawer of that
+ *  instrument (or of an earlier factory revision of it, laterInLineage) holding the effects it held before — and a kit's
+ *  SC OUT `a` has none of. Its modules, devices and cables, the cables' module indices as without them, and each source
+ *  cabled into such a module cabled on to where its output went, one side to its side (DUCK is one Compressor, so `a`
+ *  cables those sources there) */
+function withoutFactoryAdded(a: BinPatch, b: BinPatch): Pick<BinPatch, 'modules' | 'extras' | 'cables'> {
+  const hex = (s: number): string => (s >>> 0).toString(16).padStart(8, '0');
+  const fxOf = (x: BinPatch, d: { first: number; count: number }): string[] => x.rack!.effects.slice(d.first, d.first + d.count).map((e) => hex(x.extras[e.device]?.structure ?? 0));
+  const dropped = scOutDevices(a).length ? [] : scOutDevices(b);
+  for (const d of b.rack?.drawers ?? []) {
+    const owner = hex(b.extras[d.owner]?.structure ?? 0), fx = fxOf(b, d), before = factoryDrawerBefore(owner, fx);
+    if (before === null) continue;
+    const was = a.rack?.drawers.find((x) => { const o = hex(a.extras[x.owner]?.structure ?? 0); return o === owner || laterInLineage(o, owner); });
+    if (was && JSON.stringify(fxOf(a, was)) === JSON.stringify(fx.slice(0, before))) dropped.push(...b.rack!.effects.slice(d.first + before, d.first + d.count));
+  }
+  if (!dropped.length) return b;
+  const devices = new Set(dropped.map((e) => e.device));
+  const gone = new Set(dropped.flatMap((e) => [...e.targets, ...(b.extras[e.device]?.members ?? [])]));
+  const at = new Map<number, number>();
+  b.modules.forEach((_, i) => { if (!gone.has(i)) at.set(i, at.size); });
+  const through = b.cables.filter((o) => gone.has(o.from) && !gone.has(o.to)).flatMap((o) => b.cables
+    .filter((i) => i.to === o.from && !gone.has(i.from) && (!i.side || !o.side || i.side === o.side))
+    .map(({ side: _, ...i }) => ({ ...i, to: o.to, toPort: o.toPort })));
+  return {
+    modules: b.modules.filter((_, i) => !gone.has(i)),
+    extras: b.extras.filter((_, i) => !devices.has(i)),
+    cables: [...b.cables.filter((c) => !gone.has(c.from) && !gone.has(c.to)), ...through].map((c) => ({ ...c, from: at.get(c.from)!, to: at.get(c.to)! })),
+  };
+}
+
 /** the patch of binary `bin` has an engine of which binary `slot`'s patch holds a later factory revision, each of its
  *  other devices' structures being one the slot has too; or both hold the same devices and modules and differ only in
- *  cables among KEY_CHAIN's modules (a factory revision of the keys path, KEY_ORDER_REVISIONS): worth reading both back
- *  to bring the one up to the other (upgradeToSlot) */
+ *  cables among KEY_CHAIN's modules (a factory revision of the keys path, KEY_ORDER_REVISIONS) or in what the factory
+ *  added to the slot's patch since (withoutFactoryAdded): worth reading both back to bring the one up to the other
+ *  (bringToSlot) */
 export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boolean {
-  const a = parseBinary(bin), b = parseBinary(slot);
-  if (!a || !b) return false;
+  const a = parseBinary(bin), full = parseBinary(slot);
+  if (!a || !full) return false;
   const hex = (s: number): string => (s >>> 0).toString(16).padStart(8, '0');
-  const theirs = b.extras.map((e) => hex(e.structure));
+  const theirs = full.extras.map((e) => hex(e.structure));
   let later = false;
   for (const e of a.extras) {
     const s = hex(e.structure);
@@ -566,25 +626,31 @@ export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boo
     later = true;
   }
   if (later) return true;
+  const b = withoutFactoryAdded(a, full);
   // (devices in any order: the order is where the cards sit, D-1458, and a rewiring moves them)
-  const types = (x: BinPatch): string => JSON.stringify([x.modules.map((m) => m.type), x.extras.map((e) => e.structure).sort()]);
+  const types = (x: Pick<BinPatch, 'modules' | 'extras'>): string => JSON.stringify([x.modules.map((m) => m.type), x.extras.map((e) => e.structure).sort()]);
   if (types(a) !== types(b)) return false;
-  const rest = (x: BinPatch, chain: boolean): string =>
+  const rest = (x: Pick<BinPatch, 'modules' | 'cables'>, chain: boolean): string =>
     JSON.stringify(x.cables.filter((c) => (KEY_CHAIN.has(x.modules[c.from]?.type) && KEY_CHAIN.has(x.modules[c.to]?.type)) === chain).map((c) => JSON.stringify(c)).sort());
-  return rest(a, false) === rest(b, false) && rest(a, true) !== rest(b, true);
+  return rest(a, false) === rest(b, false) && (rest(a, true) !== rest(b, true) || b !== full);
 }
 
 /** `sound` taken as `slot`'s patch, when it is not of its structure: with the slot's effects it lacks switched off
  *  (withSlotEffects), or brought up to a later factory revision (upgradeToSlot), or both: brought up to the slot narrowed
- *  to its effects (narrowTo), then taken with the others off. `off` and `takes` say what it got; null when neither fits */
+ *  to its effects (narrowTo), then taken with the others off. A kit from before its SC OUT takes the slot's first, off as
+ *  made and unnamed, as DUCK (withSlotScOut, D-1241). `off` (withSlotEffects' `off`, when it names any) and `takes` say
+ *  what it got; null when neither fits */
 export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; off?: string[]; takes?: string[] } | null {
+  const sc = withSlotScOut(sound, slot);
+  // (its devices no longer the binary's it was read back from)
+  if (sc) return patchStructure(sc) === patchStructure(slot) ? { patch: sc } : bringToSlot(sc, slot, encode, { slot: bins.slot });
   const w = withSlotEffects(sound, slot, encode);
-  if (w) return w;
+  if (w) return { patch: w.patch, ...(w.off.length ? { off: w.off } : {}) };
   const up = upgradeToSlot(sound, slot, bins);
   if (up) return { patch: up.patch, takes: up.takes };
-  const narrow = narrowTo(sound, slot), both = narrow && upgradeToSlot(sound, narrow.patch, { sound: bins.sound });
+  const narrow = narrowTo(sound, slot, false, bins.sound), both = narrow && upgradeToSlot(sound, narrow.patch, { sound: bins.sound });
   const off = both && withSlotEffects(both.patch, slot, encode);
-  return off ? { ...off, takes: both.takes } : null;
+  return off ? { patch: off.patch, ...(off.off.length ? { off: off.off } : {}), takes: both.takes } : null;
 }
 
 /** two patch binaries hold the same modules and cables (bin-parse.ts): what no device preset changes */
@@ -604,14 +670,15 @@ export function binStructure(bin: ArrayLike<number>): string | null {
     (b.rack?.drawers ?? []).map((d) => [b.extras[d.owner]?.structure ?? -1, d.count]).sort((x, y) => x[0] - y[0] || x[1] - y[1])]);
 }
 
-/** a patch binary's structure as binStructure has it with its FX rack's effects left out: its devices' structure
- *  fingerprints and the types of the modules outside every effect, in no order. Two slots of one patch whose FX drawers
- *  hold other effects (one added or taken out, or another order) have one, and no preset makes one the other: an FXD1
- *  preset sets the effects a drawer holds, never which (D-1215). Null when this editor does not read the binary */
+/** a patch binary's structure as binStructure has it with its FX rack's effects and a factory kit's SC OUT (D-1241) left
+ *  out: its devices' structure fingerprints and the types of the modules outside every effect, in no order. Two slots of
+ *  one patch whose FX drawers hold other effects (one added or taken out, or another order) have one, and no preset makes
+ *  one the other: an FXD1 preset sets the effects a drawer holds, never which (D-1215). A kit with SC OUT or from before
+ *  it has one too (bringToSlot takes the one as the other). Null when this editor does not read the binary */
 export function binCore(bin: ArrayLike<number>): string | null {
   const b = parseBinary(bin);
   if (!b) return null;
-  const effects = b.rack?.effects ?? [];
+  const effects = [...(b.rack?.effects ?? []), ...scOutDevices(b)];
   const fx = new Set(effects.map((e) => e.device));
   const inFx = new Set(effects.flatMap((e) => [...e.targets, ...(b.extras[e.device]?.members ?? [])]));
   return JSON.stringify([b.extras.filter((_, i) => !fx.has(i)).map((e) => e.structure).sort((x, y) => x - y),

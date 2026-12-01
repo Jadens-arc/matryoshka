@@ -11,7 +11,7 @@ import { exportSelectedFactoryAudition, parseAuditionExportOptions } from './fac
 import { clearAllPatterns } from '../src/pattern-ops';
 import { FACTORY_KITS, withKitPatterns } from '../src/factory-kit-patterns';
 import { applyFactoryLayout } from '../src/factory-layout';
-import { selectedFactoryProfile, UNSHIPPED_PATTERNS } from '../src/factory-bank';
+import { SC_OUT_KITS, selectedFactoryProfile, UNSHIPPED_PATTERNS } from '../src/factory-bank';
 import { FM1_PRESETS } from '../src/presets';
 import type { Patch } from '../src/patch';
 
@@ -49,12 +49,12 @@ describe('explicit final-profile audition export', () => {
       expect(entry.cpu.qualified).toBe(false);
       if (entry.protected) {
         // (a drum kit with a pattern set, D-829: its source plus those patterns, links and songs; D-1053, D-1055; a kit
-        // with a drum rack or an FX drawer is the shipped patch, which factory-bank.test.ts holds to its source; a patch of
-        // UNSHIPPED_PATTERNS ships without its patterns and songs)
+        // with a drum rack, an FX drawer or SC OUT (D-1241) is the shipped patch, which factory-bank.test.ts holds to its
+        // source; a patch of UNSHIPPED_PATTERNS ships without its patterns and songs)
         const source = structuredClone(SOURCE.find(s => s.name === entry.sourceName)!) as unknown as { name: string; patch: Patch };
         const full = FACTORY_KITS.some(k => k.patch === source.name) ? withKitPatterns(source.patch) : source.patch;
         const selected = selectedFactoryProfile[source.name];
-        if (selected?.drumRack || selected?.drawer) expect(exported).toEqual({ name: source.name, patch: FM1_PRESETS[source.name]() });
+        if (selected?.drumRack || selected?.drawer || SC_OUT_KITS[source.name]) expect(exported).toEqual({ name: source.name, patch: FM1_PRESETS[source.name]() });
         else {
           if (UNSHIPPED_PATTERNS.includes(source.name)) clearAllPatterns(full);
           applyFactoryLayout(full, source.name);   // (its top-level cards where Tidy lays them out, D-1458)

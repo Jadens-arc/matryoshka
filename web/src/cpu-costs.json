@@ -45094,51 +45094,51 @@
  "checks": [
   {
    "name": "Monolith D",
-   "cycles": 188962
+   "cycles": 191978
   },
   {
    "name": "Oracle V",
-   "cycles": 692724
+   "cycles": 695880
   },
   {
    "name": "Silver Box",
-   "cycles": 124702
+   "cycles": 127746
   },
   {
    "name": "Hera 6",
-   "cycles": 714109
+   "cycles": 717303
   },
   {
    "name": "Sallen 20",
-   "cycles": 240789
+   "cycles": 243833
   },
   {
    "name": "Expander S",
-   "cycles": 853249
+   "cycles": 856489
   },
   {
    "name": "Algo Four",
-   "cycles": 975900
+   "cycles": 979150
   },
   {
    "name": "Canvas",
-   "cycles": 369129
+   "cycles": 372173
   },
   {
    "name": "Wanderer",
-   "cycles": 239569
+   "cycles": 242613
   },
   {
    "name": "Briefcase 3",
-   "cycles": 399071
+   "cycles": 402115
   },
   {
    "name": "Io 4",
-   "cycles": 450469
+   "cycles": 453607
   },
   {
    "name": "Vernon 100",
-   "cycles": 288692
+   "cycles": 291736
   },
   {
    "name": "8 Lire",
@@ -45150,7 +45150,7 @@
   },
   {
    "name": "Scrounge",
-   "cycles": 528827
+   "cycles": 529507
   },
   {
    "name": "Meridian 8",
@@ -45158,11 +45158,11 @@
   },
   {
    "name": "808 Kit",
-   "cycles": 636633
+   "cycles": 637173
   },
   {
    "name": "909 Kit",
-   "cycles": 587867
+   "cycles": 588351
   },
   {
    "name": "Cassia 1",
@@ -45170,11 +45170,11 @@
   },
   {
    "name": "Verona Drum 1",
-   "cycles": 540922
+   "cycles": 541406
   },
   {
    "name": "Shush 101",
-   "cycles": 183301
+   "cycles": 186355
   },
   {
    "name": "Acid, 4 parts",

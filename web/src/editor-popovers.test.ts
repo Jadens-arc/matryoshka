@@ -117,7 +117,7 @@ describe('the effect cards in an open FX drawer', () => {
     e.setDrawerOpen(d.id, true);
     const names = [...document.querySelectorAll('.fx-drawer .fx-card > .mhead .asm-name')].map((n) => n.textContent);
     expect(names).toEqual(effectsOf(e.patch, d).map((x) => x.label));
-    expect(names).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb']);
+    expect(names).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck']);   // (DUCK last, D-1241)
     // the header's rules (jsdom lays nothing out), and that they reach these elements: the title is sized by its name, at
     // least its shortest form; the chip shrinks a thousand times faster, down to 56 px
     const style = document.createElement('style');
@@ -189,7 +189,7 @@ describe('the Toggle’s BYPASSES list (owner device check S3)', () => {
       }
     }
     expect(choices.filter((c) => c.group === 'Monolith D › FX').map((c) => c.text)).toEqual([
-      'Monolith D › FX', 'Monolith D › FX › Drive', 'Monolith D › FX › Chorus', 'Monolith D › FX › Delay', 'Monolith D › FX › Reverb',
+      'Monolith D › FX', 'Monolith D › FX › Drive', 'Monolith D › FX › Chorus', 'Monolith D › FX › Delay', 'Monolith D › FX › Reverb', 'Monolith D › FX › Duck',
     ]);
     expect(choices.find((c) => c.text === 'Monolith D › FX')!.value).toBe(`a${d.id}`);
     expect(choices.some((c) => c.group === 'Assemblies' && c.text === 'Monolith D')).toBe(true);

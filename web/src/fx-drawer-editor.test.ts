@@ -250,12 +250,13 @@ const outline = (el: HTMLElement): string => el.querySelector('.fx-shape .edge')
 
 describe('the open drawer’s height', () => {
   it('Monolith D: as tall as its tallest effect card and padding, its bottom edge beside the card', () => {
-    const el = openLaidOut(factory('00-monolith-d.json'), 617, [146, 112, 199, 189]);
-    expect(padTop + 199 + padBottom).toBe(253);
-    expect(el.offsetHeight).toBe(253);
+    // (DUCK last, the tallest, 307 px in Chromium: the Compressor's nine rows and its MIDI badge, D-1241)
+    const el = openLaidOut(factory('00-monolith-d.json'), 617, [146, 112, 199, 189, 307]);
+    expect(padTop + 307 + padBottom).toBe(361);
+    expect(el.offsetHeight).toBe(361);
     expect(el.style.top).toBe(`${10}px`);   // 10 px below the card's top, its corner under the card
     // shorter than the card: the far corners rounded, the bottom edge running straight under the card's edge
-    expect(outline(el)).toBe(`M0 0 H${el.offsetWidth - 10} A10 10 0 0 1 ${el.offsetWidth} 10 V243 A10 10 0 0 1 ${el.offsetWidth - 10} 253 H0 Z`);
+    expect(outline(el)).toBe(`M0 0 H${el.offsetWidth - 10} A10 10 0 0 1 ${el.offsetWidth} 10 V351 A10 10 0 0 1 ${el.offsetWidth - 10} 361 H0 Z`);
     // the + slot right after the last card
     const row = el.querySelector('.fx-row')!;
     expect(row.lastElementChild!.classList.contains('fx-slot')).toBe(true);
@@ -263,8 +264,8 @@ describe('the open drawer’s height', () => {
   });
 
   it('Oracle V: as tall as its tallest effect card and padding', () => {
-    const el = openLaidOut(factory('01-oracle-v.json'), 709, [112, 199, 189]);
-    expect(el.offsetHeight).toBe(padTop + 199 + padBottom);
+    const el = openLaidOut(factory('01-oracle-v.json'), 709, [112, 199, 189, 307]);
+    expect(el.offsetHeight).toBe(padTop + 307 + padBottom);
     expect(outline(el)).toMatch(/ H0 Z$/);
   });
 

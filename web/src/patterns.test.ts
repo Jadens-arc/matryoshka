@@ -106,10 +106,10 @@ describe('patterns and songs: the binary (format 48)', () => {
       // a cable into a Part's priority input needs format 61 (#976, D-1021: Shush 101's ENV TRIGGER)
       const priority = dev.cables.some((c) => c.to.port === 'priority' && dev.modules.find((m) => m.id === c.to.module)?.type === 'part');
       // an FX rack needs format 66 (#1214: its rack section), 67 with a stereo module or a Reverb's r (the 909 Kit's drawer,
-      // D-1055), 73 with a card row on the Steps `flam` (the 909 Kit's FLAM, D-1550); a Harmony on LFO needs format 55
-      // (D-1010: the Harmony light) when its old format fits
+      // D-1055), 73 with DUCK's SIDE rows or SC OUT's Note Out (D-1246) or a card row on the Steps `flam` (the 909 Kit's
+      // FLAM, D-1550); a Harmony on LFO needs format 55 (D-1010: the Harmony light) when its old format fits
       const fits = layout(p).base.bytes <= DEVICE.bytes;
-      if (rackPlan(p, { patch: dev, groups: [] })) expect(b[1], name).toBe(name === '909 Kit' ? FORMAT_1_33 : FORMAT_RACK);
+      if (rackPlan(p, { patch: dev, groups: [] })) expect(b[1], name).toBe(Math.max(appended, typesSince(dev), name === '909 Kit' ? FORMAT_1_33 : FORMAT_RACK));
       else if (priority) expect(b[1], name).toBe(FORMAT_PRIORITY_CABLE);
       else if (harmonyLfo(p, dev)) { if (fits) expect(b[1], name).toBe(appended || 55); }
       else if (typesSince(dev)) expect(b[1], name).toBe(typesSince(dev));   // (a module type newer than the rest: the DX7 Piano example's DX7, format 71)

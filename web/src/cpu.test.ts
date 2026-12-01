@@ -11,6 +11,8 @@ import { relocatedPatches } from './community-factory';
 import { withParts } from './test-poly';
 import type { Patch } from './patch';
 import { acid, twoOpFM } from './test-patches';
+import { DUCK_NAME } from './factory-duck';
+import { removeEffect } from './fx-drawer';
 
 // The rig's recordings are of the graphs it played (the 1.14 bank), not the live factory catalogue.
 const survey = JSON.parse(readFileSync(new URL('./cpu-survey-factory-1.14.json', import.meta.url), 'utf8')) as { patches: Record<string, Patch> };
@@ -160,6 +162,8 @@ describe('CPU estimate of the poly factory patches by voices (docs/measurements/
       const p = FM1_PRESETS[base]();
       const top = Math.max(...p.modules.filter((m) => m.type === 'alloc').map((m) => m.params.voices ?? 1));
       for (const m of p.modules) if (m.type === 'alloc' && (m.params.voices ?? 1) === top) m.params.voices = Number(v);
+      // (the patch as the rig played it: DUCK, D-1241, joined the drawers after the survey)
+      for (const e of rackOf(p).effects) if (assemblyById(p, e.asm)!.label === DUCK_NAME) removeEffect(p, e.asm);
       if (fx) for (const e of rackOf(p).effects) bypassAssembly(p, assemblyById(p, e.asm)!, false);
       const device = (100 * us) / CPU.blockUs, est = 100 * cpuEstimate(p).use;
       expect(est).toBeGreaterThanOrEqual(device + 100 * CPU_MARGIN);

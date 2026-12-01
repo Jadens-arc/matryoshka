@@ -6180,10 +6180,10 @@ void eng_buttons(uint32_t mask)
 uint32_t eng_buttons_get(void) { return panel_buttons; }
 uint32_t eng_buttons_lit(void)
 {
-    const uint32_t b = ENG_PANEL_BUTTONS - 1u;  /* ARP */
-    uint32_t k, arps = E.loaded && E.btn_kind[b] == ENG_BTN_TOGGLE && E.btn_n[b];
+    const uint32_t b = ENG_PANEL_BUTTONS - 1u;  /* ARP: lit while its Arpeggiators or Note Outs (a kit's SC OUT) play */
+    uint32_t k, t, arps = E.loaded && E.btn_kind[b] == ENG_BTN_TOGGLE && E.btn_n[b];
     for (k = 0; arps && k < E.btn_n[b]; k++)
-        arps = E.node[E.btn_list[E.btn_first[b] + k]].type == T_ARP;
+        arps = (t = E.node[E.btn_list[E.btn_first[b] + k]].type) == T_ARP || t == T_NOUT;
     return arps ? panel_buttons ^ (1u << b) : panel_buttons;
 }
 uint32_t eng_ticks(void) { return E.ticks; }

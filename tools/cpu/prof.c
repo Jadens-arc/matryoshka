@@ -82,7 +82,7 @@ int64_t __moddi3(int64_t a, int64_t b)
 }
 #endif
 
-static uint8_t patch[4096];
+static uint8_t patch[8192];   /* (past the FM-1's 3,840 bytes: the 909 Kit with its drawer, SC OUT and its patterns, cpu-checks.ts) */
 static int32_t l[128], r[128], out[256];
 
 int main(void)

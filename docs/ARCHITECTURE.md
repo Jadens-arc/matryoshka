@@ -737,6 +737,14 @@ One FM-1 can duck another, the way a kick ducks a pad. The sending FM-1 has a **
 and its release as it falls. The receiving FM-1 has a Compressor with its `side` row at MIDI
 ([D-1273](ledger/modules.md#D-1273)). The editor sends nothing: Note Out does nothing in the browser.
 
+The factory patches have both ends built in, off as made ([D-1241](ledger/patches-and-presets.md#D-1241)): the 808
+Kit, the 909 Kit, Verona Drum 1 and Scrounge have an SC OUT card (a Note Out at CC 119 on channel 16 fed by the kick row's gate and
+velocity) that ARP switches on, and every melodic instrument's FX drawer but Cassia 1's ends in Duck, a Compressor at
+`side` MIDI ([D-1242](ledger/patches-and-presets.md#D-1242) to [D-1245](ledger/patches-and-presets.md#D-1245);
+`web/src/factory-bank.ts` `withScOut`, `withDuck`; `web/src/factory-duck.ts`). Off, each patch plays sample for sample
+as without them (`web/src/factory-sidechain.test.ts`); `npm run emu:scenarios -- --only factorySidechain` switches
+both on in the emulator.
+
 1. Sender: cable the gate that should duck (a Steps track's gate, a Drum map row's trig, an Euclid's trig) into a Note
    Out. As made it sends CC 119 on channel 16: the factory sidechain's message
    ([D-1368](ledger/link-and-midi.md#D-1368)). An MPE controller never sends CC 119, so the two never collide.

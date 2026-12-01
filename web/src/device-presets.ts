@@ -12,8 +12,8 @@ import { topOf, type Patch } from './patch';
 import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
 import { migrationRank, movePreset } from './preset-migrate';
 import { rowOrder, structureOf } from './structure';
-import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, type DrawerScope } from './fx-preset';
-import { drawerPresetInfo, fxPresetInfo, splitDrawerValues } from './fx-preset-format';
+import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withFactoryDuck, type DrawerScope } from './fx-preset';
+import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
 import { PRESET_VALUES_MAX } from './protocol';
 
 /** an effect of an FX drawer preset, kept with it in the editor so loading can add a copy back */
@@ -93,7 +93,8 @@ const isEffect = (x: unknown): x is PresetEffect => {
     !!o.def && Array.isArray(o.def.modules) && Array.isArray(o.def.params) && Array.isArray(o.def.cables);
 };
 
-/** a preset from anything, or null; an old "+ FX" one (FXP1) comes back as an FX drawer preset (fx-preset.ts fxp1ToFxd1) */
+/** a preset from anything, or null; an old "+ FX" one (FXP1) comes back as an FX drawer preset (fx-preset.ts fxp1ToFxd1),
+ *  and one of a factory instrument's drawer from before DUCK with DUCK (fx-preset.ts withFactoryDuck) */
 export function fixPreset(raw: unknown): Preset | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
@@ -102,7 +103,7 @@ export function fixPreset(raw: unknown): Preset | null {
   const values = o.values.map(Number);
   if (values.some((v) => !Number.isFinite(v))) return null;
   const fx = Array.isArray(o.fx) && o.fx.every(isEffect) ? (o.fx as PresetEffect[]) : undefined;
-  const read = fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values });
+  const read = withFactoryDuck(fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values }));
   return o.unsent === true ? { ...read, unsent: true } : read;
 }
 
@@ -119,10 +120,11 @@ export function movedPreset(structure: string, name: string, values: number[]): 
 
 /** move the user's presets of earlier structures to today's (once as the app starts, D-865): each replaces its old copy,
  * and a preset of today's structure of the same name (the older structure's moved first, so the newer one's wins). Old
- * "+ FX" presets (FXP1) are stored again as FX drawer presets (userPresets reads them so). How many moved. */
+ * "+ FX" presets (FXP1) and factory drawer presets from before DUCK are stored again as userPresets reads them. How many
+ * moved. */
 export function migrateUserPresets(): number {
   const list = userPresets();
-  const converted = storedRaw().filter((x) => { const o = x as Preset | null; return !!o && Array.isArray(o.values) && typeof o.structure === 'string' && !!fxPresetInfo(o); }).length;
+  const converted = storedRaw().filter((x) => { const p = fixPreset(x); return !!p && p.structure !== (x as Preset).structure; }).length;
   const due = list.map((p) => ({ p, r: migrationRank(p.structure) })).filter((x) => x.r >= 0).sort((a, b) => a.r - b.r);
   if (!due.length && !converted) return 0;
   let out = list;
@@ -569,7 +571,7 @@ export function addUserPreset(structure: string, name: string, values: number[])
   let n = fixName(name);
   const m = movedPreset(structure, n, values);   // (an FM-1 keeps such presets as they are from firmware 1.29, D-865)
   if (m) ({ structure, values } = m);
-  const read = fxp1ToFxd1({ structure, name: n, values });
+  const read = withFactoryDuck(fxp1ToFxd1({ structure, name: n, values }));
   if (!n) return false;
   const users = userPresets();
   const had = users.find((x) => x.structure === read.structure && sameName(x.name, n));

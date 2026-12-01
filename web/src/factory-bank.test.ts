@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { buildFactoryBank, buildSelectedFactoryBank, factoryFile, factoryFxAudit, selectedFactoryNames, selectedFactoryProfile, shippedFactoryBank } from './factory-bank';
+import { buildFactoryBank, buildSelectedFactoryBank, factoryFile, factoryFxAudit, SC_OUT_KITS, scOutAside, selectedFactoryNames, selectedFactoryProfile, shippedFactoryBank } from './factory-bank';
 import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
 import { applyFactoryLayout } from './factory-layout';
 import SOURCE from '../factory/bank.json';
@@ -95,20 +95,24 @@ describe('owner-selected factory defaults', () => {
     const full = buildSelectedFactoryBank({ full: true });
     expect(bank).toEqual(shippedFactoryBank(full));
     for (const source of protectedEntries) {
-      // (a drum kit with a pattern set, D-829: its source plus those patterns, links and songs, nothing else; D-1053, D-1055.
-      // Its top-level cards sit where Tidy lays them out, D-1458)
+      // (a drum kit with a pattern set, D-829: its source plus those patterns, links and songs, nothing else; D-1053, D-1055;
+      // a kit of SC_OUT_KITS that plus SC OUT, taken out again here, D-1241. Its top-level cards sit where Tidy lays them
+      // out, D-1458)
       const kit = FACTORY_KITS.some(k => k.patch === source.name);
       const original = structuredClone(kit ? withKitPatterns(structuredClone(source.patch) as unknown as Patch) : source.patch as unknown as Patch);
       applyFactoryLayout(original, selectedFactoryProfile[source.name]?.bankName ?? source.name);
+      const built = patchOf(source.name, full);
+      const held = SC_OUT_KITS[source.name] ? scOutAside(built) : built;
+      expect(held, `${source.name}: SC OUT as withScOut makes it`).not.toBeNull();
       if (!selectedFactoryProfile[source.name]) {
-        expect(patchOf(source.name, full)).toEqual(original);
+        expect(held).toEqual(original);
         continue;
       }
       // (a drum kit with the factory FX: every module and cable of the kit as it was, but the Output's, which the chain now
       // feeds; the kit's assemblies as they were but for its FX drawer; every effect bypassed; FX finds the drawer, the
       // other buttons as they were; owner 2026-11-19, D-1200; #1214; the 909 Kit's drawer of the 1.27 forms, D-1055)
       expect(selectedFactoryProfile[source.name].drumRack ?? !!selectedFactoryProfile[source.name].drawer).toBe(true);
-      const p = patchOf(source.name, full);
+      const p = held!;
       const output = original.modules.find(m => m.type === 'output')!.id;
       for (const m of original.modules) expect(p.modules.find(x => x.id === m.id), `${source.name} ${m.id}`).toEqual(m);
       for (const c of original.cables.filter(c => c.to.module !== output)) expect(p.cables).toContainEqual(c);

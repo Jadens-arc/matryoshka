@@ -10,6 +10,22 @@
    "params": {
     "morph": 0,
     "tempo": 120
+   },
+   "panel": {
+    "kinds": {
+     "arp": "bypass"
+    },
+    "targets": {
+     "arp": {
+      "module": 150
+     }
+    },
+    "toggle": [
+     "arp"
+    ],
+    "labels": {
+     "arp": "SC OUT"
+    }
    }
   },
   {
@@ -3252,6 +3268,32 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 150,
+   "type": "nout",
+   "x": 20,
+   "y": 577,
+   "params": {
+    "channel": 16,
+    "note": 36,
+    "send": 1,
+    "cc": 119
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "channel"
+    ],
+    "p2": [
+     "note"
+    ]
+   },
+   "name": "SC OUT",
+   "bypass": true
   }
  ],
  "cables": [
@@ -5364,6 +5406,26 @@
     "module": 6,
     "port": "r"
    }
+  },
+  {
+   "from": {
+    "module": 3,
+    "port": "g1"
+   },
+   "to": {
+    "module": 150,
+    "port": "gate"
+   }
+  },
+  {
+   "from": {
+    "module": 3,
+    "port": "v1"
+   },
+   "to": {
+    "module": 150,
+    "port": "vel"
+   }
   }
  ],
  "assemblies": [
@@ -5884,6 +5946,16 @@
      "module": 4,
      "port": "out",
      "label": "out"
+    },
+    {
+     "module": 3,
+     "port": "g1",
+     "label": "kick"
+    },
+    {
+     "module": 3,
+     "port": "v1",
+     "label": "kick vel"
     }
    ],
    "params": [

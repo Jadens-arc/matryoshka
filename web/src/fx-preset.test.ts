@@ -19,6 +19,7 @@ import { validatePatch, type Patch } from './patch';
 import { patchPresets } from './patch-presets';
 import { CMD, FEATURE5_FX_DRAWERS, parse, parseInfo, parsePresetData, presetPutFrame, PRESET_VALUES_MAX } from './protocol';
 import { drawerPresetStructure, rowOrder, structureOf } from './structure';
+import { DUCK_NAME, duckPresetEffect } from './factory-duck';
 
 const bank = buildSelectedFactoryBank();
 const q16 = (values: number[]): number[] => values.map(value => Math.round(value * 65536));
@@ -42,7 +43,7 @@ describe('an instrument with its FX drawer, as one sound (FXD1)', () => {
   it('restores the instrument, every effect’s rows and on/off after library and FM-1 round trips', () => {
     const { patch, a } = instrument();
     const authored = sound(patch, a, 'Wheel Furnace');
-    expect(drawerPresetInfo(authored)).toEqual({ baseStructure: structureOf(patch, a), count: 4 });
+    expect(drawerPresetInfo(authored)).toEqual({ baseStructure: structureOf(patch, a), count: 5 });   // (DUCK last, D-1241)
     expect(applyPreset(patch, a, authored)).toBe(true);
     const delay = effect(patch, a, 'Delay');
     for (const id of delay.modules.filter(id => patch.modules.find(m => m.id === id)!.type === 'delay')) param(patch, id).time = 37;
@@ -146,11 +147,12 @@ describe('loading rebuilds the drawer (one undo step in the editor)', () => {
     const reverb = effect(patch, a, 'Reverb');
     moveEffect(patch, scope.drawer, reverb.id, 0);
     const view = presetView(patch, a, presetsOf(patch, a).find(p => p.name === 'Full')!)!;
-    expect(view).toEqual({ noFx: false, chain: ['Drive', 'Chorus', 'Delay', 'Reverb'], on: [true, true, true, true].map((_, i) => full.values[rowOrder(patch, a).length + [0, 5, 9, 16][i]] === 1), adds: ['Chorus'], removes: [] });
+    // (DUCK last and off, as every factory preset holds it: D-1244)
+    expect(view).toEqual({ noFx: false, chain: ['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck'], on: [...[true, true, true, true].map((_, i) => full.values[rowOrder(patch, a).length + [0, 5, 9, 16][i]] === 1), false], adds: ['Chorus'], removes: [] });
     expect(applyPreset(patch, a, full)).toBe(false);   // (as the FM-1: never a partial load)
     expect(applyPreset(patch, a, full, true)).toBe(true);
     expect(drawerScope(patch, a)!.structure).toBe(full.structure);
-    expect(effectsOf(patch, scope.drawer).map(e => e.label)).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb']);
+    expect(effectsOf(patch, scope.drawer).map(e => e.label)).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck']);
     expect(q16(capturePreset(patch, a, 'Full').values)).toEqual(q16(full.values));
   });
 
@@ -164,10 +166,10 @@ describe('loading rebuilds the drawer (one undo step in the editor)', () => {
     expect(view.adds).toEqual([]);
     expect(view.removes).toEqual(['Drive', 'Chorus']);
     expect(applyPreset(other.patch, other.a, two, true)).toBe(true);
-    expect(effectsOf(other.patch, drawerScope(other.patch, other.a)!.drawer).map(e => e.label)).toEqual(['Delay', 'Reverb']);
-    // and back: the four-effect factory preset, without copies of its effects, adds Drive and Chorus from the Library
+    expect(effectsOf(other.patch, drawerScope(other.patch, other.a)!.drawer).map(e => e.label)).toEqual(['Delay', 'Reverb', 'Duck']);
+    // and back: the five-effect factory preset, without copies of its effects, adds Drive and Chorus from the Library
     expect(applyPreset(other.patch, other.a, { ...sound(other.patch, other.a, 'Wheel Furnace'), fx: undefined }, true)).toBe(true);
-    expect(drawerScope(other.patch, other.a)!.effects.map(e => e.label)).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb']);
+    expect(drawerScope(other.patch, other.a)!.effects.map(e => e.label)).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck']);
   });
 
   it('does not offer a preset whose effects are in neither the patch nor the Library, and says why', () => {
@@ -194,11 +196,11 @@ describe('loading rebuilds the drawer (one undo step in the editor)', () => {
     const row = rowOrder(patch, reverb)[0];
     param(patch, row.module)[row.param] += 0.01;
     const kinds = (d: PresetDiff | null) => d!.fx.map(c => `${c.name} ${c.kind}${c.values ? ` ${c.values}` : ''}${c.effect ? '' : ' (new)'}`);
-    expect(kinds(presetDiff(patch, a, full))).toEqual(['Drive add (new)', 'Chorus add (new)', 'Delay on', 'Reverb values 1']);
+    expect(kinds(presetDiff(patch, a, full))).toEqual(['Drive add (new)', 'Chorus add (new)', 'Delay on', 'Reverb values 1', 'Duck same']);
     expect(presetDiff(patch, a, full)!.rows).toBe(0);
     // Two into Full: Drive and Chorus go, shown before Delay where they stand
     expect(applyPreset(patch, a, full, true)).toBe(true);
-    expect(kinds(presetDiff(patch, a, two))).toEqual(['Drive gone', 'Chorus gone', 'Delay same', 'Reverb same']);
+    expect(kinds(presetDiff(patch, a, two))).toEqual(['Drive gone', 'Chorus gone', 'Delay same', 'Reverb same', 'Duck same']);
     // an instrument-only preset leaves the drawer: only its rows count
     const plain = { structure: structureOf(patch, a), name: 'Plain', values: currentValues(patch, a).map((v, i) => (i ? v : v + 0.01)) };
     expect(presetDiff(patch, a, plain)).toMatchObject({ rows: 1, noFx: true });
@@ -250,7 +252,8 @@ describe('effect presets', () => {
 });
 
 describe('old "+ FX" presets (FXP1) become FX drawer presets wherever they are read', () => {
-  /** an FXP1 record of the Monolith D: Init rows, every stage on, each control a value of its own */
+  /** an FXP1 record of the Monolith D: Init rows, every stage on, each control a value of its own (from before DUCK, so it
+   *  comes back with DUCK last and off: fx-preset.ts withFactoryDuck, D-1244) */
   function fxp1(patch: Patch, a: AssemblyInst): { structure: string; name: string; values: number[]; controls: Record<string, number[]> } {
     const base = structureOf(patch, a);
     const controls: Record<string, number[]> = {
@@ -266,7 +269,7 @@ describe('old "+ FX" presets (FXP1) become FX drawer presets wherever they are r
       for (const params of of(label, kind === 'drive' ? 'shape' : kind)) FX_PRESET_CONTROLS[kind].forEach((c, i) => expect(params[c], `${kind}.${c}`).toBeCloseTo(controls[kind][i]));
     expect(of('Reverb', 'reverb')[0].size).toBeCloseTo(controls.reverb[0]);
     expect(of('Reverb', 'macro')[0].value).toBeCloseTo(controls.reverb[2]);
-    expect(drawerScope(patch, a)!.effects.every(e => !e.bypass)).toBe(true);
+    expect(drawerScope(patch, a)!.effects.map(e => [e.label, !e.bypass])).toEqual([['Drive', true], ['Chorus', true], ['Delay', true], ['Reverb', true], [DUCK_NAME, false]]);
   }
 
   it('from the FM-1 (PRESET_DATA pulls): the stage controls land on the converted effects’ rows', () => {
@@ -275,7 +278,7 @@ describe('old "+ FX" presets (FXP1) become FX drawer presets wherever they are r
     expect(addUserPreset(old.structure, old.name, old.values)).toBe('Old');
     const got = userPresets()[0];
     expect(got.structure).toBe(drawerScope(patch, a)!.structure);
-    expect(got.values).toHaveLength(old.values.length);
+    expect(got.values).toHaveLength(old.values.length + 1 + duckPresetEffect().values.length);
     expect(applyPreset(patch, a, got)).toBe(true);
     expectLoaded(patch, a, old.controls);
   });

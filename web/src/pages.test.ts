@@ -47,11 +47,11 @@ describe('device pages', () => {
       : assembliesOf(p).find((a) => a.id === d.asm)?.chain ? 'fx' : 'kit');
     const card = assembliesOf(p).find((a) => a.name === '808 kit')!;
     const drums = p.modules.find((m) => m.type === 'steps')!;
-    expect(kinds()).toEqual(['fm1', 'kit', 'fx', 'fx', 'output']);   // (the kit card, then its converted master FX bus's two effects, D-945)
+    expect(kinds()).toEqual(['fm1', 'kit', 'fx', 'fx', 'nout', 'output']);   // (the kit card, then its converted master FX bus's two effects, D-945; SC OUT, D-1241)
     expect(devicesOf(p, DEFS)[1].track).toBe(drums.id);
     expect(homeDevice(devicesOf(p, DEFS))).toBe(1);   // (where a patch opens: the kit)
     for (const m of p.modules.filter((x) => x.type === 'drummap')) removeMember(p, card, m.id);
-    expect(kinds()).toEqual(['fm1', 'kit', 'fx', 'fx', 'drummap', 'drummap', 'output']);   // (the kit's effects right after it, before the maps its track also drives: D-945)
+    expect(kinds()).toEqual(['fm1', 'kit', 'fx', 'fx', 'drummap', 'drummap', 'nout']);   // (the kit's effects right after it, before the maps its track also drives: D-945)
     removeMember(p, card, drums.id);
     expect(kinds()).toEqual(['fm1', 'steps', 'drummap', 'drummap', 'kit', 'fx', 'fx']);
     expect(devicesOf(p, DEFS).find((d) => d.asm === card.id)!.track).toBe(drums.id);   // (driven by DRUMS through the maps, as before #1202)

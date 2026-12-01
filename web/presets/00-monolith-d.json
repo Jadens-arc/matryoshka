@@ -37,7 +37,7 @@
   {
    "id": 2,
    "type": "alloc",
-   "x": 926,
+   "x": 956,
    "y": 1755,
    "params": {
     "voices": 1,
@@ -55,7 +55,7 @@
   {
    "id": 3,
    "type": "glide",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "params": {
     "time": 0.04,
@@ -78,7 +78,7 @@
   {
    "id": 4,
    "type": "select",
-   "x": 926,
+   "x": 956,
    "y": 635,
    "params": {
     "pos": 2,
@@ -109,7 +109,7 @@
   {
    "id": 5,
    "type": "scale",
-   "x": 926,
+   "x": 956,
    "y": 1195,
    "params": {
     "gain": 0.3333333333333333,
@@ -131,7 +131,7 @@
   {
    "id": 6,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 1755,
    "params": {
     "pos": 2,
@@ -162,7 +162,7 @@
   {
    "id": 7,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 75,
    "params": {
     "pos": 4,
@@ -193,7 +193,7 @@
   {
    "id": 8,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 635,
    "params": {
     "pos": 4,
@@ -224,7 +224,7 @@
   {
    "id": 9,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 1195,
    "params": {
     "pos": 3,
@@ -255,7 +255,7 @@
   {
    "id": 10,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 75,
    "params": {
     "pos": 3,
@@ -286,7 +286,7 @@
   {
    "id": 11,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 635,
    "params": {
     "pos": 3,
@@ -317,7 +317,7 @@
   {
    "id": 12,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 1195,
    "params": {
     "pos": 4,
@@ -348,7 +348,7 @@
   {
    "id": 13,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 75,
    "params": {
     "wave": 4,
@@ -383,7 +383,7 @@
   {
    "id": 14,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 635,
    "params": {
     "wave": 4,
@@ -418,7 +418,7 @@
   {
    "id": 15,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 1195,
    "params": {
     "wave": 4,
@@ -453,7 +453,7 @@
   {
    "id": 16,
    "type": "noise",
-   "x": 1886,
+   "x": 1916,
    "y": 1755,
    "params": {
     "level": 1,
@@ -473,7 +473,7 @@
   {
    "id": 17,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -504,7 +504,7 @@
   {
    "id": 18,
    "type": "mixer",
-   "x": 2206,
+   "x": 2236,
    "y": 75,
    "params": {
     "l1": 0.45,
@@ -528,7 +528,7 @@
   {
    "id": 19,
    "type": "xfade",
-   "x": 2206,
+   "x": 2236,
    "y": 1755,
    "params": {
     "mix": 0
@@ -547,7 +547,7 @@
   {
    "id": 20,
    "type": "vca",
-   "x": 2526,
+   "x": 2556,
    "y": 1755,
    "params": {
     "gain": 1
@@ -566,7 +566,7 @@
   {
    "id": 21,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 1755,
    "params": {
     "pos": 1,
@@ -597,7 +597,7 @@
   {
    "id": 22,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 1195,
    "params": {
     "pos": 2,
@@ -628,7 +628,7 @@
   {
    "id": 23,
    "type": "select",
-   "x": 2206,
+   "x": 2236,
    "y": 1195,
    "params": {
     "pos": 4,
@@ -659,7 +659,7 @@
   {
    "id": 24,
    "type": "scale",
-   "x": 2526,
+   "x": 2556,
    "y": 1195,
    "params": {
     "gain": 0,
@@ -679,7 +679,7 @@
   {
    "id": 25,
    "type": "select",
-   "x": 3166,
+   "x": 3196,
    "y": 1195,
    "params": {
     "pos": 2,
@@ -710,7 +710,7 @@
   {
    "id": 26,
    "type": "adsr",
-   "x": 2526,
+   "x": 2556,
    "y": 635,
    "params": {
     "a": 0.005,
@@ -736,7 +736,7 @@
   {
    "id": 27,
    "type": "macro",
-   "x": 2526,
+   "x": 2556,
    "y": 2315,
    "params": {
     "value": 0.72
@@ -755,7 +755,7 @@
   {
    "id": 28,
    "type": "scale",
-   "x": 2846,
+   "x": 2876,
    "y": 635,
    "params": {
     "gain": 3,
@@ -777,7 +777,7 @@
   {
    "id": 29,
    "type": "ladder",
-   "x": 2526,
+   "x": 2556,
    "y": 75,
    "params": {
     "cutoff": 700,
@@ -804,7 +804,7 @@
   {
    "id": 30,
    "type": "adsr",
-   "x": 3166,
+   "x": 3196,
    "y": 635,
    "params": {
     "a": 0.004,
@@ -830,7 +830,7 @@
   {
    "id": 31,
    "type": "macro",
-   "x": 3166,
+   "x": 3196,
    "y": 2315,
    "params": {
     "value": 0.67
@@ -849,7 +849,7 @@
   {
    "id": 32,
    "type": "vca",
-   "x": 2846,
+   "x": 2876,
    "y": 75,
    "params": {
     "gain": 0.47
@@ -868,7 +868,7 @@
   {
    "id": 33,
    "type": "osc",
-   "x": 3166,
+   "x": 3196,
    "y": 1755,
    "params": {
     "wave": 0,
@@ -903,7 +903,7 @@
   {
    "id": 34,
    "type": "select",
-   "x": 3166,
+   "x": 3196,
    "y": 75,
    "params": {
     "pos": 1,
@@ -934,8 +934,8 @@
   {
    "id": 35,
    "type": "output",
-   "x": 2056,
-   "y": 327,
+   "x": 2086,
+   "y": 337,
    "params": {
     "level": 1
    }
@@ -969,7 +969,7 @@
   {
    "id": 37,
    "type": "arp",
-   "x": 624,
+   "x": 654,
    "y": 97,
    "params": {
     "mode": 0,
@@ -999,7 +999,7 @@
   {
    "id": 39,
    "type": "math",
-   "x": 3866,
+   "x": 3896,
    "y": 1715,
    "params": {
     "ka": 0.25,
@@ -1022,7 +1022,7 @@
   {
    "id": 40,
    "type": "math",
-   "x": 4186,
+   "x": 4216,
    "y": 1715,
    "params": {
     "ka": 0.25,
@@ -1045,7 +1045,7 @@
   {
    "id": 41,
    "type": "shape",
-   "x": 3866,
+   "x": 3896,
    "y": 35,
    "params": {
     "drive": 1,
@@ -1073,7 +1073,7 @@
   {
    "id": 42,
    "type": "shape",
-   "x": 3866,
+   "x": 3896,
    "y": 595,
    "params": {
     "drive": 1,
@@ -1101,7 +1101,7 @@
   {
    "id": 43,
    "type": "chorus",
-   "x": 4186,
+   "x": 4216,
    "y": 35,
    "params": {
     "rate": 0.6,
@@ -1125,7 +1125,7 @@
   {
    "id": 44,
    "type": "chorus",
-   "x": 4186,
+   "x": 4216,
    "y": 595,
    "params": {
     "rate": 0.6,
@@ -1149,7 +1149,7 @@
   {
    "id": 45,
    "type": "delay",
-   "x": 4506,
+   "x": 4536,
    "y": 35,
    "params": {
     "time": 250,
@@ -1182,7 +1182,7 @@
   {
    "id": 46,
    "type": "delay",
-   "x": 4506,
+   "x": 4536,
    "y": 595,
    "params": {
     "time": 250,
@@ -1215,7 +1215,7 @@
   {
    "id": 47,
    "type": "reverb",
-   "x": 4826,
+   "x": 4856,
    "y": 35,
    "params": {
     "size": 0.5,
@@ -1242,7 +1242,7 @@
   {
    "id": 48,
    "type": "scale",
-   "x": 4826,
+   "x": 4856,
    "y": 315,
    "params": {
     "gain": 1,
@@ -1264,7 +1264,7 @@
   {
    "id": 49,
    "type": "scale",
-   "x": 4826,
+   "x": 4856,
    "y": 595,
    "params": {
     "gain": 1,
@@ -1286,7 +1286,7 @@
   {
    "id": 50,
    "type": "math",
-   "x": 4826,
+   "x": 4856,
    "y": 875,
    "params": {
     "ka": 0.5,
@@ -1309,7 +1309,7 @@
   {
    "id": 51,
    "type": "macro",
-   "x": 4826,
+   "x": 4856,
    "y": 1155,
    "params": {
     "value": 0.3
@@ -1328,7 +1328,7 @@
   {
    "id": 52,
    "type": "math",
-   "x": 4826,
+   "x": 4856,
    "y": 1435,
    "params": {
     "ka": 1,
@@ -1347,6 +1347,37 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 53,
+   "type": "dyn",
+   "x": 956,
+   "y": 75,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -2176,9 +2207,10 @@
     "port": "out"
    },
    "to": {
-    "module": 35,
-    "port": "l"
-   }
+    "module": 53,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -2186,8 +2218,8 @@
     "port": "mul"
    },
    "to": {
-    "module": 35,
-    "port": "l"
+    "module": 53,
+    "port": "in"
    }
   },
   {
@@ -2196,19 +2228,32 @@
     "port": "out"
    },
    "to": {
-    "module": 35,
-    "port": "r"
-   }
+    "module": 53,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 52,
-    "port": "mul"
+    "module": 53,
+    "port": "out"
+   },
+   "to": {
+    "module": 35,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 53,
+    "port": "out"
    },
    "to": {
     "module": 35,
     "port": "r"
-   }
+   },
+   "side": "r"
   }
  ],
  "assemblies": [
@@ -2217,7 +2262,7 @@
    "id": 1,
    "name": "Monolith D",
    "label": "Monolith D",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "open": false,
    "modules": [
@@ -2567,7 +2612,7 @@
    "id": 2,
    "name": "Drive",
    "label": "Drive",
-   "x": 3866,
+   "x": 3896,
    "y": 35,
    "open": false,
    "modules": [
@@ -2662,7 +2707,7 @@
    "id": 3,
    "name": "Chorus",
    "label": "Chorus",
-   "x": 4186,
+   "x": 4216,
    "y": 35,
    "open": false,
    "modules": [
@@ -2762,7 +2807,7 @@
    "id": 4,
    "name": "Delay",
    "label": "Delay",
-   "x": 4506,
+   "x": 4536,
    "y": 35,
    "open": false,
    "modules": [
@@ -2895,7 +2940,7 @@
    "id": 5,
    "name": "Reverb",
    "label": "Reverb",
-   "x": 4826,
+   "x": 4856,
    "y": 35,
    "open": false,
    "modules": [
@@ -2999,7 +3044,7 @@
    "id": 6,
    "name": "FX",
    "label": "FX",
-   "x": 926,
+   "x": 956,
    "y": 75,
    "open": false,
    "modules": [],
@@ -3022,8 +3067,94 @@
     2,
     3,
     4,
-    5
+    5,
+    7
    ]
+  },
+  {
+   "v": 1,
+   "id": 7,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 956,
+   "y": 75,
+   "open": false,
+   "modules": [
+    53
+   ],
+   "inputs": [
+    {
+     "module": 53,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 53,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 53,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 53,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 53,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 53,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 53,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 53,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 53,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 53,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 53,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ]
 }

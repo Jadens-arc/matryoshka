@@ -3,9 +3,13 @@
 // is part of the instrument's sound, so its presets always hold it: the effects in chain order, each one's on/off and
 // card values. Loading one in the editor rebuilds the drawer to match (adds, removes and reorders effects, fx-drawer.ts),
 // with each effect found by its structure: the preset's own copy (Preset.fx), an effect in the patch, or one from the
-// Library (EFFECT_CATALOG). The old "+ FX" presets of the master FX bus (FXP1) are converted to FXD1 where they are read.
+// Library (EFFECT_CATALOG). The old "+ FX" presets of the master FX bus (FXP1) are converted to FXD1 where they are read,
+// and a factory instrument's drawer presets from before DUCK gain it there (withFactoryDuck, D-1241).
 import { bypassAssembly, parentOf, rowTargets, tiedTo, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
+import { FACTORY } from './assemblies';
 import type { Preset, PresetEffect } from './device-presets';
+import { DUCK_LEFT_OUT, duckPresetEffect } from './factory-duck';
+import { FACTORY_FX_MASKS } from './factory-fx-recipes';
 import { catalogEffectDef, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
 import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS, fxPresetInfo, splitDrawerValues, type DrawerValues, type FxPresetKind } from './fx-preset-format';
 import { DEFS } from './modules';
@@ -71,7 +75,8 @@ const found = new Map<string, string[]>();
 const SEARCH_MAX = 400_000;
 
 /** The effects of an FXD1 preset of the instrument `a`: its own copies (Preset.fx), else the drawer's chain when it
- *  matches, else a search of the effects this patch and the Library have, by structure and value count. */
+ *  matches, else the chain of the factory drawer of that structure (factoryDrawerChains: the patch's own copy of each
+ *  effect it has), else a search of the effects this patch and the Library have, by structure and value count. */
 export function resolveEffects(p: Patch, a: AssemblyInst, preset: Preset, scope = drawerScope(p, a)): Resolved {
   const info = drawerPresetInfo(preset);
   if (!info || !scope || info.baseStructure !== scope.base) return 'Belongs to another instrument';
@@ -82,6 +87,11 @@ export function resolveEffects(p: Patch, a: AssemblyInst, preset: Preset, scope 
   const pool = knownEffects(p);
   if (scope.effects.length === info.count && fits(scope.effectStructures))
     return scope.effects.map((e, i) => pool.get(scope.effectStructures[i])!);
+  const chain = factoryDrawerChains().chains.get(preset.structure);
+  if (chain?.length === info.count && preset.values.length === rows + 4 + chain.reduce((n, f) => n + 1 + f.def.params.length, 0)) {
+    const own = new Set((p.assemblies ?? []).filter(x => x.chain).map(x => structureOf(p, x)));
+    return chain.map(f => (own.has(f.structure) ? pool.get(f.structure)! : known(f.name, f.def)));
+  }
   const key = `${preset.structure}/${preset.values.length}`;
   const hit = found.get(key);
   if (hit) return hit.every(s => pool.has(s)) ? hit.map(s => pool.get(s)!) : UNKNOWN_EFFECTS;
@@ -239,6 +249,53 @@ export function fxp1ToFxd1(preset: Preset): Preset {
     values: drawerPresetValues(info.baseStructure, preset.values.slice(0, info.rows), effects),
     fx,
   };
+}
+
+let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } | undefined;
+/** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
+ *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last but on DUCK_LEFT_OUT (D-1241); each structure from
+ *  before DUCK to today's; and how many effects each of today's held before DUCK */
+function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } {
+  if (!factoryDrawers) {
+    const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>(), before = new Map<string, number>();
+    const duck = duckPresetEffect().effect;
+    for (const def of FACTORY) {
+      const mask = FACTORY_FX_MASKS[def.name];
+      if (mask === undefined) continue;
+      const base = defStructureAndOrder(def).structure;
+      const was = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
+      const then = drawerPresetStructure(base, was.map(f => f.structure));
+      chains.set(then, was);
+      if (DUCK_LEFT_OUT.includes(def.name)) continue;
+      const now = [...was, duck];
+      const today = drawerPresetStructure(base, now.map(f => f.structure));
+      chains.set(today, now);
+      moves.set(then, today);
+      before.set(today, was.length);
+    }
+    factoryDrawers = { moves, chains, before };
+  }
+  return factoryDrawers;
+}
+
+/** how many of the effects of an FX drawer of the instrument of structure `owner` (their structures, in order) that
+ *  instrument's factory drawer held before DUCK, when they are its factory drawer today: the effects after those, DUCK,
+ *  the factory added since (D-1241). Null when they are not */
+export function factoryDrawerBefore(owner: string, effects: string[]): number | null {
+  return factoryDrawerChains().before.get(drawerPresetStructure(owner, effects)) ?? null;
+}
+
+/** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,
+ *  off as made (factory-duck.ts, D-1241), so it lists for the factory patch again and loading it keeps DUCK (presets are
+ *  moved as D-865 moves them). Anything else comes back as it is. */
+export function withFactoryDuck(preset: Preset): Preset {
+  const to = factoryDrawerChains().moves.get(preset.structure);
+  const info = to ? drawerPresetInfo(preset) : null;
+  if (!to || !info) return preset;
+  const duck = duckPresetEffect();
+  const n = preset.values.length;
+  const values = [...preset.values.slice(0, n - 4), 0, ...duck.values, preset.values[n - 4], preset.values[n - 3], info.count + 1, preset.values[n - 1]];
+  return { ...preset, structure: to, values, ...(preset.fx ? { fx: [...preset.fx, duck.effect] } : {}) };
 }
 
 /** the converted drawer's effects of an old bus with these stages: what factory presets of a converted factory drawer

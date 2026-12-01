@@ -36,7 +36,7 @@
   {
    "id": 2,
    "type": "alloc",
-   "x": 926,
+   "x": 956,
    "y": 1197,
    "params": {
     "voices": 1,
@@ -54,7 +54,7 @@
   {
    "id": 3,
    "type": "glide",
-   "x": 1246,
+   "x": 1276,
    "y": 1197,
    "params": {
     "time": 0.15,
@@ -77,7 +77,7 @@
   {
    "id": 4,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 1757,
    "params": {
     "pos": 2,
@@ -108,7 +108,7 @@
   {
    "id": 5,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 1757,
    "params": {
     "pos": 2,
@@ -139,7 +139,7 @@
   {
    "id": 6,
    "type": "scale",
-   "x": 1566,
+   "x": 1596,
    "y": 1197,
    "params": {
     "gain": 1,
@@ -161,7 +161,7 @@
   {
    "id": 7,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 77,
    "params": {
     "wave": 3,
@@ -196,7 +196,7 @@
   {
    "id": 8,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 637,
    "params": {
     "wave": 2,
@@ -231,7 +231,7 @@
   {
    "id": 9,
    "type": "osc",
-   "x": 1886,
+   "x": 1916,
    "y": 1197,
    "params": {
     "wave": 3,
@@ -266,7 +266,7 @@
   {
    "id": 10,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 2317,
    "params": {
     "pos": 1,
@@ -297,7 +297,7 @@
   {
    "id": 11,
    "type": "noise",
-   "x": 1886,
+   "x": 1916,
    "y": 1757,
    "params": {
     "level": 1,
@@ -319,7 +319,7 @@
   {
    "id": 12,
    "type": "lfo",
-   "x": 926,
+   "x": 956,
    "y": 77,
    "params": {
     "wave": 1,
@@ -350,7 +350,7 @@
   {
    "id": 13,
    "type": "sh",
-   "x": 926,
+   "x": 956,
    "y": 637,
    "params": {
     "mode": 0
@@ -369,7 +369,7 @@
   {
    "id": 14,
    "type": "select",
-   "x": 1246,
+   "x": 1276,
    "y": 77,
    "params": {
     "pos": 1,
@@ -400,7 +400,7 @@
   {
    "id": 15,
    "type": "scale",
-   "x": 1566,
+   "x": 1596,
    "y": 77,
    "params": {
     "gain": 0,
@@ -422,7 +422,7 @@
   {
    "id": 16,
    "type": "adsr",
-   "x": 2526,
+   "x": 2556,
    "y": 1197,
    "params": {
     "a": 0.003,
@@ -448,7 +448,7 @@
   {
    "id": 17,
    "type": "scale",
-   "x": 1246,
+   "x": 1276,
    "y": 637,
    "params": {
     "gain": 0.5,
@@ -470,7 +470,7 @@
   {
    "id": 18,
    "type": "select",
-   "x": 1566,
+   "x": 1596,
    "y": 637,
    "params": {
     "pos": 2,
@@ -501,7 +501,7 @@
   {
    "id": 19,
    "type": "scale",
-   "x": 1886,
+   "x": 1916,
    "y": 2317,
    "params": {
     "gain": 0,
@@ -523,7 +523,7 @@
   {
    "id": 20,
    "type": "mixer",
-   "x": 2206,
+   "x": 2236,
    "y": 637,
    "params": {
     "l1": 0,
@@ -547,7 +547,7 @@
   {
    "id": 21,
    "type": "ladder",
-   "x": 2526,
+   "x": 2556,
    "y": 77,
    "params": {
     "cutoff": 500,
@@ -574,7 +574,7 @@
   {
    "id": 22,
    "type": "scale",
-   "x": 2526,
+   "x": 2556,
    "y": 637,
    "params": {
     "gain": 3,
@@ -596,7 +596,7 @@
   {
    "id": 23,
    "type": "scale",
-   "x": 2206,
+   "x": 2236,
    "y": 77,
    "params": {
     "gain": 0,
@@ -618,7 +618,7 @@
   {
    "id": 24,
    "type": "scale",
-   "x": 2206,
+   "x": 2236,
    "y": 1197,
    "params": {
     "gain": 0.5,
@@ -640,7 +640,7 @@
   {
    "id": 25,
    "type": "logic",
-   "x": 2206,
+   "x": 2236,
    "y": 1757,
    "params": {
     "thresh": 0.5
@@ -659,7 +659,7 @@
   {
    "id": 26,
    "type": "logic",
-   "x": 2206,
+   "x": 2236,
    "y": 2317,
    "params": {
     "thresh": 0.5
@@ -678,7 +678,7 @@
   {
    "id": 27,
    "type": "select",
-   "x": 2526,
+   "x": 2556,
    "y": 1757,
    "params": {
     "pos": 1,
@@ -709,7 +709,7 @@
   {
    "id": 28,
    "type": "select",
-   "x": 2846,
+   "x": 2876,
    "y": 637,
    "params": {
     "pos": 1,
@@ -740,7 +740,7 @@
   {
    "id": 29,
    "type": "vca",
-   "x": 2846,
+   "x": 2876,
    "y": 77,
    "params": {
     "gain": 1.29
@@ -759,7 +759,7 @@
   {
    "id": 30,
    "type": "mixer",
-   "x": 926,
+   "x": 956,
    "y": 1757,
    "params": {
     "l1": 0.16666666666666666,
@@ -783,7 +783,7 @@
   {
    "id": 31,
    "type": "scale",
-   "x": 926,
+   "x": 956,
    "y": 2317,
    "params": {
     "gain": 0,
@@ -805,7 +805,7 @@
   {
    "id": 32,
    "type": "scale",
-   "x": 926,
+   "x": 956,
    "y": 2877,
    "params": {
     "gain": -0.16666666666666666,
@@ -827,7 +827,7 @@
   {
    "id": 33,
    "type": "vca",
-   "x": 1246,
+   "x": 1276,
    "y": 2317,
    "params": {
     "gain": 0.1
@@ -846,8 +846,8 @@
   {
    "id": 34,
    "type": "output",
-   "x": 3016,
-   "y": 138,
+   "x": 3046,
+   "y": 148,
    "params": {
     "level": 1
    }
@@ -881,7 +881,7 @@
   {
    "id": 36,
    "type": "arp",
-   "x": 624,
+   "x": 654,
    "y": 97,
    "params": {
     "mode": 0,
@@ -913,7 +913,7 @@
   {
    "id": 38,
    "type": "math",
-   "x": 3546,
+   "x": 3576,
    "y": 1717,
    "params": {
     "ka": 0.25,
@@ -936,7 +936,7 @@
   {
    "id": 39,
    "type": "math",
-   "x": 3866,
+   "x": 3896,
    "y": 1717,
    "params": {
     "ka": 0.25,
@@ -959,7 +959,7 @@
   {
    "id": 40,
    "type": "shape",
-   "x": 3546,
+   "x": 3576,
    "y": 37,
    "params": {
     "drive": 1,
@@ -987,7 +987,7 @@
   {
    "id": 41,
    "type": "shape",
-   "x": 3546,
+   "x": 3576,
    "y": 597,
    "params": {
     "drive": 1,
@@ -1015,7 +1015,7 @@
   {
    "id": 42,
    "type": "chorus",
-   "x": 3866,
+   "x": 3896,
    "y": 37,
    "params": {
     "rate": 0.6,
@@ -1039,7 +1039,7 @@
   {
    "id": 43,
    "type": "chorus",
-   "x": 3866,
+   "x": 3896,
    "y": 597,
    "params": {
     "rate": 0.6,
@@ -1063,7 +1063,7 @@
   {
    "id": 44,
    "type": "delay",
-   "x": 4186,
+   "x": 4216,
    "y": 37,
    "params": {
     "time": 250,
@@ -1096,7 +1096,7 @@
   {
    "id": 45,
    "type": "delay",
-   "x": 4186,
+   "x": 4216,
    "y": 597,
    "params": {
     "time": 250,
@@ -1129,7 +1129,7 @@
   {
    "id": 46,
    "type": "reverb",
-   "x": 4506,
+   "x": 4536,
    "y": 37,
    "params": {
     "size": 0.5,
@@ -1156,7 +1156,7 @@
   {
    "id": 47,
    "type": "scale",
-   "x": 4506,
+   "x": 4536,
    "y": 317,
    "params": {
     "gain": 1,
@@ -1178,7 +1178,7 @@
   {
    "id": 48,
    "type": "scale",
-   "x": 4506,
+   "x": 4536,
    "y": 597,
    "params": {
     "gain": 1,
@@ -1200,7 +1200,7 @@
   {
    "id": 49,
    "type": "math",
-   "x": 4506,
+   "x": 4536,
    "y": 877,
    "params": {
     "ka": 0.5,
@@ -1223,7 +1223,7 @@
   {
    "id": 50,
    "type": "macro",
-   "x": 4506,
+   "x": 4536,
    "y": 1157,
    "params": {
     "value": 0.3
@@ -1242,7 +1242,7 @@
   {
    "id": 51,
    "type": "math",
-   "x": 4506,
+   "x": 4536,
    "y": 1437,
    "params": {
     "ka": 1,
@@ -1261,6 +1261,37 @@
      "kb"
     ]
    }
+  },
+  {
+   "id": 52,
+   "type": "dyn",
+   "x": 956,
+   "y": 77,
+   "params": {
+    "thresh": -20,
+    "ratio": 8,
+    "attack": 0.003,
+    "release": 0.25,
+    "gain": 0,
+    "sidesrc": 1,
+    "sidech": 16,
+    "sidemsg": 119,
+    "hold": 0.1
+   },
+   "att": [
+    1,
+    1
+   ],
+   "map": {
+    "p1": [
+     "thresh"
+    ],
+    "p2": [
+     "ratio"
+    ]
+   },
+   "stereo": true,
+   "bypass": true
   }
  ],
  "cables": [
@@ -2150,9 +2181,10 @@
     "port": "out"
    },
    "to": {
-    "module": 34,
-    "port": "l"
-   }
+    "module": 52,
+    "port": "in"
+   },
+   "side": "l"
   },
   {
    "from": {
@@ -2160,8 +2192,8 @@
     "port": "mul"
    },
    "to": {
-    "module": 34,
-    "port": "l"
+    "module": 52,
+    "port": "in"
    }
   },
   {
@@ -2170,19 +2202,32 @@
     "port": "out"
    },
    "to": {
-    "module": 34,
-    "port": "r"
-   }
+    "module": 52,
+    "port": "in"
+   },
+   "side": "r"
   },
   {
    "from": {
-    "module": 51,
-    "port": "mul"
+    "module": 52,
+    "port": "out"
+   },
+   "to": {
+    "module": 34,
+    "port": "l"
+   },
+   "side": "l"
+  },
+  {
+   "from": {
+    "module": 52,
+    "port": "out"
    },
    "to": {
     "module": 34,
     "port": "r"
-   }
+   },
+   "side": "r"
   }
  ],
  "assemblies": [
@@ -2191,7 +2236,7 @@
    "id": 1,
    "name": "Shush 101",
    "label": "Shush 101",
-   "x": 926,
+   "x": 956,
    "y": 77,
    "open": false,
    "modules": [
@@ -2490,7 +2535,7 @@
    "id": 2,
    "name": "Drive",
    "label": "Drive",
-   "x": 3546,
+   "x": 3576,
    "y": 37,
    "open": false,
    "modules": [
@@ -2585,7 +2630,7 @@
    "id": 3,
    "name": "Chorus",
    "label": "Chorus",
-   "x": 3866,
+   "x": 3896,
    "y": 37,
    "open": false,
    "modules": [
@@ -2685,7 +2730,7 @@
    "id": 4,
    "name": "Delay",
    "label": "Delay",
-   "x": 4186,
+   "x": 4216,
    "y": 37,
    "open": false,
    "modules": [
@@ -2818,7 +2863,7 @@
    "id": 5,
    "name": "Reverb",
    "label": "Reverb",
-   "x": 4506,
+   "x": 4536,
    "y": 37,
    "open": false,
    "modules": [
@@ -2922,7 +2967,7 @@
    "id": 6,
    "name": "FX",
    "label": "FX",
-   "x": 926,
+   "x": 956,
    "y": 77,
    "open": false,
    "modules": [],
@@ -2945,8 +2990,94 @@
     2,
     3,
     4,
-    5
+    5,
+    7
    ]
+  },
+  {
+   "v": 1,
+   "id": 7,
+   "name": "Compressor",
+   "label": "Duck",
+   "x": 956,
+   "y": 77,
+   "open": false,
+   "modules": [
+    52
+   ],
+   "inputs": [
+    {
+     "module": 52,
+     "port": "in",
+     "label": "in"
+    }
+   ],
+   "outputs": [
+    {
+     "module": 52,
+     "port": "out",
+     "label": "out"
+    }
+   ],
+   "params": [
+    {
+     "module": 52,
+     "param": "thresh",
+     "label": "thresh"
+    },
+    {
+     "module": 52,
+     "param": "ratio",
+     "label": "ratio"
+    },
+    {
+     "module": 52,
+     "param": "attack",
+     "label": "attack"
+    },
+    {
+     "module": 52,
+     "param": "release",
+     "label": "release"
+    },
+    {
+     "module": 52,
+     "param": "gain",
+     "label": "gain"
+    },
+    {
+     "module": 52,
+     "param": "sidesrc",
+     "label": "sidesrc"
+    },
+    {
+     "module": 52,
+     "param": "sidech",
+     "label": "sidech"
+    },
+    {
+     "module": 52,
+     "param": "sidemsg",
+     "label": "sidemsg"
+    },
+    {
+     "module": 52,
+     "param": "hold",
+     "label": "hold"
+    }
+   ],
+   "chain": {
+    "ins": [
+     0,
+     0
+    ],
+    "outs": [
+     0,
+     0
+    ]
+   },
+   "bypass": true,
+   "kept": []
   }
  ]
 }

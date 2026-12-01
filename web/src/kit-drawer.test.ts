@@ -12,7 +12,7 @@ import { assembliesOf, bypassAssembly, drawerOf, effectsOf, parentOf } from './a
 import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { applyPreset } from './device-presets';
 import { Engine } from './engine';
-import { buildFactoryBank, shippedFactoryBank } from './factory-bank';
+import { buildFactoryBank, scOutAside, shippedFactoryBank } from './factory-bank';
 import { applyFactoryLayout } from './factory-layout';
 import { FACTORY_KITS } from './factory-kit-patterns';
 import { factoryPresets } from './factory-presets';
@@ -86,7 +86,7 @@ const same = (a: Float32Array, b: Float32Array): boolean => a.length === b.lengt
 
 describe('the 909 Kit\'s FX drawer (D-1055 amended 2026-11-25)', () => {
   it('holds a stereo Drive and a crossfading Reverb, named as the Library names them, both off; nothing else of the kit changes', () => {
-    const p = FM1_PRESETS[NAME](), plain = plainShipped();
+    const p = scOutAside(FM1_PRESETS[NAME]())!, plain = plainShipped();   // (its SC OUT aside: factory-sidechain.test.ts, D-1241)
     const fx = effects(p);
     const library = (type: string) => EFFECT_CATALOG.find((e) => 'type' in e.source && e.source.type === type)!.name;
     expect(fx.map((e) => e.label)).toEqual([library('shape'), library('reverb')]);

@@ -65,14 +65,14 @@ export function toggleEngaged(p: Patch, b: string): boolean {
   return ids.length > 0 && ids.every((id) => !!p.modules.find((m) => m.id === id)?.bypass);
 }
 
-/** Toggles that light while their targets play rather than while bypassed: ARP on Arpeggiators (D-231) and LFO on
- * Harmonies, which format 55 lights by enabled state (D-888). Every other Toggle is lit while engaged. The FM-1 the
- * same (engine.c eng_buttons_lit, ui.c panel_lights) */
+/** Toggles that light while their targets play rather than while bypassed: ARP on Arpeggiators (D-231) or on Note Outs
+ * (a factory kit's SC OUT, D-1241) and LFO on Harmonies, which format 55 lights by enabled state (D-888). Every other
+ * Toggle is lit while engaged. The FM-1 the same (engine.c eng_buttons_lit, ui.c panel_lights) */
 export function litWhileEnabled(p: Patch, b: string): boolean {
-  const type = b === 'arp' ? 'arp' : b === 'lfo' ? 'harm' : null;
-  if (!type) return false;
+  const types = b === 'arp' ? ['arp', 'nout'] : b === 'lfo' ? ['harm'] : null;
+  if (!types) return false;
   const ids = toggleTargets(p, b);
-  return ids.length > 0 && ids.every((id) => p.modules.find((m) => m.id === id)?.type === type);
+  return ids.length > 0 && ids.every((id) => types.includes(p.modules.find((m) => m.id === id)?.type ?? ''));
 }
 
 /** a button's LED (and the dock face's light): dark = unassigned and uncabled, dim = assigned or cabled, lit = engaged */

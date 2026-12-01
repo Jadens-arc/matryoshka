@@ -61,12 +61,18 @@ describe('the factory region image and the firmware tier', () => {
     expect(crc32(tier.subarray(64))).toBe(t.crc);
     expect([t.layout, t.set, t.version]).toEqual([r.layout, r.set, r.version]);
   });
-  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, today\'s firmware (format 71) today\'s (D-1020, #1202 K2, G8)', () => {
+  it('offers each released firmware the newest image made for its kits: 1.25 (layout 2) the frozen 1.25 image, 1.24.x layout 1, 1.26.0–1.26.2 (layout 4, format 65) the frozen 1.26 image, 1.26.3–1.29.x (format 66..70) the frozen v24 image, 1.30–1.32 (format 71, 72) the frozen v27 image, today\'s firmware (format 73) today\'s (D-1020, D-1246, #1202 K2, G8)', () => {
     const sets = (JSON.parse(readFileSync(new URL('../public/firmware/factory-sets.json', import.meta.url), 'utf8')) as { sets: FactorySet[] }).sets;
-    const offered = (reads: number, plays = 71): FactorySet | null => pickSet(sets, { state: 1, reads, plays, layout: 0, format: 0, version: 0, set: 0, len: 0, patches: 0,
+    const offered = (reads: number, plays = 73): FactorySet | null => pickSet(sets, { state: 1, reads, plays, layout: 0, format: 0, version: 0, set: 0, len: 0, patches: 0,
       writing: false, tierOnly: false, size: 0, tierVersion: 0, tierPatches: 0, merged: 0 });
     expect(offered(4)?.file).toBe('matryoshka-factory.bin');
-    expect(readHeader(image)!.format).toBe(71);
+    expect(readHeader(image)!.format).toBe(73);
+    // today's patches with SC OUT or DUCK are format 73 (1.33, D-1246): 1.30.0 .. 1.32.x (plays 71, 72) keep v27 b749a2,
+    // v1.32.0's image byte for byte (D-1020, amended 2026-11-20: the last factory content that firmware can play)
+    for (const plays of [71, 72]) expect(offered(4, plays)?.file).toBe('factory/matryoshka-factory-v27-b749a2.bin');
+    const v27 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v27-b749a2.bin', import.meta.url));
+    expect(createHash('sha256').update(v27).digest('hex')).toBe('e679ad1ea96c86c8e77c623c22b9b2a9bfe22759b611f6abcede257330cff6fa');
+    expect(offered(4, 71)?.set).toBe('b749a2');
     // today's image names format 71: its device order (the Tidy layout, D-1458) opens the Harmonizer-first patches on
     // their instrument only on firmware 1.30, so 1.26.3 (plays 66) .. 1.29.x (plays 70) keep v24 df0852, v1.29.0's image
     // byte for byte (D-1020, amended 2026-11-27)

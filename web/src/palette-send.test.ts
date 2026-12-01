@@ -5,10 +5,11 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FACTORY } from './assemblies';
-import { drawers, effectsOf, insertAssembly, type AssemblyInst } from './assembly';
+import { drawers, effectsOf, insertAssembly, parentOf, type AssemblyInst } from './assembly';
 import { binLength, deviceName, readFm1Bin, type Candidate } from './bank';
 import { DeviceLink } from './device';
 import { addUserPreset, applyPreset, capturePreset, currentValues, presetsOf, replacedPresets, replaceUserPresets, setFactoryPresets, userPresets } from './device-presets';
+import { SC_OUT_KITS, scOutAside, withSlotScOut } from './factory-bank';
 import { DEFS } from './modules';
 import { addModule, connect, newPatch, validatePatch, type Patch } from './patch';
 import { Palette, PALETTE_FROM, type PalettePorts } from './palette';
@@ -421,6 +422,31 @@ describe('a palette saved before 1.30, sent to a factory-reset 1.30 FM-1 (owner 
     expect(r.line).toBe('Consolidated 1 onto slot 4 · HERA 6; slot 41 freed');
     expect([fm1.entries[0]?.slot, fm1.slots[40].used]).toEqual([3, false]);
   });
+  it('a kit saved before its SC OUT (D-1241) goes in on its factory slot as a preset, SC OUT off as made and unnamed; stored whole, Consolidate folds it back', async () => {
+    // (each kit of SC_OUT_KITS as the 1.32 editor saved it: without SC OUT, a card value of its own)
+    const kits = Object.keys(SC_OUT_KITS).map((name) => {
+      const p = scOutAside(FM1_PRESETS[name]())!;
+      const card = p.assemblies!.find((a) => !a.drawer && !a.chain && !parentOf(p, a.id))!;
+      return sound(`${name} T`, tweaked(p, card, 0.01, 0));
+    });
+    const { fm1, palette, said } = await reset();
+    expect(await palette.send(kits, { id: 'k', name: 'Kits' })).toBe(true);
+    await fm1.quiet();
+    expect(sentCmds(fm1)).not.toContain(CMD.slot);
+    expect(fm1.entries.slice(0, kits.length).map((e) => e?.slot)).toEqual(Object.keys(SC_OUT_KITS).map((name) => NAMES.indexOf(name)));
+    expect(said.at(-1)).not.toMatch(/new patch|SC OUT|takes|switched off/);
+    // (as 1.30.0 to 1.32 left the Verona Drum 1 one: stored whole, palette 1 on it)
+    const r = await reset(), verona = kits[Object.keys(SC_OUT_KITS).indexOf('Verona Drum 1')].patch, bin = r.link.encodeFor(verona);
+    r.fm1.slots[40] = { slot: 40, used: true, length: bin.length, name: 'VERONA DRUM 1 2' };
+    r.fm1.bins[40] = bin;
+    r.fm1.entries[0] = entryOf(verona, 40, 'VERONA DRUM 1 2');
+    const plan = await r.palette.planConsolidate();
+    if (typeof plan === 'string') throw new Error(plan);
+    expect([plan.skipped, plan.items.map((i) => i.step)]).toEqual([[], [{ pos: 0, from: { slot: 40, name: 'VERONA DRUM 1 2' }, to: { slot: NAMES.indexOf('Verona Drum 1'), name: 'VERONA DRUM 1' }, presets: ['VERONA DRUM 1 2'], free: true }]]);
+    await r.palette.consolidate(plan.items);
+    await r.fm1.quiet();
+    expect([r.fm1.entries[0]?.slot, r.fm1.slots[40].used]).toEqual([NAMES.indexOf('Verona Drum 1'), false]);
+  });
 });
 
 describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026-11-28: "patches with fx rack effects toggled on/off differently")', () => {
@@ -441,7 +467,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       + '"Hera 6 DL" is palette 1: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; preset Hera 6 DL sent to the FM-1) · '
       + '"Oracle V CO" is palette 2: slot 2 · ORACLE V, uses preset Oracle V CO (takes Oracle V\'s new key order: Harmonizer before Steps; preset Oracle V CO sent to the FM-1) · '
       + '"Briefcase 3 B" is palette 3: slot 10 · BRIEFCASE 3, uses preset Briefcase 3 B (preset Briefcase 3 B sent to the FM-1) · '
-      + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb: a preset cannot add or move an effect) · '
+      + '"Monolith D MV" is palette 4 (stored as a new patch in slot 22, as its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Duck: a preset cannot add or move an effect) · '
       + '"Padding" is palette 5 (stored as a new patch in slot 23, as it changes settings no device preset holds: the FX button, Output level) · '
       // (Gauze plays Hera 6 DL's values: its Delay on, the Drive it lacks off)
       + '"Gauze" is palette 6: slot 4 · HERA 6, uses preset Hera 6 DL (takes Hera 6\'s new key order: Harmonizer before Steps; Drive switched off, not in this sound) · '
@@ -475,7 +501,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       [8, 'ALGO FOUR', ['STUB'], ['Harmonizer on → off'], undefined, undefined],
     ]);
     expect(plan.skipped).toEqual([
-      '4 · MONOLITH D MV (its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb: a preset cannot add or move an effect)',
+      '4 · MONOLITH D MV (its FX drawer holds Reverb, Drive, Chorus, Delay and slot 1 · MONOLITH D\'s holds Drive, Chorus, Delay, Reverb, Duck: a preset cannot add or move an effect)',
     ]);
     // (as the confirmation leaves them: the Fold anyway and Widen rows unticked)
     const r = await palette.consolidate(plan.items.filter((i) => !i.step.adopts && !i.step.widen));
@@ -567,10 +593,11 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       const wide = fm1.bins[VERONA]!;
       // (the slot without its new Drive is the slot as it was, its cables' order aside: every sound on it plays the same)
       expect(withSlotEffects(await read(narrow), await read(wide), (p) => link.encodeFor(p))?.off).toEqual(['Drive']);
-      // (the slot with Workhorse's entry is Workhorse, value for value: its Drive on)
+      // (the slot with Workhorse's entry is Workhorse, value for value: its Drive on; and the SC OUT the kit gained after it
+      // was saved, off as made, D-1241)
       const plays = await read(wide);
       applyEntry(plays, fm1.entries[6]!);
-      const workhorse = await read(link.encodeFor(list[6].patch));
+      const workhorse = await read(link.encodeFor(withSlotScOut(list[6].patch, FM1_PRESETS['Verona Drum 1']())!));
       takeTempoAndPatterns(workhorse, plays);
       expect(unheldChanges(plays, workhorse)).toEqual([]);
       // (an untouched Verona Drum 1 added later goes in on the widened slot, its Drive switched off: the GAUZE rule)
@@ -609,7 +636,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       const plan = await palette.planConsolidate();
       if (typeof plan === 'string') throw new Error(plan);
       expect(plan.items).toEqual([]);
-      expect(plan.skipped).toEqual(['1 · HERA 6 CH (its FX drawer holds Drive, Chorus, Delay, Reverb and slot 4 · HERA 6\'s holds Drive, Delay, Reverb: a preset cannot add or move an effect; widening slot 4 · HERA 6 instead: Hera 6\'s FX drawer holds effects already, and its presets with them would no longer fit)']);
+      expect(plan.skipped).toEqual(['1 · HERA 6 CH (its FX drawer holds Drive, Chorus, Delay, Reverb, Duck and slot 4 · HERA 6\'s holds Drive, Delay, Reverb, Duck: a preset cannot add or move an effect; widening slot 4 · HERA 6 instead: Hera 6\'s FX drawer holds effects already, and its presets with them would no longer fit)']);
     });
   });
 });
