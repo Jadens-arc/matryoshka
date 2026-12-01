@@ -18,7 +18,7 @@
 // The editor owns the patch: the roll reads the track through `ops.track()` and writes through `ops.notes`.
 import { NOTE_NAMES, type ModuleInst } from './patch';
 import { renamedKey } from './storage-key';
-import { COND_ORDER, condName, droneRow, fixNotes, HITS_FLAM, hitsOf, hitsTiming, isDrone, MICRO_MAX, MICRO_STEPS, microName, rotateNotes, setTiming, STEP_VEL, STEPS_MAX, STEPS_RATES, type StepNote } from './track';
+import { COND_ORDER, condName, droneRow, fixNotes, HITS_FLAM, hitsOf, hitsTiming, isDrone, lengthen, MICRO_MAX, MICRO_STEPS, microName, rotateNotes, setTiming, spanOf, STEP_VEL, STEPS_MAX, STEPS_RATES, type StepNote } from './track';
 
 export interface RollOps {
   /** the track as it is now (null: it is gone) and its label */
@@ -142,7 +142,7 @@ export class PianoRoll {
     const help = document.createElement('span');
     help.className = 'roll-help';
     help.textContent = '?';
-    help.title = 'Click a note: select (Shift adds). Drag: move (Option: copy), its edges: length / start, Cmd-drag: velocity.\n'
+    help.title = 'Click a note: select (Shift adds). Drag: move (Option: copy), its edges: length / start, Cmd-drag: velocity. A length past the pattern\'s end goes on across the loop point; round onto its own step it is a drone.\n'
       + 'Empty grid: drag a band; double-click adds a note, double-click a note removes it; right-click removes.\n'
       + 'Delete removes the selection; arrows move it (Shift + ↑↓ an octave, Shift + ←→ length); L: a drone (tied round the loop, again: one step), Shift+L: the row a drone (its first note held, the rest of the row gone); T / Shift+T: the trig condition (FILL, 1ST, 3:4 …: when the selection plays); X / Shift+X: the ratchet (the selection plays 2 to 5 times inside its step), past 5 a flam (twice, the track\'s flam apart); , / . : micro timing, 1/24 of a step earlier / later (Shift: 6/24); Cmd-A / C / X / V / D; B draw mode; Esc.';
     this.infoEl = document.createElement('span');
@@ -212,6 +212,12 @@ export class PianoRoll {
   }
   private get len(): number {
     return clamp(Math.round(this.ops.track()?.params.len ?? 16), 1, STEPS_MAX);
+  }
+  /** a note tied across the loop point (#384) is drawn to the end of the pattern and again from its first step, as far
+   * as it runs on into the next pass (a drone: up to its own start): whether it is, and that piece's steps (0 none) */
+  private wrapping(n: StepNote): { wraps: boolean; on: number } {
+    const wraps = !!n.wrap && n.at < this.len && (isDrone(n) || n.at + n.len > this.len);
+    return { wraps, on: !wraps ? 0 : isDrone(n) ? n.at : Math.min(n.at, n.at + n.len - this.len) };
   }
   /** px per step */
   private get sw(): number {
@@ -358,9 +364,7 @@ export class PianoRoll {
     const ns = this.notes;
     this.sel = new Set([...this.sel].filter((s) => ns.some((n) => id(n) === s)));
     this.notesEl.replaceChildren(...ns.filter((n) => { const r = this.rowOf(n.note); return r >= 0 && r < rows; }).flatMap((n) => {
-      // a note tied across the loop point (#384) is drawn to the end of the track and again from its first step, as
-      // far as it runs on into the next pass (a drone: up to its own start)
-      const wraps = !!n.wrap && n.at < this.len && (isDrone(n) || n.at + n.len > this.len);
+      const { wraps, on } = this.wrapping(n);
       const d = document.createElement('div');
       const timed = !isDrone(n);                 // (a drone ignores its ratchet, flam and micro timing)
       d.className = 'roll-note' + (this.sel.has(id(n)) ? ' sel' : '') + (n.at >= this.len ? ' past' : '') + (isDrone(n) && wraps ? ' drone' : '') + (n.cond ? ' cond' : '') + (timed && (n.ratchet ?? 1) > 1 ? ' ratchet' : '') + (timed && n.flam ? ' flam' : '');
@@ -373,7 +377,6 @@ export class PianoRoll {
       d.style.setProperty('--vel', String(n.vel / 127));
       d.title = this.describe(n);
       if (!wraps) return [d];
-      const on = isDrone(n) ? n.at : Math.min(n.at, n.at + n.len - this.len);
       if (on <= 0) return [d];
       const c = d.cloneNode() as HTMLElement;
       c.classList.add('wrapped');
@@ -462,10 +465,15 @@ export class PianoRoll {
   private hit(e: { clientX: number; clientY: number }): { n: StepNote; end: boolean; start: boolean } | null {
     const { row, x, y } = this.at(e);
     if (y < 0 || y >= this.rows * this.rh) return null;
-    const n = this.notes.find((q) => this.rowOf(q.note) === row && x >= q.at * this.sw && x < (q.at + q.len) * this.sw);
-    if (!n) return null;
-    const x0 = n.at * this.sw, x1 = (n.at + n.len) * this.sw, edges = x1 - x0 >= 3 * EDGE;
-    return { n, end: x >= x1 - EDGE, start: edges && x < x0 + EDGE };
+    const sw = this.sw;
+    for (const n of this.notes) {
+      if (this.rowOf(n.note) !== row) continue;
+      const { wraps, on } = this.wrapping(n);
+      if (x >= 0 && x < on * sw) return { n, end: x >= on * sw - EDGE, start: false };   // (its piece from step 1: the end)
+      const x0 = n.at * sw, x1 = (wraps ? this.len : n.at + n.len) * sw;
+      if (x >= x0 && x < x1) return { n, end: !on && x >= x1 - EDGE, start: x1 - x0 >= 3 * EDGE && x < x0 + EDGE };
+    }
+    return null;
   }
 
   private hover(e: PointerEvent): void {
@@ -533,7 +541,7 @@ export class PianoRoll {
     this.newLen = h.n.len;
     const moving = this.picked();
     if (e.metaKey || e.ctrlKey) return this.velDrag(e, moving, up);
-    if (h.end || h.start) return this.resizeDrag(h.n, h.end, moving, up);
+    if (h.end || h.start) return this.resizeDrag(h.n, h.end, moving, up, start.k);
     this.moveDrag(h.n, start, moving, e.altKey, up);
   }
 
@@ -567,20 +575,26 @@ export class PianoRoll {
     }, () => this.ops.play(sounding, 0));
   }
 
-  /** a selected note's right edge: every selected note's length by the same steps; its left edge: their starts (ends stay) */
-  private resizeDrag(lead: StepNote, right: boolean, moving: StepNote[], up: (move: (ev: PointerEvent) => void, done?: () => void) => void): void {
+  /** a selected note's right edge: every selected note's length by the same steps, past the pattern's last step on across
+   * the loop point and round onto its own step a drone (track.ts lengthen, as the FM-1's tie); on a note tied across the
+   * loop point its end is on its piece from step 1, where a step before its start, or its start, is in the next pass.
+   * Its left edge: their starts (ends stay). k: the step pressed */
+  private resizeDrag(lead: StepNote, right: boolean, moving: StepNote[], up: (move: (ev: PointerEvent) => void, done?: () => void) => void, k: number): void {
     const others = this.notes.filter((n) => !moving.includes(n));
-    const k0 = right ? lead.at + lead.len - 1 : lead.at;
+    const len = this.len, round = this.wrapping(lead).wraps;
+    const u = (s: number): number => (round && s <= lead.at ? s + len : s);
+    const k0 = !right ? lead.at : round ? u(k) : lead.at + lead.len - 1;
     up((ev) => {
-      const d = this.at(ev).k - k0;
+      const d = (right ? u(this.at(ev).k) : this.at(ev).k) - k0;
       const changed = moving.map((n) => {
-        if (right) return { ...n, len: clamp(n.len + d, 1, STEPS_MAX) };
+        if (right) return lengthen(n, spanOf(n, len) + d, len);
         const end = n.at + n.len, at = clamp(n.at + d, Math.max(0, end - STEPS_MAX), Math.min(STEPS_MAX - 1, end - 1));
         return { ...n, at, len: end - at };
       });
       this.sel = new Set(changed.map(id));
       this.newLen = changed.find((n) => n.note === lead.note)?.len ?? this.newLen;
-      this.infoEl.textContent = right ? `length ${clamp(lead.len + d, 1, STEPS_MAX)}` : `start ${clamp(lead.at + d, Math.max(0, lead.at + lead.len - STEPS_MAX), Math.min(STEPS_MAX - 1, lead.at + lead.len - 1)) + 1}`;
+      const led = changed[moving.indexOf(lead)] ?? lead;
+      this.infoEl.textContent = right ? (isDrone(led) ? 'drone: tied round the loop' : `length ${led.len}${led.wrap ? ' (on across the loop point)' : ''}`) : `start ${clamp(lead.at + d, Math.max(0, lead.at + lead.len - STEPS_MAX), Math.min(STEPS_MAX - 1, lead.at + lead.len - 1)) + 1}`;
       this.write(over(changed, others));
     });
   }
@@ -926,8 +940,9 @@ export class PianoRoll {
       return true;
     }
     if (dk && shift) {
-      // Shift + left / right: every selected note a step shorter / longer
-      const changed = picked.map((n) => ({ ...n, len: clamp(n.len + dk, 1, STEPS_MAX) }));
+      // Shift + left / right: every selected note a step shorter / longer (past the pattern's last step on across the loop
+      // point, round onto its own step a drone: track.ts lengthen)
+      const changed = picked.map((n) => lengthen(n, spanOf(n, this.len) + dk, this.len));
       this.newLen = changed[0].len;
       this.edit(over(changed, rest));
       return true;

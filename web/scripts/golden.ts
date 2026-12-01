@@ -4294,6 +4294,31 @@ for (const dir of [0, 2, 3]) {
   ends[name] = 128 * 900;
 }
 
+// a piano roll's chord tied round the loop in step record (D-807, D-819 as amended 2026-12-01): a melodic track's keys into a
+// four-voice allocator, three drones on step 6 (the chord as step record writes it), a note tied across the loop point from
+// step 7 into the next pass and a plain one-step note. The drones start once on step 6 and hold through every pass; stop
+// ends them, PLAY starts them again on their step
+tests['steps-roll-drone'] = make('steps-roll-drone', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 200 });
+  const st = add('steps', 200, 0, { len: 8, rate: 5, gate: 0.6 });
+  const al = add('alloc', 400, 0, { voices: 4, legato: 0 });
+  const o = add('osc', 600, 0, { wave: 2, level: 0.3 });
+  const e = add('adsr', 600, 200, { a: 0.004, d: 0.06, s: 0.5, r: 0.03 });
+  const v = add('vca', 800, 0);
+  const out = add('output', 1000, 0, { level: 0.6 });
+  wire(st, 'keys', al, 'keys');
+  wire(al, 'pitch', o, 'pitch');
+  wire(al, 'gate', e, 'gate');
+  wire(o, 'out', v, 'in');
+  wire(e, 'env', v, 'cv');
+  wire(v, 'out', out, 'l');
+  wire(st, 'trig', out, 'r');
+});
+tests['steps-roll-drone'].modules.find((m) => m.type === 'steps')!.notes = [n(3, 1, 67, 127), ...[48, 52, 55].map((k) => ({ ...n(5, STEPS_MAX, k), wrap: true })),
+  { ...n(6, 4, 60), wrap: true }];
+events['steps-roll-drone'] = [[128 * 5, 'run', 0], [128 * 260, 'stop', 0], [128 * 300, 'run', 0]];
+ends['steps-roll-drone'] = 128 * 600;
+
 // trig conditions (#674, format 60): two tracks' keys into two-voice allocators. Track 1 has FILL / NOT FILL, A:B and NOT
 // A:B, 1ST / NOT 1ST, a NEI on the first track (no track before it: never), a chance (50 %) and a PRE / NOT PRE pair on
 // its step; its pattern 2 (long words in the patterns section) another 1ST, 3:4 and NOT 3:4 (its passes count again from

@@ -66,3 +66,37 @@ it('resizes a note beyond the last grid step without truncating its duration', (
   grid.dispatchEvent(new MouseEvent('pointerup'));
   expect(st.notes![0]).toMatchObject({ at: 60, len: 7 });
 });
+it('Shift + right past the pattern\'s last step ties the note on across the loop point, round onto its own step a drone (D-819, 2026-12-01)', () => {
+  const { r, st } = roll([{ at: 14, len: 2, note: 60, vel: 100 }]); st.params.len = 16;
+  r.key('ArrowRight', true, false);
+  expect(st.notes).toEqual([{ at: 14, len: 3, note: 60, vel: 100, wrap: true }]);
+  for (let i = 0; i < 13; i++) r.key('ArrowRight', true, false);
+  expect(st.notes).toEqual([{ at: 14, len: 16, note: 60, vel: 100, wrap: true }]);   // (the whole pattern, ending before its start)
+  r.key('ArrowRight', true, false);
+  expect(st.notes).toEqual([{ at: 14, len: 64, note: 60, vel: 100, wrap: true }]);   // a drone
+  r.key('ArrowLeft', true, false);
+  expect(st.notes).toEqual([{ at: 14, len: 16, note: 60, vel: 100, wrap: true }]);
+  for (let i = 0; i < 14; i++) r.key('ArrowLeft', true, false);
+  expect(st.notes).toEqual([{ at: 14, len: 2, note: 60, vel: 100 }]);
+});
+it('dragging a note\'s end past the pattern\'s last step ties it across the loop point; its piece from step 1 drags on round to a drone', () => {
+  const { r, st } = roll([{ at: 12, len: 4, note: 60, vel: 100 }]); st.params.len = 16;
+  const grid = r.el.querySelector<HTMLElement>('.roll-grid')!;
+  Object.defineProperties(grid, { clientWidth: { value: 1280 }, clientHeight: { value: 240 } });   // (20 px a step)
+  r.render();
+  const y = parseFloat(r.el.querySelector<HTMLElement>('.roll-note')!.style.top) + 6;
+  const drag = (from: number, ...to: number[]): void => {
+    grid.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: from, clientY: y }));
+    for (const x of to) grid.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y }));
+    grid.dispatchEvent(new MouseEvent('pointerup'));
+  };
+  drag(318, 365);                                  // its end (step 16) to step 19, past the length
+  expect(st.notes).toEqual([{ at: 12, len: 7, note: 60, vel: 100, wrap: true }]);
+  expect([...r.el.querySelectorAll<HTMLElement>('.roll-note.wrapped')].map((d) => d.style.width)).toEqual(['58px']);   // (steps 1-3)
+  drag(58, 245);                                   // its piece's end (step 3) onto its own step 13: a drone
+  expect(st.notes).toEqual([{ at: 12, len: 64, note: 60, vel: 100, wrap: true }]);
+  drag(238, 205);                                  // the drone's end (step 12) back a step: the whole pattern, not a drone
+  expect(st.notes).toEqual([{ at: 12, len: 16, note: 60, vel: 100, wrap: true }]);
+  drag(238, 105);                                  // its end back to step 6
+  expect(st.notes).toEqual([{ at: 12, len: 10, note: 60, vel: 100, wrap: true }]);
+});

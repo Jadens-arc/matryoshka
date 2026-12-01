@@ -92,11 +92,13 @@ static uint8_t seq_shown_lo = 0xFEu;    /* ... and the roll's pitches (its lowes
 static uint8_t sr_on;                   /* step record runs */
 static uint8_t sr_k;                    /* the cursor: a step of the pattern */
 static uint8_t sr_from;                 /* the step the chord's first note started on */
+static uint8_t sr_wrap;                 /* the chord's tie has crossed the loop point (its steps run from sr_from round) */
+#define SR_DRONE 0xFFu                  /* sr_end of a note tied round onto its own step: a drone */
 static uint8_t sr_preview = 1;          /* audition piano-roll entry; SEL + FX toggles during step record */
 static uint8_t sr_trk;                  /* the track it runs on, and the patch then (another one ends it) */
 static uint32_t sr_gen;
 static uint32_t sr_keys;                /* the keys of the chord held now (bit n: key n) */
-static uint32_t sr_skip;                /* keys held as it started (REC's white key) or past a tie at the end: their
+static uint32_t sr_skip;                /* keys held as it started (REC's white key) or past a tie made drones: their
                                          * release is nobody's */
 static uint8_t sr_n;                    /* the chord's notes: pitch, velocity, first and last step, keys holding it */
 static uint8_t sr_legacy_note[27], sr_legacy_vel[27], sr_legacy_at[27], sr_legacy_end[27], sr_legacy_hold[27];
@@ -869,17 +871,19 @@ static int sr_pitch(int map, uint32_t n)
     return eng_drummap_repeat((uint32_t)map) ? own : -1;
 }
 
-/* steps from..to replaced: the notes in seq_held_notes (the track as it was) less those starting on them, one starting
- * before `from` and sounding into it ending before it (a tie through a written step is cut, as a plain white key cuts it,
- * D-531), plus the chord's notes (with chord: a note still held ends on the cursor's step). Into the engine: 1, 0 not
- * (sr_put's first half: its notes in a frame of its own, not under seq_sync, #1452) */
+/* steps from..to replaced (with chord and its tie across the loop point, sr_wrap: from round to `to`): the notes in
+ * seq_held_notes (the track as it was) less those starting on them, one starting before `from` and sounding into it ending
+ * before it (a tie through a written step is cut, as a plain white key cuts it, D-531), plus the chord's notes (with
+ * chord: a note still held ends on the cursor's step; one ending before its start is tied across the loop point, D-807;
+ * SR_DRONE a drone, D-819). Into the engine: 1, 0 not (sr_put's first half: its notes in a frame of its own, not under
+ * seq_sync, #1452) */
 static __attribute__((noinline)) int sr_write(int mod, uint32_t from, uint32_t to, int chord)
 {
     uint32_t w[TRACK_NOTES_MAX];
     uint32_t i, m = 0, len = (uint32_t)seq_len(mod);
     for (i = 0; i < seq_held_n; i++) {
         uint32_t x = seq_held_notes[i], at = x & 63u;
-        if (at >= from && at <= to)
+        if (chord && sr_wrap ? to >= from || at >= from || at <= to : at >= from && at <= to)
             continue;
         if (eng_note_through(x, from, len))      /* (across the loop point too, #384) */
             x = eng_note_cut_before(x, from, len);
@@ -887,8 +891,9 @@ static __attribute__((noinline)) int sr_write(int mod, uint32_t from, uint32_t t
     }
     if (chord && m + sr_n > TRACK_NOTES_MAX) { ui_msg("TRACK FULL: 256 NOTES", 1500); return 0; }
     for (i = 0; chord && i < sr_n; i++) {
-        uint32_t end = sr_hold[i] ? sr_k : sr_end[i];
-        w[m++] = sr_at[i] | (end - sr_at[i]) << 6 | (uint32_t)sr_note[i] << 12 | (uint32_t)sr_vel[i] << 19;
+        uint32_t end = sr_hold[i] ? sr_k : sr_end[i], at = sr_at[i];
+        uint32_t t = end == SR_DRONE ? 63u << 6 | ENG_NOTE_WRAP : end < at ? (len - at + end) << 6 | ENG_NOTE_WRAP : (end - at) << 6;
+        w[m++] = at | t | (uint32_t)sr_note[i] << 12 | (uint32_t)sr_vel[i] << 19;
     }
     if (!eng_steps_put_notes((uint32_t)mod, w, m)) {
         seq_msg_due = MSG_NOTE_MEMORY_FULL;
@@ -960,13 +965,14 @@ static void sr_stop(void)
 }
 
 /* LFO in step record (panel.c): no key held, a rest and on one; keys held, the tie: the notes still held go on through
- * the next step and the cursor moves there. At the pattern's last step a tie cannot go on (no tie across the loop's end,
- * D-531): the chord is written as it is, the held keys' releases then do nothing, the cursor wraps (D-807) */
+ * the next step and the cursor moves there, from the pattern's last step across the loop point to step 1 (D-807, as the
+ * drum grid's tie, D-531). A held note the tie brings round onto its own step is a drone (DRONE, D-819); once every held
+ * note is one the chord is written, the held keys' releases then do nothing and the cursor stays on that step */
 static void sr_lfo(void)
 {
     if (!sr_guard()) return;
     int mod = seq_module();
-    uint32_t i;
+    uint32_t i, held;
     if (mod < 0)
         return;
     if (!sr_keys) {
@@ -974,22 +980,21 @@ static void sr_lfo(void)
         sr_move(mod, 1);
         return;
     }
-    if ((int32_t)sr_k + 1 >= seq_len(mod)) {
-        for (i = 0; i < sr_n; i++)
-            if (sr_hold[i]) {
-                sr_hold[i] = 0;
-                sr_end[i] = sr_k;
-            }
-        sr_put(mod, sr_from, sr_k, 1);
+    sr_k = (uint8_t)(((int32_t)sr_k + 1) % seq_len(mod));
+    sr_wrap |= !sr_k;
+    for (i = 0, held = 0; i < sr_n; i++)
+        if (sr_hold[i] && sr_at[i] == sr_k) {
+            sr_hold[i] = 0;
+            sr_end[i] = SR_DRONE;
+            seq_msg_due = MSG_DRONE;
+        } else
+            held |= sr_hold[i];
+    sr_put(mod, sr_from, sr_k, 1);
+    if (!held) {
         sr_skip |= sr_keys;
         sr_keys = 0;
         sr_n = 0;
-        seq_msg_due = MSG_NO_TIE_PAST_END;
-        sr_move(mod, 1);
-        return;
     }
-    sr_k++;
-    sr_put(mod, sr_from, sr_k, 1);
     sr_move(mod, 0);                             /* (the view follows the cursor) */
 }
 
@@ -1059,6 +1064,7 @@ static void sr_key(uint32_t n, int down)
     if (!sr_keys) {                              /* a new chord on the cursor's step, over the track as it is now */
         sr_n = 0;
         sr_from = sr_k;
+        sr_wrap = 0;
         seq_held_keep(mod);
     }
     uint8_t notes[8];

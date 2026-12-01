@@ -272,6 +272,13 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   the profile's end. Through the device test mode (device:scenarios, or `--via-emu`) the
   TEST_SCREEN head's patch buttons must show Main's LFO jack down while LFO is held on the SEQ page, and up while it is
   held on the device page.
+- **A drone on the piano roll (`rollDrone`, [D-807](ledger/steps.md#D-807), [D-819](ledger/steps.md#D-819), amended
+  2026-12-01):** on Hera 6's PATTERN (a roll), the track cleared, REC held + step 5's white key starts step record, and a
+  C E G chord is held. LFO eleven times must tie it through step 16; LFO on that last step must tie it on across the loop
+  point to step 1 (13 steps, the loop-tie flag), with no NO TIE PAST THE END; four more LFO presses round onto step 5 must
+  make the chord three drones (DRONE), and letting go of the keys then changes nothing. REC ends step record; with the
+  transport running, from 500 ms after the chord's attack (Hera 6's envelopes settle to their sustain by then) a second
+  and more of 25 ms windows across the loop point must each keep half their median level or more.
 - **Arming (`arming`, issue #395, [D-235](ledger/device-ui.md#D-235), [D-545](ledger/steps.md#D-545)):** the checks
   read the FM-1's screen, and the editor's armed set, which follows the FM-1's over the link (ARMS_NOW, #191, [D-802](ledger/steps.md#D-802)). The 808 Kit must load
   with the footer saying KEYS WIRED. SEL on its home device, the Drum map, must say NOTHING HERE TAKES KEYS. The SEQ page

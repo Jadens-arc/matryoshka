@@ -96,6 +96,20 @@ export function cutBefore(n: StepNote, k: number, len: number): StepNote | undef
   return out;
 }
 
+/** note n given `l` steps of length on a pattern of `len` steps (the piano roll's length gestures; D-819 as amended
+ * 2026-12-01, the FM-1's tie): a note starting inside the pattern whose length runs past its last step goes on across
+ * the loop point, and one that would run on round onto its own step (longer than the pattern) is a drone. A note past
+ * the length gets the plain length, 1..STEPS_MAX */
+export function lengthen(n: StepNote, l: number, len: number): StepNote {
+  const out: StepNote = { ...n, len: Math.max(1, Math.min(STEPS_MAX, l)) };
+  delete out.wrap;
+  if (n.at >= len || n.at + l <= len) return out;
+  return { ...out, len: l > len ? STEPS_MAX : out.len, wrap: true };
+}
+
+/** note n's length as the length gestures count it on a pattern of `len` steps: a drone runs round onto its own step */
+export const spanOf = (n: StepNote, len: number): number => (isDrone(n) && n.at < len ? len + 1 : n.len);
+
 const int = (v: unknown, lo: number, hi: number): number | null => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null;

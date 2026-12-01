@@ -230,10 +230,29 @@ static void steprec_suite(void)
         enc(5, -1);
         sr_down(K_G4);
         tap(BTN_LFO);
-        check("keys held + LFO on the last step: no tie past the end, the note one step, the cursor on step 1",
-              sr_len_at(pat, (uint32_t)len - 1u, 67) == 1u && sr_k == 0u && !strcmp(msg_text, MSG_NO_TIE_PAST_END));
+        check("keys held + LFO on the last step: the tie goes on across the loop point (D-807 amended), G4 two steps tied round, the cursor on step 1, still held",
+              sr_len_at(pat, (uint32_t)len - 1u, 67) == 2u && (eng_steps_note((uint32_t)pat, (uint32_t)len - 1u, 67) & ENG_NOTE_WRAP)
+              && !eng_note_drone(eng_steps_note((uint32_t)pat, (uint32_t)len - 1u, 67)) && sr_k == 0u && sr_keys);
         sr_up(K_G4);
-        check("  G4 let go then: nothing more (the cursor stays on step 1)", sr_k == 0u && sr_len_at(pat, (uint32_t)len - 1u, 67) == 1u);
+        check("  G4 let go then: written so, the cursor on step 2", sr_k == 1u && sr_len_at(pat, (uint32_t)len - 1u, 67) == 2u
+              && (eng_steps_note((uint32_t)pat, (uint32_t)len - 1u, 67) & ENG_NOTE_WRAP));
+        sr_down(K_E4);
+        sr_down(K_G4);
+        for (y = 0; y < (uint32_t)len - 1u; y++)
+            tap(BTN_LFO);
+        check("a chord on step 2 tied on round the loop to step 1: the whole pattern, tied across the loop point, not a drone yet, still held",
+              sr_k == 0u && sr_keys && sr_len_at(pat, 1, 64) == (uint32_t)len && (eng_steps_note((uint32_t)pat, 1, 64) & ENG_NOTE_WRAP)
+              && !eng_note_drone(eng_steps_note((uint32_t)pat, 1, 64)) && !sr_len_at(pat, (uint32_t)len - 1u, 67));
+        tap(BTN_LFO);
+        check("  LFO once more, the tie round onto the chord's own step: both notes drones (DRONE), the chord written, the cursor on step 2",
+              eng_note_drone(eng_steps_note((uint32_t)pat, 1, 64)) && eng_note_drone(eng_steps_note((uint32_t)pat, 1, 67))
+              && sr_notes(pat) == 2 && sr_k == 1u && !sr_keys && !strcmp(msg_text, MSG_DRONE));
+        sr_up(K_E4);
+        sr_up(K_G4);
+        check("  the keys let go then: nothing more (the drones stay, the cursor stays on step 2)", sr_k == 1u && sr_notes(pat) == 2
+              && eng_note_drone(eng_steps_note((uint32_t)pat, 1, 64)) && eng_note_drone(eng_steps_note((uint32_t)pat, 1, 67)));
+        check("  drawn in place = drawn whole", sr_whole_same());
+        enc(5, -1);
         eng_set_param((uint32_t)pat, STEPS_P_LEN, 32 << 16);
         loop();
         enc(5, 17);
