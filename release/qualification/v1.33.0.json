@@ -1,0 +1,343 @@
+{
+  "schema": 1,
+  "version": "1.33.0",
+  "firmware_product": "FM-1_7013300",
+  "source_commit": "1e48bb588169df294c2d89b6874daa47ac14cd52",
+  "source_tree": "b4c9d85b8df93b272a9a31f7670d1d1d266e7a46",
+  "frozen_commit": "1e48bb588169df294c2d89b6874daa47ac14cd52",
+  "status": "automated and rig checks passed; the owner's device check (D-139) follows on this candidate before his go",
+  "release_approval": {
+    "status": "pending the owner's device check and go (D-139, D-1192)",
+    "scope": "Publication of v1.33.0 from the tag on release/1.33.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the qualified source (D-105)."
+  },
+  "contents": [
+    "#1506: the 909 Kit's 1.32 FLAM keys (54, 56, 63, 66, 68) sound again; scenario fallout of Duck / SC OUT / flams; factory set 1b2ee8",
+    "#1500: factory sidechain: SC OUT in the 808 Kit, the 909 Kit, Verona Drum 1, Scrounge; Duck in the melodic FX drawers; factory content v28 format 73 (D-1241..D-1246)",
+    "#1498, #1470: Note Out and the MIDI sidechain engine (Compressor SIDE = MIDI, CC 119 ch 16), canvas badges (D-1271, D-1273, D-1366..D-1369)",
+    "#1495: flams in Steps (format 73) and the 909 Kit's refit (D-1550, D-833, D-1055)",
+    "#1503: Steps feel / human cost no bytes at their defaults (D-1049)",
+    "#1487, #1488: QUANTIZE, FEEL, Drum map row offsets, HUMAN (D-843..D-845, D-832)",
+    "#1490: SEQ page K1-K4, solo, tap tempo, shift (D-1462, D-849, D-1463, D-848)",
+    "#1494, #1492: a Voicing's MIDI channel through Steps / Harmonizer / Arp; arming no longer stops a sidechain (D-454, D-1367)",
+    "#1491: per-patch wavetables (D-1272)",
+    "#1479: the Waveshaper's DC filter (D-1125)",
+    "#1489: live P-lock recording (D-846, D-847)",
+    "#1483: cable gain and offset (D-1047)",
+    "#1480, #1484: main stack diet, 4 KiB to the pool",
+    "#1482: Stereo utility order (D-1268, D-1269)",
+    "#1471, #1472: nondestructive saves, user presets over factory ones (D-1229..D-1235)",
+    "#1501, #1497: scenario and old_format list fixes",
+    "#1476: 1.32.0 post-release listing"
+  ],
+  "plan": "D-1192 (freeze PR #1508 = 1e48bb58)",
+  "patch_format": 73,
+  "factory_content": {
+    "version": 28,
+    "set": "1b2ee8",
+    "layout": 4,
+    "format": 73,
+    "frozen": {
+      "version": 27,
+      "set": "b749a2",
+      "format": 71,
+      "for": "firmware 1.30.0-1.32.x"
+    },
+    "note": "decoded v27 (v1.32.0) vs v28 (F): set b749a2->1b2ee8, format 71->73; the 12 region patches named and slotted alike; patterns 4272 -> 4272 B; presets 26183 -> 26392 B; migrations 0 -> 0; RELEASED_SETS 26 -> 27, released copies 124 -> 132; frozen v27 vs v1.32.0's region: names/slots, presets and patterns byte-identical; patch section identical; RELEASED_SETS 26 -> 27; copies 124 -> 124; changed: MONOLITH D (2654 -> 2792 B), ORACLE V (3045 -> 3184 B), SILVER BOX (1302 -> 1440 B), HERA 6 (2315 -> 2454 B), SALLEN 20 (2359 -> 2489 B), EXPANDER S (2061 -> 2199 B), ALGO FOUR (2020 -> 2158 B), CANVAS (3614 -> 3744 B), WANDERER (3028 -> 3166 B), BRIEFCASE 3 (3609 -> 3738 B), IO 4 (2698 -> 2836 B), VERNON 100 (2894 -> 3032 B), SCROUNGE (3517 -> 3082 B), 808 KIT (3420 -> 3477 B), 909 KIT (3781 -> 3466 B), VERONA DRUM 1 (3788 -> 3603 B), SHUSH 101 (2112 -> 2249 B); byte-identical: 4 8 LIRE, ELVIRA 2, MERIDIAN 8, CASSIA 1; offer (layout 4) by plays: {65: 'f81fee', 66: 'df0852', 70: 'df0852', 71: 'b749a2', 72: 'b749a2', 73: '1b2ee8'} (v28 offered only to firmware 1.33; 1.30.0-1.32.x frozen v27, 1.26.3-1.29.x frozen v24; Tests  159 passed (159))"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.33.0.fwsc",
+      "size": 610628,
+      "sha256": "b7a52b27d9ec5ce134cb440ed9e947a0ea8d8919f2d02951874af79fc59d037d"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.33.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.33.0-app.bin",
+      "size": 562184,
+      "sha256": "1292b53ef8af612b4721eab625242bfb31e0d05bd4adbb98b7b51bbba4d70754"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.33.0-app.elf",
+      "size": 641588,
+      "sha256": "ca0bf95cfb3da1eb5a21380ca4b49a58a8c355ab3509dfffbe2e38f818c38840"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.33.0.json",
+      "size": 431,
+      "sha256": "c02a63c101903b4dd64e2aa63582be5ecb0d60e0d52ecffb5d88ae94f99aa6f5"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 559412,
+      "sha256": "9da010b8943a7c88be4ad42d357c9a0564066e88caf69711e82acf1342f1a66f"
+    }
+  },
+  "build_manifest_sha256": "f266268a229d45c8465ecd2831e0bc40161deab1f552d13f763e36b9e3ab0690",
+  "build": "release run 46604735366: image 562184 B; RAM .data+.bss 20212 B of 24448 (4236 B free); pool 409532 B of 422016 (12484 B headroom, the floor 8192)",
+  "ci_runs": {
+    "release": 46604735366,
+    "web_rc": 46604741704,
+    "freeze_pr": 1508
+  },
+  "coverage": "release/coverage/v1.33.0: coverage record: current, measured 1e48bb58, fingerprint matches the frozen commit (web RC run 46604741704, D-147)",
+  "web_rc": "web RC 46604741704 on F 1e48bb58: attempt 1 success (test, slow 1-6, seal)",
+  "full_scenarios": "722 of 723 checks passed; failed: [4] presetSaves: ran to the end",
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 537.2 s emulated in 351.4 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel133/bui"
+  ],
+  "boot": "boot check: PASS (49 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.2 s emulated in 69.5 s; snapshots in /Users",
+  "old_format": [
+    "older format ok: 736 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 341 differ, 395 too big to upgrade, 0 already in today's format; 2325 records grown to all their parameters render the same; 735 raised to format 73 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 73 render the same; 0 over a slot skipped",
+    "differences against v1.32.0: DIFFERS (known) steps-ratchets-trig; DIFFERS (known) steps-ratchets; DIFFERS (known) stereo-util-balance; DIFFERS (known) stereo-util-exact-decode; DIFFERS (known) stereo-util-exact-encode; DIFFERS (known) stereo-util-exact-lr; DIFFERS (known) stereo-util-pan"
+  ],
+  "hardware": {
+    "normal_state": {
+      "before": "7 of 7",
+      "restored": "7 of 7",
+      "restore": [
+        "restored = before, byte for byte in what the link reads",
+        "snap restored 0",
+        "slots, hashes, pattern store, palette rows: identical to before",
+        "== 02:37:33 restored: 1.32.0 + v27, slots/hashes/patterns/palette rows as before, 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137, MASTER above the floor"
+      ],
+      "method": "build/release-1.33.0/prep/rig133.py state: firmware 1.32.0, region v27 b749a2, 2 cores, MPE EXP OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137, MASTER above the measurement floor; after the checks prep/rig_restore132.sh put 1.32.0 + v27 and the factory-named bank back and compared every slot hash, the pattern store and the palette rows with the first read (installs judged by INFO, not the installer's exit code)"
+    },
+    "master_scaling": {
+      "master_q12": 1925,
+      "ref_q12": 1925,
+      "master_db": 0.0,
+      "noise_dbfs": -120.0,
+      "quietest_check_dbfs": -60.0,
+      "floor_dbfs": -81.1,
+      "floor_q12": 170,
+      "method": "the absolute levels follow MASTER (owner 2026-11-30, relayed by Main: \"Can we really not scale qualification by the volume knob value?\"): DIAG 143 master_q12 is the gain the firmware applies (pot k squared >> 8, Q12) and USB audio follows it linearly (D-927), so every absolute dBFS / count threshold (rig133.py duck and param, vel_rig.py, audeq128.py) is shifted by master_db = 20 log10(master_q12 / 1925), 1925 being the 1.32.0 rig session they passed in; relative checks (dips, deltas) unchanged. The fixed >= 2400 gate is replaced by a floor: the quietest shifted check (-60 dBFS at the reference) at least 20 dB over the capture noise floor measured with nothing played (and over 16-bit quantization, -101 dBFS)"
+    },
+    "upgrade_from_1.32.0": {
+      "checks": "9 of 9",
+      "method": "build/release-1.31.0/prep/carry131.py (VER=1.33.0, WANT=the changed factory patches): on 1.32.0 + v27 every slot with its bytes (SLOT_GET), the pattern store and the palette recorded; after the 1.33.0 install (region v27 -> v28 1b2ee8) byte for byte exactly the changed factory patches' slots changed (D-887), the rest as on 1.32.0"
+    },
+    "sc_out": {
+      "checks": "12 of 12",
+      "method": "rig133.py scout: on the 808 Kit, the 909 Kit, Verona Drum 1 and Scrounge, 16 kicks (note 53, velocities 40..115, a snare between) from the host with SC OUT off (no CC 119 on channel 16 back), ARP pressed (each kick sends CC 119 = its velocity then 0, in order), ARP again (none)"
+    },
+    "duck": {
+      "checks": "3 of 3",
+      "dips_dB": {
+        "hera6-duck-off": {
+          "level_before": -32.92,
+          "hold_dip_dB": 0.74,
+          "back_in_hold_dB": -0.3,
+          "pulse_dips_dB": [
+            1.36,
+            0.95,
+            0.6,
+            0.55,
+            1.0,
+            1.08
+          ]
+        },
+        "hera6-duck-on": {
+          "level_before": -33.19,
+          "hold_dip_dB": 16.54,
+          "back_in_hold_dB": -0.51,
+          "pulse_dips_dB": [
+            17.73,
+            16.01,
+            17.24,
+            18.36,
+            15.42,
+            17.44
+          ]
+        },
+        "wanderer-duck-on": {
+          "level_before": -32.8,
+          "hold_dip_dB": 16.54,
+          "back_in_hold_dB": -0.06,
+          "pulse_dips_dB": [
+            16.6,
+            17.65,
+            18.46,
+            16.6,
+            16.44,
+            17.39
+          ]
+        }
+      },
+      "method": "rig133.py duck: prep/sc_bins.ts's Hera 6 as shipped (Duck off) and Hera 6 / Wanderer with Duck on, a chord held; CC 119 127 held 1.5 s then 6 pulses every 0.25 s on channel 16 from the host; 50 ms windows: the median level before against the lowest window after each CC edge (a dip of 6 dB or more; Duck off under 4 dB), back within 3 dB while still held"
+    },
+    "mpe_off_as_1.32.0": "4 of 4",
+    "param_drop": {
+      "checks": "3 of 3",
+      "method": "rig133.py param (as 1.32.0): PARAM frames no editor sends, then INFO, 2 cores, Silver Box sounding (#1453, D-1364)"
+    },
+    "cpu_spot_check": {
+      "rule": "a reading above the shown estimate (model + 2.5) calls for a re-survey and refit (owner 2026-11-29, relayed by Main)",
+      "rows": [
+        {
+          "name": "808 Kit",
+          "stopped": 66.4,
+          "running": 67.6,
+          "estimate": 81.5,
+          "model": 79,
+          "headroom": 13.9,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Expander S fx",
+          "stopped": 86.4,
+          "running": 86.8,
+          "estimate": 90.1,
+          "model": 87.6,
+          "headroom": 3.3,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Algo Four v8 fx",
+          "stopped": 82.8,
+          "running": 84.9,
+          "estimate": 86.4,
+          "model": 83.9,
+          "headroom": 1.5,
+          "dropped": 0,
+          "over": false,
+          "above_model": true
+        },
+        {
+          "name": "Oracle V v5 fx",
+          "stopped": 82.7,
+          "running": 83.4,
+          "estimate": 84.5,
+          "model": 82,
+          "headroom": 1.1,
+          "dropped": 0,
+          "over": false,
+          "above_model": true
+        },
+        {
+          "name": "Meridian 8",
+          "stopped": 55.0,
+          "running": 61.9,
+          "estimate": 65,
+          "model": 62.5,
+          "headroom": 3.1,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        },
+        {
+          "name": "Cassia 1",
+          "stopped": 70.7,
+          "running": 72.0,
+          "estimate": 76.1,
+          "model": 73.6,
+          "headroom": 4.1,
+          "dropped": 0,
+          "over": false,
+          "above_model": false
+        }
+      ],
+      "above": [],
+      "above_model": [
+        "Algo Four v8 fx",
+        "Oracle V v5 fx"
+      ],
+      "method": "D-1123 (the owner's trigger 2026-11-29: a reading above the shown estimate, model + 2.5): tools/rig_cpu_survey.py on prep/spot_bins.ts's six heavy patches (every drawer effect on, Duck included), stopped and running, on the release package"
+    },
+    "usb_return_master": {
+      "log": [
+        "DIAG143 alt/playing 0x101 w 2668991 r 2668724 under 31 over 0 level 50 master_q12 1925",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.33.0/qual/return quiet-usb:  Peak level dB: -inf  RMS level dB: -inf ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.33.0/qual/return quiet-ana:  Peak level dB: -76.329334  RMS level dB: -88.486632 ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.33.0/qual/return tone-usb:  Peak level dB: -inf  RMS level dB: -inf ",
+        "/Users/mg/projects/music/fm1/modular-1/build/release-1.33.0/qual/return tone-ana:  Peak level dB: -76.329334  RMS level dB: -88.470209"
+      ],
+      "method": "build/release-1.31.0/prep/return_rig.sh"
+    },
+    "master_drive_sym_rest": {
+      "checks": "2 of 2",
+      "method": "rig133.py master (as 1.32.0, #1467)"
+    },
+    "held_through_palette_switch": "PASS held through a palette switch, LFO rests in step record on 1.33.0",
+    "counters": {
+      "1.32.0": {
+        "firmware": "1.32.0",
+        "secs": 30.0,
+        "armed": [
+          "STEP 1/16  DRUMS ARM P01"
+        ],
+        "ticks_per_s": 9991,
+        "usb_polls": 60047,
+        "usb_poll_mean_us": 5.36,
+        "t5_gap_max_us": 102,
+        "audio_peak_pct": 68,
+        "overload": 0,
+        "usb_before": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        },
+        "usb_after": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        }
+      },
+      "1.33.0": {
+        "firmware": "1.33.0",
+        "secs": 30.0,
+        "armed": [
+          "STEP 1/16  PATTERN ARM G#3-D#4 "
+        ],
+        "ticks_per_s": 9987,
+        "usb_polls": 60020,
+        "usb_poll_mean_us": 4.56,
+        "t5_gap_max_us": 102,
+        "audio_peak_pct": 48,
+        "overload": 0,
+        "usb_before": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        },
+        "usb_after": {
+          "sie_timeouts": 0,
+          "retries": 0,
+          "resets": 1,
+          "suspends": 0
+        }
+      }
+    },
+    "909_hits_vs_1.32.0": {
+      "ok": false,
+      "worst_counts": 3336,
+      "silent_notes": [],
+      "over_floor": [
+        54
+      ],
+      "min_peak": 565
+    }
+  },
+  "notes": [
+    "Re-freeze (D-1192 amended): the first freeze ebcc6199 (#1505) was qualified in build/release-1.33.0/qual-ebcc6199/: 11 emulator scenario failures (fallout of Duck, SC OUT and flams in the scenarios) and, once audeq128.py's one-sided silence rule was fixed, five 909 Kit keys (54, 56, 63, 66, 68: 1.32's FLAM rows) silent on the candidate where 1.32.0 sounds them; #1506 fixed both (909 Kit 3,466 B, CPU estimate 71.5 %, its check 631,281 cycles; factory set 883f9b -> 1b2ee8). Everything here is measured again on the re-frozen commit's own package",
+    "909 Kit vs 1.32.0 on these bytes: all 14 keys sound; on keys 54/56/63/66/68 the peaks equal 1.32.0's and the RMS is 1.3-2.6 dB lower (qual/levels909.txt), within 3 dB; the waveform comparison reads the kick (54) over its repeat floor (3336 counts against 1875), a shape difference of the refit, information only",
+    "MASTER scales the rig's absolute thresholds, it does not gate them (owner 2026-11-30): MASTER_DB = 20 log10(master_q12 / 1925), the 1.32.0 session's reading; floor master_q12 170 (-21.1 dB: the quietest check -60 dBFS at least 20 dB over the capture's 16-bit floor). This session read 1925 (0.00 dB)",
+    "emu:scenarios on the release bytes: 722 of 723; presetSaves timed out on one page.click (30 s) in shard 4 under four-shard load, then passed alone 3 of 3 (16 of 16 each, qual/presetSaves-rerun1-3.log), as it passed on the first freeze: a load flake, not the firmware",
+    "909 Kit vs 1.32.0 (same session): #1495's flam refit (the FLAM rows on the black keys gone, a flam on the drum's own step) and SC OUT change the kit on purpose, so the comparison is information; every note must sound, the kick (note 54) included"
+  ],
+  "owner_checks": {
+    "status": "pending on the owner's own FM-1 (build/design/crate/v133-checklist/index.html, crate/v133)"
+  }
+}

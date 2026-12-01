@@ -1,0 +1,282 @@
+{
+ "checks": [
+  {
+   "name": "INFO: firmware 1.33.0",
+   "ok": true,
+   "detail": "(1, 33, 0)"
+  },
+  {
+   "name": "INFO byte 25: bits 0..4 (folded kits, patterns in the store, SLOT_GET, FX drawers, format 67)",
+   "ok": true,
+   "detail": "127"
+  },
+  {
+   "name": "the font area holds font 528f1926, installed",
+   "ok": true,
+   "detail": "screen font: installed, font 528f1926"
+  },
+  {
+   "name": "the factory region: layout 4 .*format 73, version 28, set 1b2ee8",
+   "ok": true,
+   "detail": "factory region: valid; layout 4 (the firmware reads 4), format 73, version 28, set 1b2ee8, 58808 of 73728 bytes, 12 patches; the firmware tier: version 28, 9 patches; 21 factory patches in all"
+  },
+  {
+   "name": "the bank has 48 slots",
+   "ok": true,
+   "detail": "48"
+  },
+  {
+   "name": "every slot as on the base (name, length), but an untouched factory slot whose patch changed since the base",
+   "ok": true,
+   "detail": "17 untouched factory slots took the new version: 1 MONOLITH D 2654 -> 2792 B, 2 ORACLE V 3045 -> 3184 B, 3 SILVER BOX 1302 -> 1440 B, 4 HERA 6 2315 -> 2454 B, 5 SALLEN 20 2359 -> 2489 B, 6 EXPANDER S 2061 -> 2199 B, 7 ALGO FOUR 2020 -> 2158 B, 8 CANVAS 3614 -> 3744 B, 9 WANDERER 3028 -> 3166 B, 10 BRIEFCASE 3 3609 -> 3738 B, 11 IO 4 2698 -> 2836 B, 12 VERNON 100 2894 -> 3032 B, 15 SCROUNGE 3517 -> 3082 B, 17 808 KIT 3420 -> 3477 B, 18 909 KIT 3781 -> 3466 B, 20 VERONA DRUM 1 3788 -> 3603 B, 21 SHUSH 101 2112 -> 2249 B"
+  },
+  {
+   "name": "byte for byte: exactly the 17 slots of 808 KIT, 909 KIT, ALGO FOUR, BRIEFCASE 3, CANVAS, EXPANDER S, HERA 6, IO 4, MONOLITH D, ORACLE V, SALLEN 20, SCROUNGE, SHUSH 101, SILVER BOX, VERNON 100, VERONA DRUM 1, WANDERER changed (D-887), every other slot identical",
+   "ok": true,
+   "detail": "changed slots [('1', 'MONOLITH D'), ('2', 'ORACLE V'), ('3', 'SILVER BOX'), ('4', 'HERA 6'), ('5', 'SALLEN 20'), ('6', 'EXPANDER S'), ('7', 'ALGO FOUR'), ('8', 'CANVAS'), ('9', 'WANDERER'), ('10', 'BRIEFCASE 3'), ('11', 'IO 4'), ('12', 'VERNON 100'), ('15', 'SCROUNGE'), ('17', '808 KIT'), ('18', '909 KIT'), ('20', 'VERONA DRUM 1'), ('21', 'SHUSH 101')]; missing []; extra []"
+  },
+  {
+   "name": "the pattern store as on the base (0 entries: id, length, hash, flags, name)",
+   "ok": true,
+   "detail": "0 -> 0"
+  },
+  {
+   "name": "the palette as on the base (every row; a row on a factory slot that took the new version shows that slot's new length)",
+   "ok": true,
+   "detail": "9 rows as on 1.26.1"
+  }
+ ],
+ "now": {
+  "bank": {
+   "1": [
+    "MONOLITH D",
+    2792
+   ],
+   "2": [
+    "ORACLE V",
+    3184
+   ],
+   "3": [
+    "SILVER BOX",
+    1440
+   ],
+   "4": [
+    "HERA 6",
+    2454
+   ],
+   "5": [
+    "SALLEN 20",
+    2489
+   ],
+   "6": [
+    "EXPANDER S",
+    2199
+   ],
+   "7": [
+    "ALGO FOUR",
+    2158
+   ],
+   "8": [
+    "CANVAS",
+    3744
+   ],
+   "9": [
+    "WANDERER",
+    3166
+   ],
+   "10": [
+    "BRIEFCASE 3",
+    3738
+   ],
+   "11": [
+    "IO 4",
+    2836
+   ],
+   "12": [
+    "VERNON 100",
+    3032
+   ],
+   "13": [
+    "8 LIRE",
+    3736
+   ],
+   "14": [
+    "ELVIRA 2",
+    3491
+   ],
+   "15": [
+    "SCROUNGE",
+    3082
+   ],
+   "16": [
+    "MERIDIAN 8",
+    3632
+   ],
+   "17": [
+    "808 KIT",
+    3477
+   ],
+   "18": [
+    "909 KIT",
+    3466
+   ],
+   "19": [
+    "CASSIA 1",
+    3556
+   ],
+   "20": [
+    "VERONA DRUM 1",
+    3603
+   ],
+   "21": [
+    "SHUSH 101",
+    2249
+   ],
+   "22": [
+    null,
+    0
+   ],
+   "23": [
+    null,
+    0
+   ],
+   "24": [
+    null,
+    0
+   ],
+   "25": [
+    null,
+    0
+   ],
+   "26": [
+    null,
+    0
+   ],
+   "27": [
+    null,
+    0
+   ],
+   "28": [
+    null,
+    0
+   ],
+   "29": [
+    null,
+    0
+   ],
+   "30": [
+    null,
+    0
+   ],
+   "31": [
+    null,
+    0
+   ],
+   "32": [
+    null,
+    0
+   ],
+   "33": [
+    null,
+    0
+   ],
+   "34": [
+    null,
+    0
+   ],
+   "35": [
+    null,
+    0
+   ],
+   "36": [
+    null,
+    0
+   ],
+   "37": [
+    null,
+    0
+   ],
+   "38": [
+    null,
+    0
+   ],
+   "39": [
+    null,
+    0
+   ],
+   "40": [
+    null,
+    0
+   ],
+   "41": [
+    null,
+    0
+   ],
+   "42": [
+    null,
+    0
+   ],
+   "43": [
+    null,
+    0
+   ],
+   "44": [
+    null,
+    0
+   ],
+   "45": [
+    null,
+    0
+   ],
+   "46": [
+    null,
+    0
+   ],
+   "47": [
+    null,
+    0
+   ],
+   "48": [
+    null,
+    0
+   ]
+  },
+  "pats": [],
+  "palette": [
+   "1  empty",
+   "2  empty",
+   "3  empty",
+   "4  empty",
+   "5  empty",
+   "6  empty",
+   "7  empty",
+   "8  empty",
+   "record seq 1420"
+  ],
+  "hash": {
+   "1": "d99d8c3fbba0",
+   "2": "be46142f6ded",
+   "3": "9a685ff827e5",
+   "4": "21f5a8c87627",
+   "5": "d6db1244817f",
+   "6": "3613a0a0e34b",
+   "7": "a2e355cbf485",
+   "8": "7d695ffd1b3a",
+   "9": "7dbc3e9ddcab",
+   "10": "f88e35ca4293",
+   "11": "62854a70e9a9",
+   "12": "bbd592e17cf6",
+   "13": "e78e745b9567",
+   "14": "729f98848341",
+   "15": "cb61946948f3",
+   "16": "916d5aed4f7a",
+   "17": "9932a4c713a9",
+   "18": "f94bf9d741a0",
+   "19": "820b270a1819",
+   "20": "1ca134b3a212",
+   "21": "c5bb45a54cdd"
+  },
+  "renders": {}
+ },
+ "all_ok": true
+}

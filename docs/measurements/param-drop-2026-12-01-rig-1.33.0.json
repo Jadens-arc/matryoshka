@@ -1,0 +1,32 @@
+{
+ "mode": "param",
+ "before": -30.66,
+ "after": -30.71,
+ "sent": [
+  "26 1 7.5 -> ",
+  "26 1 -2 -> ",
+  "27 1 7.5 -> ",
+  "26 7 3 -> ",
+  "250 0 1 -> "
+ ],
+ "info": "protocol 1, max modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.33.0\n",
+ "cores": "2 CORES; barred no; trace 0xc1000002; split on\nself-test passed 5025, failed 0; refused jobs 0; jobs done 184293; core 1 stack 2156 B used; longest wait 2354 us since the last read\n",
+ "checks": [
+  {
+   "name": "the FM-1 still answers INFO after the frames (no reset)",
+   "ok": true,
+   "info": "protocol 1, max modules 254, max cables 255, flash ok, patch loaded, delays 255, firmware 1.33.0"
+  },
+  {
+   "name": "2 cores, none barred",
+   "ok": true,
+   "info": "2 CORES; barred no; trace 0xc1000002; split on\nself-test passed 5025, failed 0; refused jobs 0; jobs done 184293; core 1 stack 2156 B used; longest wait 2354 us since the last read"
+  },
+  {
+   "name": "Silver Box still sounds (> -60.0 dBFS), within 3 dB of before (the frames dropped)",
+   "ok": true,
+   "info": "-30.66 -> -30.71 dB"
+  }
+ ],
+ "all_ok": true
+}

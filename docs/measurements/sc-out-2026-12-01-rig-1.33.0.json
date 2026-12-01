@@ -1,0 +1,272 @@
+{
+ "mode": "scout",
+ "kits": {
+  "808 KIT": {
+   "off": [],
+   "on": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0,
+    70,
+    0,
+    75,
+    0,
+    80,
+    0,
+    85,
+    0,
+    90,
+    0,
+    95,
+    0,
+    100,
+    0,
+    105,
+    0,
+    110,
+    0,
+    115,
+    0
+   ],
+   "back": []
+  },
+  "909 KIT": {
+   "off": [],
+   "on": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0,
+    70,
+    0,
+    75,
+    0,
+    80,
+    0,
+    85,
+    0,
+    90,
+    0,
+    95,
+    0,
+    100,
+    0,
+    105,
+    0,
+    110,
+    0,
+    115,
+    0
+   ],
+   "back": []
+  },
+  "VERONA DRUM 1": {
+   "off": [],
+   "on": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0,
+    70,
+    0,
+    75,
+    0,
+    80,
+    0,
+    85,
+    0,
+    90,
+    0,
+    95,
+    0,
+    100,
+    0,
+    105,
+    0,
+    110,
+    0,
+    115,
+    0
+   ],
+   "back": []
+  },
+  "SCROUNGE": {
+   "off": [],
+   "on": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0,
+    70,
+    0,
+    75,
+    0,
+    80,
+    0,
+    85,
+    0,
+    90,
+    0,
+    95,
+    0,
+    100,
+    0,
+    105,
+    0,
+    110,
+    0,
+    115,
+    0
+   ],
+   "back": []
+  }
+ },
+ "checks": [
+  {
+   "name": "808 KIT: SC OUT off as made, no CC 119 on channel 16",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "808 KIT: ARP on: each of 16 kicks sends CC 119 = its velocity (40..115) then 0 on channel 16, in order",
+   "ok": true,
+   "info": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0
+   ]
+  },
+  {
+   "name": "808 KIT: ARP again: SC OUT off",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "909 KIT: SC OUT off as made, no CC 119 on channel 16",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "909 KIT: ARP on: each of 16 kicks sends CC 119 = its velocity (40..115) then 0 on channel 16, in order",
+   "ok": true,
+   "info": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0
+   ]
+  },
+  {
+   "name": "909 KIT: ARP again: SC OUT off",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "VERONA DRUM 1: SC OUT off as made, no CC 119 on channel 16",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "VERONA DRUM 1: ARP on: each of 16 kicks sends CC 119 = its velocity (40..115) then 0 on channel 16, in order",
+   "ok": true,
+   "info": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0
+   ]
+  },
+  {
+   "name": "VERONA DRUM 1: ARP again: SC OUT off",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "SCROUNGE: SC OUT off as made, no CC 119 on channel 16",
+   "ok": true,
+   "info": []
+  },
+  {
+   "name": "SCROUNGE: ARP on: each of 16 kicks sends CC 119 = its velocity (40..115) then 0 on channel 16, in order",
+   "ok": true,
+   "info": [
+    40,
+    0,
+    45,
+    0,
+    50,
+    0,
+    55,
+    0,
+    60,
+    0,
+    65,
+    0
+   ]
+  },
+  {
+   "name": "SCROUNGE: ARP again: SC OUT off",
+   "ok": true,
+   "info": []
+  }
+ ],
+ "all_ok": true
+}
