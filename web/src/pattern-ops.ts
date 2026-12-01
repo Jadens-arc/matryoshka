@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The pattern commands (#1177, #1178, D-544, D-838, D-841): copy a pattern of every Steps track to the first empty number
-// after it, clear every pattern and song, and double or halve the shown pattern of every track. The editor's Steps card
-// runs them (editor.ts), and so does the FM-1's SEQ page (SEQ held + SAVE, SEQ held + HOME, SEQ held + OCT+, SEQ held +
-// OCT-; firmware/src/patlink.c pl_copy, pl_clear_all, pl_double, pl_halve), which tells the editor with PATTERN_OP so its
-// copy runs the same command. The FM-1's host test compares what both write (scripts/pattern-vectors.ts).
+// The pattern commands (#1177, #1178, D-544, D-838, D-841, D-848): copy a pattern of every Steps track to the first empty
+// number after it, clear every pattern and song, double or halve the shown pattern of every track, and shift one track's
+// pattern (or one drum row of it) a step left or right round its length. The editor's Steps card runs them (editor.ts),
+// and so does the FM-1's SEQ page (SEQ held + SAVE, SEQ held + HOME, SEQ held + OCT+, SEQ held + OCT-, SEQ held + ALGO /
+// SELECT; firmware/src/patlink.c pl_copy, pl_clear_all, pl_double, pl_halve, pl_rotate), which tells the editor with
+// PATTERN_OP so its copy runs the same command. The FM-1's host test compares what both write (scripts/pattern-vectors.ts).
 import type { ModuleInst, Patch } from './patch';
 import { PATCH_LOCKS_MAX } from './locks';
-import { fixLocks, fixNotes, fixPatterns, fixSeq, isDrone, LOCKS_MAX, patternOf, PATTERNS_MAX, STEPS_MAX, TRACK_NOTES_MAX, wordCount, type Pattern, type SeqState, type StepNote } from './track';
+import { fixLocks, fixNotes, fixPatterns, fixSeq, isDrone, LOCKS_MAX, patternOf, PATTERNS_MAX, rotateLocks, rotateNotes, STEPS_MAX, TRACK_NOTES_MAX, wordCount, type Pattern, type SeqState, type StepNote } from './track';
 
 const tracks = (patch: Patch) => patch.modules.filter((m) => m.type === 'steps');
 const mainOf = (patch: Patch) => patch.modules.find((m) => m.type === 'fm1');
@@ -183,6 +184,38 @@ export function halvePattern(patch: Patch, p: number): { len: number } | { refus
     m.patterns = fixPatterns(pats);
   }
   return { len: Math.max(0, ...plan.map((t) => Math.floor(t.len / 2))) };
+}
+
+/** pattern p (0-based) of the Steps track with module id `id` shifted `d` steps (positive: later), wrapping round its
+ *  length (D-848, rotateNotes): with `note` only that key's notes (a drum row; its P-locks stay on their steps, being the
+ *  whole step's), else every note with the P-locks. A track without pattern p gets it first, from its pattern 1 (D-542),
+ *  which refuses past the patch's 1536 notes or 256 P-locks. Returns the pattern's length */
+export function rotatePattern(patch: Patch, p: number, id: number, d: number, note?: number): { len: number } | { refused: ResizeRefusal } {
+  const ts = tracks(patch), m = ts.find((t) => t.id === id);
+  if (!m || p < 0 || p >= PATTERNS_MAX) return { refused: 'steps' };
+  const has = p === 0 || !!m.patterns?.[p - 1];
+  if (!has && ts.reduce((k, t) => k + trackWords(t), 0) + wordCount(m.notes) > PATCH_NOTES_MAX) return { refused: 'notes' };
+  if (!has && ts.reduce((k, t) => k + trackLocks(t), 0) + (m.locks?.length ?? 0) > PATCH_LOCKS_MAX) return { refused: 'locks' };
+  const { notes, len } = patternOf(m, p);
+  const locks = p > 0 && has ? m.patterns![p - 1]!.locks : m.locks;
+  const n = rotateNotes(notes, len, d, note), l = note === undefined ? rotateLocks(locks, len, d) : fixLocks(structuredClone(locks ?? []));
+  if (p === 0) {
+    if (n) m.notes = n;
+    else delete m.notes;
+    if (l) m.locks = l;
+    else delete m.locks;
+    return { len };
+  }
+  const pats: (Pattern | null)[] = [...(m.patterns ?? [])];
+  while (pats.length < p) pats.push(null);
+  const x: Pattern = { ...(pats[p - 1] ?? {}) };
+  if (n) x.notes = n;
+  else delete x.notes;
+  if (l) x.locks = l;
+  else delete x.locks;
+  pats[p - 1] = x;
+  m.patterns = fixPatterns(pats);
+  return { len };
 }
 
 /** the patch has nothing clear all would clear */

@@ -278,15 +278,35 @@ static void ops(void)
         }
         OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));
         OK(pl_halve(from, &most) == PATTERN_OPS[c].halved_rc);
-        if (PATTERN_OPS[c].halved_rc)
+        if (!PATTERN_OPS[c].halved_rc) {
+            na = content(m1_cur, m1_cur_len, a);
+            nb = content(PATTERN_OPS[c].halved, PATTERN_OPS[c].halved_len, b);
+            if (!na || na != nb || memcmp(a, b, na))
+                fprintf(stderr, "case %s: the halve of P%02u differs from the editor's\n", PATTERN_CASES[c].name, (unsigned)from + 1u);
+            OK(na && na == nb && !memcmp(a, b, na));
+        }
+        OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));   /* (SEQ held + ALGO: the first track's pattern
+                                                                                 * a step right, its P-locks too) */
+        OK(pl_rotate((uint32_t)eng_steps_module(0), from, -1, 1, &most) == PATTERN_OPS[c].rotated_rc);
+        if (!PATTERN_OPS[c].rotated_rc) {
+            na = content(m1_cur, m1_cur_len, a);
+            nb = content(PATTERN_OPS[c].rotated, PATTERN_OPS[c].rotated_len, b);
+            if (!na || na != nb || memcmp(a, b, na))
+                fprintf(stderr, "case %s: the shift of P%02u differs from the editor's\n", PATTERN_CASES[c].name, (unsigned)from + 1u);
+            OK(na && na == nb && !memcmp(a, b, na));
+        }
+        OK(!load_patch(PATTERN_CASES[c].patch, PATTERN_CASES[c].patch_len));   /* (SEQ held + SELECT: its first note's row a
+                                                                                 * step left, the P-locks staying) */
+        OK(pl_rotate((uint32_t)eng_steps_module(0), from, PATTERN_OPS[c].row_note, -1, &most) == PATTERN_OPS[c].row_rc);
+        if (PATTERN_OPS[c].row_rc)
             continue;
         na = content(m1_cur, m1_cur_len, a);
-        nb = content(PATTERN_OPS[c].halved, PATTERN_OPS[c].halved_len, b);
+        nb = content(PATTERN_OPS[c].row_rotated, PATTERN_OPS[c].row_rotated_len, b);
         if (!na || na != nb || memcmp(a, b, na))
-            fprintf(stderr, "case %s: the halve of P%02u differs from the editor's\n", PATTERN_CASES[c].name, (unsigned)from + 1u);
+            fprintf(stderr, "case %s: the row shift of P%02u differs from the editor's\n", PATTERN_CASES[c].name, (unsigned)from + 1u);
         OK(na && na == nb && !memcmp(a, b, na));
     }
-    printf("patlink: %u patches copied, cleared, doubled and halved on the FM-1 as the editor does it (#1177, #1178, D-838, D-841)\n", (unsigned)N_PATTERN_CASES);
+    printf("patlink: %u patches copied, cleared, doubled, halved and shifted on the FM-1 as the editor does it (#1177, #1178, D-838, D-841, D-848)\n", (unsigned)N_PATTERN_CASES);
 }
 
 /* the case of that name */

@@ -643,6 +643,32 @@ export function setLock(locks: readonly StepLock[] | undefined, k: number, modul
   return fixLocks(out);
 }
 
+/** step k moved `d` steps round a pattern of `len` steps (wrapping at both ends) */
+const turn = (k: number, d: number, len: number): number => (((k + d) % len) + len) % len;
+
+/** a pattern's notes on `len` steps shifted `d` steps (positive: later), wrapping round the pattern's end (D-848): only the
+ *  notes of key `note` when it is given (a drum row), else all of them. A note keeps its length as it sounded, its
+ *  condition, chance, ratchet and micro timing; one that now runs past the end is tied across the loop point, one that no
+ *  longer does is not. A drone stays a drone. Notes from step `len` on (unplayed) stay where they are */
+export function rotateNotes(notes: readonly StepNote[] | undefined, len: number, d: number, note?: number): StepNote[] | undefined {
+  return fixNotes((notes ?? []).map((n) => {
+    if (n.at >= len || (note !== undefined && n.note !== note)) return n;
+    const at = turn(n.at, d, len);
+    if (isDrone(n)) return { ...n, at };
+    const e = n.at + n.len > len ? (n.wrap ? Math.min(n.len, len) : len - n.at) : n.len;
+    const out: StepNote = { ...n, at, len: e };
+    if (at + e > len) out.wrap = true;
+    else delete out.wrap;
+    return out;
+  }));
+}
+
+/** a pattern's P-locks on `len` steps shifted `d` steps with its notes (rotateNotes), wrapping the same way; those from
+ *  step `len` on stay */
+export function rotateLocks(locks: readonly StepLock[] | undefined, len: number, d: number): StepLock[] | undefined {
+  return fixLocks((locks ?? []).map((l) => (l.at < len ? { ...l, at: turn(l.at, d, len) } : l)));
+}
+
 /** a track's locks of pattern p (0-based: pattern 1's are the module's own) */
 export function patternLocks(m: { locks?: StepLock[]; patterns?: (Pattern | null)[] }, p: number): StepLock[] | undefined {
   return p > 0 ? m.patterns?.[p - 1]?.locks : m.locks;

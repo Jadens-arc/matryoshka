@@ -398,13 +398,14 @@ static uint32_t host_locks_told;                     /* (panel_test.c: LOCKS_NOW
 static void m1_locks_now(uint32_t mod, uint32_t pat) { (void)mod; (void)pat; host_locks_told++; }
 #endif
 #ifndef HOST_STEP_HOOKS                     /* (the wasm build tells the page instead) */
-static uint32_t host_op_told, host_op_last[3];       /* (panel_test.c: PATTERN_OP sent, and its op, from, to) */
-static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to)
+static uint32_t host_op_told, host_op_last[4];       /* (panel_test.c: PATTERN_OP sent, and its op, from, to, hash) */
+static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t hash)
 {
     host_op_told++;
     host_op_last[0] = op;
     host_op_last[1] = from;
     host_op_last[2] = to;
+    host_op_last[3] = hash;
 }
 #endif
 static int host_patterns_room = 1;                   /* (panel_test.c: 0, the binary has no room: a copy is refused) */

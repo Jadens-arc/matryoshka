@@ -583,13 +583,18 @@ static void seq_track_redraw(void)
         ui_dirty = 1;
 }
 
-/* SEQ held + a black key (any page): that track muted / unmuted */
+/* the solo (D-849): the track soloed (its index, -1 none), the tracks muted before it (bit t: track t) and the patch then */
+static int8_t seq_solo = -1;
+static uint32_t seq_solo_was, seq_solo_gen;
+
+/* SEQ held + a black key (any page): that track muted / unmuted; a solo on ends, its mutes as they are now */
 static void seq_mute_key(uint32_t n)
 {
     int b = seq_black(n), mod;
     char m[24], name[TRACK_NAME_MAX + 8];
     if (seq_no_track(b))
         return;
+    seq_solo = -1;
     mod = eng_steps_module((uint32_t)b);
     eng_steps_mute((uint32_t)mod, !eng_steps_muted((uint32_t)mod));
     m1_mute_now((uint32_t)mod, eng_steps_muted((uint32_t)mod));
@@ -597,6 +602,43 @@ static void seq_mute_key(uint32_t n)
     put(put(m, name), eng_steps_muted((uint32_t)mod) ? MSG_MUTED : MSG_ON)[0] = 0;
     ui_msg(m, 1000);
     if (page == PAGE_SEQ)                        /* (no other page shows mutes) */
+        seq_track_redraw();
+}
+
+/* SEQ held + white key n (any page, D-849): track n soloed, every other track muted through the mute (the editor follows:
+ * MUTE_NOW). Again on the track this FM-1 soloed (the same patch): the mutes from before the solo back. Another track's
+ * solo moves the solo, the mutes from before kept */
+static void seq_solo_key(uint32_t n)
+{
+    int w = seq_white(n), t, nt = eng_steps_count(), off, mod;
+    uint32_t now = 0, want, had;
+    char m[32], name[TRACK_NAME_MAX + 8];
+    if (seq_no_track(w))
+        return;
+    for (t = 0; t < nt; t++)
+        now |= (uint32_t)(eng_steps_muted((uint32_t)eng_steps_module((uint32_t)t)) != 0) << t;
+    had = seq_solo >= 0 && seq_solo_gen == eng_generation();
+    off = had && seq_solo == w;
+    if (off) {
+        want = seq_solo_was;
+        seq_solo = -1;
+    } else {
+        if (!had)
+            seq_solo_was = now;
+        seq_solo = (int8_t)w;
+        seq_solo_gen = eng_generation();
+        want = ((nt >= 32 ? ~0u : (1u << nt) - 1u)) & ~(1u << w);
+    }
+    for (t = 0; t < nt; t++)
+        if ((want >> t & 1u) != (now >> t & 1u)) {
+            mod = eng_steps_module((uint32_t)t);
+            eng_steps_mute((uint32_t)mod, (int)(want >> t & 1u));
+            m1_mute_now((uint32_t)mod, (int)(want >> t & 1u));
+        }
+    seq_name((uint32_t)w, name);
+    put(put(m, name), off ? MSG_SOLO_OFF : MSG_SOLO)[0] = 0;
+    ui_msg(m, 1000);
+    if (page == PAGE_SEQ)
         seq_track_redraw();
 }
 
@@ -1631,12 +1673,13 @@ static void seq_clear_cancel(void)
     seq_msg_ms = 0;
 }
 
-/* the pattern commands of the SEQ page (#1177, #1178, D-838, D-841), as the editor's: what the device link's PATTERN_OP
- * says ran (op 3 is retired) */
+/* the pattern commands of the SEQ page (#1177, #1178, D-838, D-841, D-848), as the editor's: what the device link's
+ * PATTERN_OP says ran (op 3 is retired) */
 #define PATTERN_OP_COPY 1u
 #define PATTERN_OP_CLEAR_ALL 2u
 #define PATTERN_OP_DOUBLE 4u
 #define PATTERN_OP_HALVE 5u
+#define PATTERN_OP_ROTATE 6u
 /* the stored patterns' browser (seq_br_open, below): the cursor's entry (0: closed), the one drawn (0: none), the patch
  * it opened on (pages_gen's low byte) */
 static uint16_t seq_br_at, seq_br_shown;
@@ -1683,7 +1726,7 @@ static void seq_copy_press(void)
     }
     eng_pattern_set(q);
     m1_patch_patterns();
-    m1_pattern_op_now(PATTERN_OP_COPY, (uint32_t)p, q);
+    m1_pattern_op_now(PATTERN_OP_COPY, (uint32_t)p, q, 0);
     m1_pattern_now();
     put2(put(put(put2(put(m, "P"), p + 1), MSG_COPIED_TO), "P"), (int32_t)q + 1);
     seq_msg_due = m;
@@ -1712,11 +1755,104 @@ static void seq_resize_press(int halve)
         return;
     }
     seq_held = -1;
-    m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, 0);
+    m1_pattern_op_now(halve ? PATTERN_OP_HALVE : PATTERN_OP_DOUBLE, (uint32_t)p, 0, 0);
     fmt_int(num, (int32_t)most);
     put(put(put(seq_msg_buf, halve ? MSG_HALVED : MSG_DOUBLED), num), most == 1u ? MSG_STEP_AFTER : MSG_STEPS_AFTER)[0] = 0;
     seq_msg_due = seq_msg_buf;
     ui_dirty = 2;                                /* (the grid has more or fewer pages of steps now: seq_draw clamps) */
+}
+/* SEQ held + ALGO / SELECT (D-848), no step held, outside step record: the shown track's pattern (ALGO) or the selected
+ * row's notes of it (SELECT: a drum row, the roll's pitch) shifted a step a click, right later, wrapping round its
+ * length (pl_rotate); the whole pattern's P-locks go with it, a row's stay on their steps. The bar says SHIFT +1 (a row:
+ * BD SHIFT -1), or why nothing changed */
+static void seq_shift_turn(int32_t clicks, int row)
+{
+    int mod = seq_module(), map = seq_map(), rc, note = -1;
+    int32_t d = clampi(clicks, -16, 16);
+    uint32_t p, len = 0;
+    char m[40], *q = m, num[8];
+    if (mod < 0 || !d) {
+        if (mod < 0)
+            ui_msg(MSG_NO_STEPS, 1000);
+        return;
+    }
+    p = (uint32_t)eng_pattern_playing((uint32_t)mod);
+    if (row) {
+        note = (int)seq_grid_note(map, seq_row);
+        if (map >= 0)
+            seq_row_name(map, seq_row, m), q = m + str_len(m);
+        else
+            q = seq_note_name(m, (uint32_t)note);
+        *q++ = ' ';
+    }
+    rc = pl_rotate((uint32_t)mod, p, note, d, &len);
+    if (rc) {
+        ui_msg(rc == -2 ? MSG_SHIFT_NOTES : rc == -3 ? MSG_SHIFT_LOCKS : MSG_SHIFT_FULL, 1500);
+        return;
+    }
+    m1_pattern_op_now(PATTERN_OP_ROTATE, p, (uint32_t)mod, ((uint32_t)d & 0xFFu) | (uint32_t)(note + 1) << 8);
+    fmt_int(num, d);
+    q = put(q, MSG_SHIFT);
+    if (d > 0)
+        *q++ = '+';
+    put(q, num)[0] = 0;
+    ui_msg(m, 1000);
+    ui_dirty = ui_dirty ? ui_dirty : 1;
+}
+
+/* K1..K4 on the SEQ page with no step held, outside step record (D-1462): the shown track's LEN, RATE, SWING and GATE, the
+ * rows of its device page in that order (D-218), as that page turns them; a row a macro range sets (the 909 Kit's SHUFFLE
+ * and SCALE, D-1061) turns its source's row instead. The FM-1 never sets a pattern's own length or rate (D-544): K1 and
+ * K2 set the track's, and say when the pattern playing keeps its own (LEN 16 (P03 OWN)). The bar names it: SWING 62% */
+static void seq_track_knob(uint32_t k, int32_t clicks, int fast, int fine)
+{
+    static const uint8_t PAR[4] = { STEPS_P_LEN, STEPS_P_RATE, STEPS_P_SWING, STEPS_P_GATE };
+    static const char *const NAME[4] = { "LEN", "RATE", "SWING", "GATE" };
+    const ppage_t *pg = 0;
+    int mod = seq_module(), src, p;
+    uint32_t m, j, r = 0, d, i;
+    int32_t v;
+    char msg[40], t[16], num[16], unit[8], *q;
+    if (mod < 0 || k > 3u || !clicks)
+        return;
+    m = (uint32_t)mod;
+    j = PAR[k];
+    put(t, NAME[k])[0] = 0;
+    if ((src = eng_set_by(m, j)) >= 0) {         /* (a macro range sets it: the first page row of its source) */
+        pages_ensure();
+        for (d = 0; d < pg_npage && !pg; d++)
+            for (i = 0; i < pg_page[d].nrows && !pg; i++)
+                if (pg_page[d].mod[i] == (uint32_t)src && !(pg_page[d].par[i] & POLY_ROW))
+                    pg = &pg_page[d], r = i;
+        if (!pg) {
+            (void)row_set_by(m, j);              /* (SET BY and its name) */
+            return;
+        }
+        m = pg->mod[r];
+        j = pg->par[r];
+        caps(t, pg->lab[r], pg->llen[r], 12u);
+    } else
+        pg = row_find(m, j, &r);
+    if (param_turn(k, m, j, clicks, fast, fine, &v) < 0)
+        return;
+    eng_knob_param(k, m, j, v);                  /* (over 20 ms, #405) */
+    m1_patch_param(m, j, v);
+    if (pg)
+        more_set(row_more(pg, r), v);            /* (the parameters the row also sets, #357) */
+    m1_param_now(m, j, v);                       /* (the editor follows: Live) */
+    if (!pg || !row_name(pg, r, v, num)) {
+        value_parts(&DEFS[eng_type(m)], j, v, num, unit);
+        if (unit[0] && unit[0] != '%')
+            put(num + str_len(num), " ")[0] = 0;
+        put(num + str_len(num), unit)[0] = 0;
+    }
+    q = put(put(put(msg, t), " "), num);
+    p = eng_pattern_playing((uint32_t)mod);
+    if (m == (uint32_t)mod && k < 2u && p > 0 && (k ? eng_pattern_rate((uint32_t)mod, (uint32_t)p) >= 0 : eng_pattern_len((uint32_t)mod, (uint32_t)p) > 0))
+        q = put(put2(put(q, MSG_OWN_LEN), p + 1), MSG_OWN_END);
+    *q = 0;
+    ui_msg(msg, 1000);
+    ui_dirty = m == (uint32_t)mod && k == 0u ? 2 : ui_dirty ? ui_dirty : 1;   /* (LEN: more or fewer pages of steps) */
 }
 /* SEQ held + HOME (#1178): every pattern and song cleared, asked first as the track's clear asks (D-534): HOME again
  * within 3 s, SEQ still held and nothing else pressed or turned meanwhile (seq_all_cancel) */
@@ -1733,7 +1869,7 @@ static void seq_clear_all_press(void)
         sr_stop();                               /* (the pattern it wrote is gone) */
         seq_held = -1;
         pl_clear_all();
-        m1_pattern_op_now(PATTERN_OP_CLEAR_ALL, 0, 0);
+        m1_pattern_op_now(PATTERN_OP_CLEAR_ALL, 0, 0, 0);
         m1_pattern_now();
         seq_msg_due = MSG_ALL_CLEARED;
         seq_msg_ms = 1200;

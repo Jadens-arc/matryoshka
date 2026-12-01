@@ -36,6 +36,10 @@ export interface StepGridOps {
   /** the track's name (an empty string removes it) */
   name(s: string): void;
   mute(on: boolean): void;
+  /** solo the track, or (soloed) bring back the mutes from before (D-849) */
+  solo(): void;
+  /** the shown pattern shifted `d` steps round its length, P-locks with it (D-848) */
+  rotate(d: number): void;
   /** FILL held or let go (#674): the notes with a FILL trig condition play while it is held */
   fill(on: boolean): void;
   /** arm / disarm the track (#134), and whether it is armed */
@@ -53,8 +57,9 @@ export interface StepGridOps {
 
 export interface StepGrid {
   el: HTMLElement;
-  /** the step playing (-1: none) and whether the track is muted, as the engine reports them */
-  show(pos: number, mute: boolean): void;
+  /** the step playing (-1: none), whether the track is muted, as the engine reports them, and whether it is the only
+   *  track playing (soloed) */
+  show(pos: number, mute: boolean, soloed?: boolean): void;
   /** a step changed elsewhere (the FM-1's SEQ page) */
   refresh(): void;
   /** the track was armed or disarmed (#134); `by` names the armed devices it is armed with instead (#418: the track in
@@ -156,6 +161,24 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
   mute.title = 'mute the track (not saved; on the FM-1: SEQ held + its black key)';
   let muted = false;
   mute.onclick = () => ops.mute(!muted);
+  const solo = document.createElement('button');
+  solo.type = 'button';
+  solo.className = 'steps-solo';
+  solo.textContent = 'solo';
+  solo.title = 'solo: every other track muted; again: the mutes from before (not saved; on the FM-1: SEQ held + its white key)';
+  let soloed = false;
+  solo.onclick = () => ops.solo();
+  const shiftBtn = (d: number): HTMLButtonElement => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'steps-shift';
+    b.textContent = d < 0 ? '◂' : '▸';
+    b.setAttribute('aria-label', d < 0 ? 'Shift the pattern a step left' : 'Shift the pattern a step right');
+    b.title = `the shown pattern a step ${d < 0 ? 'earlier' : 'later'}, wrapping round its length; its P-locks move with it (on the FM-1: SEQ held + ALGO)`;
+    b.onclick = () => ops.rotate(d);
+    return b;
+  };
+  const left = shiftBtn(-1), right = shiftBtn(1);
   const fill = document.createElement('button');
   fill.type = 'button';
   fill.className = 'steps-fill';
@@ -193,7 +216,7 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
   roll.onclick = () => ops.roll();
   const acts = document.createElement('span');
   acts.className = 'steps-acts';
-  acts.append(roll, arm, rec, mute, fill);
+  acts.append(roll, arm, rec, mute, solo, left, right, fill);
   head.append(name, lanes, acts);
   const rows = document.createElement('div');
   rows.className = 'steps-rows';
@@ -606,7 +629,7 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
   else if (ops.recording()) startRec(0);
   return {
     el,
-    show(pos, isMuted) {
+    show(pos, isMuted, isSoloed = false) {
       if (pos !== shownPos) {
         cells[shownPos]?.classList.remove('play');
         cells[pos]?.classList.add('play');
@@ -617,6 +640,11 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
         mute.classList.toggle('on', muted);
         mute.setAttribute('aria-pressed', String(muted));
         el.classList.toggle('muted', muted);
+      }
+      if (isSoloed !== soloed) {
+        soloed = isSoloed;
+        solo.classList.toggle('on', soloed);
+        solo.setAttribute('aria-pressed', String(soloed));
       }
     },
     refresh() {

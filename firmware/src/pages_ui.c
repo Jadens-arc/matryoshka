@@ -955,36 +955,12 @@ static int pages_page(int32_t s)
     return pages_focus(pg_cur_dev, (uint32_t)(((int32_t)pg_cur_page + s % (int32_t)n + (int32_t)n) % (int32_t)n));
 }
 
-/* knob k turned by `clicks` (fast: five times as far; fine, HOME held: a tenth of a click, never under the editor's step,
- * #340): its row's new value; *mod / *par say which parameter. -1: no row */
-static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *mod, uint32_t *par, int32_t *v)
+/* module m's parameter j turned by `clicks` as knob k turns a device page's row (pages_turn; the SEQ page's K1..K4 too,
+ * D-1462): its new value in *v and 0, or -1 when it does not turn here (set when the patch loads, set by a macro range, too
+ * new for the binary: the bar says so) */
+static int param_turn(uint32_t k, uint32_t m, uint32_t j, int32_t clicks, int fast, int fine, int32_t *v)
 {
-    const ppage_t *pg = pages_now();
     const def_t *d;
-    uint32_t m, j;
-    if (!pg || k >= pg->nrows || !clicks)
-        return -1;
-    m = pg->mod[k];
-    j = pg->par[k];
-    pg_row_dirty |= (uint8_t)(1u << k);                 /* (the row moves where it is, #298) */
-    toast_end();
-    *mod = m;
-    *par = j;
-    if (m == SETTING_ROW) {                             /* GLO: an FM-1 setting, one step a click, applied here (CLOCK IN
-                                                         * DELAY's 200 steps: turned fast, five, as a device page's row) */
-        setting_step(j, j == MR_CLK_DELAY && fast ? clicks * 5 : clicks);
-        *v = 0;
-        return 2;
-    }
-    if (m == VOICE_ROW) {                               /* a DX7 voice row: its field, one step a click, set here */
-        dx7_turn(pg->xo[k], j, clicks, fast);
-        *v = 0;
-        return 2;
-    }
-    if (j & POLY_ROW) {                                 /* a poly group's setting: one step a click (main.c applies it) */
-        *v = clampi(poly_value(m, j & 0x7Fu) + (clicks > 0 ? 1 : -1), (j & 0x7Fu) == 0u ? 1 : 0, poly_top(pg, k));
-        return 1;
-    }
     if (row_fixed(m, j) || row_set_by(m, j) || row_old(m, j, 1))
         return -1;
     d = &DEFS[eng_type(m)];
@@ -1011,6 +987,38 @@ static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *
         *v = clampi(eng_get_param(m, j) + clicks * (fast ? 5 : 1) * inc, d->pmin[j], row_top(m, j, d));   /* (past pmax: a stretch) */
     }
     return 0;
+}
+
+/* knob k turned by `clicks` (fast: five times as far; fine, HOME held: a tenth of a click, never under the editor's step,
+ * #340): its row's new value; *mod / *par say which parameter. -1: no row */
+static int pages_turn(uint32_t k, int32_t clicks, int fast, int fine, uint32_t *mod, uint32_t *par, int32_t *v)
+{
+    const ppage_t *pg = pages_now();
+    uint32_t m, j;
+    if (!pg || k >= pg->nrows || !clicks)
+        return -1;
+    m = pg->mod[k];
+    j = pg->par[k];
+    pg_row_dirty |= (uint8_t)(1u << k);                 /* (the row moves where it is, #298) */
+    toast_end();
+    *mod = m;
+    *par = j;
+    if (m == SETTING_ROW) {                             /* GLO: an FM-1 setting, one step a click, applied here (CLOCK IN
+                                                         * DELAY's 200 steps: turned fast, five, as a device page's row) */
+        setting_step(j, j == MR_CLK_DELAY && fast ? clicks * 5 : clicks);
+        *v = 0;
+        return 2;
+    }
+    if (m == VOICE_ROW) {                               /* a DX7 voice row: its field, one step a click, set here */
+        dx7_turn(pg->xo[k], j, clicks, fast);
+        *v = 0;
+        return 2;
+    }
+    if (j & POLY_ROW) {                                 /* a poly group's setting: one step a click (main.c applies it) */
+        *v = clampi(poly_value(m, j & 0x7Fu) + (clicks > 0 ? 1 : -1), (j & 0x7Fu) == 0u ? 1 : 0, poly_top(pg, k));
+        return 1;
+    }
+    return param_turn(k, m, j, clicks, fast, fine, v);
 }
 
 /* row k of page pg turned by `clicks` from the value cur (a P-lock's, #524: not the parameter's), as pages_turn steps it:

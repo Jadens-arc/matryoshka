@@ -11,13 +11,14 @@
 //   round notes (Shift: adds) and puts the insert marker on that step; a double click adds a note there or removes the
 //   one clicked; right-click removes one. Draw mode (B, or the pencil): a press paints notes, a drag paints one per step;
 //   a press on a note removes it, a drag removes along. Keys: Delete / Backspace remove the selection, arrows move it a
-//   step / a semitone (Shift + up / down: an octave; Shift + left / right: shorter / longer), Cmd-A all, Cmd-C / X / V
+//   step (wrapping round the pattern's length; every note selected: its P-locks too) / a semitone (Shift + up / down: an
+//   octave; Shift + left / right: shorter / longer), Cmd-A all, Cmd-C / X / V
 //   copy / cut / paste (at the insert marker), Cmd-D the selection again after itself, B draw mode, Esc deselect /
 //   close. Every gesture is one undo step. While the focus is in the roll it keeps these keys (none reaches the canvas).
 // The editor owns the patch: the roll reads the track through `ops.track()` and writes through `ops.notes`.
 import { NOTE_NAMES, type ModuleInst } from './patch';
 import { renamedKey } from './storage-key';
-import { COND_ORDER, condName, droneRow, fixNotes, isDrone, MICRO_MAX, MICRO_STEPS, microName, RATCHET_MAX, setTiming, STEP_VEL, STEPS_MAX, STEPS_RATES, type StepNote } from './track';
+import { COND_ORDER, condName, droneRow, fixNotes, isDrone, MICRO_MAX, MICRO_STEPS, microName, RATCHET_MAX, rotateNotes, setTiming, STEP_VEL, STEPS_MAX, STEPS_RATES, type StepNote } from './track';
 
 export interface RollOps {
   /** the track as it is now (null: it is gone) and its label */
@@ -34,6 +35,8 @@ export interface RollOps {
   begin(): () => void;
   /** the track's length (steps), from the ruler's marker */
   len(n: number): void;
+  /** the whole shown pattern shifted `d` steps round its length, its P-locks with it (pattern-ops.ts rotatePattern) */
+  rotate?(d: number): void;
   /** a note into the track's instrument (vel 0: let go), to hear it */
   play(note: number, vel: number): void;
   arm(on: boolean): void;
@@ -929,15 +932,27 @@ export class PianoRoll {
       this.edit(over(changed, rest));
       return true;
     }
-    // a step, a semitone (Shift: an octave), or on listed rows (a Drum map's, folded) a row
+    if (dk) {
+      // left / right: the selection a step earlier / later, wrapping round the pattern's length (D-848, track.ts
+      // rotateNotes); notes past the length move a step without wrapping, stopping at the grid's ends. With every note
+      // selected, none past the length, the whole pattern shifts, its P-locks with it
+      const past = picked.filter((n) => n.at >= this.len);
+      if (past.some((n) => n.at + dk < 0 || n.at + dk >= STEPS_MAX)) return true;
+      const turned = [...(rotateNotes(picked.filter((n) => n.at < this.len), this.len, dk) ?? []), ...past.map((n) => ({ ...n, at: n.at + dk }))];
+      this.sel = new Set(turned.map(id));
+      if (!past.length && picked.length === this.notes.length && this.ops.rotate) this.ops.rotate(dk);
+      else this.edit(over(turned, rest));
+      return true;
+    }
+    // a semitone (Shift: an octave), or on listed rows (a Drum map's, folded) a row
     const list = this.list;
     const to = (n: StepNote): number => {
       if (!list) return n.note + up * (shift ? 12 : 1);
       const r = this.rowOf(n.note);
       return r < 0 ? n.note : r - up < 0 || r - up >= list.length ? -1 : this.noteAt(r - up);
     };
-    if (picked.some((n) => n.at + dk < 0 || n.at + dk >= STEPS_MAX || to(n) < 0 || to(n) > 127)) return true;
-    const moved = picked.map((n) => ({ ...n, at: n.at + dk, note: to(n) }));
+    if (picked.some((n) => to(n) < 0 || to(n) > 127)) return true;
+    const moved = picked.map((n) => ({ ...n, note: to(n) }));
     this.sel = new Set(moved.map(id));
     this.follow(moved);
     if (up) {

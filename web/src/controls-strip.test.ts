@@ -114,8 +114,8 @@ describe('the controls strip is made from the controls table (#554, controls.ts)
     expect(v.knobs).toEqual(['p-lock rows', 'velocity', 'p-lock rows', 'trig condition']);
   });
 
-  it('a held button with EVERYWHERE rows (PLAY: tempo), and one with nothing held + it (the state\'s own rows)', () => {
-    expect(ids(stripView(at('device', { held: 1 << BUTTON_ID.PLAY })).rows)).toEqual(['tempo']);
+  it('a held button with EVERYWHERE rows (PLAY: tempo, tap tempo), and one with nothing held + it (the state\'s own rows)', () => {
+    expect(ids(stripView(at('device', { held: 1 << BUTTON_ID.PLAY })).rows)).toEqual(['tempo', 'tap-tempo']);
     const lfo = stripView(at('device', { held: 1 << BUTTON_ID.LFO }));
     expect(lfo.held).toBeNull();
     expect(ids([...lfo.rows, ...lfo.more])).toEqual(tableRows('device', 'state'));   // (a busy DEVICE tab: past SHEET_ROWS behind "+N more", D-917)
@@ -184,11 +184,11 @@ describe('the controls strip is made from the controls table (#554, controls.ts)
     expect(stripView(at('env', { device: d, devicePage: pg }), sp).knobs, 'elsewhere: the table').toEqual(Array(4).fill('device pg.1 params'));
   });
 
-  it('the piano roll has no step knobs; a held drum step has its editing knobs', () => {
-    expect(['roll', 'drum'].filter((s) => knobsOnlyHeld(s as HelpState))).toEqual(['drum']);
-    expect(HELP_STATES.filter(knobsOnlyHeld)).toEqual(['drum']);
-    expect(stripView(at('roll')).knobs).toBeNull();
-    expect(stripView(at('drum')).knobs).toBeNull();
+  it('the SEQ page with no step held: K1..K4 the track\'s LEN, RATE, SWING, GATE (D-1462); a held drum step has its editing knobs', () => {
+    expect(HELP_STATES.filter(knobsOnlyHeld)).toEqual([]);
+    const track = Array(4).fill('len rate swing gate');
+    expect(stripView(at('roll')).knobs).toEqual(track);
+    expect(stripView(at('drum')).knobs).toEqual(track);
     expect(stripView(at('roll', { stepHeld: true })).knobs).toBeNull();
     expect(stripView(at('drum', { stepHeld: true })).knobs).toEqual(['p-lock rows', 'velocity', 'p-lock rows', 'trig condition']);
     expect(stripView(at('step')).knobs, 'step record: K4 the cursor, no step to hold').toEqual(['', '', '', 'move cursor']);
@@ -247,13 +247,13 @@ describe('ControlsStrip draws chips as the FM-1\'s sheet does', () => {
     expect(s.el.querySelector('.cs-more'), 'a state that fits: no toggle').toBeNull();
   });
 
-  it('the K1..K4 column: hidden on the piano roll, the page\'s names on a device page', () => {
+  it('the K1..K4 column: the track\'s rows on the piano roll (D-1462), hidden with a step held there, the page\'s names on a device page', () => {
     const { p, osc } = rig();
     const sp = stripPatch(p);
     const s = new ControlsStrip();
     s.draw(at('roll'), 'emu', sp);
-    expect(s.el.querySelector('.cs-kmap')).toBeNull();
-    expect(s.el.classList.contains('no-kmap')).toBe(true);
+    expect(s.el.querySelector('.cs-kmap')).not.toBeNull();
+    expect(s.el.classList.contains('no-kmap')).toBe(false);
     s.draw(at('roll', { stepHeld: true }), 'emu', sp);
     expect(s.el.querySelector('.cs-kmap')).toBeNull();
     const [d, pg] = binaryPage(p, `m${osc}`, 0)!;

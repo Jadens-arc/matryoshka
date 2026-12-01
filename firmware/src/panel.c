@@ -20,8 +20,9 @@ static void settings_store(void);                       /* the settings record n
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v);
 
 static uint8_t knob_touched, button_touched;  /* the knob (1..6) / patch button (1..7) last moved: the bar shows it */
-static uint8_t seq_held_used;                 /* SEQ is held and a black key muted a track, or a knob erased P-locks (#519 Q2):
-                                               * its release does not switch the page */
+static uint8_t seq_held_used;                 /* SEQ is held and a black key muted a track, a white key soloed one (D-849), a
+                                               * knob shifted the pattern (D-848) or erased P-locks (#519 Q2): its release
+                                               * does not switch the page */
 #define BTN_PLAY 12u                  /* PLAY: the transport; held, PRESET sets the tempo */
 #define BTN_GLO_IDX 5u                /* GLO among the patch buttons (PANEL_BTN_ID): the FM-1's own page, never switching */
 #define BTN_SEL_IDX 1u                /* SEL (#197): fixed, one level deeper; its jack a Gate */
@@ -540,6 +541,74 @@ static void learn_knob(int32_t *st)
     st[2] = st[3] = st[4] = st[5] = 0;
 }
 
+/* the tempo changed (PLAY held + PRESET: by `bpm` clicks, relative; the tap tempo, D-1463: to `bpm`): the Main module's,
+ * or with TEMPO GLOBAL the global tempo, which Main's shows (D-907), within 20..300 bpm. In sandbox mode (D-232) the
+ * editor's, from PRESET's CC (the tap sends the clicks it takes), never the muted patch's own; under MIDI clock nothing,
+ * and the bar says so */
+static void tempo_change(int32_t bpm, int relative)
+{
+    int panel = eng_find(T_FM1);
+    char m[16], num[8];
+    if (sb_on) {
+        int32_t c = relative ? bpm : bpm - (int32_t)sb.tempo;
+        if (!cfg.midi_out) {                     /* (without MIDI OUT the editor hears nothing) */
+            sb_mout_nudge();
+            return;
+        }
+        if (!relative && sb_have && sb.tempo)
+            for (int32_t r = c; r; r -= r > 63 ? 63 : r < -63 ? -63 : r)
+                midi_send(0xB0u, CC_PRESET, rel_cc(r));
+        bpm = sandbox_tempo(c);
+        if (!bpm) {
+            ui_msg(MSG_SANDBOX_TEMPO, NUDGE_MS);
+            return;
+        }
+    } else if (panel < 0)
+        return;
+    else if (eng_clock_is_external()) {
+        ui_msg(MSG_TEMPO_MIDI_CLOCK, 1000);
+        return;
+    } else {
+        bpm = clampi(relative ? ((eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16) + bpm : bpm, 20, 300);
+        eng_set_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
+        m1_patch_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
+    }
+    fmt_int(num, bpm);
+    put(put(m, MSG_TEMPO), num)[0] = 0;
+    ui_msg(m, 1000);
+    if (!ui_dirty)
+        ui_dirty = 1;
+}
+
+/* the tap tempo (D-1463): PLAY held + GLO tapped. The tempo is the average interval of the last 2..4 taps; a tap more than
+ * TAP_GAP_MS after the one before starts again (the bar says TAP: TAP AGAIN). PLAY's release then neither starts nor
+ * stops, GLO's opens nothing */
+#define TAP_GAP_MS 2000u
+#define TAP_MAX 4u
+static uint32_t tap_ms[TAP_MAX];
+static uint8_t tap_n;
+static void tap_tempo(void)
+{
+    uint32_t i, span;
+    play_turned = 1;
+    if (tap_n && fm1_ms - tap_ms[tap_n - 1u] > TAP_GAP_MS)
+        tap_n = 0;
+    if (tap_n == TAP_MAX) {
+        for (i = 1; i < TAP_MAX; i++)
+            tap_ms[i - 1u] = tap_ms[i];
+        tap_n--;
+    }
+    tap_ms[tap_n++] = fm1_ms;
+    if (tap_n < 2u) {
+        if (!sb_on && eng_clock_is_external())
+            ui_msg(MSG_TEMPO_MIDI_CLOCK, 1000);
+        else
+            ui_msg(MSG_TAP, 1500);
+        return;
+    }
+    span = tap_ms[tap_n - 1u] - tap_ms[0];
+    tempo_change((int32_t)((60000u * (tap_n - 1u) + span / 2u) / (span ? span : 1u)), 0);
+}
 /* the encoders turned: st[0..6] = SELECT, ALGO, K1..K4, PRESET (clicks since the last call; the array is used up) */
 static void panel_encoders(int32_t *st)
 {
@@ -590,37 +659,10 @@ static void panel_encoders(int32_t *st)
         if (!menu_page() && !tempo)
             return;
     }
-    if (st[6] && (panel_held >> BTN_PLAY & 1u)) {   /* PLAY held + PRESET: the tempo (the Main module's; with TEMPO GLOBAL
-                                                     * the global tempo, which Main's shows, D-907), 1 bpm a click */
+    if (st[6] && (panel_held >> BTN_PLAY & 1u)) {   /* PLAY held + PRESET: the tempo, 1 bpm a click (5 turned fast; in sandbox
+                                                     * mode the editor adds PRESET's clicks as they went out) */
         play_turned = 1;
-        if (sb_on) {                                /* sandbox mode (D-232): the editor's tempo, from PRESET's CC; never the
-                                                     * muted patch's own */
-            char m[16], num[8];
-            int32_t bpm = cfg.midi_out ? sandbox_tempo(st[6]) : 0;   /* (without MIDI OUT the editor hears nothing) */
-            if (!cfg.midi_out)
-                sb_mout_nudge();
-            else if (bpm) {
-                fmt_int(num, bpm);
-                put(put(m, MSG_TEMPO), num)[0] = 0;
-                ui_msg(m, 1000);
-                if (!ui_dirty)
-                    ui_dirty = 1;
-            } else
-                ui_msg(MSG_SANDBOX_TEMPO, NUDGE_MS);
-        } else if (panel >= 0 && !eng_clock_is_external()) {
-            char m[16], num[8];
-            int32_t bpm = (eng_get_param((uint32_t)panel, FM1_P_TEMPO) + 32768) >> 16;
-            bpm = clampi(bpm + st[6] * (knob_fast(0, st[6]) ? 5 : 1), 20, 300);
-            eng_set_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
-            m1_patch_param((uint32_t)panel, FM1_P_TEMPO, bpm << 16);
-            fmt_int(num, bpm);
-            put(put(m, MSG_TEMPO), num)[0] = 0;
-            ui_msg(m, 1000);
-            if (!ui_dirty)
-                ui_dirty = 1;
-        } else if (panel >= 0) {
-            ui_msg(MSG_TEMPO_MIDI_CLOCK, 1000);
-        }
+        tempo_change(sb_on ? st[6] : st[6] * (knob_fast(0, st[6]) ? 5 : 1), 1);
         return;
     }
     if (st[6] && seq_br_at) {                       /* PRESET in the stored patterns' browser: its cursor (#1202 G8) */
@@ -679,6 +721,16 @@ static void panel_encoders(int32_t *st)
                 seq_lock_turn(k, st[2u + k], knob_fast(2u + k, st[2u + k]));
                 st[2u + k] = 0;
             }
+        if ((st[0] || st[1]) && (panel_held >> BTN_SEQ & 1u) && seq_held < 0 && !sr_on) {   /* SEQ held + ALGO / SELECT
+                                                     * (D-848): the shown track's pattern / the selected row shifted a step a
+                                                     * click; SEQ's release then does nothing */
+            seq_held_used = 1;
+            if (st[1])
+                seq_shift_turn(st[1], 0);
+            if (st[0])
+                seq_shift_turn(st[0], 1);
+            st[0] = st[1] = 0;
+        }
         if (st[1] && eng_steps_count())
             seq_select((uint32_t)((seq_trk + (uint32_t)eng_steps_count() * 8u + (uint32_t)st[1]) % (uint32_t)eng_steps_count()));
         st[1] = 0;
@@ -711,6 +763,14 @@ static void panel_encoders(int32_t *st)
             sr_knob(st[5]);
             st[5] = 0;
         }
+        for (k = 0; k < 4u; k++)                    /* K1..K4 with no step held, outside step record (D-1462): the shown
+                                                     * track's LEN, RATE, SWING, GATE (HOME held: fine) */
+            if (st[2u + k] && seq_held < 0 && !sr_on) {
+                seq_track_knob(k, st[2u + k], knob_fast(2u + k, st[2u + k]), fine);
+                if (fine)
+                    home_turned = 1;
+                st[2u + k] = 0;
+            }
     }
     if (page == PAGE_ENV) {                         /* the environment: SELECT the row (its first page on K1..K4), ALGO its presets */
         if (st[0] && pages_select(st[0])) {
@@ -833,7 +893,8 @@ static int panel_key(uint32_t n, int down, int quick)
     uint32_t bit = 1u << n;
     if (n >= 27u || !(keys_now & bit) == !down)
         return 1;
-    if (quick && down && !sb_on && !help_on && seq_black(n) >= 0 && (panel_held & (1u << BTN_REC | 1u << BTN_SEQ | 1u << BTN_HOME)))
+    if (quick && down && !sb_on && !help_on && ((seq_black(n) >= 0 && (panel_held & (1u << BTN_REC | 1u << BTN_SEQ | 1u << BTN_HOME)))
+                                                || (seq_white(n) >= 0 && (panel_held >> BTN_SEQ & 1u))))
         return 0;
     keys_now ^= bit;
     m1_keys_now(n, down);
@@ -853,6 +914,12 @@ static int panel_key(uint32_t n, int down, int quick)
     }
     if (down && !sb_on && !help_on && (panel_held >> BTN_SEQ & 1u) && seq_black(n) >= 0) {   /* SEQ held + a black key: a mute */
         seq_mute_key(n);
+        seq_held_used = 1;
+        return 1;
+    }
+    if (down && !sb_on && !help_on && (panel_held >> BTN_SEQ & 1u) && seq_white(n) >= 0) {   /* SEQ held + a white key: a solo
+                                                     * (D-849) */
+        seq_solo_key(n);
         seq_held_used = 1;
         return 1;
     }
@@ -1417,6 +1484,11 @@ static void panel_edges(uint32_t p, uint32_t rel)
         save_state();
         if (menu)                                   /* SAVE in the menu: saved (the settings too), and the menu closes */
             screen_back();
+    }
+    if ((p >> BTN_GLO & 1u) && (panel_held >> BTN_PLAY & 1u)) {   /* PLAY held + GLO (D-1463): the tap tempo; GLO opens
+                                                     * nothing, its jack gates nothing, PLAY's release neither starts nor stops */
+        p &= ~(1u << BTN_GLO);
+        tap_tempo();
     }
     {
         uint32_t b;

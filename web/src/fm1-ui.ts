@@ -37,8 +37,9 @@ export interface Fm1Events {
   pattern?(pattern: number, song: number): void;
   /** the SONG page edited song s (0-based): its entries */
   song?(s: number, entries: SongEntry[]): void;
-  /** the SEQ page ran a pattern command (#1177, #1178, as the device link's PATTERN_OP): op 1 pattern `from` (0-based)
-   *  copied to `to`, op 2 every pattern and song cleared, op 4 pattern `from` doubled, op 5 halved (`hash` always 0) */
+  /** the SEQ page ran a pattern command (#1177, #1178, D-848, as the device link's PATTERN_OP): op 1 pattern `from`
+   *  (0-based) copied to `to`, op 2 every pattern and song cleared, op 4 pattern `from` doubled, op 5 halved (`hash` 0),
+   *  op 6 pattern `from` of module `to` shifted (`hash`: protocol.ts PATTERN_OP) */
   patternOp?(op: number, from: number, to: number, hash: number): void;
   mute?(module: number, on: boolean): void;
   /** the FM-1 armed or disarmed (#139, #191, #395: REC held + a black key, SEL, the SEQ page): the armed modules, by

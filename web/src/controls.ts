@@ -59,6 +59,7 @@ export const EFFECTS = [
   'pattern_new', 'pattern_load', 'condition', 'fill', 'ratchet', 'micro', 'drum_bank', 'learn_row', 'learn_mode', 'learn_end',
   'pattern_copy', 'clear_all', 'pattern_browse', 'pattern_double', 'palette_go', 'palette_save', 'pattern_halve', 'fx_switch',
   'live_lock', 'live_erase',
+  'tap_tempo', 'shift',
 ] as const;
 export type Effect = (typeof EFFECTS)[number];
 
@@ -143,6 +144,8 @@ export const CONTROLS: ControlRow[] = [
     help: 'while the keys reach a drum track with more than 11 rows (the rows of every Drum map it plays, as one list), the bank 8 rows on or back: black keys 1..11 play 11 rows from its first (rows 1-11, 9-19, 17-24), the footer shows ROWS 1-11, ROWS 9-17 and so on in the octave’s place, and the bar names the rows and the first of them. Loading a patch goes back to the first bank' },
   { id: 'tempo', gesture: { hold: 'PLAY', do: [E('PRESET')] }, does: 'tempo', everywhere: at(90, ALL), effect: 'tempo',
     help: 'the tempo, 1 bpm a click (the global one while TEMPO is GLOBAL; in sandbox mode the browser’s); PLAY’s release then neither starts nor stops' },
+  { id: 'tap-tempo', gesture: { hold: 'PLAY', do: [B('GLO')], how: 'tap' }, does: 'tap tempo', everywhere: at(91, ALL), effect: 'tap_tempo',
+    help: 'tap GLO on the beat, PLAY held: from the second tap the tempo follows the average of the last 2 to 4 taps, within 20..300 bpm (the global one while TEMPO is GLOBAL; in sandbox mode the browser’s). A pause of over 2 s starts again (TAP: TAP AGAIN). Under MIDI clock the bar says TEMPO: MIDI CLOCK. GLO opens nothing, PLAY’s release neither starts nor stops' },
   { id: 'patch', gesture: { hold: 'HOME', do: [E('PRESET')] }, does: 'patches', everywhere: at(100, but('menu', 'sandbox')), effect: 'patch',
     help: 'the patches in the bank (an empty bank says BANK EMPTY; while the editor’s Live is on the patch stays, EDITOR LIVE: PATCH STAYS); HOME’s release then goes nowhere' },
   { id: 'palette', gesture: { hold: 'HOME', do: [BLACK], how: 'tap' }, does: 'palette 1-8', plain: 'switch to palette entry 1..8', everywhere: at(102, but('sandbox')), effect: 'palette_go',
@@ -154,7 +157,9 @@ export const CONTROLS: ControlRow[] = [
   { id: 'arm', gesture: { hold: 'REC', do: [BLACK] }, does: 'arm / disarm track', when: 'tracks', everywhere: at(120, but('sandbox')), effect: 'arm',
     help: 'black key n: track n into the armed devices or out (any page)' },
   { id: 'mute', gesture: { hold: 'SEQ', do: [BLACK] }, does: 'mute a track', when: 'tracks', everywhere: at(130, but('sandbox')), effect: 'mute',
-    help: 'black key n: mutes track n, or unmutes it (any page)' },
+    help: 'black key n: mutes track n, or unmutes it (any page); a solo ends, its mutes staying' },
+  { id: 'solo', gesture: { hold: 'SEQ', do: [WHITE] }, does: 'solo a track', when: 'tracks', everywhere: at(131, but('sandbox')), effect: 'mute',
+    help: 'white key n: track n soloed, every other track muted (any page; the bar says BASS SOLO). Again on the soloed track: the mutes from before the solo back (BASS SOLO OFF); another track’s white key moves the solo there. Mutes are never saved' },
   { id: 'play-once', gesture: { hold: 'SEQ', do: [B('PLAY')] }, does: 'count in, play once', when: 'tracks', everywhere: at(135, but('sandbox')), effect: 'play_once',
     help: 'play once, for recording a whole take into a recorder: stopped, one bar is counted in with a click on each beat (on the speaker and the jacks, not on USB audio), then the pattern or the song plays once and the transport stops by itself. Running or counting in: it stops, as PLAY' },
   { id: 'fill', gesture: { hold: 'SEQ', do: [B('FX')] }, does: 'fill while FX held', plain: 'FILL while FX is held', when: 'tracks', everywhere: at(137, but('sandbox')), effect: 'fill',
@@ -280,6 +285,12 @@ export const CONTROLS: ControlRow[] = [
   // (the halve, D-841: the editor's ÷2)
   { id: 'pattern-halve', gesture: { hold: 'SEQ', do: [B('OCT-')] }, does: 'halve pattern', sheet: { drum: 79.5, roll: 69.5 }, effect: 'pattern_halve',
     help: 'the selected pattern of every track half as long, rounded down (16 steps become 8, 15 become 7), down to 1 step. Its notes and P-locks stay as they are: those past the new end wait unplayed, as when LAST STEP shortens the track, and play again if LAST STEP lengthens it (a double copies the first half over them instead). Pattern 1 halves the track’s length (its other patterns keep theirs). The bar says HALVED: 8 STEPS (the longest track); nothing changes when a track is at 1 step (1 STEP MIN: NOT HALVED), when a track that lacks the pattern would take a copy of its pattern 1 past the patch’s 1536 notes (TOO MANY NOTES TO HALVE) or 256 P-locks (TOO MANY P-LOCKS TO HALVE), or the patch its bytes (PATCH FULL: NOT HALVED)' },
+  // (the shift, D-848: the editor's ◂ ▸ and the roll's arrows)
+  { id: 'shift', gesture: { hold: 'SEQ', do: [E('ALGO'), E('SELECT')] }, does: 'shift', plain: 'shift the pattern (ALGO) or the selected row (SELECT) a step', sheet: { drum: 79.7, roll: 69.7 }, effect: 'shift',
+    help: 'ALGO: the shown track’s pattern a step later (right) or earlier (left) a click, wrapping round its length: notes, ties, velocities, chance, conditions, ratchets, micro timing and its P-locks all move; a note now crossing the end ties across the loop point, notes past the length stay (SHIFT +1). SELECT: only the selected row’s notes (a drum sound, the roll’s pitch), the P-locks staying on their steps, being the whole step’s (BD SHIFT -1). A pattern the track has not got is made first from its pattern 1, which says TOO MANY NOTES TO SHIFT or TOO MANY P-LOCKS TO SHIFT past the patch’s limits, PATCH FULL: NOT SHIFTED past its bytes' },
+  // (the track's own rows, D-1462: its device page's LEN, RATE, SWING, GATE without leaving the steps)
+  { id: 'track-knobs', gesture: { do: [K('1234')] }, does: 'len rate swing gate', plain: "the track's LEN, RATE, SWING, GATE", sheet: { drum: 108, roll: 175, live: 45 }, effect: 'param',
+    help: 'with no step held (and not in step record, where K4 is the cursor): K1 the track’s length, K2 its rate, K3 its swing, K4 its gate, as its device page sets them (HOME held: fine); the bar names the value (SWING 62%). A row a macro sets (the 909 Kit’s SHUFFLE and SCALE) turns that control instead. The FM-1 never sets a pattern’s own length or rate: a pattern that has its own keeps playing it, and the bar says so (LEN 16 (P03 OWN))' },
 
   // ---- STEP RECORD (#532, D-804)
   { id: 'sr-keys', gesture: { do: [{ key: 'keys' }] }, does: 'play, let go: write', sheet: { step: 20 }, effect: 'write', hint: 'KEYS note',
@@ -359,8 +370,9 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   env: 'see every device in the patch, Main to Output', seq: 'open the step sequencer', 'seq-back': 'leave the steps page, back where you were',
   octave: "shift the keys' octave", tempo: 'change the tempo, 1 bpm per click', patch: "step through the bank's patches",
   store: { _: "save this device's values as a preset", env: "save this row's device as a preset" },
-  arm: 'arm or disarm track n for the keys', mute: 'mute or unmute track n',
+  arm: 'arm or disarm track n for the keys', mute: 'mute or unmute track n', solo: 'play only track n (again: the mutes from before)',
   'play-once': 'count in a bar, play the pattern or song once, stop', fill: 'hold FX with SEQ to play the fill notes',
+  'tap-tempo': 'tap the tempo: hold PLAY, tap GLO on the beat',
   'out-35mm': 'turn the speaker and headphone jack off or on (USB audio plays on)',
   palette: 'switch to palette entry n (at the next bar while playing)', 'palette-save': 'save the sound to palette position n',
   // a device page
@@ -393,6 +405,7 @@ const STRIP: Record<string, string | ({ _: string } & Partial<Record<HelpState, 
   track: 'pick which track to edit (the keys play it)', 'lock-pages': 'pick a device page to lock values on this step',
   'lock-rows': 'lock these values on this step only (P-lock)', 'roll-view': 'show the next or previous 8 pitches',
   'roll-pitch': 'scroll the view one pitch', pen: "jump the view to that key's pitch", 'keys-octave': "move the keys' octave instead of the grid",
+  'track-knobs': "set the track's length, rate, swing and gate", shift: 'shift the pattern (ALGO) or the selected row (SELECT) a step, wrapping',
   // step record
   'sr-end': 'stop step recording', 'sr-keys': 'play a note; letting go writes it and moves on', 'sr-chord': 'press keys together to write a chord',
   'sr-rest': 'write a rest (with keys held: tie the note on)', 'sr-accent': 'accent the notes you write',

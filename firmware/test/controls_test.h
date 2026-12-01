@@ -244,6 +244,10 @@ static int ct_effect(uint32_t e, const ct_snap_t *b, const ct_snap_t *a)
                                    && a->octave == b->octave && a->seq_pg == b->seq_pg;   /* (twice as long; OCT+'s own jobs not done) */
     case CE_PATTERN_HALVE: return b->slen > 1 && a->slen == b->slen / 2 && a->pattern == b->pattern && a->page == b->page
                                   && a->octave == b->octave && a->seq_pg == b->seq_pg;   /* (half as long; OCT-'s own jobs not done) */
+    case CE_TAP_TEMPO: return (a->msg_sum != b->msg_sum || a->tempo != b->tempo) && a->page == b->page && a->run == b->run;   /* (D-1463:
+                                                        * the first tap says TAP: TAP AGAIN; GLO opened nothing, PLAY did not run) */
+    case CE_SHIFT: return a->notes_n == b->notes_n && a->notes_sum != b->notes_sum && a->trk == b->trk && a->row == b->row
+                          && a->page == b->page;   /* (D-848: the notes moved, the track and row as they were) */
     case CE_DRUM_BANK: return a->bank != b->bank && a->octave == b->octave && a->seq_pg == b->seq_pg && a->page == b->page;
     case CE_FILL: return a->msg_sum != b->msg_sum && a->page == b->page && a->notes_sum == b->notes_sum && a->mutes == b->mutes
                          && a->params == b->params && !eng_fill_on();   /* (FILL said, and let go with FX; FX's own job not done) */
@@ -708,9 +712,10 @@ static void ct_part(const ctl_part_t *p, uint32_t how, int dir, uint32_t hold)
             ;
         enc(2u + k, dir);
         break;
-    case CK_WHITE:
-        ct_key(ct_white(CT_STEP), 1);
-        ct_key(ct_white(CT_STEP), 0);
+    case CK_WHITE:                                      /* (SEQ held: track 1's, the solo; else step 3's) */
+        k = hold == 11u ? ct_white(0) : ct_white(CT_STEP);
+        ct_key(k, 1);
+        ct_key(k, 0);
         break;
     case CK_BLACK:                                      /* (REC / SEQ held: track 1; else a second row; b:N black key N) */
         k = p->n ? ct_black(p->n - 1) : ct_black(hold == 13u || hold == 11u ? 0 : 1);

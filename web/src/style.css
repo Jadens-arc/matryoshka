@@ -2073,9 +2073,10 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .steps-name { flex: 1 1 72px; min-width: 72px; height: 20px; box-sizing: border-box; padding: 0 5px; line-height: 18px; font: var(--cap); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
   color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .steps-name::placeholder { color: var(--muted); }
-.steps-mute, .steps-fill { padding: 2px 7px; font: var(--cap); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+.steps-mute, .steps-solo, .steps-fill, .steps-shift { padding: 2px 7px; font: var(--cap); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   background: transparent; border: 1px solid var(--line); border-radius: 4px; }
-.steps-screen .steps-head .steps-mute.on, .steps-screen .steps-head .steps-fill.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.steps-shift { padding: 2px 4px; }
+.steps-screen .steps-head .steps-mute.on, .steps-screen .steps-head .steps-solo.on, .steps-screen .steps-head .steps-fill.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
 .steps-rec { padding: 2px 7px; font: var(--cap); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   background: transparent; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
 .steps-screen .steps-head .steps-rec.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }

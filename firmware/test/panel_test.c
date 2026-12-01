@@ -3460,14 +3460,16 @@ int main(void)
         panel_edges(1u << BTN_SEQ, 0);
         loop();
         kq_edge(1, 1);
-        kq_edge(9, 1);                                      /* (and a key after it waits behind it: the order kept) */
+        kq_edge(9, 1);                                      /* (and a white key after it waits behind it: the order kept; SEQ
+                                                             * held, it is a solo, D-849) */
         m0 = mlen;
         ui_dirty = 2;
         panel_draw();
         check("SEQ held + a black key in a redraw: left for the pass, the key after it too",
               !eng_steps_muted((uint32_t)drums) && kq_w - kq_r == 2u && mlen == m0 && yield_xfers == 0u);
         keys_poll_q(1u << 1 | 1u << 9);
-        check("the next pass: muted, then the note", eng_steps_muted((uint32_t)drums) && (key_sounding >> 9 & 1u) && kq_r == kq_w);
+        check("the next pass: muted, then the white key taken as a solo (no note)", eng_steps_muted((uint32_t)drums) && !(key_sounding >> 9 & 1u)
+              && kq_r == kq_w);
         kq_edge(1, 0);
         kq_edge(9, 0);
         keys_poll_q(0);
@@ -6427,6 +6429,86 @@ int main(void)
         loop();
         check("patterns fixture loads again", load_fixture("build/panel-fixtures/steps-patterns.m1p") == 0);
         pv_gen++;
+    }
+    {   /* D-1462, D-848, D-849, D-1463: on the SEQ page with no step held K1..K4 are the shown track's LEN, RATE, SWING, GATE; SEQ held + ALGO /
+         * SELECT shift the track's pattern / the selected row round its length; SEQ held + a white key solos a track, again
+         * the mutes from before; PLAY held + GLO taps the tempo */
+        int m0 = eng_steps_module(0), m1 = eng_steps_module(1), n0, n1, same = 1, run = eng_transport_running();
+        uint32_t told, p, i, before[TRACK_NOTES_MAX];
+        int32_t sw, gt;
+        const uint32_t *w;
+        if (page != PAGE_SEQ)
+            page_set(PAGE_SEQ);
+        seq_select(0);
+        seq_held = -1;
+        loop();
+        sw = eng_get_param((uint32_t)m0, STEPS_P_SWING);
+        gt = eng_get_param((uint32_t)m0, STEPS_P_GATE);
+        enc(4, 2);
+        check("K3 on the SEQ page, no step held: the shown track's SWING two clicks up; the bar names it (SWING n%)",
+              eng_get_param((uint32_t)m0, STEPS_P_SWING) > sw && strstr(msg_text, "SWING ") != 0 && strchr(msg_text, '%') != 0);
+        enc(5, 1);
+        check("  K4: its GATE", eng_get_param((uint32_t)m0, STEPS_P_GATE) != gt && strstr(msg_text, "GATE ") != 0);
+        enc(4, -2);
+        check("  K3 back: SWING as it was", eng_get_param((uint32_t)m0, STEPS_P_SWING) == sw);
+        p = (uint32_t)eng_pattern_playing((uint32_t)m0);
+        n0 = eng_pattern_notes((uint32_t)m0, p, &w);
+        for (i = 0; i < (uint32_t)n0; i++)
+            before[i] = w[i];
+        told = host_op_told;
+        panel_held |= 1u << BTN_SEQ;
+        panel_edges(1u << BTN_SEQ, 0);
+        enc(1, 1);
+        check("SEQ held + ALGO: the shown track's pattern a step later, not another track; the editor told (PATTERN_OP 6, the "
+              "module, +1, the whole pattern)", seq_trk == 0u && host_op_told == told + 1u && host_op_last[0] == 6u && host_op_last[1] == p
+              && host_op_last[2] == (uint32_t)m0 && host_op_last[3] == 1u && strstr(msg_text, MSG_SHIFT "+1") != 0);
+        enc(1, -1);
+        n1 = eng_pattern_notes((uint32_t)m0, p, &w);
+        for (i = 0; same && i < (uint32_t)n1; i++)
+            same = w[i] == before[i];
+        check("  ALGO back: the notes as they were", n1 == n0 && same && host_op_last[3] == 0xFFu);
+        enc(0, 1);
+        check("  SELECT: the selected row's notes only (PATTERN_OP 6 with its note + 1)", host_op_told == told + 3u
+              && host_op_last[3] >> 8 == seq_grid_note(seq_map(), seq_row) + 1u && strstr(msg_text, MSG_SHIFT "+1") != 0);
+        enc(0, -1);
+        ct_key(ct_white(1), 1);
+        ct_key(ct_white(1), 0);
+        check("SEQ held + white key 2: track 2 soloed, track 1 muted; the bar says so", !eng_steps_muted((uint32_t)m1)
+              && eng_steps_muted((uint32_t)m0) && strstr(msg_text, MSG_SOLO) != 0);
+        ct_key(ct_white(1), 1);
+        ct_key(ct_white(1), 0);
+        check("  again: the mutes from before the solo (none)", !eng_steps_muted((uint32_t)m0) && !eng_steps_muted((uint32_t)m1)
+              && strstr(msg_text, MSG_SOLO_OFF) != 0);
+        ct_key(ct_black(1), 1);                       /* (track 2 muted by hand, then track 1 soloed and unsoloed) */
+        ct_key(ct_black(1), 0);
+        ct_key(ct_white(0), 1);
+        ct_key(ct_white(0), 0);
+        check("  track 2 muted, track 1 soloed: track 1 plays alone", !eng_steps_muted((uint32_t)m0) && eng_steps_muted((uint32_t)m1));
+        ct_key(ct_white(0), 1);
+        ct_key(ct_white(0), 0);
+        check("  unsoloed: track 2 muted again, as before the solo", !eng_steps_muted((uint32_t)m0) && eng_steps_muted((uint32_t)m1));
+        ct_key(ct_black(1), 1);
+        ct_key(ct_black(1), 0);
+        panel_held &= ~(1u << BTN_SEQ);
+        panel_edges(0, 1u << BTN_SEQ);
+        loop();
+        check("  SEQ let go: the SEQ page stays, no track muted", page == PAGE_SEQ && !eng_steps_muted((uint32_t)m1));
+        panel_held |= 1u << BTN_PLAY;
+        panel_edges(1u << BTN_PLAY, 0);
+        tap(BTN_GLO);
+        check("PLAY held + GLO: the tap tempo's first tap (TAP: TAP AGAIN), no menu", strstr(msg_text, MSG_TAP) != 0 && page == PAGE_SEQ);
+        later(450);
+        tap(BTN_GLO);
+        later(450);
+        tap(BTN_GLO);
+        check("  taps 500 ms apart: TEMPO 120, no menu", strstr(msg_text, MSG_TEMPO "120") != 0 && page == PAGE_SEQ);
+        later(2500);
+        tap(BTN_GLO);
+        check("  after a pause over 2 s it starts again", strstr(msg_text, MSG_TAP) != 0);
+        panel_held &= ~(1u << BTN_PLAY);
+        panel_edges(0, 1u << BTN_PLAY);
+        loop();
+        check("  PLAY let go: the transport as it was", eng_transport_running() == run);
     }
     {   /* the stored patterns' browser and the EMPTY hint (#1202 G8): SEQ held + SEL lists the store's entries, PRESET moves
          * through them, SEL loads one (linked), HOME closes it; the hint says EMPTY  SEQ+SEL load a pattern on a patch

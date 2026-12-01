@@ -6959,6 +6959,19 @@ int eng_locks_pattern(uint32_t module)
     E.trk_lkey[t] = -2;
     return (int)p;
 }
+/* pattern p's locks on steps 0..len-1 moved d steps round them (a track's shift, D-848: track.ts rotateLocks); those from
+ * len on stay */
+void eng_locks_shift(uint32_t module, uint32_t p, uint32_t len, int32_t d)
+{
+    uint32_t t, i;
+    if (!steps_inst(module) || !len || len > TRACK_STEPS)
+        return;
+    t = E.node[module].trk;
+    for (i = 0; i < E.nlk; i++)
+        if (E.lk[i].trk == t && E.lk[i].pat == p && E.lk[i].at < len)
+            E.lk[i].at = (uint8_t)((((int32_t)E.lk[i].at + d) % (int32_t)len + (int32_t)len) % (int32_t)len);
+    E.trk_lkey[t] = -2;
+}
 int eng_locks_list(uint32_t module, uint32_t p, uint8_t *out, uint32_t cap)
 {
     uint32_t t, i, n = 0;

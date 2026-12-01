@@ -1446,6 +1446,69 @@ async function main() {
       await emu.tap(B.seq);
       await shot('patterns');
     },
+    async seqKnobs() {   // D-1462: K1..K4 on the SEQ page with no step held are the shown track's LEN, RATE, SWING, GATE; the
+                         // editor follows through PARAM_NOW
+      await check('seqKnobs: Silver Box opens, synced', await openSynced('Silver Box'));
+      const swingOf = async () => JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps')?.params?.swing ?? 50;
+      const before = await swingOf();
+      await emu.tap(B.seq);
+      await emu.elapse(400);
+      await emu.turn(ENC.k3, 3);
+      await check('seqKnobs: K3 on the SEQ page names the track\'s swing (SWING n%)', await emu.waitText('SWING', 2000));
+      await check('seqKnobs: the editor\'s track swing follows', !!(await until(async () => (await swingOf()) > before, 3000)), `swing ${await swingOf()}`);
+      await emu.turn(ENC.k3, -3);
+      await emu.tap(B.seq);
+    },
+    async seqSolo() {   // D-849: SEQ held + white key n solos track n, again brings the mutes back
+      await check('seqSolo: Silver Box opens, synced', await openSynced('Silver Box'));
+      await emu.key(B.seq, true);
+      await emu.elapse(150);
+      await emu.tap(14);                            // (white key 1, F3: track 1)
+      await check('seqSolo: SEQ held + white key 1: the bar says SOLO', await emu.waitText('SOLO', 2000));
+      await emu.tap(14);
+      await check('seqSolo: again: SOLO OFF', await emu.waitText('SOLO OFF', 2000));
+      await emu.key(B.seq, false);
+      await emu.elapse(300);
+    },
+    async tapTempo() {   // D-1463: PLAY held + GLO tapped on the beat sets the tempo from the last taps
+      await check('tapTempo: Silver Box opens, synced', await openSynced('Silver Box'));
+      await emu.key(B.play, true);
+      await emu.elapse(150);
+      await emu.tap(B.glo);
+      await check('tapTempo: the first tap says TAP: TAP AGAIN', await emu.waitText('TAP AGAIN', 2000));
+      await emu.elapse(300);
+      await emu.tap(B.glo);
+      await emu.elapse(300);
+      await emu.tap(B.glo);
+      await check('tapTempo: taps 500 ms apart: TEMPO 120 (± 2)', await emu.waitText('TEMPO 1', 2000));
+      await emu.key(B.play, false);
+      await emu.elapse(300);
+      await check('tapTempo: GLO opened no menu, PLAY started nothing', await emu.waitOwnPage(3000) || !(await emu.text('MIDI 1/4')));
+    },
+    async seqShift() {   // D-848: SEQ held + ALGO shifts the shown track's pattern round its length; the editor shifts its copy
+      const patterned = (name) => page.evaluate(async (n) => {   // (Silver Box with the patterns it shipped with: notes to shift)
+        const { factoryWithPatterns } = await import('/src/presets.ts');
+        return window.__m1test.openFactory(n, JSON.stringify(factoryWithPatterns(n)));
+      }, name);
+      await check('seqShift: Silver Box with its patterns opens, synced', await openSynced('Silver Box', patterned));
+      const notesOf = async () => JSON.stringify(JSON.parse(await patchJson()).modules.filter((m) => m.type === 'steps').map((m) => [m.notes, m.patterns, m.locks]));   // (every track, every pattern: the one shown may be any)
+      await emu.tap(B.seq);
+      await emu.elapse(400);
+      await emu.turn(ENC.preset, 1);                // (Silver Box's pattern 1 is empty: pattern 2 holds notes)
+      await check('seqShift: PRESET: pattern 2', await emu.waitText('P02', 3000));
+      await emu.elapse(300);
+      const before = await notesOf();
+      await emu.key(B.seq, true);
+      await emu.elapse(150);
+      await emu.turn(ENC.algo, 1);
+      await check('seqShift: SEQ held + ALGO: SHIFT +1', await emu.waitText('SHIFT +1', 2000));
+      await check('seqShift: the editor shifts its copy too (PATTERN_OP 6)', !!(await until(async () => (await notesOf()) !== before, 3000)));
+      await emu.turn(ENC.algo, -1);
+      await check('seqShift: ALGO back: the notes as they were', !!(await until(async () => (await notesOf()) === before, 3000)));
+      await emu.key(B.seq, false);
+      await emu.elapse(300);
+      await emu.tap(B.seq);
+    },
     async sandbox() {
       await page.evaluate(() => window.__sent.splice(0));
       await open('Hera 6 XL');

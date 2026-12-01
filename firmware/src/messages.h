@@ -40,6 +40,7 @@
 #define MSG_TEMPO "TEMPO "                              /* then the bpm */
 #define MSG_TURN_PRESET ": TURN PRESET"                 /* after TEMPO n, PLAY held */
 #define MSG_TEMPO_MIDI_CLOCK "TEMPO: MIDI CLOCK"
+#define MSG_TAP "TAP: TAP AGAIN"                        /* the tap tempo's first tap (PLAY held + GLO, D-1463) */
 #define MSG_CHORD "CHORD: "                             /* then the chord's name */
 #define MSG_CHORD_NONE "SINGLE NOTES"
 #define MSG_DRUMS_BLACK_KEYS "DRUMS: BLACK KEYS 1-"         /* then the last black key that plays a row (panel.c, D-520) */
@@ -148,6 +149,15 @@
 #define MSG_HALVE_NOTES "TOO MANY NOTES TO HALVE"
 #define MSG_HALVE_LOCKS "TOO MANY P-LOCKS TO HALVE"
 #define MSG_HALVE_FULL "PATCH FULL: NOT HALVED"
+#define MSG_SHIFT "SHIFT "                              /* SHIFT +1: the shown track's pattern (SEQ held + ALGO, D-848); a
+                                                         * row's: BD SHIFT -1 (SEQ held + SELECT) */
+#define MSG_SHIFT_NOTES "TOO MANY NOTES TO SHIFT"
+#define MSG_SHIFT_LOCKS "TOO MANY P-LOCKS TO SHIFT"
+#define MSG_SHIFT_FULL "PATCH FULL: NOT SHIFTED"
+#define MSG_SOLO " SOLO"                                /* after the track's name (SEQ held + a white key, D-849) */
+#define MSG_SOLO_OFF " SOLO OFF"
+#define MSG_OWN_LEN " (P"                               /* LEN 16 (P03 OWN): K1 on the SEQ page while the pattern has its own */
+#define MSG_OWN_END " OWN)"
 #define MSG_BAR_STEP "STEP "                            /* the SEQ bar in step record: STEP n/len, two spaces, the track */
 #define MSG_BAR_ARM " ARM"                              /* the SEQ bar: after the track's name */
 #define MSG_BAR_REC " REC"

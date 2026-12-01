@@ -102,10 +102,10 @@ enum { C_PADS = 0x1D, R_PADS_NOW = 0x64 };                  /* the global pad ma
                                                              * + note u8 (0xFF: none) to set a row, 0xFE to clear every row, 0xFD
                                                              * + on u8 for PAD MAP; -> PADS_NOW on u8, then the 24 rows' notes,
                                                              * also unasked after a change on the FM-1 */
-enum { R_PATTERN_OP = 0x65 };                               /* unasked (#1177, #1178, D-838, D-841): the SEQ page copied a
-                                                             * pattern, cleared every pattern and song, or doubled or halved the
-                                                             * pattern; op u8, from u8, to u8, hash u32 LE (always 0: op 3 is
-                                                             * retired; m1_pattern_op_now) */
+enum { R_PATTERN_OP = 0x65 };                               /* unasked (#1177, #1178, D-838, D-841, D-848): the SEQ page copied
+                                                             * a pattern, cleared every pattern and song, doubled, halved or
+                                                             * shifted a pattern; op u8, from u8, to u8, hash u32 LE (0 but for
+                                                             * op 6's shift; op 3 is retired; m1_pattern_op_now) */
 enum { C_VOICE = 0x03, R_VOICE_NOW = 0x6A };               /* a DX7's voice (#1338, feature bit 37): VOICE module u8 + its
                                                              * DX7_NDATA packed bytes, from the editor, into the running patch
                                                              * live, no answer; unasked VOICE_NOW the same after a voice row
@@ -1043,13 +1043,15 @@ static void m1_pat_link_now(uint32_t p, uint32_t id, uint32_t hash)
     m1_reply(R_PAT_LINK_NOW, b, sizeof b);
 }
 /* unasked (#1177, #1178): the SEQ page ran a pattern command the editor runs on its copy too, as one undo step there:
- * op u8 (seq_ui.c PATTERN_OP_*), from u8, to u8, hash u32 LE (0) */
-static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to)
+ * op u8 (seq_ui.c PATTERN_OP_*), from u8, to u8, hash u32 LE (0; the shift: its steps and row, protocol.ts PATTERN_OP) */
+static void m1_pattern_op_now(uint32_t op, uint32_t from, uint32_t to, uint32_t hash)
 {
-    uint8_t b[7] = { 0 };
+    uint8_t b[7], k;
     b[0] = (uint8_t)op;
     b[1] = (uint8_t)from;
     b[2] = (uint8_t)to;
+    for (k = 0; k < 4u; k++)
+        b[3u + k] = (uint8_t)(hash >> (8u * k));
     m1_reply(R_PATTERN_OP, b, sizeof b);
 }
 /* the answer to PAT_PUT and PAT_DEL (#901): u16 id, u8 status, u8 count (PAT_DEL's S_USED: the slots that link it) */

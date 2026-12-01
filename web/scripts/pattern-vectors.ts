@@ -7,11 +7,11 @@ import { DEFS } from '../src/modules';
 import { addModule, connect, emptyPatch, type ModuleInst, type Patch } from '../src/patch';
 import { encodePatch } from '../src/patchbin';
 import { encodePayload, layoutOf } from '../src/pattern-store';
-import { clearAllPatterns, copyPattern, doublePattern, halvePattern, nextEmptyPattern, type ResizeRefusal } from '../src/pattern-ops';
+import { clearAllPatterns, copyPattern, doublePattern, halvePattern, nextEmptyPattern, rotatePattern, type ResizeRefusal } from '../src/pattern-ops';
 import { buildFactoryBank, selectedFactoryProfile, UNSHIPPED_PATTERNS } from '../src/factory-bank';
 import { factoryWithPatterns } from '../src/presets';
 import { deviceView } from '../src/poly';
-import { condAB, type StepNote } from '../src/track';
+import { condAB, patternOf, type StepNote } from '../src/track';
 
 const n = (at: number, len: number, note: number, vel = 100, chance?: number): StepNote => ({ at, len, note, vel, ...(chance ? { chance } : {}) });
 
@@ -130,18 +130,25 @@ export function patternCases(): PatternCase[] {
   return out;
 }
 
-/** the pattern commands (#1177, #1178, D-838, D-841) on a case's patch as the editor runs them: its pattern copied to the
- *  first empty number after it and selected, everything cleared, and its pattern doubled and halved (`refused`, `halveRefused`:
- *  why not) */
-export function patternOps(c: PatternCase): { to: number; copied: Patch; cleared: Patch; doubled: Patch; refused?: ResizeRefusal; halved: Patch; halveRefused?: ResizeRefusal } {
+/** the pattern commands (#1177, #1178, D-838, D-841, D-848) on a case's patch as the editor runs them: its pattern copied
+ *  to the first empty number after it and selected, everything cleared, its pattern doubled and halved (`refused`,
+ *  `halveRefused`: why not), and the first track's pattern shifted a step right, then (on a fresh copy) the row of its
+ *  first note (`rowNote`, 60 with none) a step left */
+export function patternOps(c: PatternCase): { to: number; copied: Patch; cleared: Patch; doubled: Patch; refused?: ResizeRefusal; halved: Patch; halveRefused?: ResizeRefusal;
+  rotated: Patch; rotateRefused?: ResizeRefusal; rowNote: number; rowRotated: Patch; rowRefused?: ResizeRefusal } {
   const copied = structuredClone(c.patch), cleared = structuredClone(c.patch), doubled = structuredClone(c.patch), halved = structuredClone(c.patch);
+  const rotated = structuredClone(c.patch), rowRotated = structuredClone(c.patch);
   const to = nextEmptyPattern(copied, c.pattern);
   copyPattern(copied, c.pattern, to);
   const main = copied.modules.find((m) => m.type === 'fm1')!;
   main.seq = { ...(main.seq ?? {}), pattern: to };
   clearAllPatterns(cleared);
   const r = doublePattern(doubled, c.pattern), h = halvePattern(halved, c.pattern);
-  return { to, copied, cleared, doubled, ...('refused' in r ? { refused: r.refused } : {}), halved, ...('refused' in h ? { halveRefused: h.refused } : {}) };
+  const first = c.patch.modules.find((m) => m.type === 'steps')!;
+  const rowNote = patternOf(first, c.pattern).notes?.[0]?.note ?? 60;
+  const o = rotatePattern(rotated, c.pattern, first.id, 1), w = rotatePattern(rowRotated, c.pattern, first.id, -1, rowNote);
+  return { to, copied, cleared, doubled, ...('refused' in r ? { refused: r.refused } : {}), halved, ...('refused' in h ? { halveRefused: h.refused } : {}),
+    rotated, ...('refused' in o ? { rotateRefused: o.refused } : {}), rowNote, rowRotated, ...('refused' in w ? { rowRefused: w.refused } : {}) };
 }
 
 /** the cases as a C header for the firmware's host test (the layout is the patch's fingerprint, whether or not the
@@ -162,15 +169,18 @@ export function patternCasesHeader(cases: PatternCase[] = patternCases()): strin
   // same patterns, songs, P-locks, links and origins (firmware/test/patlink_test.c ops)
   const rcOf = (why?: ResizeRefusal): number => (why ? -1 - ['steps', 'notes', 'locks'].indexOf(why) : 0);
   const ops = cases.map((c, i) => {
-    const { to, copied, cleared, doubled, refused, halved, halveRefused } = patternOps(c);
+    const { to, copied, cleared, doubled, refused, halved, halveRefused, rotated, rotateRefused, rowNote, rowRotated, rowRefused } = patternOps(c);
     const a = encodePatch(copied, true), b = encodePatch(cleared, true), d = encodePatch(doubled, true), h = encodePatch(halved, true);
+    const r = encodePatch(rotated, true), w = encodePatch(rowRotated, true);
     L.push(`static const uint8_t PTC_COPIED_${i}[${a.length}] = {${a.join(',')}};`);
     L.push(`static const uint8_t PTC_CLEARED_${i}[${b.length}] = {${b.join(',')}};`);
     L.push(`static const uint8_t PTC_DOUBLED_${i}[${d.length}] = {${d.join(',')}};`);
     L.push(`static const uint8_t PTC_HALVED_${i}[${h.length}] = {${h.join(',')}};`);
-    return `    {${c.pattern}, ${to}, PTC_COPIED_${i}, ${a.length}, PTC_CLEARED_${i}, ${b.length}, PTC_DOUBLED_${i}, ${d.length}, ${rcOf(refused)}, PTC_HALVED_${i}, ${h.length}, ${rcOf(halveRefused)}},`;
+    L.push(`static const uint8_t PTC_ROTATED_${i}[${r.length}] = {${r.join(',')}};`);
+    L.push(`static const uint8_t PTC_ROW_ROTATED_${i}[${w.length}] = {${w.join(',')}};`);
+    return `    {${c.pattern}, ${to}, PTC_COPIED_${i}, ${a.length}, PTC_CLEARED_${i}, ${b.length}, PTC_DOUBLED_${i}, ${d.length}, ${rcOf(refused)}, PTC_HALVED_${i}, ${h.length}, ${rcOf(halveRefused)}, PTC_ROTATED_${i}, ${r.length}, ${rcOf(rotateRefused)}, ${rowNote}, PTC_ROW_ROTATED_${i}, ${w.length}, ${rcOf(rowRefused)}},`;
   });
-  L.push('static const struct { uint32_t from, to; const uint8_t *copied; uint32_t copied_len; const uint8_t *cleared; uint32_t cleared_len; const uint8_t *doubled; uint32_t doubled_len; int doubled_rc; const uint8_t *halved; uint32_t halved_len; int halved_rc; } PATTERN_OPS[N_PATTERN_CASES] = {');
+  L.push('static const struct { uint32_t from, to; const uint8_t *copied; uint32_t copied_len; const uint8_t *cleared; uint32_t cleared_len; const uint8_t *doubled; uint32_t doubled_len; int doubled_rc; const uint8_t *halved; uint32_t halved_len; int halved_rc; const uint8_t *rotated; uint32_t rotated_len; int rotated_rc; int row_note; const uint8_t *row_rotated; uint32_t row_rotated_len; int row_rc; } PATTERN_OPS[N_PATTERN_CASES] = {');
   L.push(...ops, '};', '');
   // the factory patches of UNSHIPPED_PATTERNS with the patterns and songs they shipped with up to 1.24.1, as the FM-1 gets
   // them from the editor (test material: firmware tests that play their patterns); a kit given an FX drawer since (the 909

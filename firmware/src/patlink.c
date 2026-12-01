@@ -1278,6 +1278,103 @@ static __attribute__((noinline)) int pl_halve(uint32_t p, uint32_t *longest)   /
     return -4;
 }
 
+/* ---- the SEQ page's shift (D-848): web/src/pattern-ops.ts rotatePattern on the running patch */
+
+/* a pattern's n words on len steps shifted d steps round them (track.ts rotateNotes) into out, in place of each note
+ * group (a note, then its condition and timing words): only the notes of key `note` when it is 0..127, else all. A note
+ * keeps its length as it sounded, tied across the loop point when it now runs past the end; a drone stays one; notes
+ * from step len on stay. The engine sorts them as they go in */
+static void pl_rotated(const uint32_t *w, uint32_t n, uint32_t len, int note, int32_t d, uint32_t *out)
+{
+    uint32_t i, g, k, x, at, e;
+    for (i = 0; i < n; i += g) {
+        for (g = 1; i + g < n && !NW_VEL(w[i + g]); g++)
+            ;
+        x = w[i];
+        if (NW_AT(x) >= len || (note >= 0 && NW_NOTE(x) != (uint32_t)note)) {
+            for (k = 0; k < g; k++)
+                out[i + k] = w[i + k];
+            continue;
+        }
+        at = (uint32_t)((((int32_t)NW_AT(x) + d) % (int32_t)len + (int32_t)len) % (int32_t)len);
+        for (k = 1; k < g; k++)                  /* (a condition or timing word carries its note's start) */
+            out[i + k] = (w[i + k] & ~63u) | at;
+        if (eng_note_drone(x)) {
+            out[i] = (x & ~63u) | at;
+            continue;
+        }
+        e = NW_AT(x) + NW_LEN(x) > len ? ((x & ENG_NOTE_WRAP) ? (NW_LEN(x) < len ? NW_LEN(x) : len) : len - NW_AT(x)) : NW_LEN(x);
+        out[i] = (x & ~(ENG_NOTE_WRAP | 63u << 6 | 63u)) | (e - 1u) << 6 | at | (at + e > len ? ENG_NOTE_WRAP : 0u);
+    }
+}
+/* pattern p of Steps module m shifted d steps round its length (pattern-ops.ts rotatePattern, D-848) in the engine and the
+ * running binary: with note 0..127 only that drum row's notes (the P-locks stay on their steps), else every note and
+ * the P-locks. A track without p gets it first from its pattern 1 (D-542). 0 done (*len: the pattern's length), -2 that
+ * copy would pass ENG_MAX_NOTES, -3 ENG_MAX_LOCKS, -4 the binary has no room. Refused, nothing changes: the notes before
+ * wait at m1_up's start, which the spill leaves alone (pl_mark) */
+static __attribute__((noinline)) int pl_rotate(uint32_t m, uint32_t p, int note, int32_t d, uint32_t *len)   /* (not inlined: #1452) */
+{
+    uint32_t w[TRACK_NOTES_MAX];
+    uint8_t lk[7u * ENG_PAT_LOCKS];
+    uint32_t nt = (uint32_t)eng_steps_count(), t, q, j, n, c = 0, L, words = 0, locks = (uint32_t)eng_locks_count();
+    const uint32_t *src;
+    pl_mark_t mk;
+    int made, ok = 1;
+    if (eng_pattern_notes(m, 0, &src) < 0 || p >= ENG_PATTERNS)
+        return -1;
+    made = p && !eng_pattern_has(m, p);
+    L = pl_len(m, made ? 0u : p);
+    n = (uint32_t)eng_pattern_notes(m, made ? 0u : p, &src);
+    if (made) {
+        for (t = 0; t < nt; t++)
+            for (q = 0; q < ENG_PATTERNS; q++)
+                if (!q || eng_pattern_has((uint32_t)eng_steps_module(t), q))
+                    words += (uint32_t)eng_pattern_notes((uint32_t)eng_steps_module(t), q, &src);
+        n = (uint32_t)eng_pattern_notes(m, 0, &src);
+        c = (uint32_t)eng_locks_list(m, 0, lk, sizeof lk);
+        if (words + n > ENG_MAX_NOTES)
+            return -2;
+        if (locks + c > ENG_MAX_LOCKS)
+            return -3;
+    }
+    for (j = 0; j < n; j++)                      /* (the notes before: the undo) */
+        for (q = 0; q < 4u; q++)
+            m1_up[4u * j + q] = (uint8_t)(src[j] >> (8u * q));
+    pl_mark(&mk, 4u * n);
+    pl_rotated(src, n, L, note, d, w);
+    ok &= eng_pattern_put_notes(m, p, w, n) != 0;
+    for (j = 0; made && j < c; j++)
+        ok &= eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], pl_row_more(lk[7u * j + 1u], lk[7u * j + 2u]), (int32_t)pl_rd32(lk + 7u * j + 3u), 1) == 0;
+    if (note < 0)
+        eng_locks_shift(m, p, L, d);
+    ok = ok && m1_patterns_fit();
+    if (ok && !p)
+        ok = m1_track_fit(m, -1);
+    if (ok) {
+        m1_edited = 1;
+        pl_unmark(&mk, 1);
+        *len = L;
+        return 0;
+    }
+    if (made) {                                  /* (undone) */
+        c = (uint32_t)eng_locks_list(m, p, lk, sizeof lk);
+        for (j = 0; j < c; j++)
+            (void)eng_lock_set(m, p, lk[7u * j], lk[7u * j + 1u], lk[7u * j + 2u], 0, 0, 0);
+        eng_pattern_drop(m, p);
+    } else {
+        if (note < 0)
+            eng_locks_shift(m, p, L, -d);
+        for (j = 0; j < n; j++)
+            w[j] = pl_rd32(m1_up + 4u * j);
+        (void)eng_pattern_put_notes(m, p, w, n);
+    }
+    (void)m1_patterns_fit();
+    if (!p)
+        (void)m1_track_fit(m, -1);
+    pl_unmark(&mk, 0);
+    return -4;
+}
+
 /* the entry after stored id `from` in the store's order (by id), 0 none */
 static uint32_t pl_after(uint32_t from)
 {

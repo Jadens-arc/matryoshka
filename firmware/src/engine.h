@@ -952,6 +952,8 @@ int eng_lock_set(uint32_t module, uint32_t p, uint32_t k, uint32_t m, uint32_t j
 /* the pattern the SEQ page's locks go into: the one the track plays; one it has not got is made first, from its pattern 1
  * (its notes and its locks: track.ts, the editor's setLocks). -1 none */
 int eng_locks_pattern(uint32_t module);
+/* pattern p's locks on steps 0..len-1 moved d steps round them, wrapping (a track's shift: track.ts rotateLocks) */
+void eng_locks_shift(uint32_t module, uint32_t p, uint32_t len, int32_t d);
 /* pattern p's locks, 7 bytes each into out (cap bytes): step, module, parameter, i32 LE value; their count, -1 no track.
  * eng_locks_clear: every track's locks of pattern p removed */
 int eng_locks_list(uint32_t module, uint32_t p, uint8_t *out, uint32_t cap);

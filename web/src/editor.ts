@@ -90,7 +90,7 @@ import { fixLocks, fixNotes, fixPatterns, fixSeq, overdub, PATTERNS_MAX, pattern
 import { liveLock, LIVE_LOCK_MS } from './live-locks';
 import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
-import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, type ResizeRefusal } from './pattern-ops';
+import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
 import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, matchesPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
 import type { SavedPreset } from './preset-sync';
@@ -1667,7 +1667,8 @@ export class Editor {
   /** where the Steps modules are (Engine.stepsView through the worklet): their grids' playheads and mute switches; the
    * pattern each plays and the one it waits for, the song entry (Engine.patternView, #375) */
   showSteps(view: { id: number; pos: number; mute: boolean }[], pats?: PatternView): void {
-    for (const v of view) this.stepGrids.get(v.id)?.show(v.pos, v.mute);
+    for (const v of view) this.mutesShown.set(v.id, v.mute);
+    for (const v of view) this.stepGrids.get(v.id)?.show(v.pos, v.mute, view.length > 1 && !v.mute && view.every((o) => o === v || o.mute));
     const r = this.roll && view.find((v) => v.id === this.roll!.id);
     if (r) this.roll!.view.show(r.pos);
     if (pats) {
@@ -1737,6 +1738,33 @@ export class Editor {
   /** a knob of the deck turned a row (K1..K4 and the wheel): a live P-lock while REC records (liveLock), else its value */
   private turnRow(id: number, name: string, v: number): void {
     if (!this.liveLock(id, name, v, () => this.syncDials())) this.setParam(id, name, v);
+  }
+  /** each Steps track's mute as the engine last reported it (showSteps), by module id */
+  private mutesShown = new Map<number, boolean>();
+  /** this editor's solo: the track soloed and the mutes before it (by module id); null when none is on */
+  private soloWas: { id: number; muted: Map<number, boolean> } | null = null;
+  /** the track's solo (D-849, the card's solo; SEQ held + its white key on the FM-1): every other track muted through the
+   *  mute path, so the FM-1 follows (MUTE). Again on the track this editor soloed: the mutes from before the solo back; on
+   *  a track playing alone that it did not solo (the button lit: the FM-1 soloed it, say), every track plays again */
+  soloTrack(id: number): void {
+    const ids = this.patch.modules.filter((m) => m.type === 'steps').map((m) => m.id);
+    const muted = (x: number): boolean => this.mutesShown.get(x) ?? false;
+    const alone = ids.length > 1 && !muted(id) && ids.every((x) => x === id || muted(x));
+    let want: Map<number, boolean>;
+    if (this.soloWas?.id === id || (alone && !this.soloWas)) {
+      want = this.soloWas?.muted ?? new Map();
+      this.soloWas = null;
+    } else {
+      this.soloWas = { id, muted: this.soloWas?.muted ?? new Map(ids.map((x) => [x, muted(x)])) };
+      want = new Map(ids.map((x) => [x, x !== id]));
+    }
+    for (const x of ids) {
+      const on = want.get(x) ?? false;
+      if (on !== muted(x)) {
+        this.mutesShown.set(x, on);
+        this.ev.onMute?.(x, on);
+      }
+    }
   }
 
   /** the pattern strips drawn (a card's, the roll's), by module id */
@@ -2106,15 +2134,32 @@ export class Editor {
     this.refreshStrips();
     this.ev.onError(`${how === 'double' ? 'DOUBLED' : 'HALVED'}: ${r.len} ${r.len === 1 ? 'STEP' : 'STEPS'}`);
   }
-  /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-838, D-841): the same here, an undo step, not
-   *  sent back (main.ts marks it). op 1: pattern `from` copied to `to`, which is selected; op 2: everything cleared; op 4:
-   *  pattern `from` of every track doubled; op 5: halved. Any other op (3, retired) does nothing */
-  patternOpFromDevice(op: number, from: number, to: number): void {
+  /** pattern `p` of the Steps track `id` (or its drum row of key `note`) shifted `d` steps round its length (pattern-ops.ts
+   *  rotatePattern, D-848): an undo step; refused (a copy of pattern 1 past the patch's notes or P-locks), nothing changes */
+  rotatePattern(p: number, id: number, d: number, note?: number): void {
+    const trial = structuredClone(this.patch);
+    if ('refused' in rotatePatternIn(trial, p, id, d, note)) return;
+    this.touch();
+    rotatePatternIn(this.patch, p, id, d, note);
+    this.ev.onStructure(this.patch);
+    this.stepGrids.get(id)?.refresh();
+    this.roll?.view.render();
+  }
+  /** the FM-1's SEQ page ran a pattern command (PATTERN_OP, #1177, #1178, D-838, D-841, D-848): the same here, an undo
+   *  step, not sent back (main.ts marks it). op 1: pattern `from` copied to `to`, which is selected; op 2: everything
+   *  cleared; op 4: pattern `from` of every track doubled; op 5: halved; op 6: pattern `from` of the Steps module `to`
+   *  (device form) shifted by the hash's low byte (signed), only the drum row of note (byte 1) - 1 when byte 1 is set. Any
+   *  other op (3, retired) does nothing */
+  patternOpFromDevice(op: number, from: number, to: number, hash = 0): void {
     if (op === PATTERN_OP.copy && from >= 0 && from < PATTERNS_MAX && to > 0 && to < PATTERNS_MAX) {
       this.copyPattern(from, to);
       this.selectPattern(to);
     } else if (op === PATTERN_OP.clearAll) this.clearAllPatterns();
     else if ((op === PATTERN_OP.double || op === PATTERN_OP.halve) && from >= 0 && from < PATTERNS_MAX) this.resizePatterns(op === PATTERN_OP.double ? 'double' : 'halve', from, true);
+    else if (op === PATTERN_OP.rotate && from >= 0 && from < PATTERNS_MAX) {
+      const id = deviceView(this.patch, true).patch.modules[to]?.id, row = (hash >> 8) & 0xff;
+      if (id !== undefined) this.rotatePattern(from, id, ((hash & 0xff) << 24) >> 24, row ? row - 1 : undefined);
+    }
   }
   /** the open song drawer (song.ts), if any */
   songView: SongView | null = null;
@@ -2142,7 +2187,12 @@ export class Editor {
         else delete m.name;
         this.ev.onStructure(this.patch);
       },
-      mute: (on) => this.ev.onMute?.(m.id, on),
+      mute: (on) => {
+        this.soloWas = null;   // (a mute by hand ends the solo: its mutes stay)
+        this.ev.onMute?.(m.id, on);
+      },
+      solo: () => this.soloTrack(m.id),
+      rotate: (d) => this.rotatePattern(this.pattern, m.id, d),
       fill: (on) => this.ev.onFill?.(on),
       arm: (on) => this.toggleArm(this.trackKey(m.id), on),
       armed: () => this.armedSet.has(this.trackKey(m.id)),
@@ -2400,6 +2450,7 @@ export class Editor {
       },
       begin: () => this.beginEdit(),
       len: (n) => (this.pattern > 0 ? this.setPatternShape(id, this.pattern, { len: n }) : this.setParam(id, 'len', n)),
+      rotate: (d) => this.rotatePattern(this.pattern, id, d),
       play: (note, vel) => this.ev.onThru?.(id, note, vel),
       arm: (on) => this.toggleArm(this.trackKey(id), on),
       armed: () => this.armedSet.has(this.trackKey(id)),
