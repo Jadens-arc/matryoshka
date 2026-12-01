@@ -5,7 +5,7 @@ import { fixedDoes } from './controls';
 import { ARP_MODES, ARP_RATE_CHOICES, ARP_RATES } from './arpeggiator';
 import { HARM_EXT, HARM_RETRIG, HARM_SUS, HARM_TYPES, HARM_VOICING } from './harmonizer';
 import { DRUM_ROWS, NOTE_NAMES, STEP_NOTE, STEP_VEL, STEPS_MAX, TRACK_NAME_MAX, type ModuleDef, type ParamDef, type PortDef } from './patch';
-import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, isDrone, MICRO_MAX, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
+import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, FLAM_DEFAULT, FLAM_MS, flamSamples, isDrone, MICRO_MAX, MICRO_STEPS, STEPS_RATE_HT, STEPS_RATE_PIN_MAX, STEPS_RATES, SWING_MAX, SWING_PIN_MAX, type SongEntry, type StepLock, type StepNote } from './track';
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
@@ -3784,12 +3784,13 @@ export interface StepsConds { fill: boolean; tracks: StepsState[]; hits: (StepsH
 export const REC_QUANT_FULL = 0, REC_QUANT_HALF = 1, REC_QUANT_OFF = 2;
 /** a note being recorded stops counting the samples it is held here (engine.c RIN_T_MAX: a note held 6 minutes) */
 const RIN_T_MAX = 1 << 24;
-/** a note's hits to come (a ratchet's further hits, a note played late or early by its micro timing): its track, its note
- * (before a song entry's shift) and velocity, the steps it lasts after the one it starts on (as StepsSound.left: the last
- * hit's; every step that starts before the hit counts it down), hits still to play, samples between hits (0: one hit,
- * which lasts the gate of a step; else each lasts the gate of this), samples to the next, tied across the loop point,
- * and the step it plays early for before that step starts (-1: none; cleared at its first hit) */
-export interface StepsHit { trk: number; note: number; vel: number; left: number; hits: number; every: number; cnt: number; wrap: boolean; early: number }
+/** a note's hits to come (a ratchet's further hits, a flam's second, a note played late or early by its micro timing): its
+ * track, its note (before a song entry's shift) and velocity, the steps it lasts after the one it starts on (as
+ * StepsSound.left: the last hit's; every step that starts before the hit counts it down), hits still to play, samples
+ * between hits (0: one hit, which lasts the gate of a step; else each lasts the gate of this, but a flam's, which last
+ * as a note does), samples to the next, tied across the loop point, a flam, and the step it plays early for before
+ * that step starts (-1: none; cleared at its first hit) */
+export interface StepsHit { trk: number; note: number; vel: number; left: number; hits: number; every: number; cnt: number; wrap: boolean; flam: boolean; early: number }
 /** the hits to come all tracks of a patch hold at once (engine.c STEPS_HITS): a note that finds no free slot plays only
  * the hit that falls on its step's start */
 export const STEPS_HITS = 32;
@@ -4060,7 +4061,8 @@ const stepPitch = (note: number): number => (Math.sign(note - STEP_NOTE) * Math.
  * after a tick. A rising edge in clk is a step instead. reset: the next step is the first. `swing` (50 % straight, 80 % the
  * most) delays every second step by (swing - 50) / 50 of a step. Rates 1/2 and 1/64 and swing past 75 % are a stretch of
  * the range (ParamDef.top): pins, macro ranges and the morph span what they did before (#351). A note sounds for `gate` of its last step (a longer note holds through the
- * steps before it: two steps at most from the last, so a stopped clock lets it end).
+ * steps before it: two steps at most from the last, so a stopped clock lets it end). A note with a flam (format 73) plays
+ * twice, on its time and `flam` (FLAM_MS: 10 to 38 ms, at most a step) later, both at its velocity.
  * keys out: every note on / off, transposed, like Main's keys (the instrument's allocator decides the voices; the engine
  * delivers them at the start of the next block). The mono outputs: trig is up while any note sounds (one low sample when
  * a note starts while one sounds), pitch (octaves from C4, plus transpose) and vel (velocity / 127) hold the last note
@@ -4088,6 +4090,7 @@ const steps: ModuleImpl<StepsState> = {
       // random by up to this many, the same on every play of the same pass
       param('feel', -MICRO_MAX, MICRO_MAX, 0, { step: 1, since: 73 }),
       param('human', 0, MICRO_MAX, 0, { step: 1, since: 73 }),
+      param('flam', 0, FLAM_MS.length - 1, FLAM_DEFAULT, { step: 1, choices: FLAM_MS.map((ms) => `${ms} ms`), since: 73 }),
     ],
     data: TRACK_NAME_MAX,
   },
@@ -4150,7 +4153,7 @@ const steps: ModuleImpl<StepsState> = {
       }
       const note = Math.max(0, Math.min(127, e.note + s.shift)), last = e.hits === 1, left = last ? e.left : 0;
       const was = s.snd.some((x) => x.cnt > 0);
-      start(Math.max(0, Math.min(127, note + semisAt(i))), e.vel, left, hold(left, slNow(), e.every), last && e.wrap ? SND_WRAP : 0);
+      start(Math.max(0, Math.min(127, note + semisAt(i))), e.vel, left, hold(left, slNow(), e.flam ? 0 : e.every), last && e.wrap ? SND_WRAP : 0);
       s.pitch = stepPitch(note);
       s.vel = e.vel / 127;
       s.gap = was;
@@ -4161,7 +4164,16 @@ const steps: ModuleImpl<StepsState> = {
     // a note's hits queued in the first free slot, the first `cnt` samples from now (none free: they are not played)
     const queue = (n: StepNote, cnt: number, every: number, hits: number, left: number, early: number): void => {
       const h = pool.indexOf(null);
-      if (h >= 0) pool[h] = { trk: s.trk, note: n.note, vel: n.vel, left, hits, every, cnt, wrap: !!n.wrap, early };
+      if (h >= 0) pool[h] = { trk: s.trk, note: n.note, vel: n.vel, left, hits, every, cnt, wrap: !!n.wrap, flam: !!n.flam, early };
+    };
+    // a note's hits and the samples between them (step length sl): a ratchet's (#675) a step's 1 / ratchet apart, a flam's
+    // two the track's FLAM apart (at most a step); a drone plays once
+    const flamS = flamSamples(c.p.flam ?? FLAM_DEFAULT, c.sr);
+    const hitsOfNote = (n: StepNote, sl: number): { r: number; every: number } => {
+      if (isDrone(n)) return { r: 1, every: 0 };
+      if (n.flam) return { r: 2, every: Math.max(1, Math.min(flamS, sl)) };
+      const r = n.ratchet ?? 1;
+      return { r, every: r > 1 ? Math.max(1, Math.floor(sl / r)) : 0 };
     };
     // a note's chance or trig condition judged (j: its place among its step's notes; loop, pass: the step's)
     const judge = (n: StepNote, k: number, j: number, loop: number, pass: number): boolean => {
@@ -4231,15 +4243,16 @@ const steps: ModuleImpl<StepsState> = {
           if (drone && s.snd.some((x) => x.dr === (SND_WRAP | (k + 1)) && x.key === key && x.cnt > 0)) continue; // (tied onto itself)
           // a note tied across the loop point counts its length on into the next pass; a drone holds (#384)
           const left = drone ? 1 : n.wrap ? n.len - 1 : Math.min(n.len, Math.max(1, stepCycle(len, dir) - s.visit)) - 1;
-          // a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length; micro
-          // timing (#677) late: all of them later (early: on the step, unless queued at the step before)
-          const r = drone ? 1 : n.ratchet ?? 1, every = r > 1 ? Math.max(1, Math.floor(sl / r)) : 0;
+          // a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length; a flam's
+          // two its track's FLAM apart, each as long as a note; micro timing (#677) late: all of them later (early:
+          // on the step, unless queued at the step before)
+          const { r, every } = hitsOfNote(n, sl);
           const off = m > 0 ? Math.trunc((m * sl) / MICRO_STEPS) : 0;
           if (off > 0) {
             queue(n, off, every, r, left, -1);
             continue;
           }
-          start(key, n.vel, r > 1 ? 0 : left, hold(r > 1 ? 0 : left, sl, every), n.wrap && r === 1 ? (drone ? SND_WRAP | (k + 1) : SND_WRAP) : 0);
+          start(key, n.vel, r > 1 ? 0 : left, hold(r > 1 ? 0 : left, sl, n.flam ? 0 : every), n.wrap && r === 1 ? (drone ? SND_WRAP | (k + 1) : SND_WRAP) : 0);
           if (r > 1) queue(n, every, every, r - 1, left, -1);
           s.pitch = stepPitch(note);
           s.vel = n.vel / 127;
@@ -4262,8 +4275,8 @@ const steps: ModuleImpl<StepsState> = {
         }
         jj++;
         const left = n.wrap ? n.len - 1 : Math.min(n.len, Math.max(1, stepCycle(len, dir) - y.visit)) - 1;
-        const r = n.ratchet ?? 1;
-        queue(n, Math.max(1, ahead + Math.trunc((m * sl) / MICRO_STEPS)), r > 1 ? Math.max(1, Math.floor(sl / r)) : 0, r, left > 0 ? left + 1 : 0, y.pos);
+        const { r, every } = hitsOfNote(n, sl);
+        queue(n, Math.max(1, ahead + Math.trunc((m * sl) / MICRO_STEPS)), every, r, left > 0 ? left + 1 : 0, y.pos);
       }
       s.early = y.pos;
     };

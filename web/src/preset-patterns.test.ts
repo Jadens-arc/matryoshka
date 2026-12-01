@@ -82,11 +82,10 @@ it('does not attach defaults to user sounds', () => {
   expect(t).toEqual(before);
 });
 // (<7PH's lean 909 card ships no presets since the 909 Kit is the whole TR-909, D-1055; Scrounge's sounds carry no
-// pattern since each of its rows has its own track, D-1056; the 909 Kit without its FX drawer, as it was while its
-// pattern 1 had a demonstration origin: beside the drawer the byte guard would refuse Init's and Dry Jack's patterns for
-// that reason alone, D-1055)
+// pattern since each of its rows has its own track, D-1056; the 909 Kit as it ships, with its FX drawer: since 1.33 the
+// byte guard leaves room for each pattern beside the drawer, D-1055)
 it.each(['Meridian 8', 'Perun 4', 'Spokes 6', 'Verona Drum 1', '808 Kit', '909 Kit'])('%s defaults are distinct and all select', (name) => {
-  const { p, a, t, presets } = fixture(name, name === '909 Kit' ? buildFactoryBank().find((e) => e.name === name)!.patch : undefined);
+  const { p, a, t, presets } = fixture(name);
   const seen = new Set<string>();
   for (const preset of presets) {
     applyPreset(p, a, preset);
@@ -213,4 +212,18 @@ it.each([['control-only', false], ['direct-trig', true], ['ambiguous-gate', fals
     p.cables.push({ from: { module: other.id, port: 'trig' }, to: { module: another.id, port: 'gate' } });
   }
   expect(patternDriver(p, a, DEFS)).toBe(drives ? t.id : undefined);
+});
+
+// a factory patch's pattern origin names a factory pattern, and the notes the pattern holds (if any) are that pattern's: a
+// card refit (the 909 Kit's, D-1055) makes its patterns new revisions, and a stale origin leaves the FM-1 no factory sound
+// to switch from
+it('every factory patch\'s pattern origins are factory patterns, the notes it holds theirs', () => {
+  for (const c of buildFactoryBank())
+    for (const m of c.patch.modules)
+      m.factoryPatterns?.ids.forEach((id, k) => {
+        if (!id) return;
+        const known = PRESET_PATTERNS.find((e) => e.id === id), notes = k ? m.patterns?.[k]?.notes : m.notes, where = `${c.name} ${m.name ?? m.id} pattern ${k + 1}: ${id}`;
+        expect(known, where).toBeDefined();
+        if (notes?.length) expect(notes.map(noteWord), where).toEqual(known!.notes);
+      });
 });

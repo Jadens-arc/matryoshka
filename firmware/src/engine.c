@@ -840,7 +840,7 @@ eng_step_entry_t *eng_steps_entry_memory(void) { return key_memory ? &key_memory
 #define NW_KEY 0x7F03Fu                           /* its start and note */
 /* a slice's words as format 63 has them (track.ts noteWords): each condition word right after its note (chance code
  * ENG_NOTE_COND, the same start and note), and every such note followed by one; each timing word right after its note or
- * its note's condition word, with a ratchet and micro timing in range */
+ * its note's condition word, with a ratchet (or a flam, format 73) and micro timing in range */
 static int words_ok(const uint32_t *w, uint32_t n)
 {
     uint32_t j;
@@ -852,18 +852,22 @@ static int words_ok(const uint32_t *w, uint32_t n)
         } else if (!(x & ENG_TIME_BIT)) {
             if (!j || !NW_VEL(w[j - 1u]) || NW_CODE(w[j - 1u]) != ENG_NOTE_COND)
                 return 0;
-        } else if (!j || ENG_IS_TIME(w[j - 1u]) || ((w[j - 1u] ^ x) & NW_KEY) || (x & 0x60000000u) || ENG_TIME_RATCHET(x) > RATCHET_MAX ||
+        } else if (!j || ENG_IS_TIME(w[j - 1u]) || ((w[j - 1u] ^ x) & NW_KEY) || (x & 0x60000000u) ||
+                   (ENG_TIME_RATCHET(x) > RATCHET_MAX && ENG_TIME_RATCHET(x) != ENG_HITS_FLAM) ||
                    ENG_TIME_MICRO(x) < -MICRO_MAX || ENG_TIME_MICRO(x) > MICRO_MAX)
             return 0;
     }
     return 1;
 }
-/* ratchets and micro timing (#675, #677; modules.ts StepsHit, the same): the hits to come of every track's notes in
+/* ratchets, flams and micro timing (#675, #677; modules.ts StepsHit, the same): the hits to come of every track's notes in
  * STEPS_HITS slots (hits 0: free), and per track the step whose early notes were queued at the step before it (-1 none:
  * modules.ts StepsState.early). The slots are in the pool (ENG_POOL: 32 of them do not fit NOINIT beside .fast_text), the
  * rest in the NOINIT region (ENG_NOINIT, not cleared at boot): eng_load clears every slot's hits and count and each
- * track's early step before any track runs, and only a slot with hits is read */
+ * track's early step before any track runs, and only a slot with hits is read. `wrap` holds HIT_WRAP (tied across the
+ * loop point) and HIT_FLAM (a flam: each hit lasts as a note does, the gate of a step) */
 typedef struct { int32_t cnt, every; uint8_t trk, note, vel, left, hits, wrap; int8_t early; } hit_t;
+#define HIT_WRAP 1u
+#define HIT_FLAM 2u
 static hit_t steps_hits[STEPS_HITS] ENG_POOL;
 static int8_t steps_early[ENG_MAX_TRACKS] ENG_NOINIT;
 static uint8_t steps_nhits[ENG_MAX_TRACKS] ENG_NOINIT;   /* each track's slots in use: none, and no sample looks at them */
@@ -11832,8 +11836,29 @@ static int32_t steps_feel(const inst_t *it, uint32_t node, uint32_t w, uint32_t 
         m += (int32_t)(hash32(it->s.stp.seed ^ (loop * 0x9e3779b9u) ^ ((k + 1u) * 0x85ebca6bu) ^ ((note + 1u) * 0xc2b2ae35u) ^ 0x68756d61u) % (uint32_t)(2 * h + 1)) - h;
     return clampi(m, -MICRO_MAX, MICRO_MAX);
 }
-/* note word w's hits queued in the first free slot, the first `cnt` samples from now (none free: they are not played) */
-static void steps_queue(uint32_t t, uint32_t w, int32_t cnt, int32_t every, uint32_t hits, uint32_t left, int32_t early)
+/* a note's hits (timing word tw, step length sl, the track's flam samples fl) and the samples between them (modules.ts
+ * hitsOfNote): a ratchet's (#675) a step's 1 / ratchet apart, a flam's (format 73) two FLAM apart, at most a step */
+static uint32_t steps_hits_of(uint32_t tw, int32_t sl, int32_t fl, int32_t *every)
+{
+    uint32_t r;
+    if (tw && ENG_TIME_RATCHET(tw) == ENG_HITS_FLAM) {
+        *every = fl < sl ? fl : sl;
+        if (*every < 1)
+            *every = 1;
+        return 2u;
+    }
+    r = steps_ratchet(tw);
+    *every = r > 1u ? (sl / (int32_t)r > 1 ? sl / (int32_t)r : 1) : 0;
+    return r;
+}
+/* samples between a flam's two hits at the Steps flam parameter's position (track.ts flamSamples) */
+static int32_t steps_flam(const inst_t *it)
+{
+    return (int32_t)(FLAM_MS[clampi(round_q16(EF(it, STEPS_P_FLAM)), 0, (int32_t)FLAM_N - 1)] * ENG_SR / 1000u);
+}
+/* note word w's hits queued in the first free slot, the first `cnt` samples from now (none free: they are not played); a
+ * flam's (tw) hits each last as a note does (steps_hit) */
+static void steps_queue(uint32_t t, uint32_t w, uint32_t tw, int32_t cnt, int32_t every, uint32_t hits, uint32_t left, int32_t early)
 {
     uint32_t h;
     for (h = 0; h < STEPS_HITS; h++)
@@ -11847,7 +11872,7 @@ static void steps_queue(uint32_t t, uint32_t w, int32_t cnt, int32_t every, uint
             e->vel = (uint8_t)NW_VEL(w);
             e->left = (uint8_t)left;
             e->hits = (uint8_t)hits;
-            e->wrap = (w & ENG_NOTE_WRAP) != 0u;
+            e->wrap = (uint8_t)(((w & ENG_NOTE_WRAP) ? HIT_WRAP : 0u) | (tw && ENG_TIME_RATCHET(tw) == ENG_HITS_FLAM ? HIT_FLAM : 0u));
             e->early = (int8_t)early;
             return;
         }
@@ -11868,8 +11893,8 @@ static void steps_hit(inst_t *it, uint32_t t, uint32_t node, uint32_t h, int32_t
     left = e->hits == 1u ? e->left : 0u;
     was = steps_sounding(t);
     steps_start(t, node, (uint32_t)clampi(note + (int32_t)(((int64_t)tr * 12 + 32768) >> 16), 0, 127), e->vel, left,
-                steps_hold(left, gate, left || !e->every ? sl : e->every));
-    if (e->hits == 1u && e->wrap)
+                steps_hold(left, gate, left || !e->every || (e->wrap & HIT_FLAM) ? sl : e->every));
+    if (e->hits == 1u && (e->wrap & HIT_WRAP))
         E.trk_snd[t][E.trk_nsnd[t] - 1u].dr = SND_WRAP;
     it->s.stp.pitch = steps_pitch((uint32_t)note);
     it->s.stp.vel = (int32_t)(((uint32_t)e->vel << 16) / 127u);
@@ -11886,7 +11911,7 @@ static void steps_hit(inst_t *it, uint32_t t, uint32_t node, uint32_t h, int32_t
 static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int32_t gate, int32_t sl, int32_t tr, int32_t at, int32_t swing, int32_t sw)
 {
     uint32_t t = nd->trk, node = (uint32_t)(nd - E.node), i, nx, j = 0, end, h, tw;
-    int32_t semis = (int32_t)(((int64_t)tr * 12 + 32768) >> 16), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), early;
+    int32_t semis = (int32_t)(((int64_t)tr * 12 + 32768) >> 16), dir = clampi(round_q16(EF(it, STEPS_P_DIR)), 0, 3), early, fl = steps_flam(it);
     int was, any = 0;
     for (i = 0; i < E.trk_nsnd[t]; i++) {
         snd_t *x = &E.trk_snd[t][i];
@@ -11957,20 +11982,21 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 uint32_t remaining = (uint32_t)clampi(steps_cycle(len, dir) - it->s.stp.visit, 1, 126);
                 left = (NW_LEN(w) < remaining ? NW_LEN(w) : remaining) - 1u;
             }
-            /* a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length;
-             * micro timing (#677) late: all of them later (early: on the step, unless queued at the step before) */
-            r = steps_ratchet(tw);
-            every = r > 1u ? (sl / (int32_t)r > 1 ? sl / (int32_t)r : 1) : 0;
+            /* a ratchet's hits (#675) a step's 1 / ratchet apart, each the gate of that long, the last one its length; a
+             * flam's two its track's FLAM apart, each as long as a note; micro timing (#677) late: all of them
+             * later (early: on the step, unless queued at the step before) */
+            r = steps_hits_of(tw, sl, fl, &every);
             off = m > 0 ? (int32_t)(((int64_t)m * sl) / MICRO_STEPS) : 0;
             if (off > 0) {
-                steps_queue(t, w, off, every, r, left, -1);
+                steps_queue(t, w, tw, off, every, r, left, -1);
                 continue;
             }
-            steps_start(t, node, (uint32_t)key, NW_VEL(w), r > 1u ? 0u : left, steps_hold(r > 1u ? 0u : left, gate, r > 1u ? every : sl));
+            steps_start(t, node, (uint32_t)key, NW_VEL(w), r > 1u ? 0u : left,
+                        steps_hold(r > 1u ? 0u : left, gate, r > 1u && ENG_TIME_RATCHET(tw) != ENG_HITS_FLAM ? every : sl));
             if ((w & ENG_NOTE_WRAP) && r == 1u)
                 E.trk_snd[t][E.trk_nsnd[t] - 1u].dr = (uint8_t)(eng_note_drone(w) ? SND_WRAP | (uint32_t)(k + 1) : SND_WRAP);
             if (r > 1u)
-                steps_queue(t, w, every, every, r - 1u, left, -1);
+                steps_queue(t, w, tw, every, every, r - 1u, left, -1);
             it->s.stp.pitch = steps_pitch((uint32_t)note);
             it->s.stp.vel = (int32_t)((NW_VEL(w) << 16) / 127u);
             E.trk_last[t] = (uint8_t)NW_NOTE(w);
@@ -11994,7 +12020,7 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
         ahead = sl - steps_swing(it->s.stp.visit, swing, sw) + steps_swing((uint32_t)y.visit, swing, sw);
         for (i = TRK_FIRST(t); i < end; i = nx) {
             uint32_t w = E.trk_note[i], left, r;
-            int32_t m, c;
+            int32_t m, c, every;
             nx = steps_after(i, end, &tw);
             if (NW_AT(w) != (uint32_t)y.pos || !NW_VEL(w))
                 continue;
@@ -12010,9 +12036,9 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 uint32_t remaining = (uint32_t)clampi(steps_cycle(len, dir) - y.visit, 1, 126);
                 left = (NW_LEN(w) < remaining ? NW_LEN(w) : remaining) - 1u;
             }
-            r = steps_ratchet(tw);
+            r = steps_hits_of(tw, sl, fl, &every);
             c = ahead + (int32_t)(((int64_t)m * sl) / MICRO_STEPS);
-            steps_queue(t, w, c > 1 ? c : 1, r > 1u ? (sl / (int32_t)r > 1 ? sl / (int32_t)r : 1) : 0, r, left ? left + 1u : 0u, y.pos);
+            steps_queue(t, w, tw, c > 1 ? c : 1, every, r, left ? left + 1u : 0u, y.pos);
         }
         steps_early[t] = (int8_t)y.pos;
     }

@@ -29,11 +29,11 @@ describe('sandbox keys (D-520 in sandbox mode)', () => {
     expect([73, 75, 78].map((n) => drumKeyNote(map, list, n, 0))).toEqual([list[8].note, list[9].note, null]);
   });
 
-  it('the 909 Kit: the keys reach all three Drum maps, as one list of 17 rows; sandbox mode plays the first 11', () => {
+  it('the 909 Kit: the keys reach both Drum maps, as one list of 12 rows; sandbox mode plays the first 11', () => {
     const p = FM1_PRESETS['909 Kit']();
     const list = keysDrumRows(p);
     expect(list.map((r) => r.name)).toEqual(['KICK', 'SNARE', 'CLAP', 'CL HAT', 'OP HAT', 'LOW TOM', 'RIM', 'HI TOM',
-      'MID TOM', 'CRASH', 'RIDE', 'ACCENT', 'BD FLAM', 'SD FLAM', 'LT FLAM', 'MT FLAM', 'HT FLAM']);
+      'MID TOM', 'CRASH', 'RIDE', 'ACCENT']);
     const map = keysDrumMap(p)!;
     expect([54, 56, 58, 61, 63, 66, 68, 70, 73, 75, 78].map((n) => drumKeyNote(map, list, n, 0))).toEqual(list.slice(0, 11).map((r) => r.note));
   });

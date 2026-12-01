@@ -981,14 +981,14 @@ static void store(void)
     printf("patlink: a full patch stores pattern 1 as the others, refuses its edit with the store off (#1199, #1292)\n");
 }
 
-/* the 909 Kit loaded: 0. shipped: as the factory set has it (presets.h: its FX drawer, format 67, D-1055), else as 1.25
- * saved it (pattern_cases.h PATTERNED_CASES: no drawer, format 64) with pattern 1 alone, its links to the legacy factory
- * patterns dropped */
+/* the 909 Kit loaded: 0. shipped: as 1.29.0 to 1.32.0 shipped it (pattern_cases.h PTC_KIT909_1_32: its FX drawer, format
+ * 67, D-1055; today's, refitted with its flams, leaves pattern 1 room enough), else as 1.25 saved it (pattern_cases.h
+ * PATTERNED_CASES: no drawer, format 64) with pattern 1 alone, its links to the legacy factory patterns dropped */
 static int kit_909(int shipped)
 {
     static uint8_t b[M1_PATCH_MAX];
-    uint32_t i, p;
-    int32_t n = -1;
+    uint32_t p;
+    int32_t n;
     if (!shipped) {
         if (!(n = (int32_t)patterned_bin("909 Kit", b)) || load_patch(b, (uint32_t)n))
             return -1;
@@ -999,11 +999,8 @@ static int kit_909(int shipped)
         m1_patch_patterns();
         return m1_patch_locks() ? 0 : -1;
     }
-    for (i = 0; i < N_PRESETS && strcmp(PRESET_LIST[i].name, "909 KIT"); i++)
-        ;
-    if (i < N_PRESETS)
-        n = lz_unpack(PRESET_LIST[i].lz, PRESET_LIST[i].lz_len, b, sizeof b);
-    return n > 0 ? load_patch(b, (uint32_t)n) : -1;
+    memcpy(b, PTC_KIT909_1_32, sizeof PTC_KIT909_1_32);
+    return load_patch(b, sizeof PTC_KIT909_1_32);
 }
 /* pattern p of the first track: n notes on 16 steps, then c P-locks over 10 rows (another module's parameter 1 each, a
  * step's rows first), each into the binary as the SEQ page puts it */
@@ -1144,10 +1141,11 @@ static uint32_t render_of(const uint8_t *b, uint32_t len)
     eng_transport(0);
     return h;
 }
-/* #1292, the owner's case: the shipped 909 Kit (its FX drawer leaves pattern 1 about 51 bytes) with pattern 1 of 8 notes
- * and 32 P-locks (already in the store: the patch cannot hold the locks) doubled, pattern 1 in the store, linked (format
- * 67); SAVE keeps the link, the slot loaded again and SLOT_GET mode 0 give the same patterns and the same output, mode 1
- * (every pattern inside) is too big; once pattern 1 fits again (one note, no locks) SAVE puts it back inline */
+/* #1292, the owner's case: the 909 Kit as 1.32 shipped it (its FX drawer leaves pattern 1 about 51 bytes) with pattern 1
+ * of 8 notes and 32 P-locks (already in the store: the patch cannot hold the locks) doubled, pattern 1 in the store,
+ * linked (format 67); SAVE keeps the link, the slot loaded again and SLOT_GET mode 0 give the same patterns and the same
+ * output, mode 1 (every pattern inside) is too big; once pattern 1 fits again (one note, no locks) SAVE puts it back
+ * inline */
 static void pattern1_spill(void)
 {
     static uint8_t a[24576], b[24576], st[M1_PATCH_MAX], got[M1_PATCH_MAX], was[ENG_PATTERNS * 400u], now[ENG_PATTERNS * 400u];

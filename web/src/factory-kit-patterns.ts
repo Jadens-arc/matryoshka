@@ -4,13 +4,19 @@
 // demonstration pattern, D-882), each kit's song chaining the set. The kits ship without them now (factory-bank.ts
 // UNSHIPPED_PATTERNS, #1202 G8): the bank in full keeps them as test and measurement material only. The entries
 // themselves are frozen data, factory-store.json (the legacy factory patterns a saved patch may still link), which these
-// grids give byte for byte (factory-kit-patterns.test.ts).
+// grids give byte for byte but for the 909 Kit's flams (below; factory-kit-patterns.test.ts).
 //
 // A kit's entries take ids from its own first id (KIT_IDS_PER_KIT apart), pattern p (0-based, 1..) at first + p - 1.
 //
 // Grids: one row per drum, a character per step: `.` rest, `x` a hit, `X` an accented hit (velocity 127: the 909 Kit's
-// drums that accent on their own), `f` a flam (the 909 Kit: the drum's FLAM row in place of its own row). The 808 Kit
-// accents with its AC row only, as the TR-808 does.
+// drums that accent on their own), `f` a flam (the 909 Kit: the drum's own note at the plain velocity with a flam,
+// track.ts StepNote.flam, in place of a plain or accented hit). The 808 Kit accents with its AC row only, as the TR-808
+// does.
+//
+// Up to 1.32 the 909 Kit played a flam from a third Drum map, each drum's FLAM row on the black key above it, and its
+// stored entries keep those notes (frozen: a saved 909 Kit of that design still links them). Since 1.33 a flam is the
+// Steps track's (format 73), so the 909 patterns with one no longer give their entry's payload, and the kit does not link
+// them (withKitPatterns).
 //
 // Fill-ins (#852, D-830's FILL): a pattern's `fill` names the rows that play otherwise while FILL is held, from its step
 // `from` (0-based) to the bar's end; every other row and step plays as without FILL. withFill turns that into trig
@@ -23,7 +29,7 @@
 // fill or the fill itself peak over the rhythm (D-854).
 import type { Patch } from './patch';
 import { deviceView } from './poly';
-import { encodePayload, fnv, FNV0 } from './pattern-store';
+import { encodePayload, fnv, FNV0, legacyFactoryStore } from './pattern-store';
 import { ACCENT_VEL, COND_FILL, COND_NOT, STEP_VEL, type Pattern, type SongEntry, type StepNote } from './track';
 
 /** the first read-only id of the factory patches' patterns (patlink.c PL_KIT: one above the store's user ids) */
@@ -42,9 +48,8 @@ export interface FactoryKit {
   first: number;
   /** the stored names' prefix */
   prefix: string;
-  /** each row's key (its Drum map row's note) and, for a drum that flams, its FLAM row's key */
+  /** each row's key (its Drum map row's note) */
   keys: Record<string, number>;
-  flams?: Record<string, number>;
   /** patterns 2.. (pattern 1 is the patch's own) */
   patterns: KitPattern[];
   /** the patch's songs, patterns 1-based as the FM-1 shows them */
@@ -282,7 +287,9 @@ const G_ACID: Fill = { from: 8, grid: { CH: '........', SD: 'x.x.XxXX' } };
 const G_JACK: Fill = { from: 8, grid: { ...hush('RS', 'CH', 'OH'), CP: 'x.x.xxxx' } };
 const G_GARAGE: Fill = { from: 8, grid: { ...hush('CH', 'OH', 'RS'), SD: '.xx.Xxff' } };
 const G_ELECTRO: Fill = { from: 8, grid: { ...hush('CH', 'CP'), HT: 'X.x.....', MT: '...x.X..', LT: '......Xf', SD: '....X...' } };
-const G_BREAKS: Fill = { from: 8, grid: { ...hush('RD', 'OH'), SD: 'xxx.Xxxf' } };
+// (its last snare plain since 1.33: the groove's snare on that step would be the same note, which a flam cannot differ from
+// with FILL held, withFill; up to 1.32 a FLAM row note played there)
+const G_BREAKS: Fill = { from: 8, grid: { ...hush('RD', 'OH'), SD: 'xxx.Xxxx' } };
 
 // The TR-909: patterns in the styles it shaped, its fills (snare rolls, tom runs, flams) and an intro. Pattern 1 is the
 // patch's own.
@@ -291,7 +298,6 @@ const KIT909: FactoryKit = {
   first: KIT_FIRST_ID + KIT_IDS_PER_KIT,
   prefix: '909',
   keys: { BD: 53, SD: 55, CP: 57, CH: 59, OH: 60, LT: 62, RS: 64, HT: 65, MT: 67, CR: 69, RD: 71, AC: 72 },
-  flams: { BD: 54, SD: 56, LT: 63, MT: 68, HT: 66 },
   patterns: [
     { name: 'HOUSE', fill: G_HOUSE, grid: {
       BD: 'X...x...X...x...',
@@ -393,9 +399,8 @@ export function gridNotes(kit: FactoryKit, grid: Grid, from = 0): StepNote[] {
     for (let i = 0; i < steps.length; i++) {
       const c = steps[i], at = from + i;
       if (c === '.') continue;
-      const note = c === 'f' ? kit.flams?.[row] : key;
-      if (note === undefined || !'xXf'.includes(c)) throw new Error(`${kit.patch}: ${row} step ${at + 1} '${c}'`);
-      out.push({ at, len: 1, note, vel: c === 'X' ? ACCENT_VEL : STEP_VEL });
+      if (!'xXf'.includes(c)) throw new Error(`${kit.patch}: ${row} step ${at + 1} '${c}'`);
+      out.push({ at, len: 1, note: key, vel: c === 'X' ? ACCENT_VEL : STEP_VEL, ...(c === 'f' ? { flam: true } : {}) });
     }
   }
   return out.sort((a, b) => a.at - b.at || a.note - b.note);
@@ -405,7 +410,7 @@ export function gridNotes(kit: FactoryKit, grid: Grid, from = 0): StepNote[] {
  *  they are, so with FILL let go they play as `plain` */
 export function withFill(kit: FactoryKit, plain: readonly StepNote[], fill: Fill | undefined): StepNote[] {
   if (!fill) return [...plain];
-  const rows = new Set(Object.keys(fill.grid).flatMap((r) => [kit.keys[r], kit.flams?.[r]]));
+  const rows = new Set(Object.keys(fill.grid).map((r) => kit.keys[r]));
   const added = new Map(gridNotes(kit, fill.grid, fill.from).map((n) => [n.at * 128 + n.note, n]));
   const out: StepNote[] = [];
   for (const n of plain) {
@@ -417,14 +422,15 @@ export function withFill(kit: FactoryKit, plain: readonly StepNote[], fill: Fill
     const k = n.at * 128 + n.note, same = added.get(k);
     added.delete(k);
     if (!same) out.push({ ...n, cond: COND_FILL | COND_NOT });
-    else if (same.vel === n.vel && same.len === n.len) out.push(n);
+    else if (same.vel === n.vel && same.len === n.len && !same.flam === !n.flam) out.push(n);
     else throw new Error(`${kit.patch}: step ${n.at + 1} note ${n.note} differs with FILL held`);
   }
   for (const n of added.values()) out.push({ ...n, cond: COND_FILL });
   return out.sort((a, b) => a.at - b.at || a.note - b.note);
 }
 
-/** factory patch `p` (changed in place) with its kit's patterns 2.., songs and links, when it has a kit */
+/** factory patch `p` (changed in place) with its kit's patterns 2.., songs and links, when it has a kit: a link for each
+ *  pattern whose payload is still its legacy entry's (factory-store.json; a 909 pattern with a flam is not) */
 export function withKitPatterns(p: Patch): Patch {
   const kit = FACTORY_KITS.find((k) => k.patch === p.name);
   if (!kit) return p;
@@ -434,7 +440,11 @@ export function withKitPatterns(p: Patch): Patch {
   const main = p.modules.find((m) => m.type === 'fm1')!;
   const songs = kit.songs.map((s) => s.map((n): SongEntry => ({ pat: n - 1, shift: 0 })));
   const dev = deviceView(p, true).patch;
-  const links = Object.fromEntries(kit.patterns.map((_, k) => [k + 1, { id: kit.first + k, hash: fnv(FNV0, encodePayload(p, k + 1, dev)) }]));
+  const store = legacyFactoryStore();
+  const links = Object.fromEntries(kit.patterns.flatMap((_, k) => {
+    const hash = fnv(FNV0, encodePayload(p, k + 1, dev));
+    return store.get(kit.first + k) === hash ? [[k + 1, { id: kit.first + k, hash }]] : [];
+  }));
   main.seq = { ...main.seq, songs, links };
   return p;
 }

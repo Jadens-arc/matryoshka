@@ -23,7 +23,7 @@
 // value, to edit from there).
 import { NOTE_NAMES, STEPS_MAX, TRACK_NAME_MAX, trackName, type ModuleInst, type ParamDef } from './patch';
 import { closeButton, closeFloat, openFloat } from './popover';
-import { chordFits, COND_ORDER, condName, isDrone, locksAt, MICRO_MAX, MICRO_STEPS, microName, RATCHET_MAX, setChord, setCond, setLock, setStep, setStepValue, setTiming, STEP_NOTE, STEP_VEL, stepView, TRACK_NOTES_MAX, type StepLock, type StepNote, type StepView } from './track';
+import { chordFits, COND_ORDER, condName, HITS_FLAM, hitsOf, hitsTiming, isDrone, locksAt, MICRO_MAX, MICRO_STEPS, microName, setChord, setCond, setLock, setStep, setStepValue, setTiming, STEP_NOTE, STEP_VEL, stepView, TRACK_NOTES_MAX, type StepLock, type StepNote, type StepView } from './track';
 
 /** a row of the track's device a step can lock (#524): its module's parameter, its label ("filter cutoff"), its definition
  * and its normal value now */
@@ -245,7 +245,7 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
   const tip = (k: number): string => {
     const s = view(m, k);
     const chord = (m.notes ?? []).filter((n) => n.at === k).map((n) => NOTE_NAMES[n.note]);
-    const timing = s.on && !droneAt(m, k) ? `${s.ratchet > 1 ? `, ×${s.ratchet}` : ''}${s.micro ? `, ${microName(s.micro)} ${s.micro > 0 ? 'late' : 'early'}` : ''}` : '';
+    const timing = s.on && !droneAt(m, k) ? `${s.ratchet > 1 ? `, ×${s.ratchet}` : ''}${s.flam ? ', a flam' : ''}${s.micro ? `, ${microName(s.micro)} ${s.micro > 0 ? 'late' : 'early'}` : ''}` : '';
     const what = s.tie ? ': tied (the note before goes on)' : s.on ? `${droneAt(m, k) ? ', a drone (tied round the loop onto itself)' : ''}${s.accent ? ', accented' : ''}${s.chance < 100 ? `, ${s.chance} %` : ''}${s.cond ? `, plays on ${condName(s.cond)}` : ''}${timing}` : ': off';
     const vals = s.on ? ` · ${chord.join(' ')}, velocity ${s.vel}` : '';
     const how = { steps: 'click: on / off, Shift-click: accent, Ctrl / Cmd-click: tie, drag up / down: chance', note: 'drag up / down: note (Shift: octaves), double click: C4', vel: 'press and sweep: velocity, double click: default' }[lane];
@@ -260,8 +260,9 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
     c.classList.toggle('tie', s.tie);
     c.classList.toggle('drone', s.on && droneAt(m, k));
     c.classList.toggle('cond', s.on && s.cond > 0);
-    const timed = s.on && !droneAt(m, k);        // (ratchets and micro timing, #675, #677; a drone ignores them)
+    const timed = s.on && !droneAt(m, k);        // (ratchets, flams and micro timing, #675, #677; a drone ignores them)
     c.classList.toggle('ratchet', timed && s.ratchet > 1);
+    c.classList.toggle('flam', timed && s.flam);
     c.classList.toggle('early', timed && s.micro < 0);
     c.classList.toggle('late', timed && s.micro > 0);
     c.style.setProperty('--ratchet', String(s.ratchet));
@@ -390,14 +391,14 @@ export function stepGrid(m: ModuleInst, index: number, ops: StepGridOps): StepGr
         line.append(sel);
         box.append(line);
       }
-      if (view(m, k).on && !droneAt(m, k)) {     // its ratchet (#675) and micro timing (#677)
+      if (view(m, k).on && !droneAt(m, k)) {     // its ratchet (#675) or flam and micro timing (#677)
         const line = document.createElement('div');
         line.className = 'lock-row lock-cond';
         const rat = document.createElement('select');
-        rat.title = 'ratchet: the step\'s notes play this many times inside the step, evenly spaced (on the FM-1: the step held + PRESET)';
-        for (let r = 1; r <= RATCHET_MAX; r++) rat.append(new Option(r > 1 ? `ratchet ×${r}` : 'plays once', String(r)));
-        rat.value = String(view(m, k).ratchet);
-        rat.onchange = () => { ops.notes(setTiming(m.notes, (n) => n.at === k, { ratchet: Number(rat.value) })); paintAll(); draw(); };
+        rat.title = 'hits: the step\'s notes play this many times inside the step, evenly spaced, or as a flam: twice, the track\'s flam apart (on the FM-1: the step held + PRESET)';
+        for (let r = 1; r <= HITS_FLAM; r++) rat.append(new Option(r === HITS_FLAM ? 'flam' : r > 1 ? `ratchet ×${r}` : 'plays once', String(r)));
+        rat.value = String(hitsOf(view(m, k)));
+        rat.onchange = () => { ops.notes(setTiming(m.notes, (n) => n.at === k, hitsTiming(Number(rat.value)))); paintAll(); draw(); };
         const mic = document.createElement('select');
         mic.title = `micro timing: the step's notes play this many ${MICRO_STEPS}ths of a step early or late (on the FM-1: the step held + OCT- / OCT+)`;
         for (let v = -MICRO_MAX; v <= MICRO_MAX; v++) mic.append(new Option(v ? `${microName(v)} ${v > 0 ? 'late' : 'early'}` : 'on the step', String(v)));

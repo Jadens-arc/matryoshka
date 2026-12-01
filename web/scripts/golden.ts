@@ -4337,6 +4337,54 @@ for (const dir of [0, 2, 3]) {
   ends['steps-ratchets-trig'] = ends['steps-ratchets'];
 }
 
+// Flams (format 73): a swung melody track with flams (one late, one early, one on a chord, one with a trig condition, one
+// tied across the loop point) at FLAM's shortest, and a pattern 2 with a drone that ignores its flam; a drum track at
+// FLAM's longest on a fast clock in clk, whose steps are shorter than FLAM (the second hit at most a step on), ping-pong
+// with an early flam; stop and run. The clock is a third track's trig at 1/64 (1,102 samples a step), not an LFO's square:
+// the square's band-limited edge comes a hair apart in the two engines (float and u32 phase), and where it lands next to
+// clk's threshold the step falls a sample apart, plain notes too
+{
+  const f = (x: StepNote, micro = 0): StepNote => ({ ...x, flam: true, ...(micro ? { micro } : {}) });
+  tests['steps-flams'] = make('steps-flams', (add, wire) => {
+    add('fm1', 0, 0, { tempo: 150 });
+    const out = add('output', 1600, 0, { level: 0.5 });
+    for (const [i, port] of [[0, 'l'], [1, 'r']] as const) {
+      const st = add('steps', 200, 300 * i, [{ len: 8, rate: 4, gate: 0.5, swing: 66, flam: 0 }, { len: 6, gate: 0.6, dir: 2, flam: 7 }][i]);
+      const al = add('alloc', 400, 300 * i, { voices: 4, legato: 0 });
+      const o = add('osc', 600, 300 * i, { wave: 2, level: 0.3 });
+      const e = add('adsr', 600, 300 * i + 150, { a: 0.001, d: 0.03, s: 0.3, r: 0.01 });
+      const v = add('vca', 800, 300 * i);
+      wire(st, 'keys', al, 'keys');
+      wire(al, 'pitch', o, 'pitch');
+      wire(al, 'gate', e, 'gate');
+      wire(o, 'out', v, 'in');
+      wire(e, 'env', v, 'cv');
+      wire(v, 'out', out, port);
+    }
+    add('steps', 1000, 600, { len: 1, rate: 8, gate: 0.5 });
+  });
+  const p = tests['steps-flams'];
+  const [a, b, clock] = p.modules.filter((m) => m.type === 'steps');
+  clock.notes = [n(0, 1, 60)];
+  p.cables.push({ from: { module: clock.id, port: 'trig' }, to: { module: b.id, port: 'clk' } });
+  a.notes = [f(n(0, 1, 48)), f(n(1, 1, 50), 6), f(n(2, 1, 52), -8), f(n(3, 1, 55)), f(n(3, 1, 59, 90)), { ...f(n(4, 1, 57)), cond: condAB(1, 2) },
+    f(n(5, 2, 60, 127)), { ...f(n(7, 3, 64), 5), wrap: true }];
+  a.patterns = [{ len: 4, notes: [{ ...f(n(0, 64, 40)), wrap: true }, f(n(1, 1, 45), -4), n(2, 1, 52)] }];
+  b.notes = [f(n(0, 1, 36)), n(1, 1, 38), f(n(2, 1, 42), -9), f(n(3, 1, 42)), f(n(4, 1, 39), 11)];
+  events['steps-flams'] = [[128 * 5, 'run', 0], [128 * 380, 'pat', 1], [128 * 560, 'pat', 0], [128 * 760, 'stop', 0], [128 * 800, 'run', 0]];
+  ends['steps-flams'] = 128 * 1000;
+  if (encodePatch(tests['steps-flams'], true)[1] !== 73) throw new Error('steps-flams: not format 73');
+  // the same tracks' trig outputs straight out: every hit's start and end on the same sample in both engines
+  const g = structuredClone(p);
+  g.name = 'steps-flams-trig';
+  const outG = g.modules.find((m) => m.type === 'output')!;
+  g.cables = g.cables.filter((x) => x.to.module !== outG.id);
+  g.cables.push({ from: { module: a.id, port: 'trig' }, to: { module: outG.id, port: 'l' } }, { from: { module: b.id, port: 'trig' }, to: { module: outG.id, port: 'r' } });
+  tests['steps-flams-trig'] = g;
+  events['steps-flams-trig'] = events['steps-flams'];
+  ends['steps-flams-trig'] = ends['steps-flams'];
+}
+
 // P-locks (#524, format 49): a melody track into an oscillator and a filter, its steps locking the filter's cutoff and
 // resonance and the oscillator's wave (a choice) on some steps, every other step back at the normal values; pattern 2 with
 // locks of its own, pattern 3 the track has not got (it plays pattern 1's notes and locks), stop (the locks let go) and

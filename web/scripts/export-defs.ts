@@ -13,7 +13,7 @@ import { effectKind } from '../src/fx-drawer';
 import { EQ_LIM, EQ_SHELF_Q, EQ_SHELF_TOP, EUCLID_RATE_TICKS, EUCLID_STEPS_MAX, LIMIT_AHEAD, LIMIT_CHUNK, LIMIT_KA, NOTE_OUT_VEL, STU_DELAY_MAX } from '../src/modules';
 import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1_30 } from '../src/patchbin';
 import { FLAW_RANGE, MAX_PARTS, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
-import { ACCENT_VEL, MICRO_MAX, MICRO_STEPS, RATCHET_MAX, TRACK_NOTES_MAX } from '../src/track';
+import { ACCENT_VEL, FLAM_CODE, FLAM_MS, MICRO_MAX, MICRO_STEPS, RATCHET_MAX, TRACK_NOTES_MAX } from '../src/track';
 import { DRUM_MAP_DEFAULT, DRUM_ROWS, STEPS_HITS } from '../src/modules';
 import { MAX_POLY } from '../src/poly';
 import { FM1_PRESETS } from '../src/presets';
@@ -170,6 +170,9 @@ w(`static const char *const METER_NAME[METER_N] = {${METERS.map((m) => `"${m.nam
 w(`#define RATCHET_MAX ${RATCHET_MAX}u         /* a note's most hits inside its step (#675, track.ts) */`);
 w(`#define MICRO_STEPS ${MICRO_STEPS}         /* micro timing's unit, a step's share (#677, track.ts) ... */`);
 w(`#define MICRO_MAX ${MICRO_MAX}           /* ... and its most either way */`);
+w(`#define FLAM_CODE ${FLAM_CODE}u           /* a flam in a timing word's ratchet field (format 73, track.ts) ... */`);
+w(`#define FLAM_N ${FLAM_MS.length}u              /* ... the Steps flam parameter's positions and their ms between the two hits */`);
+w(`static const uint8_t FLAM_MS[FLAM_N] = {${FLAM_MS.join(', ')}};`);
 w(`#define STEPS_HITS ${STEPS_HITS}u         /* the hits to come every track holds together (modules.ts) */`);
 w(`#define CLICK_MS ${CLICK_MS}u           /* ... its click on each beat: ms to nothing, level (Q16), Hz on beats 2..4 and on beat 1 */`);
 w(`#define CLICK_LEVEL_Q16 ${CLICK_LEVEL_Q16}`);

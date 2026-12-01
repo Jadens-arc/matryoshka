@@ -65,7 +65,7 @@ describe('the factory kits\' linked patterns', () => {
   });
 
   for (const kit of FACTORY_KITS) {
-    it(`${kit.patch}: links its patterns 2.., the binary carries the links, not the notes, and fits`, () => {
+    it(`${kit.patch}: links its patterns 2.. that are still their stored entries, the binary carries the links, not their notes`, () => {
       // (a kit given an FX drawer since, the 909 Kit (D-1055), as 1.25 saved it: the links are for slots of then, and the
       // drawer with the patterns is past the FM-1's 3,840 bytes)
       const p = selectedFactoryProfile[kit.patch]?.drawer ? buildFactoryBank().find((x) => x.name === kit.patch)!.patch : patchOf(kit.patch);
@@ -74,16 +74,25 @@ describe('the factory kits\' linked patterns', () => {
       const track = p.modules.find((m) => m.type === 'steps')!;
       expect(track.patterns).toHaveLength(kit.patterns.length);
       const links = main.seq!.links!;
-      kit.patterns.forEach((_, k) => {
+      // (a 909 pattern with a flam, the track's since format 73, is no longer its stored entry, whose flams are FLAM row
+      // notes of the Drum map the kit had up to 1.32: it goes inline. So does BREAKS, whose fill's last snare, a FLAM row
+      // note in its entry, is plain since 1.33: G_BREAKS)
+      const inline = (x: (typeof kit.patterns)[number]) => (kit.patch === '909 Kit' && x.name === 'BREAKS')
+        || [x.grid, x.fill?.grid ?? {}].some((g) => Object.values(g).some((s) => s.includes('f')));
+      const linked = kit.patterns.flatMap((x, k) => (inline(x) ? [] : [k + 1]));
+      expect(linked.length).toBe(kit.patch === '909 Kit' ? 6 : kit.patterns.length);
+      kit.patterns.forEach((x, k) => {
         const entry = STORE.find((e) => e.id === kit.first + k)!;
+        expect(decodePayload(Uint8Array.from(entry.payload.match(/../g)!, (x) => parseInt(x, 16))).tracks).toHaveLength(1);
+        if (inline(x)) return expect(links[k + 1]).toBeUndefined();
         expect(links[k + 1].id).toBe(kit.first + k);
         expect(links[k + 1].hash).toBe(fnv(FNV0, Uint8Array.from(entry.payload.match(/../g)!, (x) => parseInt(x, 16))));
-        expect(decodePayload(Uint8Array.from(entry.payload.match(/../g)!, (x) => parseInt(x, 16))).tracks).toHaveLength(1);
       });
-      expect(linkPlan(p, dev, 'assume').refs).toEqual(kit.patterns.map((_, k) => k + 1));
+      expect(linkPlan(p, dev, 'assume').refs).toEqual(linked);
       const bin = encodePatch(p, true, 0, 1);
-      expect(bin.length).toBeLessThanOrEqual(DEVICE.bytes);
-      expect(deviceBudget(p, 1).over.filter((i) => i.key !== 'cpu')).toEqual([]);
+      // (the 909's inline patterns take it past the FM-1's bytes, within the CPU counter's 4,096: cpu-checks.ts)
+      expect(bin.length).toBeLessThanOrEqual(linked.length < kit.patterns.length ? 4096 : DEVICE.bytes);
+      expect(deviceBudget(p, 1).over.filter((i) => i.key !== 'cpu' && (linked.length === kit.patterns.length || i.key !== 'bytes'))).toEqual([]);
       // (an FM-1 whose store lists none of them, an older firmware: every pattern goes inline, and the patch outgrows it)
       expect(encodePatch(p, true, 0, 1, new Map()).length).toBeGreaterThan(DEVICE.bytes);
       // the songs: over the linked patterns, as the FM-1 shows them

@@ -30,7 +30,7 @@ const NAME = '909 Kit';
 /** a whole song in both engines takes over 120 s under the release candidate's coverage run (web.yml mode rc) */
 const SONG_MS = 600_000;
 const KIT = FACTORY_KITS.find((k) => k.patch === NAME)!;
-const KEYS = [...Object.values(KIT.keys), ...Object.values(KIT.flams ?? {})];
+const KEYS = Object.values(KIT.keys);
 
 let wasm: WebAssembly.Module;
 beforeAll(() => {
@@ -99,7 +99,7 @@ describe('the 909 Kit\'s FX drawer (D-1055 amended 2026-11-25)', () => {
     const out = plain.modules.find((m) => m.type === 'output')!.id;
     for (const m of plain.modules) expect(p.modules.find((x) => x.id === m.id), `${m.type}#${m.id}`).toEqual(m);
     for (const c of plain.cables.filter((x) => x.to.module !== out)) expect(p.cables, JSON.stringify(c)).toContainEqual(c);
-    expect(encodePatch(p, true)[1]).toBe(67);   // (a stereo module and a Reverb's r: format 67, D-281)
+    expect(encodePatch(p, true)[1]).toBe(73);   // (a stereo module and a Reverb's r: format 67, D-281; its flams: 73, D-1550)
   });
 
   it.each([false, true])('off, plays its whole song sample for sample as without the drawer (FM-1 engine: %s)', (fm1) => {

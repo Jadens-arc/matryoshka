@@ -1742,6 +1742,39 @@ async function main() {
       await emu.tap(B.seq, 120);
       await emu.waitOwnPage(3000);
     },
+    /** flams on the SEQ page (format 73, D-833): a hit on step 3, then with step 3 held PRESET five clicks right, past
+     *  RATCHET X5: FLAM; the release switches nothing, the track has a flam (no ratchet); held again, PRESET one left:
+     *  RATCHET X5, the flam gone */
+    async seqFlam() {
+      const tag = 'seq flam';
+      await check(`${tag}: 808 Kit opens, synced`, await openSynced('808 Kit'));
+      await check(`${tag}: the SEQ page, the track cleared`, await seqCleared(), fmt(await trackNotes()));
+      await emu.tap(BLACK[0]);
+      await emu.elapse(200);
+      await emu.tap(WHITE[2]);
+      let ns = await notesUntil((x) => x.length === 1);
+      await check(`${tag}: a hit on step 3`, ns.length === 1 && ns[0].at === 2, fmt(ns));
+      const held = async (clicks, text) => {
+        await emu.key(WHITE[2], true);
+        await emu.elapse(150);
+        await emu.turn(ENC.preset, clicks);
+        await emu.elapse(200);
+        const said = await emu.waitText(text, 2000);
+        await emu.key(WHITE[2], false);
+        await emu.elapse(300);
+        return said;
+      };
+      const bar = await held(5, 'FLAM');
+      ns = await notesUntil((x) => x[0]?.flam === true);
+      await check(`${tag}: step held + PRESET five right: a flam, no ratchet, the bar says FLAM, the release switches nothing`,
+        bar && ns.length === 1 && ns[0].flam === true && ns[0].ratchet === undefined, fmt(ns));
+      const bar2 = await held(-1, 'RATCHET X5');
+      ns = await notesUntil((x) => x[0]?.ratchet === 5);
+      await check(`${tag}: held again, PRESET one left: ratchet x5, the flam gone`,
+        bar2 && ns.length === 1 && ns[0].ratchet === 5 && !ns[0].flam, fmt(ns));
+      await emu.tap(B.seq, 120);
+      await emu.waitOwnPage(3000);
+    },
     async drumHold() {   // #368 (the owner, 2026-10-28): a black key on a drum track's grid sounds while held; REC running records it
       await check('hold: 8 Lire opens (its delay dry), synced', await openSynced('8 Lire', openDry));
       await check('hold: the SEQ page, the track cleared', await seqCleared(), fmt(await trackNotes()));

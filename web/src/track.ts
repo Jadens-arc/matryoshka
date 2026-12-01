@@ -50,8 +50,11 @@ export interface StepNote {
   cond?: number;
   /** its ratchet (#675, format 63): it plays this many times inside its step, 2..RATCHET_MAX, evenly spaced; absent = once */
   ratchet?: number;
+  /** a flam (format 73): it plays twice, on its time and its track's FLAM interval later (the Steps `flam` parameter,
+   * FLAM_MS), both hits at its velocity; never with a ratchet. Absent = once */
+  flam?: boolean;
   /** its micro timing (#677, format 63): played this many MICRO_STEPS-ths of a step late (negative: early), -MICRO_MAX..
-   * MICRO_MAX; absent = on the step. A drone ignores its ratchet and micro timing */
+   * MICRO_MAX; absent = on the step. A drone ignores its ratchet, flam and micro timing */
   micro?: number;
   /** tied across the loop point (#384, format 50): its length runs on past the end of the pass into the next pass's first
    * steps instead of being cut there. With the most length (STEPS_MAX) it is a drone: it ties back onto its own step and
@@ -141,9 +144,18 @@ export const RATCHET_MAX = 5;
 export const MICRO_STEPS = 24;
 export const MICRO_MAX = 23;
 /** a note plays off its step's start or more than once: it carries a timing word (noteWords) */
-export const hasTiming = (n: StepNote): boolean => (n.ratchet ?? 1) > 1 || !!n.micro;
+export const hasTiming = (n: StepNote): boolean => (n.ratchet ?? 1) > 1 || !!n.flam || !!n.micro;
 /** micro timing as the FM-1 and the editor write it: +5/24, -3/24; '' for none */
 export const microName = (m: number | undefined): string => (m ? `${m > 0 ? '+' : ''}${m}/${MICRO_STEPS}` : '');
+/** a flam (format 73): the timing word's ratchet field (bits 26..28) holds FLAM_CODE instead of a ratchet - 1, which
+ * firmware before 1.33 refuses (engine.c words_ok) */
+export const FLAM_CODE = 5;
+/** the Steps `flam` parameter's eight intervals between a flam's two hits, in ms: the Roland TR-909's FLAM range, 10 to
+ * 38 ms, in equal ratios (as the 909 Kit's FLAM played them before 1.33); FLAM_DEFAULT its fourth */
+export const FLAM_MS = [10, 12, 15, 18, 21, 26, 31, 38];
+export const FLAM_DEFAULT = 3;
+/** samples between a flam's two hits at rate `sr` for the `flam` parameter's position (engine.c steps_flam, the same) */
+export const flamSamples = (pos: number, sr: number): number => Math.floor((FLAM_MS[Math.max(0, Math.min(FLAM_MS.length - 1, Math.round(pos)))] * sr) / 1000);
 
 /** a chance as stored: 5..100 in steps of 5, undefined for 100 */
 const fixChance = (v: unknown): number | undefined => {
@@ -171,7 +183,8 @@ export function fixNotes(raw: unknown): StepNote[] | undefined {
     if (chance !== undefined) n.chance = chance;
     if (cond) n.cond = cond;
     const ratchet = int(o.ratchet, 1, RATCHET_MAX), micro = int(o.micro, -MICRO_MAX, MICRO_MAX);
-    if (ratchet !== null && ratchet > 1) n.ratchet = ratchet;
+    if (o.flam === true) n.flam = true;
+    else if (ratchet !== null && ratchet > 1) n.ratchet = ratchet;
     if (micro) n.micro = micro;
     if (o.wrap === true) n.wrap = true;
     out.push(n);
@@ -223,7 +236,8 @@ export function migrateSteps(steps: unknown, notes?: unknown, vels?: unknown): S
  * A note with a trig condition (format 60, #674) has chance code NOTE_COND, and its condition word follows it: a word of
  * velocity 0 with the note's start and note, the condition in bits 6..11 (its low six bits) and 26 (bit 6). A note with
  * a ratchet or micro timing (format 63, #675, #677) is followed by its timing word, after the condition word if it has
- * one: velocity 0, the note's start and note, bit 31 set, micro timing + 32 in bits 6..11, the ratchet - 1 in bits 26..28.
+ * one: velocity 0, the note's start and note, bit 31 set, micro timing + 32 in bits 6..11, the ratchet - 1 in bits 26..28
+ * (a flam, format 73: FLAM_CODE there).
  * engine.c keeps the words as they are (ENG_NOTE_COND, ENG_TIME_WORD) */
 export const NOTE_WRAP = 0x80000000;
 export const NOTE_COND = 31;
@@ -232,7 +246,7 @@ export const noteWord = (n: StepNote): number =>
 /** a note's condition word (its note's start and note, velocity 0) */
 export const condWord = (n: StepNote): number => (n.at | ((n.cond! & 63) << 6) | (n.note << 12) | (((n.cond! >> 6) & 1) << 26)) >>> 0;
 /** a note's timing word (its note's start and note, velocity 0, bit 31) */
-export const timeWord = (n: StepNote): number => ((n.at | (((n.micro ?? 0) + 32) << 6) | (n.note << 12) | (((n.ratchet ?? 1) - 1) << 26)) >>> 0) + NOTE_WRAP;
+export const timeWord = (n: StepNote): number => ((n.at | (((n.micro ?? 0) + 32) << 6) | (n.note << 12) | ((n.flam ? FLAM_CODE : (n.ratchet ?? 1) - 1) << 26)) >>> 0) + NOTE_WRAP;
 /** a track's notes as words: each note, after a note with a condition its condition word, then its timing word */
 export const noteWords = (notes: readonly StepNote[] | undefined): number[] =>
   (notes ?? []).flatMap((n) => [noteWord(n), ...(n.cond ? [condWord(n)] : []), ...(hasTiming(n) ? [timeWord(n)] : [])]);
@@ -244,8 +258,8 @@ export function wordNote(w: number): StepNote {
   return n;
 }
 /** words back into notes: a condition word gives the note before it (the same start and note, chance code NOTE_COND) its
- * condition, a timing word after the note (or after its condition word) its ratchet and micro timing; one anywhere else
- * is dropped */
+ * condition, a timing word after the note (or after its condition word) its ratchet or flam and micro timing; one
+ * anywhere else is dropped */
 export function wordsNotes(words: readonly number[]): StepNote[] {
   const out: StepNote[] = [];
   const extra = (w: number, i: number): number | undefined => {
@@ -263,8 +277,9 @@ export function wordsNotes(words: readonly number[]): StepNote[] {
       c = extra(w, ++i + 1);
     }
     if (c !== undefined && c & NOTE_WRAP) {
-      const ratchet = Math.min(RATCHET_MAX, ((c >>> 26) & 7) + 1), micro = Math.max(-MICRO_MAX, Math.min(MICRO_MAX, ((c >>> 6) & 63) - 32));
-      if (ratchet > 1) n.ratchet = ratchet;
+      const code = (c >>> 26) & 7, micro = Math.max(-MICRO_MAX, Math.min(MICRO_MAX, ((c >>> 6) & 63) - 32));
+      if (code === FLAM_CODE) n.flam = true;
+      else if (code > 0) n.ratchet = Math.min(RATCHET_MAX, code + 1);
       if (micro) n.micro = micro;
       i++;
     }
@@ -281,8 +296,9 @@ export interface StepView {
   chance: number;
   /** its trig condition (0: none) */
   cond: number;
-  /** its ratchet (1: once) and micro timing (0: on the step) */
+  /** its ratchet (1: once), flam and micro timing (0: on the step) */
   ratchet: number;
+  flam: boolean;
   micro: number;
   tie: boolean;
   note: number;
@@ -297,6 +313,7 @@ export function stepView(notes: readonly StepNote[] | undefined, k: number, len?
     chance: first?.chance ?? 100,
     cond: first?.cond ?? 0,
     ratchet: first?.ratchet ?? 1,
+    flam: !!first?.flam,
     micro: first?.micro ?? 0,
     tie: !first && !!notes?.some((n) => noteThrough(n, k, len)),
     note: first?.note ?? STEP_NOTE,
@@ -316,19 +333,30 @@ export function setCond(notes: readonly StepNote[] | undefined, which: (n: StepN
   }));
 }
 
-/** the notes `which` picks take a ratchet (1..RATCHET_MAX) and / or micro timing (-MICRO_MAX..MICRO_MAX); a value left out
- * stays as it is */
-export function setTiming(notes: readonly StepNote[] | undefined, which: (n: StepNote) => boolean, t: { ratchet?: number; micro?: number }): StepNote[] | undefined {
+/** the notes `which` picks take a ratchet (1..RATCHET_MAX), a flam (true) or neither, and / or micro timing (-MICRO_MAX..
+ * MICRO_MAX); a value left out stays as it is. A ratchet past 1 takes a flam away and a flam a ratchet */
+export function setTiming(notes: readonly StepNote[] | undefined, which: (n: StepNote) => boolean, t: { ratchet?: number; flam?: boolean; micro?: number }): StepNote[] | undefined {
   return fixNotes((notes ?? []).map((n) => {
     if (!which(n)) return n;
     const out: StepNote = { ...n };
-    if (t.ratchet !== undefined) out.ratchet = t.ratchet;
+    if (t.ratchet !== undefined) {
+      out.ratchet = t.ratchet;
+      if (t.ratchet > 1) delete out.flam;
+    }
+    if (t.flam !== undefined) out.flam = t.flam;
+    if (out.flam) delete out.ratchet;
+    else delete out.flam;
     if (t.micro !== undefined) out.micro = t.micro;
     if ((out.ratchet ?? 1) <= 1) delete out.ratchet;
     if (!out.micro) delete out.micro;
     return out;
   }));
 }
+/** the hits a held step + PRESET steps through on the FM-1 (D-833) and the editor's menus offer: once, a ratchet of 2..
+ * RATCHET_MAX, then a flam (HITS_FLAM); a note's place among them (engine.c seq_ratchet, the same) */
+export const HITS_FLAM = RATCHET_MAX + 1;
+export const hitsOf = (n: { ratchet?: number; flam?: boolean }): number => (n.flam ? HITS_FLAM : n.ratchet ?? 1);
+export const hitsTiming = (h: number): { ratchet: number; flam: boolean } => (h >= HITS_FLAM ? { ratchet: 1, flam: true } : { ratchet: Math.max(1, h), flam: false });
 
 /** the notes starting on step k */
 export const notesAt = (notes: readonly StepNote[] | undefined, k: number): StepNote[] => notes?.filter((n) => n.at === k) ?? [];
@@ -413,30 +441,30 @@ export function setStepValue(notes: readonly StepNote[] | undefined, k: number, 
 }
 
 /** step k holds exactly these notes (cursor entry of a chord, #135): its own notes go (a note tied through it ends before it),
- * each key a note one step long at its velocity (1..127), the step's chance, condition, ratchet and micro timing kept */
+ * each key a note one step long at its velocity (1..127), the step's chance, condition, ratchet or flam and micro timing kept */
 export function chordFits(notes: readonly StepNote[] | undefined, k: number, keys: readonly { note: number }[], len = STEPS_MAX): boolean {
   const kept = setStep(notes, k, { on: false, accent: false, chance: 100 }, len) ?? [];
   return kept.length + new Set(keys.map(x => x.note)).size <= TRACK_NOTES_MAX;
 }
 export function setChord(notes: readonly StepNote[] | undefined, k: number, keys: readonly { note: number; vel: number }[], len = STEPS_MAX): StepNote[] | undefined {
-  const v = stepView(notes, k), chance = v.on ? v.chance : 100, cond = v.on ? v.cond : 0, ratchet = v.on ? v.ratchet : 1, micro = v.on ? v.micro : 0;
+  const v = stepView(notes, k), chance = v.on ? v.chance : 100, cond = v.on ? v.cond : 0, ratchet = v.on ? v.ratchet : 1, flam = v.on && v.flam, micro = v.on ? v.micro : 0;
   const out = setStep(notes, k, { on: false, accent: false, chance: 100 }, len) ?? [];
   for (const x of keys)
     if (out.length < TRACK_NOTES_MAX && k >= 0 && k < STEPS_MAX)
-      out.push({ at: k, len: 1, note: Math.max(0, Math.min(127, Math.round(x.note))), vel: Math.max(1, Math.min(127, Math.round(x.vel))), ...(chance < 100 ? { chance } : {}), ...(cond ? { cond } : {}), ...(ratchet > 1 ? { ratchet } : {}), ...(micro ? { micro } : {}) });
+      out.push({ at: k, len: 1, note: Math.max(0, Math.min(127, Math.round(x.note))), vel: Math.max(1, Math.min(127, Math.round(x.vel))), ...(chance < 100 ? { chance } : {}), ...(cond ? { cond } : {}), ...(ratchet > 1 ? { ratchet } : {}), ...(flam ? { flam } : {}), ...(micro ? { micro } : {}) });
   return fixNotes(out);
 }
 
 /** live-recorded notes laid over a track (#135, overdub): a recorded note replaces one on the same step and key, keeping
- * its ratchet and micro timing (#675, #677; engine.c eng_steps_overdub_at, the same). timed: QUANTIZE kept the recorded
- * notes' own micro timing (D-843), which replaces the old note's; only its ratchet stays */
+ * its ratchet or flam and micro timing (#675, #677; engine.c eng_steps_overdub_at, the same). timed: QUANTIZE kept the
+ * recorded notes' own micro timing (D-843), which replaces the old note's; only its ratchet or flam stays */
 export function overdub(notes: readonly StepNote[] | undefined, add: readonly StepNote[], timed = false): StepNote[] | undefined {
   const same = (a: StepNote, n: StepNote): boolean => a.at === n.at && a.note === n.note;
   const kept = (notes ?? []).filter((n) => !add.some((a) => same(a, n)));
   const laid = add.map((a) => {
     const o = notes?.find((n) => same(a, n));
     if (!o || !hasTiming(o)) return a;
-    return { ...a, ...(o.ratchet ? { ratchet: o.ratchet } : {}), ...(!timed && o.micro ? { micro: o.micro } : {}) };
+    return { ...a, ...(o.ratchet ? { ratchet: o.ratchet } : {}), ...(o.flam ? { flam: true } : {}), ...(!timed && o.micro ? { micro: o.micro } : {}) };
   });
   return fixNotes([...laid, ...kept]);
 }

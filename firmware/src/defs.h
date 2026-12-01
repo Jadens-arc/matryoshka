@@ -835,9 +835,10 @@ enum {
 #define STEPS_P_DIR 4
 #define STEPS_P_FEEL 5
 #define STEPS_P_HUMAN 6
+#define STEPS_P_FLAM 7
 #define STEPS_NIN 6
 #define STEPS_NOUT 4
-#define STEPS_NPAR 7
+#define STEPS_NPAR 8
 #define STEPS_CVBASE 3
 #define STEPS_NDATA 8
 
@@ -1374,6 +1375,9 @@ static const char *const METER_NAME[METER_N] = {"2/4", "3/4", "4/4", "5/4", "6/8
 #define RATCHET_MAX 5u         /* a note's most hits inside its step (#675, track.ts) */
 #define MICRO_STEPS 24         /* micro timing's unit, a step's share (#677, track.ts) ... */
 #define MICRO_MAX 23           /* ... and its most either way */
+#define FLAM_CODE 5u           /* a flam in a timing word's ratchet field (format 73, track.ts) ... */
+#define FLAM_N 8u              /* ... the Steps flam parameter's positions and their ms between the two hits */
+static const uint8_t FLAM_MS[FLAM_N] = {10, 12, 15, 18, 21, 26, 31, 38};
 #define STEPS_HITS 32u         /* the hits to come every track holds together (modules.ts) */
 #define CLICK_MS 25u           /* ... its click on each beat: ms to nothing, level (Q16), Hz on beats 2..4 and on beat 1 */
 #define CLICK_LEVEL_Q16 16384
@@ -1872,19 +1876,20 @@ static const char *const ARP_CH0[] = {"UP", "DOWN", "UP-DOWN", "RANDOM", "AS PLA
 static const char *const ARP_CH1[] = {"1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/2 BAR", "1 BAR", "2 BARS", "4 BARS", 0};
 static const char *const *const ARP_CH[] = {ARP_CH0, ARP_CH1, 0, 0, ADSR_CH4, 0};
 static const char *const STEPS_INNAMES[] = {"CLK", "RESET", "TRANSPOSE", "P1", "P2", "KEYS"};
-static const int32_t STEPS_MIN[] = {65536, 0, 3276800, 655, 0, -1507328, 0};
-static const int32_t STEPS_MAX[] = {4194304, 393216, 4915200, 65536, 196608, 1507328, 1507328};
-static const int32_t STEPS_DEF[] = {1048576, 262144, 3276800, 16384, 0, 0, 0};
-static const int32_t STEPS_INC[] = {65536, 65536, 65536, 655, 65536, 65536, 65536};
-static const int32_t STEPS_STEP[] = {65536, 65536, 65536, 655, 65536, 65536, 65536};
-static const int32_t STEPS_TOP[] = {4194304, 524288, 5242880, 65536, 196608, 1507328, 1507328};
-static const uint8_t STEPS_SINCE[] = {0, 0, 0, 0, 44, 73, 73};
-static const char *const STEPS_PN[] = {"LEN", "RATE", "SWING", "GATE", "DIR", "FEEL", "HUMAN"};
-static const uint8_t STEPS_LOG[] = {0, 0, 0, 0, 0, 0, 0};
-static const char *const STEPS_UNIT[] = {"", "", "%", "", "", "", ""};
+static const int32_t STEPS_MIN[] = {65536, 0, 3276800, 655, 0, -1507328, 0, 0};
+static const int32_t STEPS_MAX[] = {4194304, 393216, 4915200, 65536, 196608, 1507328, 1507328, 458752};
+static const int32_t STEPS_DEF[] = {1048576, 262144, 3276800, 16384, 0, 0, 0, 196608};
+static const int32_t STEPS_INC[] = {65536, 65536, 65536, 655, 65536, 65536, 65536, 65536};
+static const int32_t STEPS_STEP[] = {65536, 65536, 65536, 655, 65536, 65536, 65536, 65536};
+static const int32_t STEPS_TOP[] = {4194304, 524288, 5242880, 65536, 196608, 1507328, 1507328, 458752};
+static const uint8_t STEPS_SINCE[] = {0, 0, 0, 0, 44, 73, 73, 73};
+static const char *const STEPS_PN[] = {"LEN", "RATE", "SWING", "GATE", "DIR", "FEEL", "HUMAN", "FLAM"};
+static const uint8_t STEPS_LOG[] = {0, 0, 0, 0, 0, 0, 0, 0};
+static const char *const STEPS_UNIT[] = {"", "", "%", "", "", "", "", ""};
 static const char *const STEPS_CH1[] = {"1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/2", "1/64", 0};
 static const char *const STEPS_CH4[] = {"FWD", "BACK", "PING-PONG", "RANDOM", 0};
-static const char *const *const STEPS_CH[] = {0, STEPS_CH1, 0, 0, STEPS_CH4, 0, 0};
+static const char *const STEPS_CH7[] = {"10 MS", "12 MS", "15 MS", "18 MS", "21 MS", "26 MS", "31 MS", "38 MS", 0};
+static const char *const *const STEPS_CH[] = {0, STEPS_CH1, 0, 0, STEPS_CH4, 0, 0, STEPS_CH7};
 static const char *const MACRO_INNAMES[] = {"P1", "P2"};
 static const int32_t MACRO_MIN[] = {0};
 static const int32_t MACRO_MAX[] = {65536};
@@ -2175,7 +2180,7 @@ static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 53, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
 static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u};

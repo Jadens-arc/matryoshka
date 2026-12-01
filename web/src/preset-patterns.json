@@ -917,8 +917,8 @@
   "dir": 0
  },
  {
-  "id": "04b55b0d",
-  "structure": "2b510f49",
+  "id": "426e8164",
+  "structure": "561c9c23",
   "name": "Init",
   "notes": [
    66801664,
@@ -942,12 +942,12 @@
   "len": 16,
   "rate": 4,
   "swing": 50,
-  "gate": 0.25,
+  "gate": 0.45,
   "dir": 0
  },
  {
-  "id": "2d33d7a0",
-  "structure": "2b510f49",
+  "id": "a5c7a737",
+  "structure": "561c9c23",
   "name": "Warehouse",
   "notes": [
    66801664,
@@ -965,12 +965,12 @@
   "len": 16,
   "rate": 4,
   "swing": 50,
-  "gate": 0.25,
+  "gate": 0.45,
   "dir": 0
  },
  {
-  "id": "c177b1f6",
-  "structure": "2b510f49",
+  "id": "32cb05c1",
+  "structure": "561c9c23",
   "name": "Dry Jack",
   "notes": [
    66801664,
@@ -993,12 +993,12 @@
   "len": 16,
   "rate": 4,
   "swing": 50,
-  "gate": 0.25,
+  "gate": 0.45,
   "dir": 0
  },
  {
-  "id": "1c1993bd",
-  "structure": "2b510f49",
+  "id": "b6c0b362",
+  "structure": "561c9c23",
   "name": "Dub Pressure",
   "notes": [
    66801664,
@@ -1013,7 +1013,7 @@
   "len": 16,
   "rate": 4,
   "swing": 50,
-  "gate": 0.25,
+  "gate": 0.45,
   "dir": 0
  },
  {

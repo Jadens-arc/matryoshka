@@ -3,12 +3,13 @@
 // of each, the payload the editor writes and the patch's layout fingerprint. export-defs.ts writes them to
 // firmware/test/pattern_cases.h; the firmware's host test loads each patch in the C engine, writes the payload for that
 // pattern and compares bytes and layout, then loads the payload back into a fresh load and writes it again.
+import { readFileSync } from 'node:fs';
 import { DEFS } from '../src/modules';
 import { addModule, connect, emptyPatch, type ModuleInst, type Patch } from '../src/patch';
 import { encodePatch } from '../src/patchbin';
 import { encodePayload, layoutOf } from '../src/pattern-store';
 import { clearAllPatterns, copyPattern, doublePattern, halvePattern, nextEmptyPattern, rotatePattern, type ResizeRefusal } from '../src/pattern-ops';
-import { buildFactoryBank, selectedFactoryProfile, UNSHIPPED_PATTERNS } from '../src/factory-bank';
+import { selectedFactoryProfile, UNSHIPPED_PATTERNS } from '../src/factory-bank';
 import { factoryWithPatterns } from '../src/presets';
 import { deviceView } from '../src/poly';
 import { condAB, patternOf, type StepNote } from '../src/track';
@@ -183,17 +184,24 @@ export function patternCasesHeader(cases: PatternCase[] = patternCases()): strin
   L.push('static const struct { uint32_t from, to; const uint8_t *copied; uint32_t copied_len; const uint8_t *cleared; uint32_t cleared_len; const uint8_t *doubled; uint32_t doubled_len; int doubled_rc; const uint8_t *halved; uint32_t halved_len; int halved_rc; const uint8_t *rotated; uint32_t rotated_len; int rotated_rc; int row_note; const uint8_t *row_rotated; uint32_t row_rotated_len; int row_rc; } PATTERN_OPS[N_PATTERN_CASES] = {');
   L.push(...ops, '};', '');
   // the factory patches of UNSHIPPED_PATTERNS with the patterns and songs they shipped with up to 1.24.1, as the FM-1 gets
-  // them from the editor (test material: firmware tests that play their patterns); a kit given an FX drawer since (the 909
-  // Kit, D-1055) as 1.25 saved it, without the drawer: with it and the patterns it is past the FM-1's 3,840 bytes
-  const plain = buildFactoryBank();
+  // them from the editor (test material: firmware tests that play their patterns); a kit given an FX drawer since as 1.25
+  // saved it, frozen in src/test-fixtures: the 909 Kit (D-1055) as export-defs wrote it at 138b7d6db, before its flam
+  // refit (3,758 bytes, format 64, no drawer, its patterns linked to the legacy factory ones; sha-256 24d3489a…); today's,
+  // with the drawer and its inline flams, is past the FM-1's 3,840 bytes
+  const frozen: Record<string, string> = { '909 Kit': '909-kit-1.25.bin' };
+  const fixture = (file: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../src/test-fixtures/${file}`, import.meta.url)));
   const patterned = UNSHIPPED_PATTERNS.map((name, i) => {
-    const p = selectedFactoryProfile[name]?.drawer ? plain.find((c) => c.name === name)!.patch : factoryWithPatterns(name);
-    const bin = encodePatch(p, true, 0, 1);
+    if (selectedFactoryProfile[name]?.drawer && !frozen[name]) throw new Error(`${name}: an FX drawer since 1.25; freeze the binary 1.25 saved (src/test-fixtures)`);
+    const bin = frozen[name] ? fixture(frozen[name]) : encodePatch(factoryWithPatterns(name), true, 0, 1);
     L.push(`static const uint8_t PTC_PATTERNED_${i}[${bin.length}] = {${bin.join(',')}};`);
     return `    {"${name}", PTC_PATTERNED_${i}, ${bin.length}},`;
   });
   L.push(`#define N_PATTERNED_CASES ${patterned.length}`);
   L.push('static const struct { const char *name; const uint8_t *patch; uint32_t patch_len; } PATTERNED_CASES[N_PATTERNED_CASES] = {');
   L.push(...patterned, '};', '');
+  // the 909 Kit as 1.29.0 to 1.32.0 shipped it (presets.h at those tags: its FX drawer, format 67, 3,781 bytes; sha-256
+  // f3c258fb…), frozen in src/test-fixtures: pattern 1 has about 51 bytes in it, the owner's case of #1292 (patlink_test.c)
+  const shipped = fixture('909-kit-1.32.0.bin');
+  L.push(`static const uint8_t PTC_KIT909_1_32[${shipped.length}] = {${shipped.join(',')}};`, '');
   return L.join('\n');
 }

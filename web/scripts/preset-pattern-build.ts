@@ -2,6 +2,8 @@
 // Build the shared editor/firmware sound-to-pattern table from authored lane patterns.
 // A lane is one key's 16 steps: `.` a rest, `x` a note, `X` an accented note, `-` the note before it held one step more
 // (a tie), `~` a drone (#384: a note tied across the loop point onto itself, which holds while the pattern plays, #1086).
+// A bank's `gate` is its kit's track gate, which a pattern's switch checks (preset-patterns.ts applyPresetPattern): 0.25 when
+// none (the 909 Kit's DRUMS is 0.45, D-1055).
 import authored from '../presets/patterns/defaults.json';
 import { factoryPresetDefs } from '../src/factory-presets';
 import { defStructure } from '../src/structure';
@@ -45,7 +47,7 @@ for (const bank of authored) {
     if (!notes.length || notes.length > 128 || !notes.every((w) => factoryNote(wordNote(w)))) throw new Error(`${bank.engine} ${name}: invalid pattern size`);
     if (seen.has(JSON.stringify(notes))) throw new Error(`${bank.engine} ${name}: duplicate groove`);
     seen.add(JSON.stringify(notes));
-    const content = { structure, name, notes, len: 16, rate: 4, swing: 50, gate: 0.25, dir: 0 };
+    const content = { structure, name, notes, len: 16, rate: 4, swing: 50, gate: 'gate' in bank ? bank.gate : 0.25, dir: 0 };
     // Content is immutable under an identity: changed notes/settings are a new revision.
     entries.push({ id: patternRevision(content), ...content });
   }

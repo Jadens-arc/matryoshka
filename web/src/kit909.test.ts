@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The 909 Kit (factory/bank.json: the whole TR-909 since D-1055) against the archived 909 Kit XL (scripts/xl/909-kit.ts):
-// the FM-1 version plays what the XL plays, with every voice, TOTAL ACCENT, FLAM, SHUFFLE and SCALE, on one DRUMS track.
+// the FM-1 version plays what the XL plays, with every voice, TOTAL ACCENT, SHUFFLE and SCALE, on one DRUMS track; its
+// FLAM is the DRUMS track's flam (format 73), where the XL has FLAM rows.
 import { describe, expect, it } from 'vitest';
 import { Engine } from './engine';
 import { readFileSync } from 'node:fs';
@@ -18,6 +19,7 @@ import { applyPreset, currentValues } from './device-presets';
 import { DEFS } from './modules';
 import { devicesOf } from './pages';
 import { validatePatch, type Patch } from './patch';
+import { FLAM_MS } from './track';
 
 /** the patch as the editor opens it */
 const fixed = (p: Patch): Patch => {
@@ -27,9 +29,8 @@ const fixed = (p: Patch): Patch => {
 };
 
 const SR = 48000;
-/** the Drum maps' keys: KICK .. HI TOM (F3..F4), MID TOM CRASH RIDE ACCENT (G4 A4 B4 C5), the FLAM rows (black keys) */
+/** the Drum maps' keys: KICK .. HI TOM (F3..F4), MID TOM CRASH RIDE ACCENT (G4 A4 B4 C5) */
 const BD = 53, SD = 55, CP = 57, CH = 59, OH = 60, LT = 62, RS = 64, HT = 65, MT = 67, CR = 69, RD = 71, AC = 72;
-const FLAMS = [54, 56, 63, 68, 66];
 const VOICES = [BD, SD, CP, CH, OH, LT, RS, HT, MT, CR, RD];
 
 const setRow = (p: Patch, head: string, label: string, v: number): void => {
@@ -88,14 +89,19 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     expect(shipped.some((b) => b.length === bin.length && b.every((x, i) => x === bin[i]))).toBe(true);
   });
 
-  it('has one DRUMS track into all three Drum maps, SHUFFLE and SCALE on its swing and rate, and no Arpeggiator', () => {
+  it('has one DRUMS track into both Drum maps, FLAM on its flam, SHUFFLE and SCALE on its swing and rate, and no Arpeggiator', () => {
     const p = kit();
     const tracks = p.modules.filter((m) => m.type === 'steps');
     expect(tracks.map((m) => m.name)).toEqual(['DRUMS']);
     const maps = p.modules.filter((m) => m.type === 'drummap');
-    expect(maps.map((m) => m.names?.[0])).toEqual(['KICK', 'MID TOM', 'BD FLAM']);
+    expect(maps.map((m) => m.names?.[0])).toEqual(['KICK', 'MID TOM']);
     for (const m of maps) expect(p.cables.some((c) => c.from.module === tracks[0].id && c.from.port === 'keys' && c.to.module === m.id)).toBe(true);
     const card = assembliesOf(p).find((a) => a.name === '909 kit')!;
+    const flam = card.params.find((r) => r.label === 'flam')!;
+    // (no position names: a card row names only a Selector's positions, #358, and the editor's card check drops any
+    // other; the row shows the eight intervals, 10 ms to 38 ms)
+    expect([flam.module, flam.param, flam.names]).toEqual([tracks[0].id, 'flam', undefined]);
+    expect(DEFS.steps.params.find((d) => d.name === 'flam')!.choices).toHaveLength(8);
     for (const [label, pin, param] of [['shuffle', 'p1', 'swing'], ['scale', 'p2', 'rate']] as const) {
       const row = card.params.find((r) => r.label === label)!;
       expect(row.names?.length, label).toBeGreaterThan(1);
@@ -109,25 +115,39 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     for (const key of VOICES) expect(peak(play(kit(), [[0, key, 0.79]], 0.4)), `key ${key}`).toBeGreaterThan(0.01);
   });
 
-  it('plays what 909 Kit XL plays: every key plain and with ACCENT, every FLAM row, each FLAM and TOTAL ACCENT setting', () => {
-    const cases: [number, number, number][][] = [
-      ...VOICES.flatMap((k) => [[[0, k, 0.79]], [[0, k, 1]], [[0, k, 0.79], [0, AC, 0.79]]] as [number, number, number][][]),
-      ...FLAMS.map((k) => [[0, k, 0.79]] as [number, number, number][]),
-      [[0, BD, 1], [0.25, 54, 0.79]],
-    ];
+  it('plays what 909 Kit XL plays: every key plain and with ACCENT, and with TOTAL ACCENT', () => {
+    const cases: [number, number, number][][] = VOICES.flatMap((k) => [[[0, k, 0.79]], [[0, k, 1]], [[0, k, 0.79], [0, AC, 0.79]]] as [number, number, number][][]);
     for (const ev of cases) expect(differ(play(xl(), ev, 0.5), play(kit(), ev, 0.5)), JSON.stringify(ev)).toBeLessThan(1e-6);
-    for (const [label, v] of [['flam', 8], ['flam', 1], ['total accent', 1]] as const) {
-      const a = xl(), b = kit();
-      for (const q of [a, b]) setRow(q, 'accent flam', label, v);
-      const ev: [number, number, number][] = [[0, 56, 0.79], [0, AC, 0.79]];
-      expect(differ(play(a, ev, 0.5), play(b, ev, 0.5)), `${label} ${v}`).toBeLessThan(1e-6);
-    }
+    const a = xl(), b = kit();
+    for (const q of [a, b]) setRow(q, 'accent flam', 'total accent', 1);
+    const ev: [number, number, number][] = [[0, SD, 0.79], [0, AC, 0.79]];
+    expect(differ(play(a, ev, 0.5), play(b, ev, 0.5))).toBeLessThan(1e-6);
   });
 
-  it('a FLAM row plays its drum twice', () => {
-    const one = play(kit(), [[0, SD, 0.79]], 0.3), flam = play(kit(), [[0, 56, 0.79]], 0.3);
-    expect(peak(flam)).toBeGreaterThan(0.01);
-    expect(differ(one, flam)).toBeGreaterThan(0.05);
+  it('a flam on DRUMS plays its drum twice, FLAM apart (the XL\'s FLAM range, 10 to 38 ms), and FLAM on the card sets it', () => {
+    /** DRUMS with one snare on its first step (a flam or not), running, the card's FLAM at `pos` (1..8) */
+    const run = (flam: boolean, pos: number): Float32Array => {
+      const p = kit();
+      const row = assembliesOf(p).find((a) => a.name === '909 kit')!.params.find((r) => r.label === 'flam')!;
+      p.modules.find((m) => m.id === row.module)!.params[row.param] = pos - 1;
+      const drums = p.modules.find((m) => m.type === 'steps')!;
+      expect(drums.params.flam).toBe(pos - 1);
+      drums.notes = [{ at: 0, len: 1, note: SD, vel: 100, ...(flam ? { flam } : {}) }];
+      drums.patterns = [];
+      const e = new Engine(SR);
+      e.load(p);
+      e.transport(true);
+      const out = new Float32Array(Math.round(SR * 0.12)), r = new Float32Array(128);
+      for (let at = 0; at < out.length; at += 128) e.render(out.subarray(at, at + 128), r);
+      return out;
+    };
+    for (const pos of [1, 4, 8]) {
+      const one = run(false, pos), two = run(true, pos);
+      const at = one.findIndex((v) => Math.abs(v) > 1e-4), second = two.findIndex((v, i) => Math.abs(v - one[i]) > 1e-4);
+      expect(at, `FLAM ${pos}`).toBeGreaterThanOrEqual(0);
+      // (the engines deliver a track's keys at the start of the next block: the second hit within a block of FLAM)
+      expect(Math.abs(second - at - (FLAM_MS[pos - 1] * SR) / 1000), `FLAM ${pos}`).toBeLessThanOrEqual(128);
+    }
   });
 
   it('the closed hat cuts the open one', () => {
@@ -150,10 +170,11 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     const was = (target: string): number => old[before.rows.findIndex((r) => r[0] === target)];
     const at = (target: string): number => values[now.rows.findIndex((r) => r[0] === target)];
     const atInit = (target: string): number => init.values[now.rows.findIndex((r) => r[0] === target)];
-    // (local ids from DRUMS on are one higher since DRUMS joined the card, #1202 K2)
-    for (const [to, from] of [['osc#51.coarse', 'osc#2.coarse'], ['mixer#59.l2', 'mixer#11.l2'], ['env#54.r3', 'env#5.r3'],
-      ['osc#65.coarse', 'osc#17.coarse'], ['mixer#68.l1', 'mixer#20.l1'], ['env#105.r3', 'env#25.r3']]) expect(at(to), to).toBe(was(from));
-    for (const t of ['filter#62.cutoff', 'vca#60.gain', 'env#110.r3', 'steps#9.len']) expect(at(t), t).toBe(atInit(t));
+    // (local ids from DRUMS on are one higher since DRUMS joined the card, #1202 K2, and 22 lower since FLAM's modules went,
+    // format 73)
+    for (const [to, from] of [['osc#29.coarse', 'osc#2.coarse'], ['mixer#37.l2', 'mixer#11.l2'], ['env#32.r3', 'env#5.r3'],
+      ['osc#43.coarse', 'osc#17.coarse'], ['mixer#46.l1', 'mixer#20.l1'], ['env#83.r3', 'env#25.r3']]) expect(at(to), to).toBe(was(from));
+    for (const t of ['filter#40.cutoff', 'vca#38.gain', 'env#88.r3', 'steps#8.len']) expect(at(t), t).toBe(atInit(t));
     expect(migration.rows.filter((r) => typeof r === 'number' && r >= 0)).toHaveLength(6);
   });
 
@@ -180,17 +201,37 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     const lineage = readLineage().engines['909 kit'];
     const before = lineage.find((x) => x.structure === 'c8210529')!, now = lineage.at(-1)!;
     expect(migration.to).toBe(now.structure);
-    const old = before.rows.map((_, i) => (i + 1) / 100);
+    const old = before.rows.map((r, i) => (r[1] === 'flam' ? 5 : (i + 1) / 100));
     const values = migrateValues(migration, old, now.rows.map(() => 0));
-    // (by card position: the local ids moved with VELOCITY's modules, D-1055, and with DRUMS, #1202 K2. The rows keep their
-    // order on the card but for SHUFFLE and SCALE, which moved to the pattern section with LAST STEP; the grid, LAST STEP
-    // and VELOCITY, the rows the old card had not, at Init)
+    // (by card position: the local ids moved with VELOCITY's modules, D-1055, with DRUMS, #1202 K2, and with FLAM's modules,
+    // format 73. The rows keep their order on the card but for SHUFFLE and SCALE, which moved to the pattern section with
+    // LAST STEP, and FLAM, whose position 1..8 is the DRUMS track's flam 0..7; the grid, LAST STEP and VELOCITY, the rows
+    // the old card had not, at Init)
     const moved = (label: string): boolean => label === 'shuffle' || label === 'scale';
-    const inOrder = (rows: typeof now.rows): number[] => [...rows.keys()].filter((k) => !moved(rows[k][1]) && !rows[k][0].startsWith('steps#')).sort((a, b) => rows[a][2] - rows[b][2]);
+    const inOrder = (rows: typeof now.rows): number[] => [...rows.keys()].filter((k) => !moved(rows[k][1]) && rows[k][1] !== 'flam' && !rows[k][0].startsWith('steps#')).sort((a, b) => rows[a][2] - rows[b][2]);
     const oldOrder = inOrder(before.rows), newOrder = inOrder(now.rows);
     for (const [k, [target, label]] of now.rows.entries()) {
+      if (label === 'flam') {
+        expect(values[k], target).toBe(4);
+        continue;
+      }
       const from = moved(label) ? before.rows.findIndex((r) => r[1] === label) : newOrder.indexOf(k) >= 0 ? oldOrder[newOrder.indexOf(k)] ?? -1 : -1;
       expect(values[k], target).toBe(from < 0 ? 0 : old[from]);
+    }
+  });
+
+  it('moves a preset of the card with FLAM\'s modules onto the DRUMS track\'s flam, every other value at its row (format 73)', () => {
+    const migration = PRESET_MIGRATIONS['2b510f49'];
+    const lineage = readLineage().engines['909 kit'];
+    const before = lineage.find((x) => x.structure === '2b510f49')!, now = lineage.at(-1)!;
+    expect(migration.to).toBe(now.structure);
+    for (const pos of [1, 8]) {
+      const old = before.rows.map((r, i) => (r[1] === 'flam' ? pos : (i + 1) / 100));
+      const values = migrateValues(migration, old, now.rows.map(() => 0));
+      const inOrder = (rows: typeof now.rows): number[] => [...rows.keys()].filter((k) => rows[k][1] !== 'flam').sort((a, b) => rows[a][2] - rows[b][2]);
+      const oldOrder = inOrder(before.rows), newOrder = inOrder(now.rows);
+      for (const [k, [target, label]] of now.rows.entries())
+        expect(values[k], target).toBe(label === 'flam' ? pos - 1 : old[oldOrder[newOrder.indexOf(k)]]);
     }
   });
 });

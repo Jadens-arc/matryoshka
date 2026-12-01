@@ -9,11 +9,12 @@ int host_default_pattern(uint8_t *, uint32_t *, uint32_t, uint32_t, const uint32
 #undef main
 #include "pattern_cases.h"
 
-/* factory patch i running, the 808 and 909 Kits with the patterns 1.25 gave them (pattern_cases.h PATTERNED_CASES: pattern
- * 1's notes and origin, links to the legacy factory patterns) */
+/* factory patch i running, the 808 Kit with the patterns 1.25 gave it (pattern_cases.h PATTERNED_CASES: pattern 1's notes
+ * and origin, links to the legacy factory patterns); the 909 Kit as it ships (its card refitted with its flams since 1.25,
+ * so 1.25's binary no longer matches the card's factory sounds) */
 static int load_kit(uint32_t i)
 {
-    const char *kit = !strcmp(PRESET_LIST[i].name, "808 KIT") ? "808 Kit" : !strcmp(PRESET_LIST[i].name, "909 KIT") ? "909 Kit" : 0;
+    const char *kit = !strcmp(PRESET_LIST[i].name, "808 KIT") ? "808 Kit" : 0;
     static int32_t l[128], r[128];
     uint32_t k;
     if (!kit)

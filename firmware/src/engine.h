@@ -648,13 +648,15 @@ int eng_steps_cond_set(uint32_t module, uint32_t k, uint32_t note, uint32_t cond
  * followed by its timing word, after its condition word if it has one: velocity 0, the note's start and note, bit 31
  * (ENG_TIME_BIT, which a condition word never has), micro timing + 32 in bits 6..11 (MICRO_STEPS-ths of a step,
  * -MICRO_MAX..MICRO_MAX: negative early) and the ratchet - 1 in bits 26..28 (it plays 1..RATCHET_MAX times inside its
- * step). A note's timing word (0: none) and setting it (ratchet 1 and micro 0: none; -1 when there is no such note or no
- * room for the word) */
+ * step), or FLAM_CODE there (format 73, track.ts StepNote.flam): a flam, ENG_HITS_FLAM as the ratchet these macros and
+ * eng_steps_time_set take. A note's timing word (0: none) and setting it (ratchet 1 and micro 0: none; -1 when there is
+ * no such note or no room for the word) */
 #define ENG_TIME_BIT 0x80000000u
 #define ENG_IS_TIME(x) (!((x) & 127u << 19) && ((x) & ENG_TIME_BIT))
 #define ENG_TIME_WORD(w, r, m) (((w) & 0x7F03Fu) | (uint32_t)((int32_t)(m) + 32) << 6 | ((uint32_t)(r) - 1u) << 26 | ENG_TIME_BIT)
 #define ENG_TIME_RATCHET(x) ((((x) >> 26) & 7u) + 1u)
 #define ENG_TIME_MICRO(x) ((int32_t)(((x) >> 6) & 63u) - 32)
+#define ENG_HITS_FLAM (FLAM_CODE + 1u)
 uint32_t eng_steps_time(uint32_t module, uint32_t k, uint32_t note);
 int eng_steps_time_set(uint32_t module, uint32_t k, uint32_t note, uint32_t ratchet, int32_t micro);
 

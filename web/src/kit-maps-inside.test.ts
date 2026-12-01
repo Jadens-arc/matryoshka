@@ -19,6 +19,7 @@ import { DEFS } from './modules';
 import { devicesOf } from './pages';
 import { layout } from './patchbin';
 import { encodePayload } from './pattern-store';
+import { clearAllPatterns } from './pattern-ops';
 import { factoryWithPatterns, FM1_PRESETS } from './presets';
 import { connect, type Patch } from './patch';
 import { STEPS_RATE_HT, STEPS_RATES } from './track';
@@ -102,9 +103,17 @@ describe.each(FACTORY_KITS.map((k) => k.patch))('%s: its Drum maps (D-1059) and 
     expect(rows.some((r) => r.module === drumsOf(p).id && r.param === 'len')).toBe(true);
   });
 
-  it('takes fewer patch bytes than with its Drum maps and DRUMS outside, and links the same pattern store entries', () => {
+  it('takes fewer patch bytes than with its Drum maps and DRUMS outside (the 909 Kit: at most 13 more), and links the same pattern store entries', () => {
     const p = kit(), q = unfolded(p), o = outside(p);
-    expect(layout(p).counted).toBeLessThan(layout(o).counted);
+    // (the bytes as it ships, without the 1.24.1 patterns: the 909's with a flam are inline since format 73)
+    const bare = (x: Patch): Patch => {
+      const y = structuredClone(x);
+      clearAllPatterns(y);
+      return y;
+    };
+    // (the 909 Kit's third Drum map went with its FLAM rows, format 73: with two maps the card's member list costs 13 bytes
+    // more than the maps' and DRUMS' own place outside saves; it still fits with 615 to spare)
+    expect(layout(bare(p)).counted).toBeLessThanOrEqual(layout(bare(o)).counted + (name === '909 Kit' ? 13 : -1));
     for (const x of [q, o]) {
       expect(p.modules.find((m) => m.type === 'fm1')!.seq).toEqual(x.modules.find((m) => m.type === 'fm1')!.seq);
       for (let k = 1; k <= kitDef.patterns.length; k++) expect(encodePayload(p, k)).toEqual(encodePayload(x, k));

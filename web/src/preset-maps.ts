@@ -90,6 +90,17 @@ export const HAND_MAPS: HandMap[] = [
     why: '#1124: one LEVEL for both hi-hats; the closed hat\'s level is the shared one',
     rows: { 'vca#103.gain+vca#111.gain': { from: 'vca#103.gain' } },
   },
+  // ---- the 909 Kit's FLAM as the DRUMS track's flam (format 73): the FLAM Selector's position 1..8 becomes the track's
+  // flam position 0..7, the same interval; SHUFFLE, SCALE and the track's rows keep theirs, at their new places
+  {
+    engine: '909 kit', from: '2b510f49', to: '561c9c23',
+    why: 'format 73: FLAM is the DRUMS track\'s flam, its eight positions as they were',
+    rows: {
+      'steps#8.flam': { line: 'select#11.pos', mul: [1], add: [-1], min: 0, max: 7 },
+      'select#10.pos': { from: 'select#12.pos' }, 'select#11.pos': { from: 'select#13.pos' },
+      'steps#8.grid': { from: 'steps#9.grid' }, 'steps#8.len': { from: 'steps#9.len' },
+    },
+  },
   // ---- the whole DRM1 MKIV (D-899): each row of the six-channel card goes to the same channel's row of the same label
   // (HI HAT is HI HAT 1); the duplicated drum and hat modules would otherwise pair with the wrong channel. The snare's NOISE
   // and REVERB were its envelopes' peaks with one VCA at 1 and are now their VCAs' gains: the same number. MULTI's PITCH 2

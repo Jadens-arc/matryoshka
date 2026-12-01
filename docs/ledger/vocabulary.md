@@ -222,6 +222,10 @@ A panel button whose job the firmware sets (GLO, SEL, ENV): a patch cannot give 
 
 Integer arithmetic with an implied binary point (Q16.16: 1.0 = 65536); the FM-1 has no floating-point unit.
 
+### Flam
+
+One note of a **Steps track** played twice: on its time, and again its track's FLAM interval later, from 10 to 38 ms. The second hit comes at most one step after the first ([D-1550](steps.md#D-1550)).
+
 ### Flaws
 
 Per-part offsets of a poly assembly (detune, drift, brightness, envelope times, level) that make its voices differ like analog voice cards.

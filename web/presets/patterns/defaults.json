@@ -467,6 +467,7 @@
   {
     "engine": "909 kit",
     "card": "909-kit",
+    "gate": 0.45,
     "patterns": [
       {
         "name": "Init",

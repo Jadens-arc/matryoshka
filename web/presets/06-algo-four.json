@@ -847,7 +847,8 @@
     "gate": 0.25,
     "dir": 0,
     "feel": 0,
-    "human": 0
+    "human": 0,
+    "flam": 3
    },
    "att": [
     1,

@@ -43,7 +43,7 @@ describe('factory drum kits: the keys play the drums out of the box (#141)', () 
         expect(n >= 53 && n <= 79 && WHITE.has(n % 12), `row ${r}`).toBe(true);
       }
       // (each kit's DRUMS also plays its other Drum maps: the 808's MT/MC HT/HC CY AC, D-1053; the 909's MID TOM CRASH
-      // RIDE ACCENT and its FLAM rows, D-1055)
+      // RIDE ACCENT, D-1055)
       const hit = new Set(p.modules.filter((m) => m.type === 'drummap').flatMap((m) => [1, 2, 3, 4, 5, 6, 7, 8].map((r) => m.params[`n${r}`])).filter((n) => n > 0));
       expect(st.notes!.length).toBeGreaterThan(0);
       for (const n of st.notes!) expect(hit.has(n.note), `step note ${n.note}`).toBe(true);
