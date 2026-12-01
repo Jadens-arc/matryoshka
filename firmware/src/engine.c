@@ -608,7 +608,7 @@ typedef struct {
                                                                                        * worked out for, ok: which are (the divisions run only on a change) */
         struct { float ic1, ic2, jc1, jc2; } flt;     /* stage 1 and stage 2 integrators (float in steps of Q16, D-1112) */
         struct { float s[4]; } lad;                   /* the four one-pole states (float in steps of Q16, D-1112) */
-        struct { int32_t env; } dyn;                  /* the peak follower, Q24 */
+        struct { int32_t env, lvl; uint32_t hold; } dyn;   /* the peak follower, Q24; SIDE = MIDI (D-1273, dyn_midi): the held level (Q16) and the samples it still holds */
         struct { esig_t *buf; int32_t g, cm, pm, c[LIMIT_AHEAD / LIMIT_CHUNK]; uint8_t w; } lim;   /* Limiter (#1019): its lookahead line, the gain (Q30), the peak of the chunk being filled and of the line's chunks (pm: the largest of c), the line's next place */
         struct { dx7_t *s; } dx7;     /* DX7 (#1338): its voice state, its line (dx7.h dx7_t, LINES.dx7) */
         struct { esig_t *buf; uint32_t w, len; } stu;     /* Stereo utility (#1324): its two delay lines (the left, then the right; len samples each, 0 for none: stu_len), their next place */
@@ -1089,6 +1089,19 @@ static struct {
 uint8_t eng_nout_ev;
 static volatile uint8_t nto_load;
 static uint8_t nto_seen;
+/* SIDE = MIDI (D-1273, eng_side_midi): the messages handed over since the last render, each (channel - 1) << 16 | message << 8
+ * | value; the producer (the main loop's MIDI drain) writes an entry before it counts it in side_w, the render (side_take)
+ * reads up to side_w and then moves side_r there, so a message that lands meanwhile waits for the next render */
+static volatile uint32_t side_q[ENG_SIDE_EV];
+static volatile uint8_t side_w, side_r;
+void eng_side_midi(uint32_t ch, uint32_t msg, uint32_t v)
+{
+    uint8_t w = side_w;
+    if (!v || v > 127u || ch < 1u || ch > 16u || msg > 255u || (uint8_t)(w - side_r) >= ENG_SIDE_EV)
+        return;
+    side_q[w % ENG_SIDE_EV] = (ch - 1u) << 16 | msg << 8 | v;
+    side_w = (uint8_t)(w + 1u);
+}
 static volatile uint16_t tempo_glo;   /* the global tempo (eng_tempo_global): bpm, 0 none, ENG_TEMPO_ADOPT the next patch's */
 static uint8_t tempo_moved;           /* eng_set_param or a load moved it (eng_tempo_moved) */
 static int32_t tempo_own;             /* the running patch's own tempo (Q16) while the global one plays */
@@ -9163,12 +9176,59 @@ static __attribute__((noinline)) void m_ladder(const node_t *nd, inst_t *it, uin
 
 #define DB_TO_LOG2 10885            /* 1 / 6.0206 in Q16: dB -> octaves (log2) */
 
+/* SIDE = MIDI (D-1273; modules.ts dynMidi): the render's start hands the messages eng_side_midi queued to every Compressor
+ * set to MIDI that is not bypassed; one on its channel `sidech` and message `sidemsg` starts its hold, at value / 127 (Q16)
+ * for `hold` seconds. Out of line: it runs only in a render after a message came. */
+static __attribute__((noinline)) void side_take(void)
+{
+    uint32_t ev[ENG_SIDE_EV], ne = 0, k, j, e;
+    uint8_t w = side_w;
+    while (side_r != w && ne < ENG_SIDE_EV) {
+        ev[ne++] = side_q[side_r % ENG_SIDE_EV];
+        side_r = (uint8_t)(side_r + 1u);
+    }
+    if (!E.loaded)
+        return;
+    for (k = 0; k < E.norder; k++) {
+        const node_t *nd = &E.node[E.order[k]];
+        if (nd->type != T_DYN || nd->bypass)
+            continue;
+        for (j = 0; j < nd->ninst; j++) {
+            inst_t *it = &inst_pool[nd->inst0 + j];
+            uint32_t key;
+            if (EF(it, DYN_P_SIDESRC) < ENG_ONE / 2)
+                continue;
+            key = (uint32_t)(clampi(round_q16(EF(it, DYN_P_SIDECH)), 1, 16) - 1) << 8 | (uint32_t)clampi(round_q16(EF(it, DYN_P_SIDEMSG)), 0, 255);
+            for (e = 0; e < ne; e++)
+                if (ev[e] >> 8 == key) {
+                    it->s.dyn.hold = (uint32_t)(((int64_t)EF(it, DYN_P_HOLD) * ENG_SR + 32768) >> 16);
+                    it->s.dyn.lvl = (int32_t)((ev[e] & 0x7Fu) * 65536u / 127u);
+                }
+        }
+    }
+}
+/* the detector's input with SIDE = MIDI: the held level while the hold lasts, else 0, written into the env output's buffer
+ * (m_dyn reads each sample before it writes that sample's env there; an unread env is a dummy output, as writable) */
+static __attribute__((noinline)) const esig_t *dyn_midi(inst_t *it, uint32_t n)
+{
+    esig_t *d = it->out[DYN_O_ENV];
+    uint32_t i, h = it->s.dyn.hold;
+    int32_t l = it->s.dyn.lvl;
+    for (i = 0; i < n; i++) {
+        d[i] = h ? l : 0;
+        h -= h != 0u;
+    }
+    it->s.dyn.hold = h;
+    return d;
+}
+
 /* Envelope follower and compressor (modules.ts `dyn`): a peak follower (Q24, attack / release rates Q30 as the glide) of
- * |side| (or |in|), out = in x gain with gain = 2^(makeup - slope (log2 env - log2 thresh)) above the threshold, the
- * makeup alone below it; env output Q16. One log2_q16 + exp2_q16 per sample while above the threshold. */
+ * |side| (or |in|; SIDE = MIDI: dyn_midi), out = in x gain with gain = 2^(makeup - slope (log2 env - log2 thresh)) above
+ * the threshold, the makeup alone below it; env output Q16. One log2_q16 + exp2_q16 per sample while above the threshold. */
 static void m_dyn(const node_t *nd, inst_t *it, uint32_t n)
 {
-    const esig_t *in = it->in[DYN_I_IN], *det = nd->conn & (1u << DYN_I_SIDE) ? it->in[DYN_I_SIDE] : in;
+    const esig_t *in = it->in[DYN_I_IN], *det = ENG_RARELY(EF(it, DYN_P_SIDESRC) >= ENG_ONE / 2) ? dyn_midi(it, n)
+                                                : nd->conn & (1u << DYN_I_SIDE) ? it->in[DYN_I_SIDE] : in;
     esig_t *out = it->out[DYN_O_OUT], *eo = it->out[DYN_O_ENV];
     int32_t ka = env_rate(EF(it, DYN_P_ATTACK)), kr = env_rate(EF(it, DYN_P_RELEASE)), env = it->s.dyn.env;
     int32_t thr_log = mul16(EF(it, DYN_P_THRESH), DB_TO_LOG2), makeup_log = mul16(EF(it, DYN_P_GAIN), DB_TO_LOG2);
@@ -13529,8 +13589,18 @@ static __attribute__((noinline)) void stu_thru(inst_t *it, uint32_t n)
     }
 }
 /* Note Out (D-1271, D-1366; modules.ts nout): a rising gate sends Note On, a falling one its Note Off, each reported with its
- * sample (eng_note_out: clock_out.h sends it as that sample sounds). The work is out of line, in the functions below: an
- * edge is rare, and the audio ISR's code in SRAM has no room for it (see clock_out.h co_transport). */
+ * sample (eng_note_out: clock_out.h sends it as that sample sounds). With `send` at CC (D-1368) the same as control change
+ * `cc`: the rise its value, the fall and every turn-off value 0; the held list keeps it as channel | NTO_CC with the CC's
+ * number as its note. The work is out of line, in the functions below: an edge is rare, and the audio ISR's code in SRAM
+ * has no room for it (see clock_out.h co_transport). */
+#define NTO_CC 0x10u
+/* a message's channel (0..15, | NTO_CC for a control change) */
+static uint32_t nto_chan(uint32_t pkt) { return (pkt >> 8 & 0x0Fu) | ((pkt & 0x0Fu) == 0x0Bu ? NTO_CC : 0u); }
+/* the message that turns held channel ch's note (or CC) `note` off: Note Off, or the CC at value 0 */
+static uint32_t nto_off_pkt(uint32_t ch, uint32_t note)
+{
+    return (ch & NTO_CC ? 0x0Bu | (0xB0u | (ch & 0x0Fu)) << 8 : 0x08u | (0x80u | ch) << 8) | note << 16;
+}
 /* the sample a message of channel ch's note `note` goes at: `at`, or later when this render already has a message of that
  * note later (the Note Outs run one after another over the whole block, so a later one can find an earlier one's message
  * after its own sample: a note's messages keep the order they were made in, the one state they were made from) */
@@ -13538,7 +13608,7 @@ static uint32_t nto_when(uint32_t ch, uint32_t note, uint32_t at)
 {
     uint32_t k;
     for (k = 0; k < eng_nout_ev; k++)
-        if ((nto.pkt[k] >> 8 & 0x0Fu) == ch && (nto.pkt[k] >> 16 & 0x7Fu) == note && nto.off[k] > at)
+        if (nto_chan(nto.pkt[k]) == ch && (nto.pkt[k] >> 16 & 0x7Fu) == note && nto.off[k] > at)
             at = nto.off[k];
     return at;
 }
@@ -13551,7 +13621,7 @@ static __attribute__((noinline)) int nto_off(uint32_t k, uint32_t at)
         return 0;
     }
     nto.off[eng_nout_ev] = (uint16_t)nto_when(nto.ch[k], nto.note[k], at);
-    nto.pkt[eng_nout_ev++] = 0x08u | (0x80u | nto.ch[k]) << 8 | (uint32_t)nto.note[k] << 16;
+    nto.pkt[eng_nout_ev++] = nto_off_pkt(nto.ch[k], nto.note[k]);
     nto.n--;
     nto.node[k] = nto.node[nto.n];
     nto.ch[k] = nto.ch[nto.n];
@@ -13579,19 +13649,24 @@ static int nto_off_match(uint32_t m, uint32_t ch, uint32_t note, uint32_t at)
  * and in the held notes, so a Note Off always finds room. A fall turns off what the module holds. */
 static __attribute__((noinline)) void nto_edge(const node_t *nd, inst_t *it, uint32_t i, uint32_t hi)
 {
-    uint32_t m = (uint32_t)(nd - E.node), at = nto.blk + i, ch, note, vel = NOUT_VEL_DEFAULT;
+    uint32_t m = (uint32_t)(nd - E.node), at = nto.blk + i, ch, note, vel = NOUT_VEL_DEFAULT, cc;
     int ok = nto_off_match(m, 0, 0, at);
     if (!hi)
         return;
+    cc = EF(it, NOUT_P_SEND) >= ENG_ONE / 2;
     ch = (uint32_t)clampi(round_q16(EF(it, NOUT_P_CHANNEL)), 1, 16) - 1u;
-    note = (uint32_t)clampi(round_q16(EF(it, NOUT_P_NOTE)), 0, 127);
+    note = (uint32_t)clampi(round_q16(EF(it, cc ? NOUT_P_CC : NOUT_P_NOTE)), 0, 127);
     if ((nd->conn >> NOUT_I_VEL) & 1u)
         vel = (uint32_t)clampi((int32_t)(((int64_t)it->in[NOUT_I_VEL][i] * 127 + 32768) >> 16), 1, 127);
+    else if (cc)
+        vel = NOUT_CC_VALUE_DEFAULT;
+    if (cc)
+        ch |= NTO_CC;
     ok &= nto_off_match(NTO_LOST, ch, note, at);
     if (!ok || eng_nout_ev >= ENG_NOUT_ON || nto.n >= NTO_HELD)
         return;
     nto.off[eng_nout_ev] = (uint16_t)nto_when(ch, note, at);
-    nto.pkt[eng_nout_ev++] = 0x09u | (0x90u | ch) << 8 | note << 16 | vel << 24;
+    nto.pkt[eng_nout_ev++] = (cc ? 0x0Bu | (0xB0u | (ch & 0x0Fu)) << 8 : 0x09u | (0x90u | ch) << 8) | note << 16 | vel << 24;
     nto.node[nto.n] = (uint8_t)m;
     nto.ch[nto.n] = (uint8_t)ch;
     nto.note[nto.n++] = (uint8_t)note;
@@ -14752,6 +14827,8 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         nto_sweep();
     else
         nto_seen = nto_load;                     /* (a patch change with nothing held: nothing to turn off) */
+    if (ENG_RARELY(side_w != side_r))            /* (SIDE = MIDI, D-1273: the messages since the last render) */
+        side_take();
     click_k0 = click_k;                          /* (eng_click_mix: the click from here) */
     click_h0 = click_half;
     click_nev = 0;

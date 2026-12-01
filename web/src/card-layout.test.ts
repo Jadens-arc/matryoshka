@@ -116,8 +116,9 @@ describe('jacks overlap the edge, labels keep apart, a card fits its header and 
     expect(Number(/(?:^|;)\s*gap:\s*(\d+)px/.exec(body('.mfoot'))![1])).toBeGreaterThanOrEqual(6);
     expect(Number(/column-gap:\s*(\d+)px/.exec(body('.erows'))![1])).toBeGreaterThanOrEqual(6);
     expect(body('.erow .port > span:not(.dot)')).toMatch(/text-overflow:\s*ellipsis/);
-    // (the row counts in the card's narrowest width, so the card grows wider for it: only the other parts give way)
-    expect(rules('.module .mbody > :not(.erows, .mfoot)').some((r) => /contain:\s*inline-size/.test(r.body))).toBe(true);
+    // (the row counts in the card's narrowest width, so the card grows wider for it: only the other parts give way; a MIDI
+    // badge under the rows keeps its text's width, D-1502)
+    expect(rules('.module .mbody > :not(.erows, .mfoot, .midi-badge)').some((r) => /contain:\s*inline-size/.test(r.body))).toBe(true);
   });
 
   it('a card is at least as wide as its header and bottom row need, 236 px at the least, and at most 300 px otherwise', () => {

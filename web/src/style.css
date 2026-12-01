@@ -728,6 +728,15 @@ button.tog { padding: 0 2px; line-height: 1; border: none; background: transpare
 .rubber { position: absolute; z-index: 5; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }
 #tab-assemblies h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
 .merged { font-size: 10px; color: var(--accent); white-space: nowrap; }
+/* the matching MIDI badges of a sidechain across FM-1s (D-1502, midi-badge.ts): the same purple on both ends of the link;
+ * a Compressor's side jack greys out while SIDE is MIDI, its badge outside the card's edge where a cable would come in (in
+ * the jack's cell it would widen the jacks' column and squeeze the rows) */
+.midi-badge { display: inline-block; margin: 2px 0; padding: 1px 8px; border-radius: 999px; background: #5a3e8a; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; cursor: help; }
+.midi-badge[hidden] { display: none; }
+.port.midi-side { position: relative; }
+.module .port.midi-side > .midi-badge { position: absolute; right: calc(100% + 4px); top: 50%; transform: translateY(-50%); margin: 0; z-index: 3; }
+.port.midi-side > span:not(.dot):not(.midi-badge) { color: var(--muted); }
+.port.midi-side > .dot { opacity: 0.4; }
 select.merge { font-size: 10px; padding: 0 2px; max-width: 70px; }
 .module.assembly.member { border-color: color-mix(in oklab, var(--accent) 60%, var(--secondary)); }
 
@@ -1469,7 +1478,7 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 .module::after { content: ''; display: block; width: var(--card-min, 234px); height: 0; }
 .module.assembly.poly { --card-min: 298px; } /* room in the header for ×N and voice control */
 .erows { grid-template-columns: auto minmax(120px, 1fr) auto; }
-.erow > .em, .module .mbody > :not(.erows, .mfoot) { contain: inline-size; }
+.erow > .em, .module .mbody > :not(.erows, .mfoot, .midi-badge) { contain: inline-size; }
 .erow > :is(.el, .er) { max-width: 100px; }
 .erow .port > span:not(.dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 

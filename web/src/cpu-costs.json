@@ -68,7 +68,7 @@
  },
  "blockUs": 2901,
  "note": 72,
- "block": 1541,
+ "block": 1555,
  "node": 262,
  "output": 3748,
  "sum": {
@@ -31726,8 +31726,8 @@
    ]
   },
   "dyn": {
-   "run": 6448,
-   "cv": 105,
+   "run": 6456,
+   "cv": 124,
    "dims": [
     {
      "param": "thresh",
@@ -31742,21 +31742,40 @@
     },
     {
      "input": "side"
+    },
+    {
+     "param": "sidesrc",
+     "values": [
+      0,
+      1
+     ]
     }
    ],
    "grid": [
-    6448,
-    20656,
-    20656,
-    20656,
-    6448,
-    20656,
-    20656,
-    20656,
-    6448,
-    6448,
-    6448,
-    6448
+    6456,
+    7627,
+    20664,
+    7627,
+    20664,
+    7627,
+    20664,
+    7627,
+    6456,
+    7627,
+    20664,
+    7627,
+    20664,
+    7627,
+    20664,
+    7627,
+    6456,
+    7627,
+    6456,
+    7627,
+    6456,
+    7627,
+    6456,
+    7627
    ]
   },
   "math": {
@@ -45069,409 +45088,409 @@
   },
   "nout": {
    "run": 1483,
-   "cv": 86
+   "cv": 89
   }
  },
  "checks": [
   {
    "name": "Monolith D",
-   "cycles": 188950
+   "cycles": 188962
   },
   {
    "name": "Oracle V",
-   "cycles": 692712
+   "cycles": 692724
   },
   {
    "name": "Silver Box",
-   "cycles": 124690
+   "cycles": 124702
   },
   {
    "name": "Hera 6",
-   "cycles": 714097
+   "cycles": 714109
   },
   {
    "name": "Sallen 20",
-   "cycles": 240777
+   "cycles": 240789
   },
   {
    "name": "Expander S",
-   "cycles": 853237
+   "cycles": 853249
   },
   {
    "name": "Algo Four",
-   "cycles": 975888
+   "cycles": 975900
   },
   {
    "name": "Canvas",
-   "cycles": 369117
+   "cycles": 369129
   },
   {
    "name": "Wanderer",
-   "cycles": 239557
+   "cycles": 239569
   },
   {
    "name": "Briefcase 3",
-   "cycles": 399059
+   "cycles": 399071
   },
   {
    "name": "Io 4",
-   "cycles": 450457
+   "cycles": 450469
   },
   {
    "name": "Vernon 100",
-   "cycles": 288680
+   "cycles": 288692
   },
   {
    "name": "8 Lire",
-   "cycles": 438996
+   "cycles": 439008
   },
   {
    "name": "Elvira 2",
-   "cycles": 577074
+   "cycles": 577086
   },
   {
    "name": "Scrounge",
-   "cycles": 528815
+   "cycles": 528827
   },
   {
    "name": "Meridian 8",
-   "cycles": 538409
+   "cycles": 538421
   },
   {
    "name": "808 Kit",
-   "cycles": 636621
+   "cycles": 636633
   },
   {
    "name": "909 Kit",
-   "cycles": 587855
+   "cycles": 587867
   },
   {
    "name": "Cassia 1",
-   "cycles": 766680
+   "cycles": 766692
   },
   {
    "name": "Verona Drum 1",
-   "cycles": 540910
+   "cycles": 540922
   },
   {
    "name": "Shush 101",
-   "cycles": 183289
+   "cycles": 183301
   },
   {
    "name": "Acid, 4 parts",
-   "cycles": 189266
+   "cycles": 189273
   },
   {
    "name": "Acid, morph",
-   "cycles": 59793
+   "cycles": 59801
   },
   {
    "name": "assembly 8 Lire",
-   "cycles": 415261
+   "cycles": 415268
   },
   {
    "name": "assembly adsr operator",
-   "cycles": 17929
+   "cycles": 17936
   },
   {
    "name": "assembly Algo Four",
-   "cycles": 907335
+   "cycles": 907342
   },
   {
    "name": "assembly auto pan",
-   "cycles": 19326
+   "cycles": 19333
   },
   {
    "name": "assembly barber pole",
-   "cycles": 58570
+   "cycles": 58577
   },
   {
    "name": "assembly basic poly",
-   "cycles": 143096
+   "cycles": 143103
   },
   {
    "name": "assembly boom kick",
-   "cycles": 22179
+   "cycles": 22186
   },
   {
    "name": "assembly bowed glass",
-   "cycles": 77201
+   "cycles": 77234
   },
   {
    "name": "assembly bowed string",
-   "cycles": 51600
+   "cycles": 51607
   },
   {
    "name": "assembly Briefcase 3",
-   "cycles": 270814
+   "cycles": 270821
   },
   {
    "name": "assembly Canvas",
-   "cycles": 362521
+   "cycles": 362528
   },
   {
    "name": "assembly Cassia 1",
-   "cycles": 714097
+   "cycles": 714104
   },
   {
    "name": "assembly clap",
-   "cycles": 40252
+   "cycles": 40259
   },
   {
    "name": "assembly clock",
-   "cycles": 28489
+   "cycles": 28496
   },
   {
    "name": "assembly cloud",
-   "cycles": 36842
+   "cycles": 36849
   },
   {
    "name": "assembly cowbell",
-   "cycles": 45151
+   "cycles": 45158
   },
   {
    "name": "assembly drift poly",
-   "cycles": 232574
+   "cycles": 232581
   },
   {
    "name": "assembly drum kit",
-   "cycles": 330106
+   "cycles": 330113
   },
   {
    "name": "assembly ducking delay",
-   "cycles": 24873
+   "cycles": 24906
   },
   {
    "name": "assembly echo",
-   "cycles": 92762
+   "cycles": 92769
   },
   {
    "name": "assembly Elvira 2",
-   "cycles": 562822
+   "cycles": 562829
   },
   {
    "name": "assembly envelope filter",
-   "cycles": 35668
+   "cycles": 35675
   },
   {
    "name": "assembly EQ",
-   "cycles": 33460
+   "cycles": 33467
   },
   {
    "name": "assembly Expander S",
-   "cycles": 786201
+   "cycles": 786208
   },
   {
    "name": "assembly filter voice",
-   "cycles": 29380
+   "cycles": 29387
   },
   {
    "name": "assembly fm pair",
-   "cycles": 50121
+   "cycles": 50128
   },
   {
    "name": "assembly gamelan",
-   "cycles": 78498
+   "cycles": 78505
   },
   {
    "name": "assembly gated reverb",
-   "cycles": 104334
+   "cycles": 104341
   },
   {
    "name": "assembly glass bell",
-   "cycles": 84592
+   "cycles": 84599
   },
   {
    "name": "assembly hats",
-   "cycles": 92856
+   "cycles": 92863
   },
   {
    "name": "assembly Hera 4",
-   "cycles": 478166
+   "cycles": 478173
   },
   {
    "name": "assembly hihat",
-   "cycles": 30258
+   "cycles": 30265
   },
   {
    "name": "assembly Io 4",
-   "cycles": 398887
+   "cycles": 398894
   },
   {
    "name": "assembly kalimba",
-   "cycles": 61657
+   "cycles": 61664
   },
   {
    "name": "assembly kick",
-   "cycles": 39245
+   "cycles": 39252
   },
   {
    "name": "assembly marimba",
-   "cycles": 78497
+   "cycles": 78504
   },
   {
    "name": "assembly Meridian 8",
-   "cycles": 503302
+   "cycles": 503309
   },
   {
    "name": "assembly mono lead",
-   "cycles": 54059
+   "cycles": 54066
   },
   {
    "name": "assembly Monolith D",
-   "cycles": 131285
+   "cycles": 131292
   },
   {
    "name": "assembly noise voice",
-   "cycles": 29105
+   "cycles": 29112
   },
   {
    "name": "assembly octave fuzz",
-   "cycles": 41044
+   "cycles": 41051
   },
   {
    "name": "assembly operator",
-   "cycles": 18164
+   "cycles": 18171
   },
   {
    "name": "assembly Oracle V",
-   "cycles": 630098
+   "cycles": 630105
   },
   {
    "name": "assembly overdrive",
-   "cycles": 43907
+   "cycles": 43940
   },
   {
    "name": "assembly Perun 4",
-   "cycles": 220279
+   "cycles": 220312
   },
   {
    "name": "assembly pluck",
-   "cycles": 51524
+   "cycles": 51531
   },
   {
    "name": "assembly rain",
-   "cycles": 56558
+   "cycles": 56565
   },
   {
    "name": "assembly random melody",
-   "cycles": 27091
+   "cycles": 27098
   },
   {
    "name": "assembly resonator bank",
-   "cycles": 97338
+   "cycles": 97345
   },
   {
    "name": "assembly reverse pad",
-   "cycles": 32504
+   "cycles": 32511
   },
   {
    "name": "assembly rim",
-   "cycles": 61317
+   "cycles": 61324
   },
   {
    "name": "assembly Sallen 20",
-   "cycles": 209825
+   "cycles": 209832
   },
   {
    "name": "assembly Scrounge",
-   "cycles": 304541
+   "cycles": 304548
   },
   {
    "name": "assembly shimmer",
-   "cycles": 108942
+   "cycles": 108949
   },
   {
    "name": "assembly Shush 101",
-   "cycles": 133186
+   "cycles": 133193
   },
   {
    "name": "assembly sidechain pump",
-   "cycles": 39594
+   "cycles": 39627
   },
   {
    "name": "assembly Silver Box",
-   "cycles": 75895
+   "cycles": 75902
   },
   {
    "name": "assembly slicer",
-   "cycles": 56702
+   "cycles": 56709
   },
   {
    "name": "assembly snare",
-   "cycles": 41979
+   "cycles": 41986
   },
   {
    "name": "assembly split filters",
-   "cycles": 51594
+   "cycles": 51601
   },
   {
    "name": "assembly Spokes 6",
-   "cycles": 288710
+   "cycles": 288717
   },
   {
    "name": "assembly stack voice",
-   "cycles": 38045
+   "cycles": 38052
   },
   {
    "name": "assembly stutter",
-   "cycles": 66851
+   "cycles": 66858
   },
   {
    "name": "assembly sub bass",
-   "cycles": 46225
+   "cycles": 46232
   },
   {
    "name": "assembly supersaw stack",
-   "cycles": 262876
+   "cycles": 262883
   },
   {
    "name": "assembly tabla",
-   "cycles": 55773
+   "cycles": 55780
   },
   {
    "name": "assembly talking filter",
-   "cycles": 33092
+   "cycles": 33125
   },
   {
    "name": "assembly time smear",
-   "cycles": 43714
+   "cycles": 43721
   },
   {
    "name": "assembly tom",
-   "cycles": 44719
+   "cycles": 44726
   },
   {
    "name": "assembly Vernon 100",
-   "cycles": 234683
+   "cycles": 234690
   },
   {
    "name": "assembly Verona Drum 1",
-   "cycles": 521375
+   "cycles": 521382
   },
   {
    "name": "assembly vibrato",
-   "cycles": 10902
+   "cycles": 10909
   },
   {
    "name": "assembly voice",
-   "cycles": 46901
+   "cycles": 46908
   },
   {
    "name": "assembly vowel voice",
-   "cycles": 40160
+   "cycles": 40167
   },
   {
    "name": "assembly Wanderer",
-   "cycles": 182880
+   "cycles": 182887
   },
   {
    "name": "assembly wavetable fm",
-   "cycles": 80578
+   "cycles": 80585
   },
   {
    "name": "assembly wavetable pad",
-   "cycles": 48865
+   "cycles": 48872
   }
  ],
  "calibration": {

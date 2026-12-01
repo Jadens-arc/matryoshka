@@ -100,6 +100,8 @@ WASM_EXPORT("fm1e_mpe_expr") void fm1e_mpe_expr(uint32_t ch, uint32_t kind, int3
 WASM_EXPORT("fm1e_mpe_range") void fm1e_mpe_range(uint32_t semis) { eng_mpe_range(semis); }
 /* poly aftertouch (D-453): key note's pressure 0..127, as midi_input.h hands it over */
 WASM_EXPORT("fm1e_poly_at") void fm1e_poly_at(uint32_t note, uint32_t v) { eng_poly_at(note, v); }
+/* a MIDI message for the Compressors set to SIDE = MIDI (D-1273): CC msg (0..127) or note msg - 128 on channel ch, value v */
+WASM_EXPORT("fm1e_side") void fm1e_side(uint32_t ch, uint32_t msg, uint32_t v) { eng_side_midi(ch, msg, v); }
 /* MIDI CC 22: Main's MORPH, as midi_input.h */
 WASM_EXPORT("fm1e_morph") void fm1e_morph(int32_t q16)
 {

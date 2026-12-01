@@ -48,6 +48,7 @@ interface Exports {
   fm1e_mpe_expr(ch: number, kind: number, v: number): void;
   fm1e_mpe_range(semis: number): void;
   fm1e_poly_at(note: number, v: number): void;
+  fm1e_side(ch: number, msg: number, v: number): void;
 }
 
 /** what the page sends the FM-1 engine by module index in the binary, as the device link does (fm1-engine-host.ts) */
@@ -182,5 +183,9 @@ export class Fm1Engine {
   }
   mpeBendRange(semis: number): void {
     this.x.fm1e_mpe_range(semis);
+  }
+  /** a MIDI message for the Compressors set to SIDE = MIDI (D-1273): engine.h eng_side_midi, as Engine.sideMidi */
+  sideMidi(ch: number, msg: number, v: number): void {
+    this.x.fm1e_side(ch, msg, v);
   }
 }

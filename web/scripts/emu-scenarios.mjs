@@ -414,7 +414,7 @@ const FILTER_MIDI = (only) => {
       window.__midiLogged.add(p.id);
       p.addEventListener('midimessage', (e) => {
         if (e.data[0] === 0xb0) window.__midiLog.push([Math.round(performance.now()), ...e.data]);
-        else if ((e.data[0] & 0xe0) === 0x80) {   // #1053: the FM-1's notes; D-1366: a Note Out's (with their times)
+        else if ((e.data[0] & 0xe0) === 0x80 || (e.data[0] & 0xf0) === 0xb0) {   // #1053: the FM-1's notes; D-1366: a Note Out's (with their times); D-1368: its CCs (channels 2..16)
           (window.__noteLog = window.__noteLog ?? []).push(Array.from(e.data));
           (window.__noteAt = window.__noteAt ?? []).push(e.timeStamp || performance.now());
         }
@@ -1182,8 +1182,8 @@ async function main() {
     },
     async noteOut() {   // D-1271, D-1366: a Note Out's gate sends its notes over USB MIDI, at the samples its gate moves, with
                         // MENU > MIDI OUT on or off; a patch change sends the Note Off of a note it left on
-      /** a patch named `name`: with `held` false a 2 Hz square LFO (a rise and a fall each 250 ms) into a Note Out as made
-       *  (channel 5, note 36), with `held` true a Constant at 1 into a Note Out on note 50, without `held` no Note Out */
+      /** a patch named `name`: with `held` false a 2 Hz square LFO (a rise and a fall each 250 ms) into a Note Out set to
+       *  send notes on channel 5 (note 36), with `held` true a Constant at 1 into one on note 50, without `held` no Note Out */
       const fixture = (name, held) => page.evaluate(async ([nm, h]) => {
         const { DEFS } = await import('/src/modules.ts');
         const { addModule, connect, newPatch } = await import('/src/patch.ts');
@@ -1191,7 +1191,7 @@ async function main() {
         if (h != null) {
           const src = h ? addModule(p, DEFS.const, 0, 0) : addModule(p, DEFS.lfo, 0, 0), n = addModule(p, DEFS.nout, 300, 0);
           Object.assign(src.params, h ? { value: 1 } : { wave: 3, rate: 2, depth: 1 });
-          if (h) n.params.note = 50;
+          Object.assign(n.params, { send: 0, channel: 5 }, h ? { note: 50 } : {});
           connect(p, DEFS, { module: src.id, port: 'out' }, { module: n.id, port: 'gate' });
         }
         window.__m1test.save(JSON.stringify(p));
@@ -1327,6 +1327,73 @@ async function main() {
       await loudCheck('seq sidechain: the armed PATTERN still plays channel 1 C4 through to its instrument', thru, thru > LOUD, `peak ${thru}`);
       const other = await hit(36, 1);
       await check('seq sidechain: channel 1 C1 opens nothing (not SC IN\'s channel, below the instrument\'s range)', other < QUIET, `peak ${other}`);
+    },
+    async sidechainCc() {   // D-1273, D-1368, D-1369: CC 119 on channel 16 into the FM-1 (USB) ducks a Compressor set to
+                            // SIDE = MIDI, another channel does not, and with an MPE zone over channels 2..16 it still does;
+                            // a Note Out sending as CC sends CC 119 on channel 16 at 127 rising and 0 falling
+      const midi = (msgs) => page.evaluate(async (m) => {
+        const a = await navigator.requestMIDIAccess({ sysex: true });
+        for (const o of a.outputs.values()) if (/FM-1|Matryoshka/i.test(o.name ?? '')) for (const d of m) o.send(d);
+      }, msgs);
+      const rpn = (ch, lsb, v) => [[0xb0 + ch - 1, 101, 0], [0xb0 + ch - 1, 100, lsb], [0xb0 + ch - 1, 6, v]];
+      /** a saw into a Compressor at the factory DUCK's settings, SIDE = MIDI on CC 119 / channel 16 with a 1 s hold, into
+       *  the Output's left; `nout`: instead a 2 Hz square into a Note Out sending CC 119 on channel 16 */
+      const fixture = (name, nout) => page.evaluate(async ([nm, n]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, nm);
+        const out = p.modules.find((m) => m.type === 'output');
+        const wire = (a, ap, b, bp) => connect(p, DEFS, { module: a.id, port: ap }, { module: b.id, port: bp });
+        if (n) {
+          const lfo = addModule(p, DEFS.lfo, 0, 0), no = addModule(p, DEFS.nout, 300, 0);
+          Object.assign(lfo.params, { wave: 3, rate: 2, depth: 1 });
+          Object.assign(no.params, { send: 1, channel: 16, cc: 119 });
+          wire(lfo, 'out', no, 'gate');
+        } else {
+          const o = addModule(p, DEFS.osc, 0, 0), d = addModule(p, DEFS.dyn, 300, 0);
+          Object.assign(o.params, { wave: 2, level: 0.8 });
+          Object.assign(d.params, { thresh: -20, ratio: 8, attack: 0.003, release: 0.25, sidesrc: 1, sidech: 16, sidemsg: 119, hold: 1 });
+          wire(o, 'out', d, 'in');
+          wire(d, 'out', out, 'l');
+        }
+        window.__m1test.save(JSON.stringify(p));
+        return p.name;
+      }, [name, !!nout]);
+      /** the peak at rest, then the peak after `msgs` arrive (the hold is 1 s), then wait for the release */
+      const duck = async (msgs) => {
+        let m = await emu.mark();
+        await emu.elapse(300);
+        const rest = await emu.peak(m);
+        await midi(msgs);
+        await emu.elapse(150);
+        m = await emu.mark();
+        await emu.elapse(300);
+        const after = await emu.peak(m);
+        await emu.elapse(1800);
+        return { rest, after, ratio: rest > 0 ? after / rest : 1 };
+      };
+      const show = (d) => `peak ${d.rest} -> ${d.after} (${d.ratio.toFixed(3)})`;
+      await check('sidechain cc: a saw through a Compressor at SIDE = MIDI (CC 119, channel 16) opens, synced', await openSynced(await fixture('T1273 SC DUCK')));
+      await emu.elapse(500);
+      const a = await duck([[0xbf, 119, 127]]);
+      await loudCheck('sidechain cc: it plays', a.rest, a.rest > LOUD, show(a));
+      await check('sidechain cc: CC 119 at 127 on channel 16 ducks it (to under 0.4 of its peak)', a.ratio < 0.4, show(a));
+      const b = await duck([[0xbe, 119, 127], [0xbf, 118, 127], [0xbf, 119, 0]]);
+      await check('sidechain cc: CC 119 on channel 15, CC 118 and a value of 0 do not', b.ratio > 0.9, show(b));
+      await midi(rpn(1, 6, 15));   // (MPE AUTO as made: RPN 6 makes the zone, channels 2..16)
+      await emu.elapse(300);
+      const c = await duck([[0xbf, 119, 127]]);
+      await check('sidechain cc: with an MPE zone over channels 2..16, CC 119 on member channel 16 still ducks it', c.ratio < 0.4, show(c));
+      await midi(rpn(1, 6, 0));
+      await emu.elapse(300);
+      await page.evaluate(() => { window.__noteLog = []; });
+      await check('sidechain cc: a Note Out sending as CC (CC 119, channel 16) opens, synced', await openSynced(await fixture('T1368 SC OUT', true)));
+      await emu.elapse(2000);
+      const log = await page.evaluate(() => window.__noteLog.splice(0));
+      const cc = log.filter((d) => d[0] === 0xbf && d[1] === 119);
+      await check('sidechain cc: it sends CC 119 on channel 16, 127 and 0 in turn, and no note',
+        cc.length >= 4 && cc.every((d, i) => (d[2] === 127 || d[2] === 0) && (i === 0 || d[2] !== cc[i - 1][2])) && !log.some((d) => (d[0] & 0xe0) === 0x80),
+        `${log.length} messages: ${log.slice(0, 10).map((d) => d.map((x) => x.toString(16)).join(' ')).join(', ')}`);
     },
     async mpe() {   // #1404 (D-1358..D-1361): MENU > MIDI 2/4 > MPE EXP, AUTO as made: the zone over USB MIDI (RPN 6,
                     // RPN 0) in AUTO and ON, a member channel's note under a dense stream of its expression (coalesced,

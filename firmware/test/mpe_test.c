@@ -266,6 +266,29 @@ int main(void)
     check("a dense poly aftertouch stream never fills the ring", ok && mi_w - mi_r == 8u);
     midi_drain();
     check("and its latest values reach the keys", E.poly_at[47] == (3999u & 127u) && E.poly_at[40] == (3992u & 127u));
+    /* SIDE = MIDI (D-1273, D-1369): with the whole zone, CC 119 on member channel 16 over USB and over TRS reaches the
+     * Compressors' queue as well as a note on channel 16, which still plays its part; the next render takes them */
+    eng_all_notes_off();
+    rpn(1, 6, 15);
+    midi_drain();
+    {
+        int32_t l[ENG_BLOCK], r[ENG_BLOCK];
+        uint8_t w0;
+        eng_render(l, r, ENG_BLOCK);                /* (the notes before filled the queue: a render empties it) */
+        w0 = side_w;
+        usb(0x9Fu, 62, 100);
+        usb(0xBFu, 119, 127);
+        trs(0xBFu, 119, 90);
+        midi_drain();
+        check("MPE zone: a note on channel 16 and CC 119 on channel 16 (USB, TRS) all reach SIDE = MIDI's queue",
+              (uint8_t)(side_w - w0) == 3u && side_q[w0 % ENG_SIDE_EV] == (15u << 16 | (128u + 62u) << 8 | 100u)
+              && side_q[(w0 + 1u) % ENG_SIDE_EV] == (15u << 16 | 119u << 8 | 127u) && side_q[(w0 + 2u) % ENG_SIDE_EV] == (15u << 16 | 119u << 8 | 90u));
+        check("  and the note on member channel 16 still plays, with its channel", E.grp[0].nheld >= 1 && E.pv[0].on && E.pv[0].ch == 16u);
+        eng_render(l, r, ENG_BLOCK);
+        check("  the next render takes the queue", side_r == side_w);
+        usb(0x8Fu, 62, 0);
+        midi_drain();
+    }
     eng_all_notes_off();
     cfg.mpe = MPE_OFF;
     midi_drain();

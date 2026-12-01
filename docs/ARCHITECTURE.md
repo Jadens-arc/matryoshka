@@ -398,7 +398,7 @@ Wanderer uses legato pitch selection and subtracts this pulse from the held gate
 
 ## Envelope follower, compressor and limiter
 
-- `dyn`: inputs `in`, `side`; outputs `out`, `env`. The detector is a one-pole peak follower of |side| (|in| when side is not connected) with the ADSR's rate formula (99 % in `attack` up, `release` down); it rides a little under the peak of a steady tone and ripples at the signal's frequency. Gain above `thresh` (dB): 2^(makeup − slope·(log2 env − log2 thresh)), slope = 1 − 1/ratio; below it only the makeup `gain` (dB). C: env Q24, rates Q30 (`env_rate`), dB → octaves by 1/6.0206 in Q16, one `log2_q16` + `exp2_q16` per sample while above the threshold (`exp2_q16` gives a plain integer: the Q16 / Q24 offsets are added to its argument). Golden kit `dyn` (gated saw into the compressor, its env output on a second VCA): 0.3 % rel rms.
+- `dyn`: inputs `in`, `side`; outputs `out`, `env`. The detector is a one-pole peak follower of |side| (|in| when side is not connected) with the ADSR's rate formula (99 % in `attack` up, `release` down); it rides a little under the peak of a steady tone and ripples at the signal's frequency. Gain above `thresh` (dB): 2^(makeup − slope·(log2 env − log2 thresh)), slope = 1 − 1/ratio; below it only the makeup `gain` (dB). C: env Q24, rates Q30 (`env_rate`), dB → octaves by 1/6.0206 in Q16, one `log2_q16` + `exp2_q16` per sample while above the threshold (`exp2_q16` gives a plain integer: the Q16 / Q24 offsets are added to its argument). Golden kit `dyn` (gated saw into the compressor, its env output on a second VCA): 0.3 % rel rms. Format 73 appends the MIDI side ([D-1273](ledger/modules.md#D-1273)): `sidesrc` (input / MIDI), `sidech` (1..16, 16), `sidemsg` (0..255: CC 0..127, then the notes' Note Ons; CC 119) and `hold` (0.01..1 s, 0.1). At MIDI the detector's input is the held level instead of side: a matching message with a value above 0, taken at the next render's start (`side_take`), holds it at value × 65536 / 127 (Q16, rounded down) for `hold` × the rate samples (`dyn_midi`, which writes it into the env output's buffer so the follower's loop stays the same). Golden kits `dyn-side-midi` and `mpe-side`: 0.03 % and 0.15 % rel rms.
 - `esp` (Follower, patch format 46), after the Korg MS-20's External Signal Processor (its owner's manual, 1978, https://archive.org/details/JL11275: the ESP's controls SIGNAL LEVEL, LOW CUT FREQ, HIGH CUT FREQ, CV ADJUST, THRESHOLD LEVEL; its outputs amplifier, band pass, F-V CV, ENV and TRIG). Input `in`; outputs `amp` (in × `level`, held to ±16), `bp`, `pitch`, `env`, `trig`. `env`: a one-pole follower of |amp| (3 ms up, 80 ms down, the ADSR's rate formula); `trig` rises above `thresh` and falls below ¾ of it. `bp`: a one-pole high pass at `lowcut`, then a one-pole low pass at `highcut`. `pitch`: bp's period between rising crossings of +h after it went below −h (h = a quarter of bp's peak hold, which falls 1/512 per sample), each crossing placed between its two samples, as log2(f / C4) octaves plus `cvadj` semitones, gliding 1/64 of the way per sample. It holds the last pitch while bp's peak is under 1/256 (no pitch from silence) and drops a measurement after 4096 samples without a crossing. Nothing on `in`: it rests and costs a fill (the FM-1 has no audio input, #274, so on the FM-1 it hears only signals made in the patch). C: every state Q24, the one-poles' coefficients from `env_rate_q8` (the corner as the time 4.6 / 2πf), one 32-bit division per crossing and one `log2_q16` per period. Sallen 20 has one: `esp signal in` is its input, summed with its SIGNAL IN row (a Selector: OFF, VCO 1, white noise, the MG's triangle), its ESP ROUTE row (a Selector whose gates open a VCA or a Logic and per route: F-V into VCO 2's pitch, ENV into the VCA's cv, TRIG into the EGs' trigger Logic; [D-370](ledger/engine.md#D-370)) works on the FM-1, the TRIG route's loop through EG 1 and VCO 1 takes its block of delay on the route's own cable (its Logic is the assembly's first module, so `processingOrder` enters the loop there; golden kits `sallen-esp-2..4`), and the jacks the manual patches its outputs into are inputs too (VCO 1+2 CV IN, TRIGGER IN through a Logic or with the keyboard's gate, INITIAL GAIN). Golden kits `esp-pitch` (a played saw: pitch and env, 0.03 % rel rms) and `esp-follow` (the manual's patch: 0.14 %).
 - `limit` (Limiter, #1019; [D-795](ledger/modules.md#D-795), [D-796](ledger/modules.md#D-796), format 62 [D-1023](ledger/patch-format.md#D-1023)): input `in`; outputs `out`, `gr` (1 − the gain). x = in × 2^(`gain` / 6.0206). With `ahead` on, x goes through a line of `LIMIT_AHEAD` (64) samples; the peak m is the larger of the chunk being filled and the four last chunks' peaks (`LIMIT_CHUNK` 16; a filled chunk's peak replaces the one its samples overwrote), so m covers every sample in the line and up to 16 older ones; target t = ceiling / m above the ceiling, else 1; the gain one-pole moves down at `LIMIT_KA` (99.9 % in 64 samples, so the gain is within 0.1 % of t when the peak leaves the line) and up at the release (`env_rate`, the ADSR's formula). With `ahead` off: no line, t from |x| alone, the gain drops to t at once. Last, out = clamp(delayed x × gain, ±ceiling): the guarantee. C `m_limit`: the gain Q30; t = ((ceiling Q16 << 15) / m) << 15, one 32-bit division only when m changes (floored: never louder); the line is a line-type module's line (`line_bytes`: 256 bytes per copy, taken with ahead off too, so the switch needs no memory; patchbin.ts `LINES.limit`). The state fits the union (`s.lim`), so `inst_t` keeps its size. Cost (rv32 model, `cpu-costs.json`): 11,187 cycles a block with ahead on and nothing over the ceiling, about 11,900 limiting; 9,496 and 13,592 (a division every sample) with ahead off; the Compressor compressing is 20,666. Golden kits `limit` (a saw 18 dB into −3 dB, gr on a VCA), `limit-loop` (ahead off inside a feedback loop, the ceiling swept by a pin), `limit-poly` (three parts, a line each). The card shows gr in dB (`limit-view.ts`, the worklet's watch of `gr`, the browser engine's, as [D-983](ledger/editor.md#D-983)'s meters).
 
@@ -686,7 +686,7 @@ checked by `tools/panel_test.sh`.
 | OCT- OCT+ | CC 92, 93 |
 | PLAY starting / stopping the transport | also Start 0xFA / Stop 0xFC (not when PLAY held + PRESET set the tempo), sent with the clock's tick 0 (below) |
 | the clock (MENU > MIDI > CLOCK OUT, on by default) | Clock 0xF8, 24 a quarter note at the tempo that plays, all the time ([D-477](ledger/link-and-midi.md#D-477)) |
-| a Note Out module's gate (any MIDI OUT setting) | note on (its channel and note, velocity from `vel`, 100 with nothing in it) as the gate rises, note off as it falls, at the gate's sample ([D-1366](ledger/link-and-midi.md#D-1366)) |
+| a Note Out module's gate (any MIDI OUT setting) | note on (its channel and note, velocity from `vel`, 100 with nothing in it) as the gate rises, note off as it falls, at the gate's sample ([D-1366](ledger/link-and-midi.md#D-1366)); with `send as` at CC, control change `cc` at `vel` × 127 (127 with nothing in it) rising and 0 falling ([D-1368](ledger/link-and-midi.md#D-1368)) |
 
 While the quick start or the controls sheet shows, only OCT, PLAY and the sheet's HOME go out, and a release only
 when its press went out ([D-245](ledger/device-ui.md#D-245)).
@@ -733,32 +733,49 @@ tick in, with the transport stopped, it sends its own again at its tempo ([D-477
 ### Sidechain across FM-1s (2026-11-23)
 
 One FM-1 can duck another, the way a kick ducks a pad. The sending FM-1 has a **Note Out** module
-([D-1271](ledger/modules.md#D-1271)): a gate into it (say the kick's trigger) sends a MIDI note over USB as it rises, and
-its Note Off as it falls. Nothing is added on the receiving FM-1, and the editor sends nothing: the module does nothing
-in the browser.
+([D-1271](ledger/modules.md#D-1271)): a gate into it (say the kick's trigger) sends a MIDI message over USB as it rises,
+and its release as it falls. The receiving FM-1 has a Compressor with its `side` row at MIDI
+([D-1273](ledger/modules.md#D-1273)). The editor sends nothing: Note Out does nothing in the browser.
 
 1. Sender: cable the gate that should duck (a Steps track's gate, a Drum map row's trig, an Euclid's trig) into a Note
-   Out. Leave it at channel 5, note C1 (36), or set your own.
+   Out. As made it sends CC 119 on channel 16: the factory sidechain's message
+   ([D-1368](ledger/link-and-midi.md#D-1368)). An MPE controller never sends CC 119, so the two never collide.
 2. A host forwards the sender's USB MIDI to the receiver: a DAW or an iPad routing one FM-1's port to the other, or a USB
    MIDI host box with the sender on its USB port and its MIDI out into the receiver's TRS in.
-3. Receiver: a Voicing set to channel 5, with `low` and `high` both on C1, plays only that note. Cable its `gate` (or
-   `trig`) into a Pulse's `trig`, and the Pulse's `out` into a Compressor's `side`: each note from the sender ducks what
-   goes through that Compressor.
-4. Keep the sender's note out of the receiver's instrument: set its other Voicings to another channel (they then ignore
-   channel 5 also when a Steps track, a Harmonizer or an Arpeggiator plays them, [D-454](ledger/link-and-midi.md#D-454)),
-   or set the receiver's MIDI channel (GLO > MIDI > MIDI CHANNEL) to its own channel. While it is omni, Voicings on "the
-   device's" channel, Drum maps and Steps tracks hear the sender's note too.
+3. Receiver: set a Compressor's `side` to MIDI. It listens for CC 119 on channel 16 as made (`side ch`, `side msg`), and
+   each one holds its detector up for `hold` (0.1 s) at the message's value / 127, so what goes through it ducks. It
+   hears the message on any MIDI channel setting, whatever is armed, with MPE on or off, and the message still does its
+   usual job. Nothing claims the channel: a Voicing set to it, or an MPE zone over it, still plays its notes
+   ([D-1369](ledger/link-and-midi.md#D-1369)).
+
+The note form still works: Note Out at `send as` note (on a channel you pick; C1 as made) plays a Voicing on that channel, or a
+Compressor whose `side msg` is that note. For the Voicing, set `low` and `high` both on C1, cable its `gate` (or `trig`)
+into a Pulse's `trig`, and the Pulse's `out` into a Compressor's `side`. Keep the sender's note out of the receiver's
+instrument: set its other Voicings to another channel (they then ignore the sender's channel also when a Steps track, a Harmonizer
+or an Arpeggiator plays them, [D-454](ledger/link-and-midi.md#D-454)), or set the receiver's MIDI channel (GLO > MIDI >
+MIDI CHANNEL) to its own channel. While it is omni, Voicings on "the device's" channel, Drum maps and Steps tracks hear
+the sender's note too. A note on a channel inside an MPE zone also plays the zone's Voicings.
+
+- Receiving (`firmware/src/midi_input.h`, `engine.c` `eng_side_midi`, `side_take`, `dyn_midi`; `engine.ts` `sideMidi`):
+  the MIDI drain hands every CC and Note On it takes, USB or TRS, to `eng_side_midi` before their usual job. A queue of
+  8 messages a render goes to the next render's start, where each Compressor at MIDI that is not bypassed starts its
+  hold on a match. The editor's worklet does the same with the browser's MIDI in, before MPE takes a member channel's
+  messages.
 
 - Timing (`firmware/src/engine.c` `m_nout`, `eng_note_out`; `firmware/src/clock_out.h`): the engine reports each Note On
   and Note Off with its sample in the render, as it does the clock's ticks, and `clk_out_block` queues them in the same
   due ring, merged with the ticks in the order of their samples. So a note leaves within about 0.5 ms of its sample
   sounding. The ring holds two renders of the most a render makes: a Song Position and a Start or Stop, 4 ticks and 8
   notes (32 places). A render reports at most 8 notes, a Note On only among the first 4 and only while 8 places stay
-  free in the ring, so a Note Off always finds room. One that does not fit a render goes out in the next.
-- A patch change, a bypass or the transport stopping sends the Note Off of every note a Note Out left on.
-- Tests: `tools/note_out_test.sh` (edges to notes at their due times, velocity, MIDI OUT and CLOCK OUT off, a bypass, a
-  stop and a patch change, eight Note Outs with the clock and PLAY / STOP). Not verified on a device: USB is not
-  emulated, and the timing has not been measured on the test rig.
+  free in the ring, so a Note Off always finds room. One that does not fit a render goes out in the next. A CC is timed
+  the same way: one above 0 counts as a Note On here, one at 0 as a Note Off.
+- A patch change, a bypass or the transport stopping sends the Note Off of every note a Note Out left on, and a CC it
+  left above 0 at 0.
+- Tests: `tools/note_out_test.sh` (edges to notes and to CCs at their due times, velocity, MIDI OUT and CLOCK OUT off, a
+  bypass, a stop and a patch change, eight Note Outs with the clock and PLAY / STOP); `tools/golden.sh` (`dyn-side-midi`,
+  `mpe-side`: both engines duck alike); `tools/mpe_test.sh` (CC 119 on member channel 16, USB and TRS, reaches the
+  queue while a note there still plays); `npm run emu:scenarios -- --only sidechainCc`. Not verified on a device: USB
+  is not emulated, and the timing has not been measured on the test rig.
 
 ### Following the FM-1's panel, any firmware (#120, 2026-10-19)
 

@@ -36,6 +36,9 @@ export const PRESET_DRAW = 0.5;
  * level, the voices and key range, a pattern's length and rate, the arpeggio, the drum notes, the chords, a Scope, the
  * channel and note a Note Out sends) */
 export const MUTATE_SKIP: Record<string, true> = { fm1: true, output: true, alloc: true, steps: true, arp: true, drummap: true, harm: true, scope: true, part: true, nout: true };
+/** rows of modules that sound which route rather than sound: Mutate and Randomize never move them (the MIDI a Compressor's
+ * side listens for, D-1273) */
+export const MUTATE_SKIP_ROWS: Record<string, readonly string[]> = { dyn: ['sidesrc', 'sidech', 'sidemsg', 'hold'] };
 
 /** the level rows besides `level` itself: the Mixer's inputs, the VCA's gain, the Dynamics' make-up gain, the Limiter's
  * drive and ceiling, the EQ's boost */
@@ -628,7 +631,7 @@ export function mutatePatch(p: Patch, scope: MutateScope, mode: MutateMode, amou
     for (const g of group) seen.add(key(g));
     if (group.some((g) => {
       const m = byId.get(g.module), pd = pdOf(g);
-      return !m || !pd || MUTATE_SKIP[m.type] || pd.fixed || pd.screen || pd.onScreen || held.has(key(g)) || isLocked(out, m, g.param) || !!roles?.holds(m, g.param);
+      return !m || !pd || MUTATE_SKIP[m.type] || MUTATE_SKIP_ROWS[m.type]?.includes(g.param) || pd.fixed || pd.screen || pd.onScreen || held.has(key(g)) || isLocked(out, m, g.param) || !!roles?.holds(m, g.param);
     })) continue;
     const kinds = group.map((g) => pitchOf(byId.get(g.module)!, g.param)).filter((k): k is PitchKind => !!k);
     const kind = kinds.includes('held') ? 'held' : kinds[0];

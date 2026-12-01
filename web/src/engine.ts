@@ -18,13 +18,16 @@ import { fixNotes, PATTERNS_MAX, SONGS_MAX, type SongEntry, type StepNote } from
 import { lockPlan, lockValue } from './locks';
 import { arpBlock, arpClear, arpInit, arpKeyDrop, arpKeyOff, arpKeyOn, type ArpParams, type ArpState, PPQN } from './arpeggiator';
 import { harmButton, harmButtonOf, harmChord, harmSnapshot, harmClear, harmInit, harmKey, harmRetrig, type HarmParams, type HarmState } from './harmonizer';
-import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, dx7Done, dx7Voice, RIGHT_IN, stutilSize, stutilThru, wtTables } from './modules';
+import { DEFS, DELAY_SWELL_DEN, DELAY_SWELL_NUM, DYN_SIDE, dx7Done, dx7Voice, RIGHT_IN, stutilSize, stutilThru, wtTables } from './modules';
 import { voiceBytes } from './dx7-voice';
 import { rackPlan } from './rack-plan';
 import { cableFeeds, feedModel } from './feeds';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 
 export const BLOCK = 128;
+/** the side messages one render takes (engine.c SIDE_EV): more before a render are dropped */
+const SIDE_EV = 8;
+const NO_SIDE: readonly number[] = [];
 
 const FX_RAMP = 1024, FX_FULL = 2 ** 30;
 /** quiet: consecutive OFF samples whose natural tail stayed within IDLE at mix qmix (runFx ends it; engine.c fx_run_t) */
@@ -1606,6 +1609,14 @@ export class Engine {
     else if (n === 22) main('morph');
   }
 
+  /** a MIDI message for the Compressors set to SIDE = MIDI (D-1273, engine.c eng_side_midi): CC `msg` (0..127) or note
+   * `msg - 128`'s Note On on channel `ch` (1..16), value `v` (1..127; 0 is ignored). The next render's Compressors hear it
+   * from its first sample. Every CC and Note On is given here as well as to its usual job: a sidechain never consumes it. */
+  sideMidi(ch: number, msg: number, v: number): void {
+    if (v > 0 && v <= 127 && ch >= 1 && ch <= 16 && msg >= 0 && msg < 256 && this.sideEv.length < SIDE_EV) this.sideEv.push(((ch - 1) << 16) | (msg << 8) | v);
+  }
+  private sideEv: number[] = [];
+
   allNotesOff(): void {
     for (const node of this.tracks) this.thruOff(node.inst[0].state as StepsState);
     for (const x of this.maps) dropRows(x.st);
@@ -1997,6 +2008,7 @@ export class Engine {
     const all = [this.kb, ...this.groups];
     for (let off = 0; off < total; off += BLOCK) {
       const n = Math.min(BLOCK, total - off);
+      DYN_SIDE.ev = off ? NO_SIDE : this.sideEv;
       const { bar, beat } = METERS[meterOf(this.meter)]; // (the global time signature's, #1011)
       if (this.once === 1 && this.cin >= bar) this.onceStart();
       // the transport this block (engine.c the same, #870): MIDI Start (transportTop) running stops it for a block, its MIDI
@@ -2239,6 +2251,8 @@ export class Engine {
         }
       }
     }
+    DYN_SIDE.ev = NO_SIDE;
+    if (this.sideEv.length) this.sideEv = [];
     for (let i = 0; i < total; i++) {
       left[i] = Number.isFinite(left[i]) ? Math.max(-1, Math.min(1, left[i])) : 0;
       right[i] = Number.isFinite(right[i]) ? Math.max(-1, Math.min(1, right[i])) : 0;

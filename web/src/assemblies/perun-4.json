@@ -183,7 +183,11 @@
         "ratio": 3,
         "attack": 0.005,
         "release": 0.15,
-        "gain": 2
+        "gain": 2,
+        "sidesrc": 0,
+        "sidech": 16,
+        "sidemsg": 119,
+        "hold": 0.1
       },
       "att": [
         1,

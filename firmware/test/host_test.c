@@ -136,7 +136,7 @@ int main(int argc, char **argv)
                 unsigned long long m;
                 fscanf(ev, "%llu", &m);
             }
-            else if (!strcmp(kind, "rec") || !strcmp(kind, "cc") || !strcmp(kind, "thon") || !strcmp(kind, "thoff") || !strcmp(kind, "mpress") || !strcmp(kind, "mtimbre") || !strcmp(kind, "polyat"))
+            else if (!strcmp(kind, "rec") || !strcmp(kind, "cc") || !strcmp(kind, "thon") || !strcmp(kind, "thoff") || !strcmp(kind, "mpress") || !strcmp(kind, "mtimbre") || !strcmp(kind, "polyat") || !strcmp(kind, "side"))
                 fscanf(ev, "%u %u", &note, &vel);
             else if (!strcmp(kind, "mbend")) {
                 int b;
@@ -267,6 +267,11 @@ int main(int argc, char **argv)
             fscanf(ev, "%u %u", &note, &vel);
 #ifdef ENG_POLY_AT
             eng_poly_at(note, vel);
+#endif
+        } else if (!strcmp(kind, "side")) {    /* (D-1273) a MIDI message for the Compressors set to SIDE = MIDI: (channel - 1) x 256 + message, value */
+            fscanf(ev, "%u %u", &note, &vel);
+#ifdef ENG_SIDE_MIDI /* engine_exact.sh also builds this harness with older engine headers */
+            eng_side_midi((note >> 8) + 1u, note & 255u, vel);
 #endif
         } else if (!strcmp(kind, "at")) {      /* (#851) channel aftertouch, 0..127 */
             fscanf(ev, "%u", &note);

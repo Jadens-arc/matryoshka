@@ -614,9 +614,13 @@ enum {
 #define DYN_P_ATTACK 2
 #define DYN_P_RELEASE 3
 #define DYN_P_GAIN 4
+#define DYN_P_SIDESRC 5
+#define DYN_P_SIDECH 6
+#define DYN_P_SIDEMSG 7
+#define DYN_P_HOLD 8
 #define DYN_NIN 4
 #define DYN_NOUT 2
-#define DYN_NPAR 5
+#define DYN_NPAR 9
 #define DYN_CVBASE 2
 #define DYN_NDATA 0
 
@@ -1265,9 +1269,11 @@ enum {
 #define NOUT_I_P2 3
 #define NOUT_P_CHANNEL 0
 #define NOUT_P_NOTE 1
+#define NOUT_P_SEND 2
+#define NOUT_P_CC 3
 #define NOUT_NIN 4
 #define NOUT_NOUT 0
-#define NOUT_NPAR 2
+#define NOUT_NPAR 4
 #define NOUT_CVBASE 2
 #define NOUT_NDATA 0
 
@@ -1348,6 +1354,7 @@ static const int32_t ANALOG_SAWC_T[129] = {1073741824, 1071647400, 1069558421, 1
 static const uint8_t EUCLID_RATE_TICKS[7] = {24, 16, 12, 8, 6, 4, 3};   /* its rates on the engine's clock: clock ticks a step */
 #define STU_DELAY_MAX 45   /* the Stereo utility's longest delay, ms (#1324) */
 #define NOUT_VEL_DEFAULT 100u   /* Note Out's velocity with nothing in vel (D-1271) */
+#define NOUT_CC_VALUE_DEFAULT 127u   /* the value a Note Out's rise sends as a CC with nothing in vel (D-1368) */
 #define EQ_LIM 67108864.0f   /* the EQ's states and output are held to +-this, in steps of Q16 (#1107) */
 #define EQ_SHELF_Q 2.0f   /* a shelf's q is held to this */
 #define EQ_SHELF_TOP 2.19911486f   /* a shelf's third matched level is where its zeros are, at most this (radians a sample) */
@@ -1760,15 +1767,18 @@ static const uint8_t LADDER_LOG[] = {2, 0, 1, 0, 0, 0, 0};
 static const char *const LADDER_UNIT[] = {"HZ", "", "", "OCT", "", "", ""};
 static const char *const *const LADDER_CH[] = {0, 0, 0, 0, ADSR_CH4, ADSR_CH4, ADSR_CH4};
 static const char *const DYN_INNAMES[] = {"IN", "SIDE", "P1", "P2"};
-static const int32_t DYN_MIN[] = {-2621440, 65536, 66, 655, 0};
-static const int32_t DYN_MAX[] = {0, 1310720, 13107, 65536, 1572864};
-static const int32_t DYN_DEF[] = {-786432, 262144, 655, 6554, 0};
-static const int32_t DYN_INC[] = {32768, 12452, 130, 655, 32768};
-static const int32_t DYN_STEP[] = {32768, 6554, 66, 655, 32768};
-static const char *const DYN_PN[] = {"THRESH", "RATIO", "ATTACK", "RELEASE", "GAIN"};
-static const uint8_t DYN_LOG[] = {0, 0, 1, 1, 0};
-static const char *const DYN_UNIT[] = {"DB", "", "S", "S", "DB"};
-static const char *const *const DYN_CH[] = {0, 0, 0, 0, 0};
+static const int32_t DYN_MIN[] = {-2621440, 65536, 66, 655, 0, 0, 65536, 0, 655};
+static const int32_t DYN_MAX[] = {0, 1310720, 13107, 65536, 1572864, 65536, 1048576, 16711680, 65536};
+static const int32_t DYN_DEF[] = {-786432, 262144, 655, 6554, 0, 0, 1048576, 7798784, 6554};
+static const int32_t DYN_INC[] = {32768, 12452, 130, 655, 32768, 65536, 65536, 196608, 655};
+static const int32_t DYN_STEP[] = {32768, 6554, 66, 655, 32768, 65536, 65536, 65536, 655};
+static const uint8_t DYN_SINCE[] = {0, 0, 0, 0, 0, 73, 73, 73, 73};
+static const char *const DYN_PN[] = {"THRESH", "RATIO", "ATTACK", "RELEASE", "GAIN", "SIDESRC", "SIDECH", "SIDEMSG", "HOLD"};
+static const uint8_t DYN_LOG[] = {0, 0, 1, 1, 0, 0, 0, 0, 1};
+static const char *const DYN_UNIT[] = {"DB", "", "S", "S", "DB", "", "", "", "S"};
+static const char *const DYN_CH5[] = {"INPUT", "MIDI", 0};
+static const char *const DYN_CH7[] = {"CC 0", "CC 1", "CC 2", "CC 3", "CC 4", "CC 5", "CC 6", "CC 7", "CC 8", "CC 9", "CC 10", "CC 11", "CC 12", "CC 13", "CC 14", "CC 15", "CC 16", "CC 17", "CC 18", "CC 19", "CC 20", "CC 21", "CC 22", "CC 23", "CC 24", "CC 25", "CC 26", "CC 27", "CC 28", "CC 29", "CC 30", "CC 31", "CC 32", "CC 33", "CC 34", "CC 35", "CC 36", "CC 37", "CC 38", "CC 39", "CC 40", "CC 41", "CC 42", "CC 43", "CC 44", "CC 45", "CC 46", "CC 47", "CC 48", "CC 49", "CC 50", "CC 51", "CC 52", "CC 53", "CC 54", "CC 55", "CC 56", "CC 57", "CC 58", "CC 59", "CC 60", "CC 61", "CC 62", "CC 63", "CC 64", "CC 65", "CC 66", "CC 67", "CC 68", "CC 69", "CC 70", "CC 71", "CC 72", "CC 73", "CC 74", "CC 75", "CC 76", "CC 77", "CC 78", "CC 79", "CC 80", "CC 81", "CC 82", "CC 83", "CC 84", "CC 85", "CC 86", "CC 87", "CC 88", "CC 89", "CC 90", "CC 91", "CC 92", "CC 93", "CC 94", "CC 95", "CC 96", "CC 97", "CC 98", "CC 99", "CC 100", "CC 101", "CC 102", "CC 103", "CC 104", "CC 105", "CC 106", "CC 107", "CC 108", "CC 109", "CC 110", "CC 111", "CC 112", "CC 113", "CC 114", "CC 115", "CC 116", "CC 117", "CC 118", "CC 119", "CC 120", "CC 121", "CC 122", "CC 123", "CC 124", "CC 125", "CC 126", "CC 127", "NOTE C-1", "NOTE C#-1", "NOTE D-1", "NOTE D#-1", "NOTE E-1", "NOTE F-1", "NOTE F#-1", "NOTE G-1", "NOTE G#-1", "NOTE A-1", "NOTE A#-1", "NOTE B-1", "NOTE C0", "NOTE C#0", "NOTE D0", "NOTE D#0", "NOTE E0", "NOTE F0", "NOTE F#0", "NOTE G0", "NOTE G#0", "NOTE A0", "NOTE A#0", "NOTE B0", "NOTE C1", "NOTE C#1", "NOTE D1", "NOTE D#1", "NOTE E1", "NOTE F1", "NOTE F#1", "NOTE G1", "NOTE G#1", "NOTE A1", "NOTE A#1", "NOTE B1", "NOTE C2", "NOTE C#2", "NOTE D2", "NOTE D#2", "NOTE E2", "NOTE F2", "NOTE F#2", "NOTE G2", "NOTE G#2", "NOTE A2", "NOTE A#2", "NOTE B2", "NOTE C3", "NOTE C#3", "NOTE D3", "NOTE D#3", "NOTE E3", "NOTE F3", "NOTE F#3", "NOTE G3", "NOTE G#3", "NOTE A3", "NOTE A#3", "NOTE B3", "NOTE C4", "NOTE C#4", "NOTE D4", "NOTE D#4", "NOTE E4", "NOTE F4", "NOTE F#4", "NOTE G4", "NOTE G#4", "NOTE A4", "NOTE A#4", "NOTE B4", "NOTE C5", "NOTE C#5", "NOTE D5", "NOTE D#5", "NOTE E5", "NOTE F5", "NOTE F#5", "NOTE G5", "NOTE G#5", "NOTE A5", "NOTE A#5", "NOTE B5", "NOTE C6", "NOTE C#6", "NOTE D6", "NOTE D#6", "NOTE E6", "NOTE F6", "NOTE F#6", "NOTE G6", "NOTE G#6", "NOTE A6", "NOTE A#6", "NOTE B6", "NOTE C7", "NOTE C#7", "NOTE D7", "NOTE D#7", "NOTE E7", "NOTE F7", "NOTE F#7", "NOTE G7", "NOTE G#7", "NOTE A7", "NOTE A#7", "NOTE B7", "NOTE C8", "NOTE C#8", "NOTE D8", "NOTE D#8", "NOTE E8", "NOTE F8", "NOTE F#8", "NOTE G8", "NOTE G#8", "NOTE A8", "NOTE A#8", "NOTE B8", "NOTE C9", "NOTE C#9", "NOTE D9", "NOTE D#9", "NOTE E9", "NOTE F9", "NOTE F#9", "NOTE G9", 0};
+static const char *const *const DYN_CH[] = {0, 0, 0, 0, 0, DYN_CH5, 0, DYN_CH7, 0};
 static const char *const MATH_INNAMES[] = {"A", "B", "P1", "P2"};
 static const int32_t MATH_MIN[] = {-262144, -262144, -262144};
 static const int32_t MATH_MAX[] = {262144, 262144, 262144};
@@ -2100,15 +2110,16 @@ static const char *const STUTIL_CH6[] = {"OFF", "L", "R", "L+R", 0};
 static const char *const STUTIL_CH7[] = {"MS", "SMP", 0};
 static const char *const *const STUTIL_CH[] = {STUTIL_CH0, 0, 0, ADSR_CH4, 0, 0, STUTIL_CH6, STUTIL_CH7};
 static const char *const NOUT_INNAMES[] = {"GATE", "VEL", "P1", "P2"};
-static const int32_t NOUT_MIN[] = {65536, 0};
-static const int32_t NOUT_MAX[] = {1048576, 8323072};
-static const int32_t NOUT_DEF[] = {327680, 2359296};
-static const int32_t NOUT_INC[] = {65536, 65536};
-static const int32_t NOUT_STEP[] = {65536, 65536};
-static const char *const NOUT_PN[] = {"CHANNEL", "NOTE"};
-static const uint8_t NOUT_LOG[] = {0, 0};
-static const char *const NOUT_UNIT[] = {"", ""};
-static const char *const *const NOUT_CH[] = {0, ALLOC_CH6};
+static const int32_t NOUT_MIN[] = {65536, 0, 0, 0};
+static const int32_t NOUT_MAX[] = {1048576, 8323072, 65536, 8323072};
+static const int32_t NOUT_DEF[] = {1048576, 2359296, 65536, 7798784};
+static const int32_t NOUT_INC[] = {65536, 65536, 65536, 65536};
+static const int32_t NOUT_STEP[] = {65536, 65536, 65536, 65536};
+static const char *const NOUT_PN[] = {"CHANNEL", "NOTE", "SEND", "CC"};
+static const uint8_t NOUT_LOG[] = {0, 0, 0, 0};
+static const char *const NOUT_UNIT[] = {"", "", "", ""};
+static const char *const NOUT_CH2[] = {"NOTE", "CC", 0};
+static const char *const *const NOUT_CH[] = {0, ALLOC_CH6, NOUT_CH2, 0};
 
 static const def_t DEFS[N_TYPES] = {
     {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, FM1_MIN, FM1_MAX, FM1_DEF, FM1_INC, "MAIN", FM1_PN, FM1_INNAMES, FM1_LOG, FM1_UNIT, FM1_CH, 0, 0, FM1_STEP},   /* fm1 */
@@ -2141,7 +2152,7 @@ static const def_t DEFS[N_TYPES] = {
     {PHASER_NIN, PHASER_NOUT, PHASER_NPAR, 0, PHASER_CVBASE, 0, PHASER_NDATA, 1, PHASER_MIN, PHASER_MAX, PHASER_DEF, PHASER_INC, "PHASER", PHASER_PN, PHASER_INNAMES, PHASER_LOG, PHASER_UNIT, PHASER_CH, 0, 0, PHASER_STEP},   /* phaser */
     {CRUSH_NIN, CRUSH_NOUT, CRUSH_NPAR, 0, CRUSH_CVBASE, 0, CRUSH_NDATA, 1, CRUSH_MIN, CRUSH_MAX, CRUSH_DEF, CRUSH_INC, "BITCRUSHER", CRUSH_PN, CRUSH_INNAMES, CRUSH_LOG, CRUSH_UNIT, CRUSH_CH, 0, 0, CRUSH_STEP},   /* crush */
     {LADDER_NIN, LADDER_NOUT, LADDER_NPAR, 2, LADDER_CVBASE, 0, LADDER_NDATA, 3, LADDER_MIN, LADDER_MAX, LADDER_DEF, LADDER_INC, "LADDER", LADDER_PN, LADDER_INNAMES, LADDER_LOG, LADDER_UNIT, LADDER_CH, 0, LADDER_SINCE, LADDER_STEP},   /* ladder */
-    {DYN_NIN, DYN_NOUT, DYN_NPAR, 0, DYN_CVBASE, 0, DYN_NDATA, 1, DYN_MIN, DYN_MAX, DYN_DEF, DYN_INC, "COMPRESSOR", DYN_PN, DYN_INNAMES, DYN_LOG, DYN_UNIT, DYN_CH, 0, 0, DYN_STEP},   /* dyn */
+    {DYN_NIN, DYN_NOUT, DYN_NPAR, 0, DYN_CVBASE, 0, DYN_NDATA, 1, DYN_MIN, DYN_MAX, DYN_DEF, DYN_INC, "COMPRESSOR", DYN_PN, DYN_INNAMES, DYN_LOG, DYN_UNIT, DYN_CH, 0, DYN_SINCE, DYN_STEP},   /* dyn */
     {MATH_NIN, MATH_NOUT, MATH_NPAR, 0, MATH_CVBASE, -1, MATH_NDATA, 128, MATH_MIN, MATH_MAX, MATH_DEF, MATH_INC, "MATH", MATH_PN, MATH_INNAMES, MATH_LOG, MATH_UNIT, MATH_CH, 0, 0, MATH_STEP},   /* math */
     {LOGIC_NIN, LOGIC_NOUT, LOGIC_NPAR, 0, LOGIC_CVBASE, -1, LOGIC_NDATA, 0, LOGIC_MIN, LOGIC_MAX, LOGIC_DEF, LOGIC_INC, "LOGIC", LOGIC_PN, LOGIC_INNAMES, LOGIC_LOG, LOGIC_UNIT, LOGIC_CH, 0, 0, LOGIC_STEP},   /* logic */
     {GRAIN_NIN, GRAIN_NOUT, GRAIN_NPAR, 0, GRAIN_CVBASE, 0, GRAIN_NDATA, 1, GRAIN_MIN, GRAIN_MAX, GRAIN_DEF, GRAIN_INC, "GRANULAR", GRAIN_PN, GRAIN_INNAMES, GRAIN_LOG, GRAIN_UNIT, GRAIN_CH, 0, 0, GRAIN_STEP},   /* grain */
@@ -2180,7 +2191,7 @@ static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 102, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
 static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u};

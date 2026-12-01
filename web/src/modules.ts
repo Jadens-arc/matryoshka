@@ -1293,13 +1293,28 @@ function diodeLadder(c: Ctx, z: Float64Array): void {
 /** 20 log10(x) = DB_PER_OCT log2(x) */
 const DB_PER_OCT = 6.0205999;
 
+/** The Compressor's MIDI side (D-1273): what `sidemsg` names, 0..127 CC 0..127, 128..255 the notes C-1..G9; the channel,
+ * message and hold a new Compressor listens for: CC 119 on channel 16 for 0.1 s, the factory sidechain's (D-1368) */
+export const SIDE_MSGS = [...Array.from({ length: 128 }, (_, n) => `CC ${n}`), ...NOTE_NAMES.map((n) => `note ${n}`)];
+export const SIDE_CHANNEL = 16;
+export const SIDE_CC = 119;
+export const SIDE_HOLD = 0.1;
+/** the side messages that reached the engine since its last render, each (channel - 1) << 16 | message << 8 | value
+ * (engine.ts sideMidi): set for a render's first block only, so every Compressor of the render hears them once */
+export const DYN_SIDE: { ev: readonly number[] } = { ev: [] };
+
+interface DynState { env: number; hold: number; lvl: number; side: Float32Array | null }
 /**
  * Envelope follower and compressor. The detector is a peak follower of |side| (or of |in| when side is not connected): one
  * pole that reaches 99 % in `attack` on the way up and in `release` on the way down (the ADSR's rate formula). `env` outputs
  * it (0..1, a control). Above `thresh` (dB) the signal is compressed by `ratio`: gain = (thresh / env)^(1 - 1/ratio), in the
  * log domain, then `gain` dB of makeup. Below the threshold only the makeup applies.
+ * With `sidesrc` at MIDI (format 73, D-1273) the detector hears MIDI instead of the side input: a message `sidemsg` (CC n,
+ * or note n's Note On) on channel `sidech` with a value above 0 holds the detector's input at value / 127 for `hold`
+ * seconds from the start of the next render, again from each one; a value of 0 or a Note Off does nothing. The side
+ * input is left unread meanwhile (a cable into it stays).
  */
-const dyn: ModuleImpl<{ env: number }> = {
+const dyn: ModuleImpl<DynState> = {
   def: {
     type: 'dyn',
     label: 'Compressor',
@@ -1312,13 +1327,17 @@ const dyn: ModuleImpl<{ env: number }> = {
       param('attack', 0.001, 0.2, 0.01, { unit: 's', step: 0.001, log: true }),
       param('release', 0.01, 1, 0.1, { unit: 's', step: 0.01, log: true }),
       param('gain', 0, 24, 0, { unit: 'dB', step: 0.5 }),
+      param('sidesrc', 0, 1, 0, { step: 1, choices: ['input', 'MIDI'], since: 73 }),
+      param('sidech', 1, 16, SIDE_CHANNEL, { step: 1, since: 73 }),
+      param('sidemsg', 0, 255, SIDE_CC, { step: 1, choices: SIDE_MSGS, since: 73 }),
+      param('hold', 0.01, 1, SIDE_HOLD, { unit: 's', step: 0.01, log: true, since: 73 }),
     ],
   },
-  init: () => ({ env: 0 }),
+  init: () => ({ env: 0, hold: 0, lvl: 0, side: null }),
   process(c, s) {
     const ka = 1 - Math.exp(-4.6 / Math.max((c.p.attack ?? 0.01) * c.sr, 1));
     const kr = 1 - Math.exp(-4.6 / Math.max((c.p.release ?? 0.1) * c.sr, 1));
-    const det = c.connected.side ? c.inp.side : c.inp.in;
+    const det = Math.round(c.p.sidesrc ?? 0) === 1 ? dynMidi(c, s) : c.connected.side ? c.inp.side : c.inp.in;
     const thrLog = (c.p.thresh ?? -12) / DB_PER_OCT;
     const thr = Math.pow(2, thrLog);
     const slope = 1 - 1 / Math.max(1, c.p.ratio ?? 4);
@@ -1333,6 +1352,23 @@ const dyn: ModuleImpl<{ env: number }> = {
     }
   },
 };
+/** the Compressor's detector input from MIDI (sidesrc MIDI, engine.c dyn_midi): a matching message of DYN_SIDE starts the
+ * hold at value / 127 (the FM-1's Q16 step, value x 65536 / 127 rounded down) for `hold` seconds in whole samples */
+function dynMidi(c: Ctx, s: DynState): Float32Array {
+  const key = ((Math.min(16, Math.max(1, Math.round(c.p.sidech ?? SIDE_CHANNEL))) - 1) << 8) | Math.min(255, Math.max(0, Math.round(c.p.sidemsg ?? SIDE_CC)));
+  for (const e of DYN_SIDE.ev)
+    if (e >>> 8 === key && (e & 0x7f) > 0) {
+      s.hold = Math.round((c.p.hold ?? SIDE_HOLD) * c.sr);
+      s.lvl = Math.floor(((e & 0x7f) * 65536) / 127) / 65536;
+    }
+  if (!s.side || s.side.length < c.n) s.side = new Float32Array(Math.max(128, c.n));
+  const d = s.side;
+  for (let i = 0; i < c.n; i++) {
+    d[i] = s.hold > 0 ? s.lvl : 0;
+    if (s.hold > 0) s.hold--;
+  }
+  return d;
+}
 
 /** the Limiter's lookahead (#1019): its line holds this many samples (1.45 ms at the FM-1's rate), in chunks of
  * LIMIT_CHUNK whose loudest samples it keeps */
@@ -1640,19 +1676,23 @@ const eq: ModuleImpl<EqState> = {
   },
 };
 
-/** Note Out's channel (1..16) and note (0..127) when a patch leaves them alone: channel 5, C1 (a kick's note) */
-export const NOTE_OUT_CHANNEL = 5;
+/** Note Out's note (0..127) when a patch leaves it alone: C1 (a kick's note). Its channel as made is SIDE_CHANNEL (16) and
+ * its `send` CC, so as made it sends SIDE_CC on 16 (D-1368: MPE-safe; a note on 16 never takes a pad voice either) */
 export const NOTE_OUT_NOTE = 36;
-/** Note Out's velocity with nothing in `vel` */
+/** Note Out's velocity with nothing in `vel`; with `send` at CC, the value its rise sends with nothing in `vel` */
 export const NOTE_OUT_VEL = 100;
+export const NOTE_OUT_CC_VALUE = 127;
 /**
- * Note Out: sends a MIDI note from a gate, on the FM-1 only (for a sidechain across FM-1s: a host forwards it to another
- * FM-1, whose Voicing on that channel hears it). A rising `gate` (at 0.5, as every gate input) sends Note On `note` on
+ * Note Out: sends a MIDI note or control change from a gate, on the FM-1 only (for a sidechain across FM-1s: a host
+ * forwards it to another FM-1, whose Compressor at SIDE = MIDI ducks on it). As made `send` is CC: CC `cc` on `channel`
+ * (D-1368). At note, a rising `gate` (at 0.5, as every gate input) sends Note On `note` on
  * `channel` over USB, its velocity `vel` x 127 at that sample (1..127; nothing in vel: NOTE_OUT_VEL); a falling one sends
  * its Note Off. A note already on is turned off first; a patch change, a bypass or the transport stopping turns off what
- * it left on. engine.c m_nout reports each message with its sample (eng_note_out), clock_out.h sends it when that sample
- * sounds; MENU > MIDI OUT does not apply (that is the panel's controls). It has no outputs. The browser's engines send no
- * MIDI: here it does nothing. It runs once (SHARED_TYPES): a gate from a poly voice reaches it summed.
+ * it left on. At CC (as made) it sends control change `cc` instead: the rise its value from vel the same way
+ * (nothing in vel: NOTE_OUT_CC_VALUE), the fall value 0, and what turns a note off sends value 0. engine.c m_nout reports
+ * each message with its sample (eng_note_out), clock_out.h sends it when that sample sounds; MENU > MIDI OUT does not
+ * apply (that is the panel's controls). It has no outputs. The browser's engines send no MIDI: here it does nothing. It
+ * runs once (SHARED_TYPES): a gate from a poly voice reaches it summed.
  */
 const nout: ModuleImpl<null> = {
   def: {
@@ -1662,8 +1702,10 @@ const nout: ModuleImpl<null> = {
     inputs: [gate('gate'), control('vel')],
     outputs: [],
     params: [
-      param('channel', 1, 16, NOTE_OUT_CHANNEL, { step: 1 }),
+      param('channel', 1, 16, SIDE_CHANNEL, { step: 1 }),
       param('note', 0, 127, NOTE_OUT_NOTE, { step: 1, choices: NOTE_NAMES }),
+      param('send', 0, 1, 1, { step: 1, choices: ['note', 'CC'] }),
+      param('cc', 0, 127, SIDE_CC, { step: 1 }),
     ],
   },
   init: () => null,

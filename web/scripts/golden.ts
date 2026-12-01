@@ -49,8 +49,10 @@ mkdirSync(OUT, { recursive: true });
  * (0 off), mrange: the member bend range in semitones, mbend / mpress / mtimbre: member channel `note`'s bend (-8192..8191)
  * / pressure / timbre (0..127) `ch`; polyat: key `note`'s poly aftertouch `ch` 0..127 (engine.ts polyAftertouch, engine.c
  * eng_poly_at, D-453); vlev: the velocity to level, `note` % (D-1460); quant: QUANTIZE, `note` REC_QUANT_* (D-843,
- * engine.ts recQuantize, engine.c eng_rec_quantize) */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant', number, number?];
+ * engine.ts recQuantize, engine.c eng_rec_quantize); side: a MIDI message for the Compressors set to SIDE = MIDI, `note`
+ * (channel - 1) x 256 + message (CC n, or 128 + a note's Note On), `ch` its value (engine.ts sideMidi, engine.c
+ * eng_side_midi, D-1273) */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -780,7 +782,7 @@ kit('note-out', (add, wire) => {
   const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 });
   const o = add('osc', 0, 0, { wave: 2, level: 0.8 }), env = add('adsr', 0, 0, { a: 0.005, d: 0.2, s: 0.5, r: 0.2 }), vca = add('vca', 0, 0);
   const sq = add('lfo', 0, 0, { wave: 3, rate: 9, depth: 1 }), tri = add('lfo', 0, 0, { wave: 1, rate: 1.3, depth: 1 });
-  const a = add('nout', 0, 0), b = add('nout', 0, 0, { channel: 10, note: 42 }, { map: { p1: ['note'], p2: ['channel'] } });
+  const a = add('nout', 0, 0), b = add('nout', 0, 0, { send: 0, channel: 10, note: 42 }, { map: { p1: ['note'], p2: ['channel'] } });
   wire(kb, 'pitch', o, 'pitch'); wire(kb, 'gate', env, 'gate'); wire(o, 'out', vca, 'in'); wire(env, 'env', vca, 'cv');
   wire(vca, 'out', out, 'l'); wire(kb, 'gate', a, 'gate'); wire(sq, 'out', b, 'gate'); wire(tri, 'out', b, 'vel');
   wire(tri, 'out', b, 'p1'); wire(sq, 'out', b, 'p2'); wire(sq, 'out', out, 'r');
@@ -1655,6 +1657,49 @@ kit('dyn', (add, wire) => {
   wire(vca2, 'out', mix, 'in2');
   wire(mix, 'out', out, 'l');
 });
+// SIDE = MIDI (D-1273): a steady saw through a Compressor set to MIDI on CC 119, channel 16 (thresh -20 dB, ratio 8, attack
+// 3 ms, release 0.25 s, hold 0.1 s: the factory DUCK), an LFO in its side input that it leaves unread; CC 119 at 127 ducks
+// it, at 64 less, again while it holds; a CC 119 on channel 15, a CC 118 and a value 0 do nothing. On the right a second
+// one listens for note C1 on channel 5 with a 0.03 s hold: its Note On ducks it, CC 36 does not. Both env outputs mixed in.
+const SIDE_KEY = (ch: number, msg: number): number => (ch - 1) * 256 + msg;
+kit('dyn-side-midi', (add, wire) => {
+  const o = add('osc', 0, 0, { wave: 2, level: 0.8 }), lfo = add('lfo', 0, 0, { rate: 3 });
+  const d1 = add('dyn', 0, 0, { thresh: -20, ratio: 8, attack: 0.003, release: 0.25, sidesrc: 1, sidech: 16, sidemsg: 119, hold: 0.1 });
+  const d2 = add('dyn', 0, 0, { thresh: -20, ratio: 8, attack: 0.003, release: 0.1, sidesrc: 1, sidech: 5, sidemsg: 128 + 36, hold: 0.03 });
+  const ml = add('mixer', 0, 0, { l1: 1, l2: 0.2 }), mr = add('mixer', 0, 0, { l1: 1, l2: 0.2 });
+  const out = add('output', 0, 0, { level: 0.6 });
+  wire(o, 'out', d1, 'in'); wire(lfo, 'out', d1, 'side'); wire(o, 'out', d2, 'in');
+  wire(d1, 'out', ml, 'in1'); wire(d1, 'env', ml, 'in2'); wire(d2, 'out', mr, 'in1'); wire(d2, 'env', mr, 'in2');
+  wire(ml, 'out', out, 'l'); wire(mr, 'out', out, 'r');
+});
+events['dyn-side-midi'] = [
+  [128 * 10, 'side', SIDE_KEY(16, 119), 127], [128 * 25, 'side', SIDE_KEY(5, 128 + 36), 100], [128 * 50, 'side', SIDE_KEY(16, 119), 64],
+  [128 * 58, 'side', SIDE_KEY(16, 119), 127], [128 * 90, 'side', SIDE_KEY(15, 119), 127], [128 * 95, 'side', SIDE_KEY(16, 118), 127],
+  [128 * 100, 'side', SIDE_KEY(16, 119), 0], [128 * 105, 'side', SIDE_KEY(5, 36), 127], [128 * 130, 'side', SIDE_KEY(5, 128 + 36), 40],
+  [128 * 130, 'side', SIDE_KEY(16, 119), 100],
+];
+// SIDE = MIDI with an MPE zone (D-1273, D-1369): mpe-poly's parts through a Compressor set to MIDI on CC 119, channel 16 (a
+// member channel), while the zone plays on channels 2..7 and a note plays on channel 16 too: the CCs duck the sound and
+// change no note, the note on channel 16 still plays its part
+const mpeSideParts: number[] = [];
+kit('mpe-side', (add, wire) => {
+  add('fm1', 0, 0);
+  const pt = add('part', 0, 0);
+  const osc = add('osc', 0, 0, { wave: 2, level: 0.3 });
+  const env = add('adsr', 0, 0, { a: 0.01, d: 0.1, s: 0.6, r: 0.15 });
+  const vca = add('vca', 0, 0);
+  const d = add('dyn', 0, 0, { thresh: -20, ratio: 8, attack: 0.003, release: 0.25, sidesrc: 1 });
+  const out = add('output', 0, 0, { level: 0.6 });
+  wire(pt, 'pitch', osc, 'pitch'); wire(pt, 'gate', env, 'gate');
+  wire(osc, 'out', vca, 'in'); wire(env, 'env', vca, 'cv'); wire(vca, 'out', d, 'in'); wire(d, 'out', out, 'l');
+  mpeSideParts.push(pt, osc, env, vca);
+});
+polyAsm(tests['mpe-side'], mpeSideParts, { parts: 4 });
+events['mpe-side'] = [
+  [0, 'mpe', 15], [0, 'on', 60, 2], [0, 'on', 64, 3], [128 * 10, 'side', SIDE_KEY(16, 119), 127], [128 * 12, 'mbend', 2, 1500],
+  [128 * 20, 'on', 67, 16], [128 * 30, 'side', SIDE_KEY(16, 119), 127], [128 * 40, 'mpress', 16, 90], [128 * 45, 'side', SIDE_KEY(16, 119), 0],
+  [128 * 60, 'off', 64, 3], [128 * 70, 'side', SIDE_KEY(16, 119), 110], [128 * 90, 'off', 60, 2], [128 * 100, 'off', 67, 16],
+];
 // the Limiter (#1019): a played saw driven 18 dB into a -3 dB ceiling with lookahead (left), its gain reduction on a
 // second VCA (right)
 kit('limit', (add, wire) => {
@@ -5541,6 +5586,7 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'cin') e.countIn(note);
     else if (kind === 'meter') e.meter = note;
     else if (kind === 'vlev') e.velLevel = note / 100;   // (D-1460: the velocity to level, %)
+    else if (kind === 'side') e.sideMidi((note >> 8) + 1, note & 255, ch ?? 0);   // (D-1273)
     else if (kind === 'quant') e.recQuantize = note;   // (D-843: QUANTIZE)
     else if (kind === 'fill') e.setFill(!!note);
     else e.transport(kind === 'run');
@@ -5560,7 +5606,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

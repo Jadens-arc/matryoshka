@@ -5,7 +5,9 @@
  * a Note On and a falling one its Note Off, each handed on at the first timer tick after its sample sounds (the ISR's
  * start, plus a half buffer, plus the sample: the due time), velocity from vel (unpatched 100), MIDI OUT and CLOCK OUT off
  * change nothing, and a bypass, the transport stopping and a patch change turn off what was left on. Many Note Outs at
- * once with the clock and the transport: no note is ever on twice, and every Note On gets its Note Off.
+ * once with the clock and the transport: no note is ever on twice, and every Note On gets its Note Off. Sent as a CC
+ * (D-1368): the same edges as CC 119 on channel 16 at the same times, 127 rising and 0 falling, the value from vel, and
+ * value 0 where a note would go off.
  * The patches: web/scripts/note-out-kits.ts (tools/note_out_test.sh makes them).
  *   tools/note_out_test.sh */
 #include <stdio.h>
@@ -137,7 +139,18 @@ static int ticks(int from)
     return n;
 }
 
-enum { K_EDGES, K_VEL, K_HELD, K_MANY };
+static int is_cc(uint32_t p) { return (p & 0x0Fu) == 0x0Bu && (p >> 8 & 0xF0u) == 0xB0u; }
+/* the CCs `cc` at value v (-1: above 0) since log entry `from` */
+static int count_cc(int from, int cc, int v)
+{
+    int i, n = 0;
+    for (i = from; i < log_n; i++)
+        if (is_cc(log_p[i]) && note_of(log_p[i]) == (uint32_t)cc && (v < 0 ? vel_of(log_p[i]) > 0u : vel_of(log_p[i]) == (uint32_t)v))
+            n++;
+    return n;
+}
+
+enum { K_EDGES, K_VEL, K_HELD, K_MANY, K_CC, K_CCVEL, K_CCHELD };
 
 int main(int argc, char **argv)
 {
@@ -313,6 +326,85 @@ int main(int argc, char **argv)
         check(what, firsts >= (int)ENG_NOUT_ON);
         check("  the clock went on meanwhile", ticks(at) > 100);
     }
+
+    /* send as CC (D-1368): each edge a CC 119 on channel 16, 127 rising and 0 falling, at its sample's due time as a note */
+    check("the CC kits load", !load(K_CC, dir, "cc") && !load(K_CCVEL, dir, "ccvel") && !load(K_CCHELD, dir, "ccheld"));
+    check("the cc kit plays", run(K_CC) == 0);
+    at = log_n;
+    nedge = 0;
+    track = 1;
+    track_hi = 0;
+    play_ms(1000);
+    track = 0;
+    play_ms(20);
+    {
+        int ne = 0, bad = 0, worst = 0, best = 1 << 30, e = 0;
+        for (i = at; i < log_n && e < nedge; i++) {
+            uint32_t p = log_p[i];
+            int d;
+            if (is_on(p) || is_off(p)) {
+                bad++;
+                continue;
+            }
+            if (!is_cc(p))
+                continue;
+            if (note_of(p) != 119u || chan_of(p) != 15u || vel_of(p) != (edge_up[e] ? 127u : 0u)) {
+                bad++;
+                e++;
+                continue;
+            }
+            d = (int)(log_t[i] - due_of(edge_at[e]));
+            if (d < best)
+                best = d;
+            if (d > worst)
+                worst = d;
+            e++;
+            ne++;
+        }
+        snprintf(what, sizeof what, "send as CC, 37 Hz square, 1 s: %d edges, %d CC 119 on channel 16 in their order, 127 up and 0 down (%d wrong)", nedge, ne, bad);
+        check(what, nedge > 70 && ne == nedge && !bad);
+        snprintf(what, sizeof what, "  each handed on %.1f..%.1f us after its sample's due time, as a note (0..500)", best / 24.0, worst / 24.0);
+        check(what, best >= 0 && worst < 500 * 24);
+    }
+    check("the ccvel kit plays", run(K_CCVEL) == 0);
+    play_ms(20);
+    at = log_n;
+    play_ms(500);
+    {
+        int ok = 1, n = 0, z = 0;
+        for (i = at; i < log_n; i++)
+            if (is_cc(log_p[i])) {
+                ok &= note_of(log_p[i]) == 20u && chan_of(log_p[i]) == 2u && (vel_of(log_p[i]) == 64u || vel_of(log_p[i]) == 0u);
+                n += vel_of(log_p[i]) == 64u;
+                z += vel_of(log_p[i]) == 0u;
+            }
+        snprintf(what, sizeof what, "send as CC, vel 0.5: %d CC 20 at 64 and %d at 0 on channel 3", n, z);
+        check(what, ok && n >= 9 && z >= 9);
+    }
+    check("the ccheld kit plays", run(K_CCHELD) == 0);
+    at = log_n;
+    play_ms(100);
+    check("  a gate held high: one CC 119 at 127, none at 0", count_cc(at, 119, 127) == 1 && count_cc(at, 119, 0) == 0);
+    k = eng_find(T_NOUT);
+    at = log_n;
+    eng_set_bypass((uint32_t)k, 1);
+    play_ms(100);
+    check("  bypassed: CC 119 at 0", count_cc(at, 119, 0) == 1 && count_cc(at, 119, -1) == 0);
+    eng_set_bypass((uint32_t)k, 0);
+    run(K_CCHELD);
+    play_ms(100);
+    at = log_n;
+    play(1);
+    play_ms(100);
+    play(0);
+    play_ms(100);
+    check("  the transport stops: CC 119 at 0", count_cc(at, 119, 0) == 1 && count_cc(at, 119, -1) == 0);
+    run(K_CCHELD);
+    play_ms(100);
+    at = log_n;
+    run(K_HELD);
+    play_ms(100);
+    check("  another patch: CC 119 at 0, then the new patch's note", count_cc(at, 119, 0) == 1 && count(at, 1, 50) == 1);
 
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;

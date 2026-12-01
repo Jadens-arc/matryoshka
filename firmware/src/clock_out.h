@@ -24,7 +24,8 @@
 
 /* the due ring: two renders deep (a message waits at most a half buffer plus its sample, under two renders), each render
  * a Song Position and a Start / Continue / Stop, CKO_MAX ticks and ENG_NOUT_EV notes: 2 x (2 + 4 + 8) = 28, rounded up
- * to a power of two. A Note On takes a place only while CO_OFF_ROOM stay free, so a Note Off always finds one */
+ * to a power of two. A Note On (or a Note Out's CC above 0, D-1368) takes a place only while CO_OFF_ROOM stay free, so a
+ * Note Off (or the CC at 0) always finds one */
 #define CO_N 32u
 #define CO_OFF_ROOM ENG_NOUT_EV
 #define CO_LAT_SAMPLES 128u             /* a half buffer (audio.c HALF_FRAMES): the rendered half begins to sound after it */
@@ -110,7 +111,7 @@ static __attribute__((noinline)) void co_notes(uint32_t t0, const uint32_t *off,
             co_push(t0 + (CO_LAT_SAMPLES + off[k]) * 1000000u / ENG_SR * FM1_TICKS_PER_US, CO_TICK);
             k++;
         } else {
-            if ((pkt[j] & 0x0Fu) != 0x09u || CO_N - (co_w - co_r) > CO_OFF_ROOM)
+            if (((pkt[j] & 0x0Fu) != 0x09u && ((pkt[j] & 0x0Fu) != 0x0Bu || !(pkt[j] >> 24))) || CO_N - (co_w - co_r) > CO_OFF_ROOM)   /* (a CC above 0 is a Note On here, D-1368) */
                 co_push(t0 + (CO_LAT_SAMPLES + noff[j]) * 1000000u / ENG_SR * FM1_TICKS_PER_US, pkt[j]);
             j++;
         }

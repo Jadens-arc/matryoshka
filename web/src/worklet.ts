@@ -205,6 +205,13 @@ class ModularProcessor extends AudioWorkletProcessor {
           this.mpeIn.enable(m.mode, this.mpeSinks());
           return;
         }
+        // (D-1273: every CC and Note On also reaches the Compressors set to SIDE = MIDI, before MPE or anything else
+        // takes it: a sidechain on a member channel leaves the zone's notes alone, D-1369)
+        if (m.t === 'cc' || m.t === 'on' || (m.t === 'entry' && m.down)) {
+          const ch = m.ch ?? 1, msg = m.t === 'cc' ? m.n : 128 + m.note, v = m.t === 'cc' ? m.v : Math.round(m.vel * 127);
+          this.engine.sideMidi(ch, msg, v);
+          this.fm1?.sideMidi(ch, msg, v);
+        }
         if (this.mpeIn.take(m, this.mpeSinks())) return;   // (a member channel's expression, an RPN the zone takes)
         if (m.t === 'fm1use') {
           this.useFm1 = m.on;

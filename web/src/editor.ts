@@ -31,6 +31,7 @@ import { delayRoom, deviceBudget, deviceSection, DEVICE, encodedSize, LINE_TYPES
 import { PATTERN_OP, type MapEntry } from './protocol';
 import { cardCostText, cardCostTitle, type CardCost, type CardCosts } from './cpu';
 import { choiceName, formatValue, longName, moduleName, moduleTag, moduleTitle, paramHint } from './labels';
+import { midiLink } from './midi-badge';
 import { outputRange } from './ranges';
 import { picker } from './picker';
 import { selector } from './selector';
@@ -1612,6 +1613,8 @@ export class Editor {
     const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
     const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
+    const badge = this.midiBadge(m, ins);
+    if (badge) extra.push(badge);
     body.append(...this.edgeLayout(ins, outs, params, extra));
     el.append(head, body);
     // pick mode: one check box for all of its parameters (#186)
@@ -2607,6 +2610,32 @@ export class Editor {
     t.textContent = 'FX';
     t.title = 'An effect in this FX drawer: drag it to move it in the chain, or out onto the canvas';
     return t;
+  }
+
+  /** the matching MIDI badge of a sidechain across FM-1s (D-1502, midi-badge.ts) for a Note Out or a Compressor, kept in
+   *  step with its rows: a Compressor at SIDE = MIDI's hangs on its side jack when the card shows it, which greys out (a
+   *  cable in it stays, unread). Returns the badge when it has no jack to hang on (the card puts it under its rows) */
+  private midiBadge(m: ModuleInst, ins: EdgePort[]): HTMLElement | null {
+    if (m.type !== 'nout' && m.type !== 'dyn') return null;
+    const badge = document.createElement('span');
+    badge.className = 'midi-badge';
+    const side = m.type === 'dyn' ? ins.find((x) => x.module === m.id && x.port === 'side')?.el : undefined;
+    if (side) side.append(badge);
+    let shown = '';
+    const sync = (): boolean => {
+      const link = midiLink(m);
+      const text = link?.text ?? '';
+      if (text === shown) return false;
+      shown = text;
+      badge.textContent = text;
+      badge.title = link?.title ?? '';
+      badge.hidden = !link;
+      side?.classList.toggle('midi-side', !!link);
+      return false;
+    };
+    sync();
+    this.parameterDisplays.push({ id: m.id, update: sync });
+    return side ? null : badge;
   }
 
   /**
@@ -6604,7 +6633,9 @@ export class Editor {
       const above = [...(lead.head ? [this.heading(a, first ? run.at : i)] : []), ...(first ? [this.copyPicker(a, run)] : [])];
       return [{ el: row, input: pd.input ? { module: m.id, port: pd.input } : undefined, col: !!lead.col, above, span: pd.screen ? r.span : undefined, gap: !!starts.get(first ? run.at : i) && !lead.col && !lead.head && !run }];
     });
-    body.append(...this.edgeLayout(ins, outs, params));
+    // a member Note Out's or Compressor's MIDI badge (D-1502): an effect card in an FX drawer shows its Compressor's too
+    const badges = arranging ? [] : allModules(this.patch, a).map((id) => mod(id)).flatMap((m) => this.midiBadge(m, ins) ?? []);
+    body.append(...this.edgeLayout(ins, outs, params, badges));
     // an effect's chain jacks in a drawer: the drawer wires them (dashed purple), a cable onto one is refused
     if (inDrawer && a.chain) {
       const mark = (refs: PortRef[], idx: readonly number[], dir: 'in' | 'out'): void => {

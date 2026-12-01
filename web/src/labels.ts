@@ -34,7 +34,8 @@ const BY_TYPE: Record<string, Record<string, string>> = {
   euclid: { hits: 'hits (fill)', off: 'off (rests)' },
   eq: { freq: 'frequency' },
   stutil: { in: 'stereo', out: 'stereo', bal: 'balance', dl: 'delay L', dr: 'delay R', unit: 'delay unit' },
-  nout: { channel: 'MIDI channel' },
+  nout: { channel: 'MIDI channel', send: 'send as', cc: 'CC number' },
+  dyn: { sidesrc: 'side', sidech: 'side ch', sidemsg: 'side msg' },
   matrix: {
     ...Object.fromEntries([1, 2, 3, 4].flatMap((k) => [[`in${k}`, `in ${k}`], [`out${k}`, `out ${k}`]])),
     ...Object.fromEntries([1, 2, 3, 4].flatMap((i) => [1, 2, 3, 4].map((o) => [`i${i}o${o}`, `in ${i} → out ${o}`]))),
@@ -178,8 +179,14 @@ const HINTS: Record<string, string> = {
   'eq.freq': 'Where the band sits, 10 Hz to 22 kHz: a bell\'s peak, the middle of a shelf\'s slope (half its gain), a filter\'s cutoff, a notch\'s centre. The curve keeps its analog shape right up to the top, without the squeeze (cramping) a plain digital EQ has there.',
   'eq.gain': 'How far a shelf or a bell boosts or cuts, -18..18 dB. 0: the band passes the sound unchanged. Not used by low pass, high pass or notch.',
   'eq.q': 'A bell\'s width: 0.7 is about two octaves, 4 a narrow peak, 0.1 very broad. For low pass and high pass the resonance (0.707 flat, higher a peak at freq); for a notch its width. On a shelf the knee: 0.707 a smooth slope, higher a small bump either side; a shelf stops at 2.',
-  'nout.channel': 'Sends MIDI from the FM-1 only (the editor sends nothing). The MIDI channel, 1..16, its notes go out on over USB. MENU > MIDI OUT does not turn it off: a patch with a Note Out always sends. For a sidechain across FM-1s, set the receiving FM-1\'s Voicing to this channel, and its other Voicings to another channel so they leave the note alone.',
+  'nout.channel': 'Sends MIDI from the FM-1 only (the editor sends nothing). The MIDI channel, 1..16 (16 as made), its CCs or notes go out on over USB. MENU > MIDI OUT does not turn it off: a patch with a Note Out always sends. For a sidechain across FM-1s, set the receiving FM-1\'s Compressor SIDE row (a CC) or Voicing (a note) to this channel. For a note, set the receiver\'s other Voicings to another channel so they leave the note alone.',
   'nout.note': 'Sends MIDI from the FM-1 only (the editor sends nothing). The note a rising gate sends (Note On, velocity from vel at that moment, 100 with nothing in vel); the gate falling sends its Note Off. On the receiving FM-1, a Voicing with low and high both on this note hears it alone.',
+  'nout.send': 'Sends MIDI from the FM-1 only (the editor sends nothing). CC (as made): a control change, the cc row\'s, so an MPE controller\'s notes never meet it; as made CC 119 on channel 16, which a Compressor set to SIDE = MIDI hears as made. note: a Note On and Note Off instead; pick the channel the receiving Voicing is on.',
+  'nout.cc': 'Sends MIDI from the FM-1 only (the editor sends nothing). With send at CC: the CC a rising gate sends, its value from vel at that moment (127 with nothing in vel); the gate falling, a bypass, a patch change or STOP sends it at 0.',
+  'dyn.sidesrc': 'What the detector hears. input: the side jack, or in when nothing is in side. MIDI: a MIDI message, another FM-1\'s Note Out forwarded by a host or a cable, on side ch and side msg. Each one ducks the sound for hold; the side jack is left unread, a cable in it stays. It hears the message whatever is armed and with MPE on. The message still does its usual job too: on the FM-1, a MIDI learn mapping of that CC on that channel also moves its row.',
+  'dyn.sidech': 'With side at MIDI: the MIDI channel it listens on, 1..16. The factory sidechain uses channel 16 with CC 119.',
+  'dyn.sidemsg': 'With side at MIDI: the message it listens for, a CC (CC 119 as made) or a note\'s Note On. A value of 0, a Note Off and CC 119 on another channel do nothing; the value sets how far it ducks (127 the most).',
+  'dyn.hold': 'With side at MIDI: how long each message holds the detector up, from 0.01 to 1 s (0.1 s as made, a kick\'s length). attack and release still shape the duck.',
 };
 export const paramHint = (type: string, name: string): string | undefined => HINTS[`${type}.${name}`];
 

@@ -1039,6 +1039,13 @@ void eng_mpe_range(uint32_t semis);
  * key with no member channel takes the higher of it and channel aftertouch on its pressure output; Main's at never does */
 void eng_poly_at(uint32_t note, uint32_t v);
 #define ENG_POLY_AT 1
+/* a MIDI message for the Compressors set to SIDE = MIDI (D-1273; modules.ts dyn, engine.ts sideMidi): CC `msg` (0..127)
+ * or note msg - 128's Note On on channel `ch` (1..16), value `v` (1..127; 0 is ignored). From any thread but the audio
+ * ISR: the next render's Compressors hear it from its first sample (up to ENG_SIDE_EV a render, more are dropped).
+ * midi_input.h hands it every CC and Note On it takes, on every channel, before their usual job: it never consumes one. */
+void eng_side_midi(uint32_t ch, uint32_t msg, uint32_t v);
+#define ENG_SIDE_EV 8u
+#define ENG_SIDE_MIDI 1
 /* n frames of stereo, Q16, clamped to +-1.0; any n, processed in blocks of ENG_BLOCK */
 void eng_render(int32_t *l, int32_t *r, uint32_t n);
 /* overload: one part fewer in the poly group with the most (the audio ISR, before a render); 0 = none left to drop */
