@@ -15,7 +15,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { SAMPLE_RATE } from '../src/adpcm';
 import { costOf, resample, toPcm16, wavFile } from '../src/sample-edit';
-import { readWav } from './wav-read';
+import { monoOf, readWav } from './bundle-common';
 
 const ROOT = 58;                                 // B-flat 3 (VSCO's A#3)
 const HZ = 440 * 2 ** ((ROOT - 69) / 12);
@@ -26,9 +26,7 @@ const XFADE = 0.05, TAIL_X = 0.03, RELEASE = 0.4;
 const src = process.argv[2];
 if (!src) throw new Error('usage: npx vite-node scripts/bundle-trumpet.ts <the VSCO trumpet A#3 WAV>');
 const { rate, channels } = readWav(readFileSync(src));
-const mono = new Float32Array(channels[0].length);
-channels.forEach((c) => c.forEach((v, i) => (mono[i] += v / channels.length)));
-const x = resample(mono, rate, SAMPLE_RATE);
+const x = resample(monoOf(channels), rate, SAMPLE_RATE);
 const S = (s: number): number => Math.round(s * SAMPLE_RATE);
 
 // the attack: where the sound first passes 2 % of its peak, less 1 ms

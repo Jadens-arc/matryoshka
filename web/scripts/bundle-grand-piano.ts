@@ -11,8 +11,8 @@
 // public/samples/grand-piano-c4.wav (16-bit mono) and prints its size.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { SAMPLE_RATE } from '../src/adpcm';
-import { costOf, resample, toPcm16, wavFile } from '../src/sample-edit';
-import { readWav } from './wav-read';
+import { costOf, wavFile } from '../src/sample-edit';
+import { monoOf, oneShot, readWav } from './bundle-common';
 
 export const SECONDS = 2.5;
 export const FADE = 0.7;
@@ -20,17 +20,8 @@ export const FADE = 0.7;
 const src = process.argv[2];
 if (!src) throw new Error('usage: npx vite-node scripts/bundle-grand-piano.ts <the VCSL C4 WAV>');
 const { rate, channels } = readWav(readFileSync(src));
-const mono = new Float32Array(channels[0].length);
-channels.forEach((c) => c.forEach((v, i) => (mono[i] += v / channels.length)));
-let peak = 0;
-for (const v of mono) peak = Math.max(peak, Math.abs(v));
-const onset = Math.max(0, mono.findIndex((v) => Math.abs(v) > peak * 0.02) - Math.round(rate * 0.0008));
-const cut = mono.subarray(onset, onset + Math.ceil((SECONDS + 0.1) * rate));
-const at22 = resample(cut, rate, SAMPLE_RATE).subarray(0, Math.round(SECONDS * SAMPLE_RATE));
-for (let i = 0; i < 22; i++) at22[i] *= (i + 1) / 23;   // (1 ms in: the recording starts at the strike, a quarter of its peak)
-const fade = Math.round(FADE * SAMPLE_RATE);
-for (let i = 0; i < fade; i++) at22[at22.length - fade + i] *= 0.5 + 0.5 * Math.cos((Math.PI * (i + 1)) / fade);
-const pcm = toPcm16(at22, true);
+const mono = monoOf(channels);
+const { pcm, onset } = oneShot(mono, rate, SECONDS, FADE);
 const out = new URL('../public/samples/grand-piano-c4.wav', import.meta.url);
 writeFileSync(out, wavFile(pcm, SAMPLE_RATE));
 const c = costOf(pcm.length);
