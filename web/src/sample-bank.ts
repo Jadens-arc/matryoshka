@@ -2,8 +2,10 @@
 // The samples that come with the editor (docs/ledger/samples.md D-1608, D-1617): offered by Library > Samples' "Bundled
 // sample". The grand piano is a recording: one note of the Steinway Model B in the Versilian Community Sample Library
 // (CC0), made into a one-shot by scripts/bundle-grand-piano.ts and shipped as public/samples/grand-piano-c4.wav. The
-// trumpet is this project's own, made here by additive synthesis when chosen: its loop wraps without a click because
-// every partial's frequency is rounded to a whole number of cycles over the loop and the levels hold still inside it.
+// trumpet is a recording too: one held B-flat 3 from VS Chamber Orchestra: Community Edition (CC0), made by
+// scripts/bundle-trumpet.ts into a sample whose loop is crossfaded in its audio and whose release is the player's own
+// breath-off, shipped as public/samples/trumpet-bb3.wav with its points in trumpet-bb3.json. The synthesized trumpet
+// (additive synthesis, its loop rounded to whole cycles of every partial) stays as a lighter choice.
 import { SAMPLE_RATE } from './adpcm';
 import { readWav16, type SampleEdit } from './sample-edit';
 
@@ -19,6 +21,12 @@ const SOURCE = 'made by this editor by additive synthesis (web/src/sample-bank.t
 const VCSL = 'a Steinway Model B, close microphones, C4 without the pedal, from the Versilian Community Sample Library (github.com/sgossner/VCSL), CC0 1.0: public domain, no credit needed. A one-shot of 2.5 s (8 slots on the FM-1): trim it shorter to take fewer';
 /** the grand piano's file, under the site's base (vite's public/) */
 export const GRAND_PIANO_URL = 'samples/grand-piano-c4.wav';
+const VSCO = 'a trumpet holding B-flat 3, loud, from VS Chamber Orchestra: Community Edition (github.com/sgossner/VSCO-2-CE, recorded by Sam Gossner and Simon Dalzell), CC0 1.0: public domain, no credit needed. It loops while the key is held and breathes off when it is let go: 1.1 s, 4 slots on the FM-1';
+/** the recorded trumpet's file and its points (scripts/bundle-trumpet.ts) */
+export const TRUMPET_URL = 'samples/trumpet-bb3.wav';
+export const TRUMPET_POINTS_URL = 'samples/trumpet-bb3.json';
+/** what bundle-trumpet.ts writes beside the file */
+export interface Points { root: number; start: number; loopStart: number; loopEnd: number; release: number; frames: number }
 
 /** one partial: its frequency (Hz, before rounding), its level t seconds into the sound, and after the loop its level
  *  dt seconds past loop end, from `held`, its level through the loop */
@@ -77,6 +85,15 @@ export function grandEdit(num: number, wav: Uint8Array): SampleEdit {
   return { num, name: 'GRAND PIANO C4', pcm: w.pcm, from: 0, to: n, start: 0, loopStart: 0, loopEnd: n, release: n, root: 60, loop: false, releaseOn: false };
 }
 
+/** the recorded trumpet's file and points as an edit: it loops while held, and its release point is loop end */
+export function trumpetEdit(num: number, wav: Uint8Array, p: Points): SampleEdit {
+  const w = readWav16(wav);
+  if (!w || w.rate !== SAMPLE_RATE || w.pcm.length !== p.frames) throw new Error('the trumpet’s file is not the one its points describe');
+  const n = w.pcm.length;
+  return { num, name: 'TRUMPET BB3', pcm: w.pcm, from: 0, to: n, start: p.start, loopStart: p.loopStart, loopEnd: p.loopEnd,
+    release: p.release, root: p.root, loop: true, releaseOn: true };
+}
+
 /** the site's base for its files (vite's BASE_URL; '/' where there is none, as in the tests) */
 const base = (): string => (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
 
@@ -87,6 +104,14 @@ export const BUNDLED_SAMPLES: BundledSample[] = [
       const r = await fetch(`${base()}${GRAND_PIANO_URL}`);
       if (!r.ok) throw new Error(`the grand piano did not load (${r.status})`);
       return grandEdit(num, new Uint8Array(await r.arrayBuffer()));
+    },
+  },
+  {
+    label: 'Trumpet B♭3 (VSCO 2)', source: VSCO,
+    load: async (num) => {
+      const [w, p] = await Promise.all([fetch(`${base()}${TRUMPET_URL}`), fetch(`${base()}${TRUMPET_POINTS_URL}`)]);
+      if (!w.ok || !p.ok) throw new Error(`the trumpet did not load (${w.ok ? p.status : w.status})`);
+      return trumpetEdit(num, new Uint8Array(await w.arrayBuffer()), (await p.json()) as Points);
     },
   },
   { label: 'Trumpet C4 (synthesized)', source: SOURCE, load: async (num) => asEdit(num, 'TRUMPET C4', trumpet()) },
