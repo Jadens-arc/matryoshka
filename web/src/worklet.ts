@@ -144,6 +144,8 @@ class ModularProcessor extends AudioWorkletProcessor {
   /** the FM-1 engine (#941), once the page sent its WebAssembly and it compiled; heard while useFm1, through a crossfade
    * (mix 0 the browser engine .. 1 the FM-1 engine) */
   private fm1: Fm1Engine | null = null;
+  /** the stored samples the page sent (D-1613), kept for an FM-1 engine that starts later */
+  private samples = new Map<number, Uint8Array[] | null>();
   /** its messages while it compiles (null: not compiling) */
   private fm1Waiting: Fm1Op[] | null = null;
   private useFm1 = false;
@@ -161,6 +163,7 @@ class ModularProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ fm1error: String(e) });   // (the browser engine plays on)
       return;
     }
+    for (const [num, pieces] of this.samples) this.fm1.sample(num, pieces);
     this.fm1.hear({ t: 'transport', on: this.engine.transportRunning });
     this.fm1.hear({ t: 'tempo', bpm: this.engine.tempoGlobal });
     this.fm1.hear({ t: 'meter', meter: this.engine.meter });
@@ -206,6 +209,8 @@ class ModularProcessor extends AudioWorkletProcessor {
         }
         if (m.t === 'sample') {
           setStoredSample(m.num, m.pieces);
+          this.samples.set(m.num, m.pieces);
+          this.fm1?.sample(m.num, m.pieces);   // (the FM-1 engine's Samplers too, D-1613)
           return;
         }
         if (m.t === 'mpe') {
