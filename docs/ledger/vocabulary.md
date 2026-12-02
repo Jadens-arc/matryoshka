@@ -626,7 +626,7 @@ The About card's section of AI-usage figures: Blood (time), Sweat (human interve
 
 ### Slot
 
-One of the bank's patch places on the FM-1, shown numbered from 01: 60 of them with the [pattern store](#pattern-store), 64 without. Program change 0 selects slot 01.
+One of the bank's patch places on the FM-1, shown numbered from 01: 48 of them with the [pattern store](#pattern-store), 64 without (60 on an FM-1 whose bank was too full for 48). Program change 0 selects slot 01. A slot can hold one piece of a [stored sample](#stored-sample) instead of a patch.
 
 ### Song
 
@@ -667,6 +667,10 @@ A module that runs as two copies, L and R, with one set of parameters, switched 
 ### Stored link
 
 A share link `#s=<id>` whose patch is kept on the site because the inline link would be too long.
+
+### Stored sample
+
+A short mono recording kept on the FM-1 outside the patches, numbered 1 to 8, which any patch's Sampler module can play. It takes one or more [slots](#slot) of the bank.
 
 ### Structure
 
