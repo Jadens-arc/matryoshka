@@ -205,7 +205,10 @@ def execute(plan_path, area, group=None, part=None):
             raise ValueError('Expected the uninstrumented loudness test group; no coverage bundle will be produced.')
         report = ['--reporter=default', '--reporter=json', '--outputFile.json=' + str(MAIN_REPORT)] if chosen['mode'] == 'main' else []
         if group in (None, 'coverage'):
-            subprocess.run(['npx', '--no-install', 'vitest', 'run', '--testTimeout=60000', '--coverage',
+            # 180 s a test, 3× the 60 s this run had: coverage makes a test about 3× slower than uninstrumented.
+            # Release candidate 1.33.0's coverage run timed out twice at 60 s: the factory rows' per-pattern cases
+            # (169 s, now under their own 300 s, #1523) and Meridian 8's XL Random comparison (64 s, web run 46773107207).
+            subprocess.run(['npx', '--no-install', 'vitest', 'run', '--testTimeout=180000', '--coverage',
                             '--coverage.reporter=json-summary', '--coverage.reporter=text-summary',
                             '--coverage.include=src/**', *[a for g in SLOW_RENDERS for a in ('--exclude', g)], *report],
                            cwd=ROOT / 'web', check=True)

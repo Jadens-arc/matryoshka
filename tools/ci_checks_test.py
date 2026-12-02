@@ -207,7 +207,7 @@ class SelectionTests(unittest.TestCase):
                 commands = [call.args[0] for call in run.call_args_list]
                 self.assertEqual(len(commands), 2)   # (no coverage stats)
                 self.assertIn('--coverage', commands[0])
-                self.assertIn('--testTimeout=60000', commands[0])
+                self.assertIn('--testTimeout=180000', commands[0])
                 self.assertEqual(commands[0][-len(report) - 2 * len(ci.SLOW_RENDERS):-len(report)], [a for g in ci.SLOW_RENDERS for a in ('--exclude', g)])
                 self.assertEqual(commands[0][-len(report):], report)
                 self.assertEqual(commands[1], ['npx', '--no-install', 'vitest', 'run', 'src/levels-2.test.ts', *report])
