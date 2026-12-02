@@ -88,12 +88,26 @@ describe('the Sampler', () => {
     for (let k = 4000; k < 8000; k++) expect(out[k]).toBe(q(d[2000 + ((k - 4000) % 2000)]));
   });
 
-  it('the gate falling with the release on jumps to the release point and plays to the end', () => {
+  it('the gate falling inside the loop plays on to loop end, then from the release point to the end (D-1618)', () => {
     const d = store({ loop: true, releaseOn: true, release: 9000 });
     const out = run(9000, (i) => (i < 3000 ? 1 : 0), () => 1);
-    expect(out[2999]).toBe(q(d[2999]));
-    for (let k = 3000; k < 5990; k++) expect(out[k]).toBe(q(d[9000 + k - 3000]));
-    expect(out.slice(6000).every((v) => v === 0)).toBe(true);   // (the end: 12,000 frames)
+    for (let k = 2990; k < 4000; k++) expect(out[k]).toBe(q(d[k]));   // (no cut where the key came up)
+    for (let k = 4000; k < 6990; k++) expect(out[k]).toBe(q(d[9000 + k - 4000]));
+    expect(out.slice(7000).every((v) => v === 0)).toBe(true);   // (the end: 12,000 frames)
+  });
+
+  it('with the release point at loop end, letting go inside the loop just leaves the loop: no jump at all', () => {
+    const d = store({ loop: true, releaseOn: true, loopEnd: 4000, release: 4000 });
+    const out = run(9000, (i) => (i < 5000 ? 1 : 0), () => 1);   // (let go on the second lap, at loop frame 3000)
+    for (let k = 5000; k < 6000; k++) expect(out[k]).toBe(q(d[3000 + k - 5000]));
+    for (let k = 6000; k < 9000; k++) expect(out[k]).toBe(q(d[4000 + k - 6000]));
+  });
+
+  it('letting go before the loop is reached jumps to the release point at once', () => {
+    const d = store({ loop: true, releaseOn: true, release: 9000 });
+    const out = run(4000, (i) => (i < 1000 ? 1 : 0), () => 1);
+    expect(out[999]).toBe(q(d[999]));
+    for (let k = 1000; k < 3990; k++) expect(out[k]).toBe(q(d[9000 + k - 1000]));
   });
 
   it('with the release off and the loop on, it keeps looping after the gate falls', () => {
