@@ -204,6 +204,7 @@ export class AudioHost {
       this.gain.connect(ctx.destination);
       this.node = node;
       ctx.onstatechange = () => { this.watchValues(); this.onState(); };
+      for (const [num, pieces] of this.samples) node.port.postMessage({ t: 'sample', num, pieces } satisfies HostMsg);   // (before the patch: its Samplers find them)
       if (this.pending) this.send({ t: 'patch', patch: this.pending, revision: this.revision });
       this.send({ t: 'transport', on: this.transportOn });
       this.send({ t: 'tempo', bpm: this.tempoOn });
@@ -345,6 +346,14 @@ export class AudioHost {
       this.node.connect(this.analyser);
     }
     return this.analyser;
+  }
+
+  /** the stored samples the worklet's engine plays (D-1613), kept so a restarted worklet gets them again */
+  private samples = new Map<number, Uint8Array[] | null>();
+  /** stored sample `num` (its pieces; null: none) for the Sampler in the worklet */
+  setSample(num: number, pieces: Uint8Array[] | null): void {
+    this.samples.set(num, pieces);
+    this.node?.port.postMessage({ t: 'sample', num, pieces } satisfies HostMsg);
   }
 
   send(msg: HostMsg): void {

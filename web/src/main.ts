@@ -54,6 +54,8 @@ import { idbBackend as paletteBackend, isPaletteFile, memoryBackend as paletteMe
 import { buildPalettesSection, type PalettesSection } from './library-palettes';
 import { askName } from './name-prompt';
 import { buildPresetsSection } from './library-presets';
+import { buildSamplesSection } from './sample-library';
+import { setStoredSample } from './adpcm';
 import { buildPatternsSection } from './pattern-library';
 import { legacyFactoryStore, payloadHash, portablePatch } from './pattern-store';
 import { restoreBankBackup, savedSlots } from './bank-backup';
@@ -3556,9 +3558,9 @@ function toPatch(): void {
 // LIBRARY's sections (#218): Patches, Assemblies, Presets, Effects, Patterns, Community as tabs under the switch, the last one remembered per browser; one shows
 // at a time (bank.ts, assemblies.ts, library-presets.ts, library-effects.ts build them below). Entering one rereads it, and reads the FM-1
 // when one is connected
-type LibrarySection = 'patches' | 'palettes' | 'assemblies' | 'presets' | 'effects' | 'patterns' | 'community';
+type LibrarySection = 'patches' | 'palettes' | 'assemblies' | 'presets' | 'effects' | 'patterns' | 'samples' | 'community';
 const LIBRARY_SECTION = 'matryoshka.library-section';
-const isSection = (v: unknown): v is LibrarySection => v === 'patches' || v === 'palettes' || v === 'assemblies' || v === 'presets' || v === 'effects' || v === 'patterns' || v === 'community';
+const isSection = (v: unknown): v is LibrarySection => v === 'patches' || v === 'palettes' || v === 'assemblies' || v === 'presets' || v === 'effects' || v === 'patterns' || v === 'samples' || v === 'community';
 let librarySection: LibrarySection = (() => {
   try {
     const v = localStorage.getItem(LIBRARY_SECTION);
@@ -3568,7 +3570,7 @@ let librarySection: LibrarySection = (() => {
   }
 })();
 const sectionBtns = [...document.querySelectorAll<HTMLButtonElement>('#library-tabs [data-section]')];
-const sectionEls: Record<LibrarySection, HTMLElement> = { patches: $('lib-patches'), palettes: $('lib-palettes'), assemblies: $('lib-assemblies'), presets: $('lib-presets'), effects: $('lib-effects'), patterns: $('lib-patterns'), community: $('lib-community') };
+const sectionEls: Record<LibrarySection, HTMLElement> = { patches: $('lib-patches'), palettes: $('lib-palettes'), assemblies: $('lib-assemblies'), presets: $('lib-presets'), effects: $('lib-effects'), patterns: $('lib-patterns'), samples: $('lib-samples'), community: $('lib-community') };
 /** the sections' panes with an FM-1 column (set when they are built, below) */
 const libraryPanes: Partial<Record<LibrarySection, LibraryPane>> = {};
 function showLibrarySection(): void {
@@ -4677,6 +4679,13 @@ patternsPane = libraryPanes.patterns = buildPatternsSection($('lib-patterns'), d
   load: (p, payload, link) => editor.loadStoredPattern(p, payload, link),
   link: (p, link) => editor.setLink(p, link),
 });
+// Library > Samples (D-1607, D-1615): this browser's samples to both editor engines (the worklet's and the page's)
+libraryPanes.samples = buildSamplesSection($('lib-samples'), device, {
+  setSample(num, pieces) {
+    setStoredSample(num, pieces);
+    host.setSample(num, pieces);
+  },
+});
 refreshAssemblies = buildAssembliesSection($('lib-assemblies'), {
   status(msg) {
     status.textContent = msg;
@@ -4698,7 +4707,7 @@ $('about-btn').onclick = (e) => {
 const openFromAddress = (): void => {
   const h = location.hash.slice(1);
   if (h === 'patch') setView('patch');
-  if (h === 'library' || h === 'palettes' || h === 'presets' || h === 'patterns' || h === 'assemblies' || h === 'community') setLibrarySection(h === 'library' ? 'patches' : h);
+  if (h === 'library' || h === 'palettes' || h === 'presets' || h === 'patterns' || h === 'samples' || h === 'assemblies' || h === 'community') setLibrarySection(h === 'library' ? 'patches' : h);
   if (h === 'emu' || h === 'fm1') setView('emu');
   if (h === 'flash') openInstall();
   if (h === 'about') void about.open();

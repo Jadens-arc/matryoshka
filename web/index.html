@@ -111,6 +111,7 @@
       <div id="lib-presets" class="lib-section" hidden><h2 class="lib-title">Presets</h2></div>
       <div id="lib-effects" class="lib-section" hidden><h2 class="lib-title">Effects</h2></div>
       <div id="lib-patterns" class="lib-section" hidden><h2 class="lib-title">Patterns</h2></div>
+      <div id="lib-samples" class="lib-section" hidden><h2 class="lib-title">Samples</h2></div>
       <div id="lib-community" class="lib-section" hidden><h2 class="lib-title">Community patches</h2></div>
     </section>
     <!-- the views (main.ts setView): centred over the main area; Install firmware is a panel over all three, not a view -->
@@ -118,7 +119,7 @@
     <!-- listening to one signal instead of the Output (#939, main.ts showListen): what plays, and the way back -->
     <div id="listen-chip" class="listen-chip" role="status" hidden><span class="listen-dot" aria-hidden="true"></span><span>Listening to <b id="listen-name"></b></span><button id="listen-stop" type="button" title="Back to the Output (Esc)">× Back to Output</button></div>
     <!-- LIBRARY's sections, tabs under the switch while LIBRARY shows (main.ts setLibrarySection) -->
-    <nav id="library-tabs" class="library-tabs view-switch" aria-label="Library sections" hidden><button type="button" data-section="patches" aria-current="true">Patches</button><button type="button" data-section="palettes" aria-current="false">Palettes</button><button type="button" data-section="assemblies" aria-current="false">Assemblies</button><button type="button" data-section="presets" aria-current="false">Presets</button><button type="button" data-section="effects" aria-current="false">Effects</button><button type="button" data-section="patterns" aria-current="false">Patterns</button><button type="button" data-section="community" aria-current="false">Community</button></nav>
+    <nav id="library-tabs" class="library-tabs view-switch" aria-label="Library sections" hidden><button type="button" data-section="patches" aria-current="true">Patches</button><button type="button" data-section="palettes" aria-current="false">Palettes</button><button type="button" data-section="assemblies" aria-current="false">Assemblies</button><button type="button" data-section="presets" aria-current="false">Presets</button><button type="button" data-section="effects" aria-current="false">Effects</button><button type="button" data-section="patterns" aria-current="false">Patterns</button><button type="button" data-section="samples" aria-current="false">Samples</button><button type="button" data-section="community" aria-current="false">Community</button></nav>
     <!-- Connect FM-1 (top right, in every view): connects as FM-1 & MIDI's Connect does; connected, it opens FM-1 & MIDI (main.ts syncChip) -->
     <button id="fm1-connect" class="fm1-connect" type="button" title="Connect the FM-1 over USB MIDI"><span class="sl-dot" aria-hidden="true"></span><span class="fm1-connect-text">Connect FM-1</span></button>
     <!-- the Install panel (Get started > Install firmware, Commands, #flash): flasher.ts's page over the main area -->
