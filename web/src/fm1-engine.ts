@@ -4,6 +4,7 @@
 // It renders at the FM-1's rate and is resampled to the AudioContext's. It takes what the FM-1 takes: the binary the device
 // link would send (fm1-engine-host.ts makes it and the module-index messages), and notes, the transport, the tempo, the
 // clock and the performance controls quantized as they arrive over MIDI (midi_input.h).
+import { PIECE_MAX } from './adpcm';
 import { Resampler } from './resample';
 import type { HostMsg } from './worklet';
 import type { MpeKind } from './mpe-input';
@@ -49,6 +50,11 @@ interface Exports {
   fm1e_mpe_range(semis: number): void;
   fm1e_poly_at(note: number, v: number): void;
   fm1e_side(ch: number, msg: number, v: number): void;
+  /** the stored samples (D-1613; absent in a wasm built before them) */
+  fm1e_smp_buf?(num: number): number;
+  fm1e_smp_lens?(): number;
+  fm1e_smp_max?(): number;
+  fm1e_sample?(num: number, count: number): number;
 }
 
 /** what the page sends the FM-1 engine by module index in the binary, as the device link does (fm1-engine-host.ts) */
@@ -102,6 +108,23 @@ export class Fm1Engine {
 
   get running(): boolean {
     return this.x.fm1e_running() !== 0;
+  }
+
+  /** stored sample `num` (its pieces, null: none) for the engine's Samplers (D-1613): written into the wasm's memory, where
+   *  it reads them in place; eng_sample_set's result (-1 when this wasm has no samples or the pieces make no sample) */
+  sample(num: number, pieces: Uint8Array[] | null): number {
+    const x = this.x;
+    if (!x.fm1e_sample || !x.fm1e_smp_buf || !x.fm1e_smp_lens || !x.fm1e_smp_max) return -1;
+    const list = pieces ?? [];
+    if (list.length > x.fm1e_smp_max() || list.some((p) => p.length > PIECE_MAX)) return -1;
+    const at = x.fm1e_smp_buf(num);
+    if (!at) return -1;
+    const lens = new Uint32Array(x.memory.buffer, x.fm1e_smp_lens(), x.fm1e_smp_max());
+    list.forEach((p, k) => {
+      new Uint8Array(x.memory.buffer, at + k * PIECE_MAX, p.length).set(p);
+      lens[k] = p.length;
+    });
+    return x.fm1e_sample(num, list.length);
   }
 
   /** a module-index message; a load returns eng_load's result (0: it plays), the rest 0 */

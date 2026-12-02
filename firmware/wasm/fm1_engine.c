@@ -19,6 +19,26 @@ static int32_t out_l[ENG_BLOCK], out_r[ENG_BLOCK];
 static uint32_t buttons;                       /* the patch buttons held or on (eng_buttons) */
 static uint8_t loaded;
 
+/* the stored samples (D-1613): each number's pieces, as the page writes them (each piece's record data at a multiple of
+ * M1_PIECE, its length in smp_lens), kept here while the engine reads them in place, as the FM-1 reads flash */
+#define M1_PIECE 3840u
+static uint8_t smp_mem[ENG_SMP_MAX][ENG_SMP_PIECES * M1_PIECE];
+static uint32_t smp_lens[ENG_SMP_PIECES];
+WASM_EXPORT("fm1e_smp_buf") uint8_t *fm1e_smp_buf(uint32_t num) { return num >= 1u && num <= ENG_SMP_MAX ? smp_mem[num - 1u] : 0; }
+WASM_EXPORT("fm1e_smp_lens") uint32_t *fm1e_smp_lens(void) { return smp_lens; }
+WASM_EXPORT("fm1e_smp_max") uint32_t fm1e_smp_max(void) { return ENG_SMP_PIECES; }
+/* sample num from the count pieces the page wrote (0: none); eng_sample_set's result */
+WASM_EXPORT("fm1e_sample") int32_t fm1e_sample(uint32_t num, uint32_t count)
+{
+    const uint8_t *pieces[ENG_SMP_PIECES];
+    uint32_t k;
+    if (num < 1u || num > ENG_SMP_MAX || count > ENG_SMP_PIECES)
+        return -1;
+    for (k = 0; k < count; k++)
+        pieces[k] = smp_mem[num - 1u] + k * M1_PIECE;
+    return eng_sample_set(num, pieces, smp_lens, count);
+}
+
 WASM_EXPORT("fm1e_bin") uint8_t *fm1e_bin(void) { return bin; }
 WASM_EXPORT("fm1e_bin_max") uint32_t fm1e_bin_max(void) { return sizeof bin; }
 WASM_EXPORT("fm1e_words") uint32_t *fm1e_words(void) { return words; }

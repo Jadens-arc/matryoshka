@@ -11,6 +11,7 @@ import { Fm1Bridge } from './fm1-engine-host';
 import { DEFS } from './modules';
 import { addModule, connect, newPatch, type Patch } from './patch';
 import { ALLOC } from './poly';
+import { packSample, setStoredSample } from './adpcm';
 import type { HostMsg } from './worklet';
 
 const SR = 48000;
@@ -209,4 +210,38 @@ it('plays the browser engine until switched, then the FM-1 engine after a short 
   expect(Math.abs(rms() / browser - 0.25)).toBeLessThan(0.01);
   send({ t: 'fm1use', on: false });
   expect(Math.abs(rms() / browser - 1)).toBeLessThan(0.01);
+});
+
+it('plays a stored sample the page hands it, as the browser engine does (D-1613)', () => {
+  const pcm = Int16Array.from({ length: 12000 }, (_, i) => Math.round(9000 * Math.sin((2 * Math.PI * 220 * i) / 22059) * Math.exp(-i / 8000)));
+  const pieces = packSample({ num: 3, name: 'T', pcm, root: 57, start: 0, loopStart: 4000, loopEnd: 8000, release: 9000, loop: true, releaseOn: true });
+  const patch = newPatch(DEFS);
+  const main = patch.modules.find((m) => m.type === 'fm1')!, out = patch.modules.find((m) => m.type === 'output')!;
+  const smp = addModule(patch, DEFS.sampler, 0, 0);
+  Object.assign(smp.params, { sample: 3, level: 1 });
+  connect(patch, DEFS, { module: main.id, port: 'pitch' }, { module: smp.id, port: 'pitch' });
+  connect(patch, DEFS, { module: main.id, port: 'gate' }, { module: smp.id, port: 'gate' });
+  connect(patch, DEFS, { module: smp.id, port: 'out' }, { module: out.id, port: 'l' });
+  const RATE = 44118;
+  const fm1 = new Fm1Engine(module, RATE);
+  expect(fm1.apply(new Fm1Bridge().load(patch))).toBe(0);
+  fm1.hear({ t: 'on', note: 57, vel: 1 });
+  const silent = frames((l, r) => fm1.render(l, r), 2048);
+  expect(Math.max(...Array.from(silent, Math.abs))).toBe(0);   // (no sample 3 yet: silent)
+  expect(fm1.sample(3, pieces)).toBe(0);
+  expect(fm1.sample(3, [pieces[1]])).toBe(-1);   // (not a whole sample: refused, and sample 3 is gone)
+  expect(fm1.sample(3, pieces)).toBe(0);
+  fm1.hear({ t: 'off', note: 57 });
+  frames((l, r) => fm1.render(l, r), 128);   // (the gate falls in a block of its own, so the next note rises)
+  fm1.hear({ t: 'on', note: 57, vel: 1 });
+  setStoredSample(3, pieces);
+  const ts = new Engine(RATE);
+  ts.load(patch);
+  ts.noteOn(57, 1);
+  const a = frames((l, r) => fm1.render(l, r), 8192), b = frames((l, r) => ts.render(l, r), 8192);
+  expect(Math.max(...Array.from(a, Math.abs))).toBeGreaterThan(0.02);
+  let err = 0;
+  for (let i = 0; i < a.length; i++) err = Math.max(err, Math.abs(a[i] - b[i]));
+  expect(err).toBeLessThan(1e-4);
+  setStoredSample(3, null);
 });
