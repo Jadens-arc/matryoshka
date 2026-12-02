@@ -18,7 +18,7 @@ A [**stored sample**](vocabulary.md#stored-sample) is a short recording kept on 
 
 ## Not yet settled
 
-- Whether decoding in place costs too much CPU when a sample plays far above its root note. If it does, the fallback is to decode the playing samples into RAM when a patch loads. Measured once the Sampler runs on the test rig.
-- Which bundled samples ship (a piano and a trumpet are wanted), and where they come from.
-- Whether a patch file exported from the editor carries the samples it uses, as base64, so that a shared patch sounds the same elsewhere.
-- Whether the Sampler also offers its own start or loop offsets on top of the sample's.
+- Whether decoding in place costs too much CPU when a sample plays far above its root note. If it does, the fallback is to decode the playing samples into RAM when a patch loads. Measured once the Sampler runs on the test rig (#1).
+- Which bundled samples ship (a piano and a trumpet are wanted), and where they come from (#1).
+- Whether a patch file exported from the editor carries the samples it uses, as base64, so that a shared patch sounds the same elsewhere (#1).
+- Whether the Sampler also offers its own start or loop offsets on top of the sample's (#1).
