@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDay, formatHours, formatUsd, isAiStats, modelName, modelShares, sumSummaries, totalCost } from './ai-stats';
+import { formatDay, formatHours, formatUsd, isAiStats, modelName, modelShares, sumSummaries, totalCost, wakatimeAuth } from './ai-stats';
 
 describe('AI usage figures', () => {
   it('sums the projects\' days, finds the first tracked day and adds the costs per model', () => {
@@ -39,6 +39,12 @@ describe('AI usage figures', () => {
   it('refuses a file of the wrong shape', () => {
     expect(isAiStats(null)).toBe(false);
     expect(isAiStats({ asOf: 'x' })).toBe(false);
+  });
+
+  it('signs with the OAuth token as Bearer, falls back to the API key as Basic, and gives up with neither', () => {
+    expect(wakatimeAuth('waka_tok_1', 'waka_key')).toEqual({ header: 'Bearer waka_tok_1', via: 'token' });
+    expect(wakatimeAuth('', '12345')).toEqual({ header: 'Basic MTIzNDU=', via: 'key' });
+    expect(wakatimeAuth(undefined, '')).toBeNull();
   });
 });
 

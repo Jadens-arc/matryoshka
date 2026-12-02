@@ -1,0 +1,293 @@
+{
+ "mode": "scrounge",
+ "unarmed": [
+  [
+   "MIDI key 53",
+   -20.7
+  ],
+  [
+   "MIDI key 54",
+   -120.0
+  ],
+  [
+   "MIDI key 55",
+   -23.2
+  ],
+  [
+   "MIDI key 56",
+   -120.0
+  ],
+  [
+   "MIDI key 57",
+   -24.6
+  ],
+  [
+   "MIDI key 58",
+   -120.0
+  ],
+  [
+   "MIDI key 59",
+   -21.5
+  ],
+  [
+   "MIDI key 60",
+   -24.2
+  ],
+  [
+   "MIDI key 61",
+   -120.0
+  ],
+  [
+   "MIDI key 62",
+   -25.8
+  ],
+  [
+   "MIDI key 63",
+   -120.0
+  ],
+  [
+   "MIDI key 64",
+   -28.9
+  ],
+  [
+   "black key 1",
+   -19.5
+  ],
+  [
+   "black key 2",
+   -21.5
+  ],
+  [
+   "black key 3",
+   -19.8
+  ],
+  [
+   "black key 4",
+   -20.1
+  ],
+  [
+   "black key 5",
+   -23.3
+  ],
+  [
+   "black key 6",
+   -23.7
+  ],
+  [
+   "black key 7",
+   -26.9
+  ],
+  [
+   "black key 8",
+   -120.0
+  ],
+  [
+   "black key 9",
+   -21.5
+  ],
+  [
+   "black key 10",
+   -120.0
+  ],
+  [
+   "black key 11",
+   -120.0
+  ]
+ ],
+ "armed": [
+  [
+   "MIDI key 53",
+   -20.8
+  ],
+  [
+   "MIDI key 54",
+   -120.0
+  ],
+  [
+   "MIDI key 55",
+   -23.2
+  ],
+  [
+   "MIDI key 56",
+   -120.0
+  ],
+  [
+   "MIDI key 57",
+   -21.8
+  ],
+  [
+   "MIDI key 58",
+   -120.0
+  ],
+  [
+   "MIDI key 59",
+   -21.6
+  ],
+  [
+   "MIDI key 60",
+   -23.7
+  ],
+  [
+   "MIDI key 61",
+   -120.0
+  ],
+  [
+   "MIDI key 62",
+   -25.8
+  ],
+  [
+   "MIDI key 63",
+   -120.0
+  ],
+  [
+   "MIDI key 64",
+   -28.9
+  ],
+  [
+   "black key 1",
+   -20.8
+  ],
+  [
+   "black key 2",
+   -23.2
+  ],
+  [
+   "black key 3",
+   -22.9
+  ],
+  [
+   "black key 4",
+   -21.5
+  ],
+  [
+   "black key 5",
+   -24.5
+  ],
+  [
+   "black key 6",
+   -25.9
+  ],
+  [
+   "black key 7",
+   -28.9
+  ],
+  [
+   "black key 8",
+   -120.0
+  ],
+  [
+   "black key 9",
+   -120.0
+  ],
+  [
+   "black key 10",
+   -120.0
+  ],
+  [
+   "black key 11",
+   -120.0
+  ]
+ ],
+ "seq_screen": "VOICE 1 ARM P01 | 1-16 OF 16  RATE 1/16 | VOICE 1 | VOICE 2 | VOICE 3 | VOICE 4 | VOICE 5 | MOD X | MOD Y | EXT | TRACK 1/8  ARMED  ALGO track  S | BLACK row  WHITE step  FX acc  ",
+ "reload_screen": "s | KEYS WIRED | 137 | 350 | GATE | ms | SCROUNGE | KEYS WIRED | 137 | ROWS 1-11",
+ "silent_both": [
+  "MIDI key 54",
+  "MIDI key 56",
+  "MIDI key 58",
+  "MIDI key 61",
+  "MIDI key 63",
+  "black key 8",
+  "black key 10",
+  "black key 11"
+ ],
+ "alias_info": [
+  [
+   "black key 9",
+   -21.5,
+   -120.0
+  ]
+ ],
+ "checks": [
+  {
+   "name": "Scrounge: the SEQ page arms VOICE 1",
+   "ok": true,
+   "info": "VOICE 1 ARM P01 | 1-16 OF 16  RATE 1/16 | VOICE 1 | VOICE 2 | VOICE 3 | VOICE 4 | VOICE 5 | MOD X | MOD Y | EXT | TRACK 1/8  ARMED  ALGO track  S | BLACK row  WHITE step  FX acc  "
+  },
+  {
+   "name": "Scrounge: the 14 row keys sound unarmed (as 1.32.0)",
+   "ok": true,
+   "info": "14; silent both ways: ['MIDI key 54', 'MIDI key 56', 'MIDI key 58', 'MIDI key 61', 'MIDI key 63', 'black key 8', 'black key 10', 'black key 11']"
+  },
+  {
+   "name": "Scrounge: MIDI key 53 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -20.8, unarmed -20.7 dBFS"
+  },
+  {
+   "name": "Scrounge: MIDI key 55 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -23.2, unarmed -23.2 dBFS"
+  },
+  {
+   "name": "Scrounge: MIDI key 57 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -21.8, unarmed -24.6 dBFS"
+  },
+  {
+   "name": "Scrounge: MIDI key 59 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -21.6, unarmed -21.5 dBFS"
+  },
+  {
+   "name": "Scrounge: MIDI key 60 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -23.7, unarmed -24.2 dBFS"
+  },
+  {
+   "name": "Scrounge: MIDI key 62 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -25.8, unarmed -25.8 dBFS"
+  },
+  {
+   "name": "Scrounge: MIDI key 64 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -28.9, unarmed -28.9 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 1 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -20.8, unarmed -19.5 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 2 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -23.2, unarmed -21.5 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 3 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -22.9, unarmed -19.8 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 4 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -21.5, unarmed -20.1 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 5 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -24.5, unarmed -23.3 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 6 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -25.9, unarmed -23.7 dBFS"
+  },
+  {
+   "name": "Scrounge: black key 7 sounds with VOICE 1 armed (> -60.0 dBFS), within 6 dB of unarmed",
+   "ok": true,
+   "info": "armed -28.9, unarmed -26.9 dBFS"
+  }
+ ],
+ "all_ok": true
+}

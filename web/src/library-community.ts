@@ -10,11 +10,13 @@ import type { LibrarySection } from './bank';
 import ARCHIVED from '../community/factory.json';
 import {
   addCommunity, addedTitles, ageOf, chipOfEntry, familiesOf, ISSUE_FORM, isAdded, LICENCES, loadCommunity, notesOf, onAddedChange,
-  openCommunity, REDDIT_SEARCH, removeCommunity, SUBREDDIT, type CommunityPatch,
+  openCommunity, REDDIT_SEARCH, releaseless, removeCommunity, retitleAdded, SUBREDDIT, type CommunityPatch,
 } from './community';
+import { relocatedPatches } from './community-factory';
 import { patchDragSource } from './patch-drag';
+import { patchStructure } from './preset-fit';
 import { chipEl } from './sandbox';
-import { isSaved, onSavedChange } from './saved';
+import { isSaved, onSavedChange, renameSaved, savedPatches } from './saved';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -34,6 +36,36 @@ export function passes(c: CommunityPatch, f: CommunityFilter, added: string[] = 
   if (f === 'added') return added.includes(c.entry.title);
   if (f === 'all') return true;
   return chipOfEntry(c, allocation, store).fits === (f === 'fm1');
+}
+
+/** set once this browser's patches have been given the archived originals' titles (migrateArchivedTitles) */
+export const RETITLED = 'matryoshka.community-retitled';
+/**
+ * Once per browser, after the archived originals took titles with the release they last shipped in ("Monolith D v1.13",
+ * owner 2026-12-02). An added one stays added under its new title. A copy in Your patches still under the bare name
+ * ("Monolith D") whose modules and cables are the archived original's takes the title too, unless a patch already has it:
+ * it is that earlier instrument, not today's factory patch. Any other patch of that name keeps it (today's factory
+ * patch saved under its name, or the user's own). The renames, as [the old name, the title].
+ */
+export function migrateArchivedTitles(): [string, string][] {
+  try {
+    if (localStorage.getItem(RETITLED)) return [];
+  } catch {
+    return [];
+  }
+  const titles = new Map([...archivedTitles].filter((t) => releaseless(t) !== t).map((t) => [releaseless(t), t]));
+  retitleAdded(titles);
+  const done: [string, string][] = [];
+  for (const { name, patch } of savedPatches()) {
+    const title = titles.get(name), original = relocatedPatches[name];
+    if (title && original && patchStructure(patch) === patchStructure(original()) && renameSaved(name, title)) done.push([name, title]);
+  }
+  try {
+    localStorage.setItem(RETITLED, '1');
+  } catch {
+    /* storage blocked: nothing was renamed either */
+  }
+  return done;
 }
 
 export interface CommunityEvents {

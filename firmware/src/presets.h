@@ -60,7 +60,7 @@ static const struct { const char *name; const uint8_t *lz; uint16_t lz_len, len;
 
 /* the factory sets released firmwares wrote (web/scripts/released-factory.json): the set id (0: a firmware from before
    the id, 1.6.0 and older) and which of today's patches it had by name (bit n: PRESET_LIST[n]) */
-#define N_RELEASED_SETS 27
+#define N_RELEASED_SETS 28
 static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SETS] = {
     {0x000000u, 0x7ffffull},   /* v1.0.0 .. v1.6.0 */
     {0x016bfbu, 0x1fffffull},   /* v1.31.0 .. v1.31.1 */
@@ -68,6 +68,7 @@ static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SET
     {0x0971a5u, 0x1fffffull},   /* v1.20.2 .. v1.20.3 */
     {0x09c6ebu, 0x7ffffull},   /* v1.7.0 .. v1.8.1 */
     {0x1072ebu, 0x1fffffull},   /* v1.24.0 .. v1.24.1 */
+    {0x21729eu, 0x1fffffull},   /* v1.33.0 */
     {0x39ee30u, 0x1fffffull},   /* v1.20.0 */
     {0x3af59eu, 0x1fffffull},   /* v1.26.3 .. v1.26.7 */
     {0x55ce34u, 0x1fffffull},   /* v1.20.1 */

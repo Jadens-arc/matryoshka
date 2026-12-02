@@ -36,7 +36,7 @@ export function saveCandidate(sound: Patch, base: Patch, name: string, encode: (
   const said = fit.picks.map((pick) => {
     const a = assemblyById(sound, pick.asm)!;
     const on = a.label || a.name;
-    if (pick.from === 'factory') return `${on} is factory preset ${pick.preset.name}`;
+    if (pick.from === 'factory') return `${on} is ${pick.preset.community ? '' : 'factory '}preset ${pick.preset.name}`;
     if (pick.from === 'browser') return `${on} is preset ${pick.preset.name}, already saved`;
     const stored = addPresetOf(sound, a, pick.preset);
     const { put } = stored;

@@ -1,6 +1,6 @@
 {
  "mode": "master",
- "reads": 3895,
+ "reads": 3910,
  "master_q12": [
   1925
  ],
@@ -14,7 +14,7 @@
   {
    "name": "MASTER at rest holds: DIAG 143 master_q12 unchanged over 10 s of reads",
    "ok": true,
-   "info": "3895 reads, values [1925], changes 0"
+   "info": "3910 reads, values [1925], changes 0"
   },
   {
    "name": "Drive SYM 1.00 at rest: no steps in the USB audio (slope breaks > 2 counts: at most 2)",

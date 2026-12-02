@@ -61,7 +61,7 @@ import { legacyFactoryStore, payloadHash, portablePatch } from './pattern-store'
 import { restoreBankBackup, savedSlots } from './bank-backup';
 import { PATTERNS_MAX, READ_ONLY_ID, type PatternLink } from './track';
 import { bindPatchPresetTransfer } from './patch-presets';
-import { buildCommunitySection } from './library-community';
+import { buildCommunitySection, migrateArchivedTitles } from './library-community';
 import { isSaved, onSavedChange, putBackSaved, removeSaved, restoreSaved, savedPatches, savePatch as keepPatch, unsavedChanges } from './saved';
 import { showAction, showToast, showUndo } from './toast';
 import { popMenu, type MenuItem } from './menu';
@@ -1095,6 +1095,12 @@ const firstPatch = loadSaved() ?? starterPatch();
   const moved = migrateUserPresets();
   if (moved) showToast(`${moved} of your presets moved to the updated factory engines`);
 }
+// once: the archived Community originals took titles with their release ("Monolith D v1.13", owner 2026-12-02); a copy of
+// one saved under the bare name takes the title too
+{
+  const renamed = migrateArchivedTitles();
+  if (renamed.length) showToast(`Your patches: ${renamed.map(([from, to]) => `"${from}" is now "${to}"`).join(', ')}, the Community instrument${renamed.length > 1 ? 's' : ''} from that release, not today's factory patch`, 8000);
+}
 // the global tempo setting (D-907, wired below) before the editor draws Main's tempo row; a first visit: Global, at this
 // patch's tempo
 tempo.set(readTempo((() => { try { return localStorage.getItem(TEMPO_KEY); } catch { return null; } })(), patchTempo(firstPatch)));
@@ -1996,6 +2002,11 @@ palette = new Palette({
   changed: renderPalette,
   banked: () => libraryPanes.patches?.deviceChanged(currentView === 'library' && librarySection === 'patches'),
   inBank,
+  // (the slot of its patch holds it from older factory sounds: the add stored a patch, and Update brings the newer set,
+  // after which Consolidate makes that patch a preset on the slot, D-1503)
+  factoryOlder(text) {
+    showAction(text, 'Update', () => { if (factoryNow?.set) void installFactoryContent(factoryNow.set); }, 20000);
+  },
   undoable(line, undo) {
     showUndo(line, () => void undo().then((t) => { status.textContent = t; showToast(t); editor.rebuild(); libraryPanes.presets?.refresh(); }));
   },

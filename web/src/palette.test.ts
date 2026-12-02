@@ -3,7 +3,8 @@
 // against a stand-in FM-1 that keeps a palette as build/palette/spec.md §5 says (test-palette-fm1.ts).
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { presetsHPatches } from '../scripts/factory-lz';
+import { lzUnpack, presetsHPatches } from '../scripts/factory-lz';
+import { relocatedPatches } from './community-factory';
 import { FACTORY } from './assemblies';
 import { insertAssembly, type AssemblyInst } from './assembly';
 import { binLength, slotMoves, type Candidate } from './bank';
@@ -104,7 +105,7 @@ async function linked(o: { features?: number; features25?: number; presetRoom?: 
   const link = new DeviceLink();
   await link.connect();
   const said: string[] = [], opened: { patch: Patch; adopt: boolean; from: string }[] = [], off: string[] = [], full: { text: string; replace: (pos: number) => void }[] = [];
-  const undos: (() => Promise<string>)[] = [];
+  const undos: (() => Promise<string>)[] = [], older: string[] = [];
   let live = o.live ?? false, kept = 0;
   const ports: PalettePorts = {
     device: link,
@@ -120,6 +121,7 @@ async function linked(o: { features?: number; features25?: number; presetRoom?: 
     changed: () => {},
     inBank: o.inBank,
     undoable: (_line, undo) => void undos.push(undo),
+    factoryOlder: (line) => void older.push(line),
   };
   const palette = new Palette(ports, storage);
   link.onEvent = (e) => {
@@ -128,7 +130,7 @@ async function linked(o: { features?: number; features25?: number; presetRoom?: 
     if (e.kind === 'slot') { palette.slotNow(); o.onSlot?.(); }   // (as main.ts: then the editor drops its pattern origins)
   };
   await palette.connected();
-  return { fm1, link, palette, said, opened, off, full, undos, kept: () => kept, live: () => live };
+  return { fm1, link, palette, said, opened, off, full, undos, older, kept: () => kept, live: () => live };
 }
 
 describe('the palette over the link (#1196)', () => {
@@ -966,6 +968,41 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
       }
     }
     expect(off).toEqual([]);
+  });
+  /** factory patch `name` as factory set v27 (b749a2) holds it: what an FM-1 on 1.33 keeps in its slot until it takes the
+   *  factory update (the region's patch record: its name, the packed bytes' place and length, D-1020) */
+  function v27Patch(name: string): Uint8Array {
+    const img = new Uint8Array(readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v27-b749a2.bin', import.meta.url)));
+    const h = new DataView(img.buffer, img.byteOffset, img.length), dir = h.getUint32(32, true);
+    for (let i = 0; i < h.getUint16(20, true); i++) {
+      const e = dir + 36 * i;
+      if (String.fromCharCode(...img.subarray(e, e + 20)).replace(/\0+$/, '').toLowerCase() !== name.toLowerCase()) continue;
+      const at = h.getUint32(e + 20, true);
+      return lzUnpack(img.subarray(at, at + h.getUint16(e + 24, true))).slice(0, h.getUint16(e + 26, true));
+    }
+    throw new Error(`no ${name} in factory set v27`);
+  }
+  it('a sound of today\'s Hera 6 whose slot holds it from older factory sounds (v27: no DUCK) is stored as a patch, and the line says so and offers the factory update', async () => {
+    const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
+    const bin = v27Patch('Hera 6');
+    r.fm1.slots[3] = { slot: 3, used: true, length: bin.length, name: 'HERA 6' };
+    r.fm1.bins[3] = bin;
+    expect(await r.palette.add('Hera 6 B', moved(hera(), 0))).toBe(true);
+    await r.fm1.quiet();
+    expect(r.fm1.entries[0]?.slot).not.toBe(3);
+    expect(r.said.at(-1)).toMatch(/stored as a new patch in slot \d+, as slot 4 · HERA 6 holds this patch from older factory sounds.*\. Update the FM-1's factory sounds, then Consolidate… makes it a preset on that slot$/);
+    expect(r.older).toEqual(['Slot 4 · HERA 6 holds this patch from older factory sounds: update them, then Consolidate… makes "Hera 6 B" a preset on it']);
+  });
+  it('Community\'s Monolith D against the factory one in slot 1 takes a patch of its own, and the line says which Monolith D it is', async () => {
+    const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
+    const bin = r.link.encodeFor(FM1_PRESETS['Monolith D']());
+    r.fm1.slots[0] = { slot: 0, used: true, length: bin.length, name: 'MONOLITH D' };
+    r.fm1.bins[0] = bin;
+    expect(await r.palette.add('Monolith D', relocatedPatches['Monolith D']())).toBe(true);
+    await r.fm1.quiet();
+    expect(r.fm1.entries[0]?.slot).not.toBe(0);
+    expect(r.said.at(-1)).toContain('as this Monolith D is Community\'s, an earlier instrument than the factory Monolith D in slot 1, and no preset turns one into the other: open the factory Monolith D from Library › Patches to add it as a preset');
+    expect(r.older).toEqual([]);
   });
 });
 

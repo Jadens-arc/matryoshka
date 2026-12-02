@@ -1,0 +1,212 @@
+{
+ "mode": "scrounge",
+ "unarmed": [
+  [
+   "MIDI key 53",
+   -20.8
+  ],
+  [
+   "MIDI key 54",
+   -120.0
+  ],
+  [
+   "MIDI key 55",
+   -23.3
+  ],
+  [
+   "MIDI key 56",
+   -120.0
+  ],
+  [
+   "MIDI key 57",
+   -23.0
+  ],
+  [
+   "MIDI key 58",
+   -120.0
+  ],
+  [
+   "MIDI key 59",
+   -21.6
+  ],
+  [
+   "MIDI key 60",
+   -24.4
+  ],
+  [
+   "MIDI key 61",
+   -120.0
+  ],
+  [
+   "MIDI key 62",
+   -25.8
+  ],
+  [
+   "MIDI key 63",
+   -120.0
+  ],
+  [
+   "MIDI key 64",
+   -28.9
+  ],
+  [
+   "black key 1",
+   -19.6
+  ],
+  [
+   "black key 2",
+   -21.6
+  ],
+  [
+   "black key 3",
+   -20.1
+  ],
+  [
+   "black key 4",
+   -20.0
+  ],
+  [
+   "black key 5",
+   -21.8
+  ],
+  [
+   "black key 6",
+   -23.8
+  ],
+  [
+   "black key 7",
+   -26.9
+  ],
+  [
+   "black key 8",
+   -120.0
+  ],
+  [
+   "black key 9",
+   -21.6
+  ],
+  [
+   "black key 10",
+   -120.0
+  ],
+  [
+   "black key 11",
+   -120.0
+  ]
+ ],
+ "armed": [
+  [
+   "MIDI key 53",
+   -20.7
+  ],
+  [
+   "MIDI key 54",
+   -120.0
+  ],
+  [
+   "MIDI key 55",
+   -120.0
+  ],
+  [
+   "MIDI key 56",
+   -120.0
+  ],
+  [
+   "MIDI key 57",
+   -120.0
+  ],
+  [
+   "MIDI key 58",
+   -120.0
+  ],
+  [
+   "MIDI key 59",
+   -120.0
+  ],
+  [
+   "MIDI key 60",
+   -120.0
+  ],
+  [
+   "MIDI key 61",
+   -120.0
+  ],
+  [
+   "MIDI key 62",
+   -120.0
+  ],
+  [
+   "MIDI key 63",
+   -120.0
+  ],
+  [
+   "MIDI key 64",
+   -120.0
+  ],
+  [
+   "black key 1",
+   -20.9
+  ],
+  [
+   "black key 2",
+   -120.0
+  ],
+  [
+   "black key 3",
+   -120.0
+  ],
+  [
+   "black key 4",
+   -120.0
+  ],
+  [
+   "black key 5",
+   -120.0
+  ],
+  [
+   "black key 6",
+   -120.0
+  ],
+  [
+   "black key 7",
+   -120.0
+  ],
+  [
+   "black key 8",
+   -120.0
+  ],
+  [
+   "black key 9",
+   -120.0
+  ],
+  [
+   "black key 10",
+   -120.0
+  ],
+  [
+   "black key 11",
+   -120.0
+  ]
+ ],
+ "seq_screen": "VOICE 1 ARM P01 | 1-16 OF 16  RATE 1/16 | VOICE 1 | VOICE 2 | VOICE 3 | VOICE 4 | VOICE 5 | MOD X | MOD Y | EXT | TRACK 1/8  ARMED  ALGO track  S | BLACK row  WHITE step  FX acc  ",
+ "reload_screen": "s | KEYS WIRED | 137 | 350 | GATE | ms | SCROUNGE | KEYS WIRED | 137 | ROWS 1-11",
+ "silent_both": [
+  "MIDI key 54",
+  "MIDI key 56",
+  "MIDI key 58",
+  "MIDI key 61",
+  "MIDI key 63",
+  "black key 8",
+  "black key 10",
+  "black key 11"
+ ],
+ "alias_info": [
+  [
+   "black key 9",
+   -21.6,
+   -120.0
+  ]
+ ],
+ "checks": [],
+ "all_ok": true
+}
