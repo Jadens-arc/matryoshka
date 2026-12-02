@@ -124,6 +124,7 @@
     "bank": ["tools/bank_new_test.sh", "tools/bank_upgrade_test.sh"],
     "patstore": ["tools/patstore_test.sh"],
     "samplestore": ["sh", "tools/samplestore_test.sh"],
+    "sample-link": ["sh", "tools/sample_link_test.sh"],
     "adpcm": ["sh", "tools/adpcm_test.sh"],
     "ui": ["tools/ui_preview.sh", "build/ui-preview.png", "0", "1"],
     "selector": ["python3", "tools/ci_checks_test.py"],
@@ -146,7 +147,7 @@
     "dx7": ["sh", "tools/dx7_test.sh"],
     "worktree-gc": ["python3", "tools/worktree_gc_test.py"]
   },
-  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "samplestore", "adpcm", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "dx7"],
+  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "samplestore", "sample-link", "adpcm", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "dx7"],
   "optional_host": {"usb_return": "firmware/src/usb_return.h"},
   "rules": [
     {"name": "Pan arithmetic", "paths": ["firmware/src/engine.c", "firmware/test/pan_exact_test.c", "tools/pan_test.sh"], "host": ["pan"], "web": []},
@@ -227,6 +228,7 @@
     {"name": "Pattern store and the bank's hand-over of its sectors", "paths": ["firmware/src/patstore.c", "firmware/src/slotstore.c", "firmware/test/patstore_test.c", "tools/patstore_test.sh"], "host": ["patstore", "usb_return"], "web": []},
     {"name": "Stored samples: their pieces in the bank's slots (D-1600 .. D-1606)", "paths": ["firmware/src/samplestore.c", "firmware/src/slotstore.c", "firmware/src/patstore.c", "firmware/test/samplestore_test.c", "firmware/test/adpcm_cases.h", "tools/samplestore_test.sh"], "host": ["samplestore", "patstore", "bank"], "web": []},
     {"name": "Stored samples' audio: the editor's ADPCM encoder and packer against the firmware's decoder and store (D-1611)", "paths": ["firmware/src/adpcm.h", "firmware/test/adpcm_test.c", "firmware/test/adpcm_cases.h", "tools/adpcm_test.sh", "web/src/adpcm.ts", "web/scripts/adpcm-vectors.ts"], "host": ["adpcm", "samplestore", "golden"], "web": ["web/src/adpcm.test.ts", "web/src/sampler.test.ts"]},
+    {"name": "Stored samples over the link (D-1614): SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET and the engine's table", "paths": ["firmware/src/smp_link.c", "firmware/src/samplestore.c", "firmware/src/proto.c", "firmware/test/sample_link_test.c", "tools/sample_link_test.sh", "web/src/sample-link.ts", "web/src/sample-link.test.ts", "web/src/device.ts"], "host": ["sample-link", "samplestore"], "web": ["web/src/sample-link.test.ts"]},
     {"name": "The Sampler (D-1612, D-1613): both engines play the same stored samples; its CPU cost (CPU_ONLY=sampler npm run cpu-costs)", "paths": ["web/src/sampler.test.ts", "firmware/test/host_test.c", "tools/cpu/prof.c", "web/scripts/golden.ts"], "host": ["golden"], "web": ["web/src/sampler.test.ts", "web/src/cpu.test.ts"]},
     {"name": "Host test ui", "paths": ["tools/ui_preview.sh", "firmware/test/ui_preview.c"], "host": ["ui"], "web": []},
     {"name": "Panel fixtures", "paths": ["firmware/test/*test.h", "firmware/test/midi_redraw_test.c", "firmware/test/lanes_host.h", "firmware/test/legacy_fx_fixtures.h", "web/scripts/panel-fixtures.ts"], "host": ["panel", "pal-preset"], "web": []},

@@ -883,26 +883,6 @@ static int settings_unpack(const uint8_t *d, uint32_t len, uint32_t *slot, uint3
 
 #include "settings_ext.h"                       /* the settings record's extension: the master EQ (#1107) */
 
-/* the stored samples to the engine's table for the Sampler (D-1612): each whole sample's pieces, read in place through
- * the flash's read window (D-1605); a sample that is not whole is cleared. Runs at boot, after smp_scan */
-static void smp_to_engine(void)
-{
-    const uint8_t *pieces[M1_SLOTS];
-    uint32_t lens[M1_SLOTS], n, k, c;
-    sl_hdr_t h;
-    for (n = 1; n <= SMP_MAX; n++) {
-        c = smp_have(n) ? smp_tab[n].count : 0u;
-        for (k = 0; k < c; k++) {
-            uint32_t s = smp_piece_slot(n, k), a = smp_piece_addr(n, k);
-            if (s == SMP_NONE || !a || sl_head(s, &h, 0))
-                break;
-            pieces[k] = fm1_xip_ptr(a);
-            lens[k] = h.len;
-        }
-        (void)eng_sample_set(n, pieces, lens, k == c ? c : 0u);
-    }
-}
-
 /* a store write: the sound goes on (storage_hw.c st_op runs the flash's erases and programs in steps the audio
  * interrupt renders between, #656). The settings record takes its extension along */
 static int store_write(uint32_t id, const char *name, const uint8_t *p, uint32_t len)
