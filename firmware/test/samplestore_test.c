@@ -73,6 +73,8 @@ static uint16_t m1_crc16(const uint8_t *p, uint32_t n)
 #include "../src/slotstore.c"
 #include "../src/patstore.c"
 #include "../src/samplestore.c"
+#include "../src/adpcm.h"
+#include "adpcm_cases.h"             /* the editor's packed sample (web/scripts/adpcm-vectors.ts) */
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { if (fails++ < 40) { printf("FAIL  "); printf(__VA_ARGS__); printf("\n"); } } } while (0)
@@ -451,6 +453,85 @@ static void cut_tests(const char *what, const sample_t *old, const sample_t *neu
     printf("  %s: %u cuts\n", what, runs);
 }
 
+/* ---- the editor's pieces (D-1609, D-1611) ---- */
+
+static uint32_t fnv_add(uint32_t h, int32_t v)
+{
+    h = (h ^ (uint32_t)(v & 255)) * 0x01000193u;
+    return (h ^ (uint32_t)((v >> 8) & 255)) * 0x01000193u;
+}
+
+/* sample n decoded from frame f (state st before it) to its last frame, through its pieces as the flash holds them, as
+ * the Sampler will read them; the FNV-1a of the values. *seams counts piece starts whose stored state differs from the
+ * running one */
+static uint32_t sample_hash_from(uint32_t n, uint32_t f, adpcm_t st, uint32_t frames, uint32_t *seams)
+{
+    uint32_t h = 0x811c9dc5u, k = 0, base = 0, a, nf, i;
+    smp_piece_t p;
+    for (;; k++) {
+        if (!(a = smp_piece_addr(n, k)))
+            return 0;
+        memcpy(&p, flash + a, sizeof p);
+        a += sizeof p + (k == 0u ? sizeof(smp_info_t) : 0u);
+        nf = 2u * p.nbytes;
+        if (base + nf > frames)
+            nf = frames - base;
+        if (f < base + nf)
+            break;
+        base += nf;
+    }
+    for (;;) {
+        for (i = f - base; i < nf; i++)
+            h = fnv_add(h, adpcm_next(&st, adpcm_code(flash + a, i)));
+        base += nf;
+        if (base >= frames)
+            return h;
+        f = base;
+        if (!(a = smp_piece_addr(n, ++k)))
+            return 0;
+        memcpy(&p, flash + a, sizeof p);
+        if (p.at.pred != st.pred || p.at.step != st.step)
+            (*seams)++;
+        a += sizeof p;
+        nf = 2u * p.nbytes;
+        if (base + nf > frames)
+            nf = frames - base;
+    }
+}
+
+static void editor_piece_tests(void)
+{
+    static uint8_t b[M1_PATCH_MAX];
+    static const uint32_t slots[] = {9, 3, 30, 31};
+    smp_info_t inf;
+    char name[M1_NAME + 1];
+    uint32_t k, cnt, seams = 0;
+    int ok = 1;
+    memset(patch_seed, 0, sizeof patch_seed);
+    fresh();
+    CHECK(ADPCM_NPIECES <= 4u, "the editor's vector sample fits the test's slots");
+    CHECK(!smp_begin(ADPCM_SAMPLE_NUM, ADPCM_NPIECES), "a write of the editor's sample begins");
+    for (k = 0; k < ADPCM_NPIECES; k++) {
+        memcpy(b, adpcm_pieces[k], adpcm_piece_len[k]);
+        ok &= !smp_put(slots[k], ADPCM_SAMPLE_NAME, b, adpcm_piece_len[k]);
+    }
+    CHECK(ok && !smp_end(), "the FM-1 takes the editor's %u pieces and the sample stands", ADPCM_NPIECES);
+    boot();
+    CHECK(!smp_get(ADPCM_SAMPLE_NUM, &inf, name, &cnt) && cnt == ADPCM_NPIECES && !strcmp(name, ADPCM_SAMPLE_NAME)
+          && inf.frames == ADPCM_SAMPLE_FRAMES && inf.root == 60u && inf.flags == (SMP_LOOP | SMP_RELEASE),
+          "after a boot: its settings, name and pieces as the editor packed them");
+    {
+        adpcm_t z = {0, 0}, lp = {inf.at_loop.pred, inf.at_loop.step}, rl = {inf.at_release.pred, inf.at_release.step};
+        CHECK(sample_hash_from(ADPCM_SAMPLE_NUM, 0, z, inf.frames, &seams) == ADPCM_SAMPLE_HASH,
+              "the whole sample, read piece by piece, decodes as the editor's decoder did");
+        CHECK(sample_hash_from(ADPCM_SAMPLE_NUM, inf.loop_start, lp, inf.frames, &seams) == ADPCM_SAMPLE_LOOP_HASH,
+              "from loop start (frame %u) with its stored state, the same values as the editor's", inf.loop_start);
+        CHECK(sample_hash_from(ADPCM_SAMPLE_NUM, inf.release, rl, inf.frames, &seams) == ADPCM_SAMPLE_REL_HASH,
+              "from the release point (frame %u) with its stored state, the same values", inf.release);
+    }
+    CHECK(!seams, "every piece's stored state is the decoder's state where the piece starts (%u seams differ)", seams);
+}
+
 int main(void)
 {
     sample_t old = {1, 9000u, 1u, 2u, {10, 12}};
@@ -458,6 +539,7 @@ int main(void)
     sample_t same = {1, 9000u, 3u, 2u, {10, 12}};
     api_tests();
     claim_tests();
+    editor_piece_tests();
     cut_tests("a replacement in other slots", &old, &other);
     cut_tests("a replacement in its own slots", &old, &same);
     printf("samplestore: %d of %d checks failed\n", fails, checks);
