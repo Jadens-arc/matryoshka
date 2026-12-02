@@ -1,4 +1,4 @@
-// The About card's AI usage figures. `scripts/ai-stats.ts` (run by the Pages workflow with the WAKATIME_API_KEY secret) sums the
+// The About card's AI usage figures. `scripts/ai-stats.ts` (run by the Pages workflow with the WAKATIME_TOKEN secret) sums the
 // WakaTime summaries of the projects in `ai-projects.json` with `sumSummaries` and writes `public/ai-stats.json`; the card reads
 // that file and formats it here. The prompt count comes from ai-prompts.ts.
 
@@ -25,6 +25,14 @@ interface Day {
 /** one project's summaries response */
 export interface Summaries {
   data?: Day[];
+}
+
+/** how the script signs its WakaTime requests: a personal OAuth token as Bearer; an API key only as the old Basic header, which
+ *  WakaTime has refused for reads since 2026-11-02 ("API Keys are only for plugins"). Null when neither is set. */
+export function wakatimeAuth(token: string | undefined, key: string | undefined): { header: string; via: 'token' | 'key' } | null {
+  if (token) return { header: `Bearer ${token}`, via: 'token' };
+  if (key) return { header: `Basic ${btoa(key)}`, via: 'key' };
+  return null;
 }
 
 /** adds up the summaries of several projects (one response per project) */
