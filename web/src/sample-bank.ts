@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The samples that come with the editor (docs/ledger/samples.md D-1608, D-1617): offered by Library > Samples' "Bundled
-// sample". The grand piano is a recording: one note of the Steinway Model B in the Versilian Community Sample Library
+// sample". The acoustic guitar is a recording: C4 of FreePats' Spanish classical guitar (CC0), a one-shot made by
+// scripts/bundle-guitar.ts, shipped as public/samples/guitar-c4.wav. The grand piano is a recording: one note of the Steinway Model B in the Versilian Community Sample Library
 // (CC0), made into a one-shot by scripts/bundle-grand-piano.ts and shipped as public/samples/grand-piano-c4.wav. The
 // trumpet is a recording too: one held B-flat 3 from VS Chamber Orchestra: Community Edition (CC0), made by
 // scripts/bundle-trumpet.ts into a sample whose loop is crossfaded in its audio and whose release is the player's own
@@ -21,6 +22,9 @@ const SOURCE = 'made by this editor by additive synthesis (web/src/sample-bank.t
 const VCSL = 'a Steinway Model B, close microphones, C4 without the pedal, from the Versilian Community Sample Library (github.com/sgossner/VCSL), CC0 1.0: public domain, no credit needed. A one-shot of 2.5 s (8 slots on the FM-1): trim it shorter to take fewer';
 /** the grand piano's file, under the site's base (vite's public/) */
 export const GRAND_PIANO_URL = 'samples/grand-piano-c4.wav';
+const FREEPATS = 'a Spanish classical guitar (nylon strings), C4, recorded for FreePats by roberto@zenvoid.org (github.com/freepats/spanish-classical-guitar), CC0 1.0: public domain, no credit needed. A one-shot of 1.6 s (5 slots on the FM-1)';
+/** the acoustic guitar's file (scripts/bundle-guitar.ts) */
+export const GUITAR_URL = 'samples/guitar-c4.wav';
 const VSCO = 'a trumpet holding B-flat 3, loud, from VS Chamber Orchestra: Community Edition (github.com/sgossner/VSCO-2-CE, recorded by Sam Gossner and Simon Dalzell), CC0 1.0: public domain, no credit needed. It loops while the key is held and breathes off when it is let go: 1.1 s, 4 slots on the FM-1';
 /** the recorded trumpet's file and its points (scripts/bundle-trumpet.ts) */
 export const TRUMPET_URL = 'samples/trumpet-bb3.wav';
@@ -77,12 +81,23 @@ const asEdit = (num: number, name: string, s: Synth): SampleEdit => ({
   root: 60, loop: true, releaseOn: true,
 });
 
-/** the grand piano's file as an edit: a one-shot (no loop, no release point: it plays to its end) at root C4 */
-export function grandEdit(num: number, wav: Uint8Array): SampleEdit {
+/** a one-shot's file as an edit (no loop, no release point: it plays to its end) at root C4 */
+export function oneShotEdit(num: number, name: string, wav: Uint8Array): SampleEdit {
   const w = readWav16(wav);
-  if (!w || w.rate !== SAMPLE_RATE) throw new Error('the grand piano’s file is not 16-bit mono at the stored rate');
+  if (!w || w.rate !== SAMPLE_RATE) throw new Error(`the ${name.toLowerCase()} file is not 16-bit mono at the stored rate`);
   const n = w.pcm.length;
-  return { num, name: 'GRAND PIANO C4', pcm: w.pcm, from: 0, to: n, start: 0, loopStart: 0, loopEnd: n, release: n, root: 60, loop: false, releaseOn: false };
+  return { num, name, pcm: w.pcm, from: 0, to: n, start: 0, loopStart: 0, loopEnd: n, release: n, root: 60, loop: false, releaseOn: false };
+}
+/** the grand piano's file as an edit */
+export const grandEdit = (num: number, wav: Uint8Array): SampleEdit => oneShotEdit(num, 'GRAND PIANO C4', wav);
+/** the acoustic guitar's file as an edit */
+export const guitarEdit = (num: number, wav: Uint8Array): SampleEdit => oneShotEdit(num, 'GUITAR C4', wav);
+
+/** a file under the site's base, its bytes */
+async function fetchBytes(url: string, what: string): Promise<Uint8Array> {
+  const r = await fetch(`${base()}${url}`);
+  if (!r.ok) throw new Error(`the ${what} did not load (${r.status})`);
+  return new Uint8Array(await r.arrayBuffer());
 }
 
 /** the recorded trumpet's file and points as an edit: it loops while held, and its release point is loop end */
@@ -100,12 +115,9 @@ const base = (): string => (import.meta as { env?: { BASE_URL?: string } }).env?
 export const BUNDLED_SAMPLES: BundledSample[] = [
   {
     label: 'Grand piano C4 (Steinway B)', source: VCSL,
-    load: async (num) => {
-      const r = await fetch(`${base()}${GRAND_PIANO_URL}`);
-      if (!r.ok) throw new Error(`the grand piano did not load (${r.status})`);
-      return grandEdit(num, new Uint8Array(await r.arrayBuffer()));
-    },
+    load: async (num) => grandEdit(num, await fetchBytes(GRAND_PIANO_URL, 'grand piano')),
   },
+  { label: 'Acoustic guitar C4 (nylon)', source: FREEPATS, load: async (num) => guitarEdit(num, await fetchBytes(GUITAR_URL, 'guitar')) },
   {
     label: 'Trumpet B♭3 (VSCO 2)', source: VSCO,
     load: async (num) => {

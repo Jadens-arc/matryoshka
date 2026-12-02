@@ -34,7 +34,7 @@ Source: <https://github.com/keremimo/melodee> (Kerem Kilic, Ellic Studio, a Felu
 
 ## Bundled samples (CC0)
 
-`web/public/samples/grand-piano-c4.wav` is made from one note of the Versilian Community Sample Library (VCSL, <https://github.com/sgossner/VCSL>, Versilian Studios LLC), released under CC0 1.0 Universal (public domain). `web/public/samples/trumpet-bb3.wav` is made from one note of VS Chamber Orchestra: Community Edition (VSCO 2 CE, <https://github.com/sgossner/VSCO-2-CE>, Versilian Studios, recorded by Sam Gossner and Simon Dalzell), also CC0 1.0 Universal. Their source files and processing are listed in `web/public/samples/README.md`.
+`web/public/samples/grand-piano-c4.wav` is made from one note of the Versilian Community Sample Library (VCSL, <https://github.com/sgossner/VCSL>, Versilian Studios LLC), released under CC0 1.0 Universal (public domain). `web/public/samples/trumpet-bb3.wav` is made from one note of VS Chamber Orchestra: Community Edition (VSCO 2 CE, <https://github.com/sgossner/VSCO-2-CE>, Versilian Studios, recorded by Sam Gossner and Simon Dalzell), also CC0 1.0 Universal. `web/public/samples/guitar-c4.wav` is made from one note of FreePats' Spanish classical guitar (<https://github.com/freepats/spanish-classical-guitar>, recorded by roberto@zenvoid.org), also CC0 1.0 Universal. Their source files and processing are listed in `web/public/samples/README.md`.
 
 ## JieLi SDK files (Apache-2.0)
 

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adpcmDecode, adpcmEncode, SAMPLE_RATE } from './adpcm';
-import { BUNDLED_SAMPLES, GRAND_PIANO_URL, grandEdit, TRUMPET_POINTS_URL, TRUMPET_URL, trumpet, trumpetEdit, type Points, type Synth } from './sample-bank';
+import { BUNDLED_SAMPLES, GRAND_PIANO_URL, grandEdit, GUITAR_URL, guitarEdit, TRUMPET_POINTS_URL, TRUMPET_URL, trumpet, trumpetEdit, type Points, type Synth } from './sample-bank';
 import { costOf, packEdit } from './sample-edit';
 
 /** the largest step between neighbouring frames inside the loop */
@@ -43,7 +43,7 @@ describe.each([['trumpet', trumpet, 2]] as [string, () => Synth, number][])('the
 });
 
 const file = (u: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../public/${u}`, import.meta.url)));
-const WAV = file(GRAND_PIANO_URL), TWAV = file(TRUMPET_URL);
+const WAV = file(GRAND_PIANO_URL), TWAV = file(TRUMPET_URL), GWAV = file(GUITAR_URL);
 const TPOINTS = JSON.parse(new TextDecoder().decode(file(TRUMPET_POINTS_URL))) as Points;
 
 /** the pitch of x in cents from `hz`, by autocorrelation (a parabola through the peak for the fraction of a frame) */
@@ -84,6 +84,26 @@ describe('the bundled grand piano (VCSL Steinway B, CC0)', () => {
   });
 });
 
+describe('the bundled acoustic guitar (FreePats, CC0)', () => {
+  const e = guitarEdit(3, GWAV);
+
+  it('is a one-shot of 1.6 s: 5 slots on the FM-1, root C4', () => {
+    expect(e.pcm.length).toBe(Math.round(1.6 * SAMPLE_RATE));
+    expect(costOf(e.pcm.length).slots).toBe(5);
+    expect([e.loop, e.releaseOn, e.root, e.name]).toEqual([false, false, 60, 'GUITAR C4']);
+    expect(Math.max(...Array.from(e.pcm, Math.abs))).toBe(Math.round(0.891 * 32767));
+  });
+
+  it('starts at the pluck from silence and fades to silence', () => {
+    expect(Math.abs(e.pcm[0])).toBeLessThan(1500);
+    expect(Math.max(...Array.from(e.pcm.subarray(e.pcm.length - 50), Math.abs))).toBeLessThan(40);
+  });
+
+  it('sounds C4: within 10 cents of 261.6 Hz', () => {
+    expect(Math.abs(centsFrom(e.pcm.subarray(Math.round(0.2 * SAMPLE_RATE), Math.round(0.7 * SAMPLE_RATE)), 261.6255653))).toBeLessThan(10);
+  });
+});
+
 describe('the bundled trumpet (VSCO 2 CE, CC0)', () => {
   const e = trumpetEdit(2, TWAV, TPOINTS);
   const step = (x: ArrayLike<number>, a: number, b: number): number => Math.abs(x[b] - x[a]);
@@ -121,17 +141,18 @@ describe('the bundled trumpet (VSCO 2 CE, CC0)', () => {
 describe('Bundled sample', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('offers the grand piano, the recorded trumpet and the synthesized one, each saying where it comes from, as edits that pack', async () => {
-    const files: Record<string, Uint8Array> = { [`/${GRAND_PIANO_URL}`]: WAV, [`/${TRUMPET_URL}`]: TWAV, [`/${TRUMPET_POINTS_URL}`]: file(TRUMPET_POINTS_URL) };
+  it('offers the grand piano, the guitar, the recorded trumpet and the synthesized one, each saying where it comes from, as edits that pack', async () => {
+    const files: Record<string, Uint8Array> = { [`/${GRAND_PIANO_URL}`]: WAV, [`/${GUITAR_URL}`]: GWAV, [`/${TRUMPET_URL}`]: TWAV, [`/${TRUMPET_POINTS_URL}`]: file(TRUMPET_POINTS_URL) };
     vi.stubGlobal('fetch', async (url: string) => {
       const b = files[url];
       expect(b).toBeDefined();
       return { ok: true, status: 200, arrayBuffer: async () => b.slice().buffer, json: async () => JSON.parse(new TextDecoder().decode(b)) };
     });
-    expect(BUNDLED_SAMPLES.map((b) => b.label)).toEqual(['Grand piano C4 (Steinway B)', 'Trumpet B♭3 (VSCO 2)', 'Trumpet C4 (synthesized)']);
+    expect(BUNDLED_SAMPLES.map((b) => b.label)).toEqual(['Grand piano C4 (Steinway B)', 'Acoustic guitar C4 (nylon)', 'Trumpet B♭3 (VSCO 2)', 'Trumpet C4 (synthesized)']);
     expect(BUNDLED_SAMPLES[0].source).toMatch(/Versilian Community Sample Library.*CC0/);
-    expect(BUNDLED_SAMPLES[1].source).toMatch(/VS Chamber Orchestra.*CC0/);
-    expect(BUNDLED_SAMPLES[2].source).toMatch(/additive synthesis.*no recording/);
+    expect(BUNDLED_SAMPLES[1].source).toMatch(/FreePats.*CC0/);
+    expect(BUNDLED_SAMPLES[2].source).toMatch(/VS Chamber Orchestra.*CC0/);
+    expect(BUNDLED_SAMPLES[3].source).toMatch(/additive synthesis.*no recording/);
     for (const b of BUNDLED_SAMPLES) {
       const e = await b.load(5);
       expect(e.num).toBe(5);
