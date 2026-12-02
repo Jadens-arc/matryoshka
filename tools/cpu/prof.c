@@ -82,6 +82,49 @@ int64_t __moddi3(int64_t a, int64_t b)
 }
 #endif
 
+#ifndef OLD_PRESET
+/* a stored sample under every number for the Sampler's cost (D-1612): three whole pieces of noisy audio (each value a
+ * decode, as any sound's), its loop over most of it and the release on, root C4; cpu-costs.ts plays it at C5, a frame a
+ * sample */
+static uint8_t smp_piece[3][3840];
+static void prof_samples(void)
+{
+    static const uint32_t nb[3] = {3776u, 3824u, 3824u};
+    const uint8_t *pieces[3];
+    uint32_t lens[3], k, i, x = 1u, frames = 2u * (3776u + 3824u + 3824u);
+    for (k = 0; k < 3u; k++) {
+        uint8_t *p = smp_piece[k];
+        uint32_t head = k ? 16u : 64u;
+        for (i = 0; i < 3840u; i++)
+            p[i] = 0;
+        p[0] = 1;
+        p[1] = (uint8_t)k;
+        p[2] = 3;
+        p[6] = 40;                                            /* (a middle step size) */
+        p[8] = (uint8_t)nb[k];
+        p[9] = (uint8_t)(nb[k] >> 8);
+        for (i = 0; i < nb[k]; i++) {
+            x = x * 1664525u + 1013904223u;
+            p[head + i] = (uint8_t)(x >> 24);
+        }
+        pieces[k] = p;
+        lens[k] = head + nb[k];
+    }
+    {
+        uint8_t *in = smp_piece[0] + 16;
+        const uint32_t v[5] = {frames, 0u, 1000u, frames - 1000u, frames - 500u};
+        for (k = 0; k < 5u; k++)
+            for (i = 0; i < 4u; i++)
+                in[4u * k + i] = (uint8_t)(v[k] >> (8u * i));
+        in[20] = 60;
+        in[21] = 3;                                           /* (the loop and the release on) */
+        in[26] = in[30] = in[34] = 40;
+    }
+    for (k = 1; k <= 8u; k++)
+        (void)eng_sample_set(k, pieces, lens, 3u);
+}
+#endif
+
 static uint8_t patch[8192];   /* (past the FM-1's 3,840 bytes: the 909 Kit with its drawer, SC OUT and its patterns, cpu-checks.ts) */
 static int32_t l[128], r[128], out[256];
 
@@ -93,6 +136,7 @@ int main(void)
         patch[j] = PRESET_LIST[0].data[j];
 #else
     long len = host(1, (long)patch, sizeof patch, 0), ev;
+    prof_samples();
 #endif
     int32_t m = 2048;
     uint32_t i;

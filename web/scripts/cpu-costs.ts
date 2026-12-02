@@ -10,7 +10,7 @@
 //   - whole factory patches, as checks of the model (cpu.test.ts).
 // Kits hold C5 (a square or saw oscillator costs more the higher it plays). Run from web/: npm run cpu-costs
 import { execSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 // @ts-ignore: plain JavaScript modules
 import { pool } from '../../tools/cpu/pool.mjs';
 import { cpuEstimate, FIRST_ALSO, type CostDim, type CpuTable, type TypeCost } from '../src/cpu';
@@ -563,6 +563,20 @@ async function calibration(): Promise<CpuTable['calibration']> {
 // ------------------------------------------------------------------ the table
 
 HOOK = await hookCost();
+// CPU_ONLY=type[,type]: measure only these types and put their rows into the committed table, everything else as it is
+// (a new module type between full runs; the full run with the pinned clang, tools/cpu/clang-version, replaces them)
+if (process.env.CPU_ONLY) {
+  const only = process.env.CPU_ONLY.split(',').filter((t) => DEFS[t] && !EDITOR_ONLY.has(t));
+  const file = new URL('../src/cpu-costs.json', import.meta.url);
+  const old = JSON.parse(readFileSync(file, 'utf8')) as CpuTable;
+  for (const t of only) {
+    old.types[t] = await typeCost(t);
+    console.log(`${t}: run ${old.types[t].run}  cv ${old.types[t].cv}${old.types[t].dims ? `  dims ${JSON.stringify(old.types[t].dims)}` : ''}`);
+  }
+  writeFileSync(file, JSON.stringify(old, null, 1) + '\n');
+  await POOL.close();
+  process.exit(0);
+}
 const names = Object.keys(DEFS).filter((t) => !EDITOR_ONLY.has(t)); // the Scope never runs on the FM-1
 const costs = await Promise.all(names.map(typeCost));
 const types: Record<string, TypeCost> = Object.fromEntries(names.map((n, i) => [n, costs[i]]));

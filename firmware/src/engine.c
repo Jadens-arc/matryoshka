@@ -13,9 +13,21 @@
 #include "defs.h"
 #include "dsp_tables.h"
 #include "dx7.h"
+#include "adpcm.h"                        /* the stored samples' decoder (the Sampler, D-1611) */
 _Static_assert(sizeof(dx7_t) == 1328, "patchbin.ts LINES.dx7");
 #include "wt_tables.h"
 #include "rate_envelope.h"
+
+/* a Sampler's place in its stored sample (m_sampler, modules.ts SamplerState): frame f and frac (Q16) past it, frames
+ * f and f + 1 decoded (s0, s1), the decoder's state before frame nx, the piece frame nx is in (pk: it starts at pbase
+ * and the next at pend), its rate (frames a sample, Q16); playing, the gate fell with the release on (no more looping),
+ * the gate's last sample, the sample it plays */
+typedef struct {
+    uint32_t f, frac, nx, inc, pbase, pend;
+    int32_t s0, s1;
+    adpcm_t dec;
+    uint8_t on, rel, g1, num, pk;
+} smp_voice_t;
 
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF            /* float as the FM-1 computes it (tools/build.py -ffp-contract=off), on every host */
@@ -647,6 +659,7 @@ typedef struct {
         struct { uint32_t rnd, rnd0; uint8_t reg, pat, c1, r1; } shr;   /* Shift register: the flip stream and where a reset restarts it; the stages (s1 in bit 7), the pattern a reset restores, clock / reset high at the previous sample */
         struct { uint8_t hi; } cmp;   /* Comparator: gt is high */
         struct { uint8_t hi; } nto;   /* Note Out: its gate is high (m_nout) */
+        smp_voice_t smp;              /* Sampler (D-1612): where it plays its stored sample (m_sampler) */
         struct { float vac, y1, y2; int32_t t1; } lpg;   /* Low pass gate: the vactrol (0..1), the two one-poles (steps of Q16), strike at the previous sample */
         struct { float s1, s2, c[6]; int32_t key[4]; uint8_t ok; } eq;   /* EQ (#1107): the filter's two states (steps of Q16), its six numbers (eq_design), the shape, freq, gain and q they are for (ok: worked out) */
         struct { int32_t rem, t1; } pls;
@@ -13671,6 +13684,189 @@ static __attribute__((noinline)) void nto_edge(const node_t *nd, inst_t *it, uin
     nto.ch[nto.n] = (uint8_t)ch;
     nto.note[nto.n++] = (uint8_t)note;
 }
+/* ------------------------------------------------------------------ the stored samples (docs/ledger/samples.md) */
+
+/* The stored samples the Sampler plays, by number (1 .. ENG_SMP_MAX): the platform hands each one's pieces to
+ * eng_sample_set (the FM-1: main.c, from the bank's slots through the flash's read window, D-1605; the host tests: from
+ * a file). Each piece's record data as samplestore.c lays it out (D-1609); the table keeps the settings, the decoder states
+ * and each piece's audio. frames 0: none. */
+#define ENG_SMP_MAX 8u
+#define ENG_SMP_PIECES 64u
+#define ENG_SMP_HDR 16u                          /* samplestore.c smp_piece_t */
+#define ENG_SMP_INFO 48u                         /* smp_info_t, in the first piece */
+#define ENG_SMP_AUDIO0 3776u                     /* the first piece's audio bytes at most (adpcm.ts AUDIO0) */
+#define ENG_SMP_AUDIO 3824u                      /* every other piece's (AUDIO) */
+#define SMP_SPAN 8u                              /* the rate is worked out every this many samples (modules.ts SAMPLER_SPAN) */
+#define SMP_INC_MAX (16u << 16)                  /* the fastest: 16 frames a sample, five octaves above the root (SAMPLER_INC_MAX) */
+typedef struct {
+    uint32_t frames, start, loop_start, loop_end, release;
+    adpcm_t at_start, at_loop, at_release;
+    uint8_t root, loop, rel_on, npieces;
+    const uint8_t *audio[ENG_SMP_PIECES];
+} eng_sample_t;
+static eng_sample_t eng_smp[ENG_SMP_MAX + 1u] ENG_POOL;
+
+static uint32_t smp_u16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+static uint32_t smp_u32(const uint8_t *p) { return smp_u16(p) | smp_u16(p + 2) << 16; }
+static adpcm_t smp_state(const uint8_t *p)
+{
+    adpcm_t a;
+    a.pred = (int16_t)smp_u16(p);
+    a.step = p[2];
+    return a;
+}
+
+/* sample num from its pieces (each one's record data and length, in index order), checked as adpcm.ts readSample checks
+ * them; count 0 clears it. 0 = set (or cleared); -1 = they make no whole sample (then there is none). The table is
+ * marked empty while it is filled, so a render between sees no sample, not half of one. */
+int eng_sample_set(uint32_t num, const uint8_t *const *pieces, const uint32_t *lens, uint32_t count)
+{
+    eng_sample_t *s;
+    const uint8_t *in;
+    uint32_t k, bytes = 0, frames;
+    if (num < 1u || num > ENG_SMP_MAX)
+        return -1;
+    s = &eng_smp[num];
+    s->frames = 0;
+    if (!count)
+        return 0;
+    if (count > ENG_SMP_PIECES || !pieces || !lens)
+        return -1;
+    for (k = 0; k < count; k++) {
+        const uint8_t *p = pieces[k];
+        uint32_t head = ENG_SMP_HDR + (k ? 0u : ENG_SMP_INFO), nb;
+        if (!p || lens[k] < head)
+            return -1;
+        nb = smp_u16(p + 8);
+        if (p[1] != k || p[2] != count || lens[k] != head + nb || (k + 1u < count && nb != (k ? ENG_SMP_AUDIO : ENG_SMP_AUDIO0)))
+            return -1;
+        s->audio[k] = p + head;
+        bytes += nb;
+    }
+    in = pieces[0] + ENG_SMP_HDR;
+    frames = smp_u32(in);
+    s->start = smp_u32(in + 4);
+    s->loop_start = smp_u32(in + 8);
+    s->loop_end = smp_u32(in + 12);
+    s->release = smp_u32(in + 16);
+    s->root = in[20];
+    s->loop = in[21] & 1u;
+    s->rel_on = in[21] >> 1 & 1u;
+    s->at_start = smp_state(in + 24);
+    s->at_loop = smp_state(in + 28);
+    s->at_release = smp_state(in + 32);
+    s->npieces = (uint8_t)count;
+    if (frames < 1u || frames > 2u * bytes || frames + 1u < 2u * bytes || s->start >= frames || s->loop_start < s->start
+        || s->loop_end <= s->loop_start || s->loop_end > frames || s->release > frames || s->root > 127u
+        || s->at_start.step > 88 || s->at_loop.step > 88 || s->at_release.step > 88)
+        return -1;
+    s->frames = frames;                          /* (last: the sample is there from now) */
+    return 0;
+}
+
+/* the next frame into s1 (s0 takes the last); past the end s1 holds (modules.ts samplerDecode) */
+static inline void smp_dec(const eng_sample_t *x, smp_voice_t *v)
+{
+    v->s0 = v->s1;
+    if (v->nx < x->frames) {
+        if (v->nx >= v->pend) {
+            v->pk++;
+            v->pbase = v->pend;
+            v->pend += 2u * ENG_SMP_AUDIO;
+        }
+        v->s1 = adpcm_next(&v->dec, adpcm_code(x->audio[v->pk], v->nx - v->pbase));
+    }
+    v->nx++;
+}
+
+/* s0, s1: frames `to` and to + 1, decoding from frame `from` with the state `at` (modules.ts samplerSeek) */
+static void smp_seek(const eng_sample_t *x, smp_voice_t *v, uint32_t from, adpcm_t at, uint32_t to)
+{
+    if (from < 2u * ENG_SMP_AUDIO0) {
+        v->pk = 0;
+        v->pbase = 0;
+        v->pend = 2u * ENG_SMP_AUDIO0;
+    } else {
+        v->pk = (uint8_t)(1u + (from - 2u * ENG_SMP_AUDIO0) / (2u * ENG_SMP_AUDIO));
+        v->pbase = 2u * (ENG_SMP_AUDIO0 + (v->pk - 1u) * ENG_SMP_AUDIO);
+        v->pend = v->pbase + 2u * ENG_SMP_AUDIO;
+    }
+    v->nx = from;
+    v->dec = at;
+    v->s1 = 0;
+    while (v->nx < to + 2u)
+        smp_dec(x, v);
+}
+
+/* Sampler (D-1603, D-1604, D-1612): modules.ts sampler, step for step, so both engines give the same samples */
+static void m_sampler(inst_t *it, uint32_t n)
+{
+    const esig_t *pitch = it->in[SAMPLER_I_PITCH], *gt = it->in[SAMPLER_I_GATE];
+    esig_t *o = it->out[0];
+    smp_voice_t *v = &it->s.smp;
+    int32_t num = round_q16(EF(it, SAMPLER_P_SAMPLE)), lvl = clampi(EF(it, SAMPLER_P_LEVEL), 0, 65536);
+    int32_t tune = clampi(EF(it, SAMPLER_P_TUNE), -24 * 65536, 24 * 65536);
+    const eng_sample_t *cur = num >= 1 && num <= (int32_t)ENG_SMP_MAX && eng_smp[num].frames ? &eng_smp[num] : 0;
+    const eng_sample_t *x = v->num ? &eng_smp[v->num] : 0;
+    uint32_t i;
+    if (x && !x->frames)                         /* (its sample went while it played) */
+        v->on = 0;
+    for (i = 0; i < n; i++) {
+        uint32_t g = gt[i] >= 32768, fresh = 0;
+        int32_t s;
+        if (g && !v->g1) {
+            fresh = 1;                           /* (its rate now, not at the span's next start) */
+            x = cur;
+            v->num = (uint8_t)(cur ? num : 0);
+            v->on = cur && cur->start + 1u < cur->frames;
+            v->rel = 0;
+            v->frac = 0;
+            if (v->on) {
+                v->f = cur->start;
+                smp_seek(cur, v, cur->start, cur->at_start, cur->start);
+            }
+        } else if (!g && v->g1 && v->on && x->rel_on) {
+            v->rel = 1;
+            if (v->f < x->release) {
+                if (x->release + 1u < x->frames) {
+                    v->f = x->release;
+                    smp_seek(x, v, x->release, x->at_release, x->release);
+                } else
+                    v->on = 0;
+            }
+        }
+        v->g1 = (uint8_t)g;
+        if (!v->on) {
+            o[i] = 0;
+            continue;
+        }
+        if (i % SMP_SPAN == 0u || fresh) {
+            int64_t e = (int64_t)pitch[i] + (tune - ((int32_t)x->root - 60) * 65536) / 12 + (15 << 16);
+            uint32_t inc = exp2_q16((int32_t)(e < INT32_MIN ? INT32_MIN : e > INT32_MAX ? INT32_MAX : e));
+            v->inc = inc < SMP_INC_MAX ? inc : SMP_INC_MAX;
+        }
+        s = v->s0 + (int32_t)(((int64_t)(v->s1 - v->s0) * v->frac) >> 16);
+        o[i] = (esig_t)(((int64_t)s * lvl) >> 15);
+        v->frac += v->inc;
+        v->f += v->frac >> 16;
+        v->frac &= 0xFFFFu;
+        {
+            uint32_t wrap = x->loop && !v->rel && v->f >= x->loop_end;
+            if (wrap)
+                v->f = x->loop_start + (v->f - x->loop_end) % (x->loop_end - x->loop_start);
+            if (v->f + 1u >= x->frames && !(x->loop && !v->rel)) {   /* (the end; a loop wraps before it) */
+                v->on = 0;
+                continue;
+            }
+            if (wrap)
+                smp_seek(x, v, x->loop_start, x->at_loop, v->f);
+            else
+                while (v->nx < v->f + 2u)
+                    smp_dec(x, v);
+        }
+    }
+}
+
 static void m_nout(const node_t *nd, inst_t *it, uint32_t n)
 {
     const esig_t *g = it->in[NOUT_I_GATE];
@@ -13800,6 +13996,7 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_EUCLID: m_euclid(nd, it, n); break;
     case T_EQ: m_eq(nd, it, n); break;
     case T_NOUT: m_nout(nd, it, n); break;
+    case T_SAMPLER: m_sampler(it, n); break;
     case T_ESP: m_esp(nd, it, n); break;
     case T_MATH: m_math(nd, it, n); break;
     case T_LOGIC: m_logic(nd, it, n); break;

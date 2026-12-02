@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define N_TYPES 62
+#define N_TYPES 63
 enum {
     T_FM1,
     T_OSC,
@@ -67,6 +67,7 @@ enum {
     T_DX7,
     T_STUTIL,
     T_NOUT,
+    T_SAMPLER,
 };
 
 /* fm1: Main */
@@ -1277,6 +1278,21 @@ enum {
 #define NOUT_CVBASE 2
 #define NOUT_NDATA 0
 
+/* sampler: Sampler */
+#define SAMPLER_I_PITCH 0
+#define SAMPLER_I_GATE 1
+#define SAMPLER_I_P1 2
+#define SAMPLER_I_P2 3
+#define SAMPLER_O_OUT 0
+#define SAMPLER_P_SAMPLE 0
+#define SAMPLER_P_TUNE 1
+#define SAMPLER_P_LEVEL 2
+#define SAMPLER_NIN 4
+#define SAMPLER_NOUT 1
+#define SAMPLER_NPAR 3
+#define SAMPLER_CVBASE 2
+#define SAMPLER_NDATA 0
+
 #define DEF_STEREO(t) ((t) == T_VCA || (t) == T_FILTER || (t) == T_MIXER || (t) == T_SHAPE || (t) == T_XFADE || (t) == T_VOWEL || (t) == T_PHASER || (t) == T_CRUSH || (t) == T_LADDER || (t) == T_DYN || (t) == T_COMB || (t) == T_MODAL || (t) == T_SHIFT || (t) == T_LPG || (t) == T_LIMIT || (t) == T_EQ)   /* a type that can run in stereo mode */
 #define DEF_EFFECT(t) ((t) == T_FILTER || (t) == T_DELAY || (t) == T_REVERB || (t) == T_SHAPE || (t) == T_CHORUS || (t) == T_PAN || (t) == T_VOWEL || (t) == T_PHASER || (t) == T_CRUSH || (t) == T_LADDER || (t) == T_DYN || (t) == T_GRAIN || (t) == T_COMB || (t) == T_MODAL || (t) == T_SHIFT || (t) == T_LIMIT || (t) == T_EQ)   /* an audio effect type (fx-drawer.ts effectKind): SEL switches a canvas device of one (pages_ui.c fx_sel_effect, D-947) */
 #define DEF_RIN(t) ((t) == T_OUTPUT ? OUTPUT_I_R : (t) == T_DELAY ? DELAY_I_R : (t) == T_REVERB ? REVERB_I_R : (t) == T_CHORUS ? CHORUS_I_R : (t) == T_STUTIL ? STUTIL_I_R : -1)   /* the right input of the pair whose left is input 0, -1 none */
@@ -2120,6 +2136,17 @@ static const uint8_t NOUT_LOG[] = {0, 0, 0, 0};
 static const char *const NOUT_UNIT[] = {"", "", "", ""};
 static const char *const NOUT_CH2[] = {"NOTE", "CC", 0};
 static const char *const *const NOUT_CH[] = {0, ALLOC_CH6, NOUT_CH2, 0};
+static const char *const SAMPLER_INNAMES[] = {"PITCH", "GATE", "P1", "P2"};
+static const int32_t SAMPLER_MIN[] = {0, -1572864, 0};
+static const int32_t SAMPLER_MAX[] = {524288, 1572864, 65536};
+static const int32_t SAMPLER_DEF[] = {65536, 0, 52429};
+static const int32_t SAMPLER_INC[] = {65536, 31457, 655};
+static const int32_t SAMPLER_STEP[] = {65536, 655, 655};
+static const char *const SAMPLER_PN[] = {"SAMPLE", "TUNE", "LEVEL"};
+static const uint8_t SAMPLER_LOG[] = {0, 0, 0};
+static const char *const SAMPLER_UNIT[] = {"", "ST", ""};
+static const char *const SAMPLER_CH0[] = {"NONE", "1", "2", "3", "4", "5", "6", "7", "8", 0};
+static const char *const *const SAMPLER_CH[] = {SAMPLER_CH0, 0, 0};
 
 static const def_t DEFS[N_TYPES] = {
     {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, FM1_MIN, FM1_MAX, FM1_DEF, FM1_INC, "MAIN", FM1_PN, FM1_INNAMES, FM1_LOG, FM1_UNIT, FM1_CH, 0, 0, FM1_STEP},   /* fm1 */
@@ -2184,15 +2211,16 @@ static const def_t DEFS[N_TYPES] = {
     {DX7_NIN, DX7_NOUT, DX7_NPAR, 0, DX7_CVBASE, -1, DX7_NDATA, 1, DX7_MIN, DX7_MAX, DX7_DEF, DX7_INC, "DX7", DX7_PN, DX7_INNAMES, DX7_LOG, DX7_UNIT, DX7_CH, 0, 0, DX7_STEP},   /* dx7 */
     {STUTIL_NIN, STUTIL_NOUT, STUTIL_NPAR, 0, STUTIL_CVBASE, 0, STUTIL_NDATA, 7, STUTIL_MIN, STUTIL_MAX, STUTIL_DEF, STUTIL_INC, "STEREO UTIL", STUTIL_PN, STUTIL_INNAMES, STUTIL_LOG, STUTIL_UNIT, STUTIL_CH, 0, 0, STUTIL_STEP},   /* stutil */
     {NOUT_NIN, NOUT_NOUT, NOUT_NPAR, 0, NOUT_CVBASE, -1, NOUT_NDATA, 0, NOUT_MIN, NOUT_MAX, NOUT_DEF, NOUT_INC, "NOTE OUT", NOUT_PN, NOUT_INNAMES, NOUT_LOG, NOUT_UNIT, NOUT_CH, 0, 0, NOUT_STEP},   /* nout */
+    {SAMPLER_NIN, SAMPLER_NOUT, SAMPLER_NPAR, 0, SAMPLER_CVBASE, -1, SAMPLER_NDATA, 1, SAMPLER_MIN, SAMPLER_MAX, SAMPLER_DEF, SAMPLER_INC, "SAMPLER", SAMPLER_PN, SAMPLER_INNAMES, SAMPLER_LOG, SAMPLER_UNIT, SAMPLER_CH, 0, 0, SAMPLER_STEP},   /* sampler */
 };
 /* one copy of each type, a block: what the two-core plan balances (engine.c sched_build, #802), in 64 cycles: its median
  * time measured on the test rig (web/src/plan-costs.json; cpu.ts planCosts rig) */
-static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25};
+static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25, 1};
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25, 1};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
-static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u};
-static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u};
+static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u,2u};
+static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u,0u};

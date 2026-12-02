@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A Sampler module** ([D-1612](docs/ledger/samples.md#D-1612), [D-1603](docs/ledger/samples.md#D-1603)). It plays one of up to 8 samples stored on the FM-1, shared by every patch: from its start when the gate rises, round its loop while the gate is held, and from its release point to the end when you let go. `tune` moves it ±24 semitones on top of the pitch input, and `level` sets how loud. A patch with a Sampler is written in patch format 74 and needs firmware with the Sampler. Getting samples onto the FM-1 (the Samples page) comes in a later change: until then a Sampler is silent.
+
 ## 1.33.0 — 2026-12-01
 
 - **Newer factory sounds are offered in a banner that stays, and FM-1 & MIDI can install them any time** ([D-1503](docs/ledger/editor.md#D-1503)). When a connected FM-1 has older factory sounds, a banner at the top says "Newer factory sounds (27 → 28)" with Update and Not now; no other message replaces it, and it stays until you choose. Before, the offer was a message at the bottom that the next one replaced, often Connect FM-1's own "following the FM-1's panel", so it was sometimes never seen. FM-1 & MIDI now has a Factory sounds line: the version on the FM-1, the newest it can play, and Update (Install again when it already has the newest). Editor only.

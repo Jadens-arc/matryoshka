@@ -184,3 +184,65 @@ export function packSample(s: SampleSpec, slots = 48): Uint8Array[] {
   }
   return pieces;
 }
+
+/** a stored sample as the engines play it (engine.c eng_sample_t): its settings, the decoder states at its points, and
+ *  each piece's audio bytes (past the piece's headers) */
+export interface StoredSample {
+  frames: number;
+  start: number;
+  loopStart: number;
+  loopEnd: number;
+  release: number;
+  root: number;
+  loop: boolean;
+  releaseOn: boolean;
+  atStart: AdpcmState;
+  atLoop: AdpcmState;
+  atRelease: AdpcmState;
+  audio: Uint8Array[];
+}
+
+/** the first frame of piece k (D-1609: the first piece holds AUDIO0 bytes, every other AUDIO) */
+export const pieceFirst = (k: number): number => (k === 0 ? 0 : 2 * (AUDIO0 + (k - 1) * AUDIO));
+/** the piece that holds frame f */
+export const pieceOf = (f: number): number => (f < 2 * AUDIO0 ? 0 : 1 + Math.floor((f - 2 * AUDIO0) / (2 * AUDIO)));
+
+/** the sample in `pieces` (each piece's record data, in index order), checked as engine.c eng_sample_set checks it; null
+ *  when they do not make one whole sample */
+export function readSample(pieces: Uint8Array[]): StoredSample | null {
+  const n = pieces.length;
+  if (n < 1 || n > 64) return null;
+  const audio: Uint8Array[] = [];
+  let bytes = 0;
+  for (let k = 0; k < n; k++) {
+    const p = pieces[k], head = PIECE_HDR + (k === 0 ? INFO_LEN : 0);
+    if (p.length < head) return null;
+    const v = new DataView(p.buffer, p.byteOffset, p.byteLength), nb = v.getUint16(8, true);
+    if (p[1] !== k || p[2] !== n || p.length !== head + nb || (k < n - 1 && nb !== (k === 0 ? AUDIO0 : AUDIO))) return null;
+    audio.push(p.subarray(head));
+    bytes += nb;
+  }
+  const v = new DataView(pieces[0].buffer, pieces[0].byteOffset, pieces[0].byteLength), o = PIECE_HDR;
+  const st = (at: number): AdpcmState => ({ pred: v.getInt16(o + at, true), step: pieces[0][o + at + 2] });
+  const s: StoredSample = {
+    frames: v.getUint32(o, true), start: v.getUint32(o + 4, true), loopStart: v.getUint32(o + 8, true),
+    loopEnd: v.getUint32(o + 12, true), release: v.getUint32(o + 16, true), root: pieces[0][o + 20],
+    loop: !!(pieces[0][o + 21] & LOOP), releaseOn: !!(pieces[0][o + 21] & RELEASE),
+    atStart: st(24), atLoop: st(28), atRelease: st(32), audio,
+  };
+  if (s.frames < 1 || s.frames > 2 * bytes || s.frames + 1 < 2 * bytes || s.start >= s.frames || s.loopStart < s.start
+    || s.loopEnd <= s.loopStart || s.loopEnd > s.frames || s.release > s.frames || s.root > 127
+    || [s.atStart, s.atLoop, s.atRelease].some((x) => x.step > 88)) return null;
+  return s;
+}
+
+/** the stored samples the editor's engines play, by number (1 .. SAMPLE_MAX; the FM-1 plays its own). The Samples page
+ *  keeps them in step with the connected FM-1; golden.ts sets them for its kits. */
+export const STORED_SAMPLES: (StoredSample | null)[] = new Array(SAMPLE_MAX + 1).fill(null);
+
+/** sample `num` from its pieces (null: none); false when the pieces make no whole sample (then there is none) */
+export function setStoredSample(num: number, pieces: Uint8Array[] | null): boolean {
+  if (!Number.isInteger(num) || num < 1 || num > SAMPLE_MAX) return false;
+  STORED_SAMPLES[num] = pieces ? readSample(pieces) : null;
+  return !pieces || STORED_SAMPLES[num] !== null;
+}
