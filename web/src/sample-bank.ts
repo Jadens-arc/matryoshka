@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The samples that come with the editor (docs/ledger/samples.md D-1608, D-1617): offered by Library > Samples' "Bundled
-// sample". They are this project's own: made here by additive synthesis when one is chosen (no recording ships), under
-// the project's license. Each loops without a click: every partial's frequency is rounded to a whole number of cycles
-// over the loop, and the levels hold still inside it, so the loop's last frame runs on into its first. The patch's
-// envelope shapes a held note's level; the release point plays how the sound dies away.
+// sample". The grand piano is a recording: one note of the Steinway Model B in the Versilian Community Sample Library
+// (CC0), made into a one-shot by scripts/bundle-grand-piano.ts and shipped as public/samples/grand-piano-c4.wav. The
+// trumpet is this project's own, made here by additive synthesis when chosen: its loop wraps without a click because
+// every partial's frequency is rounded to a whole number of cycles over the loop and the levels hold still inside it.
 import { SAMPLE_RATE } from './adpcm';
-import type { SampleEdit } from './sample-edit';
+import { readWav16, type SampleEdit } from './sample-edit';
 
 export interface BundledSample {
   label: string;
   /** where it comes from and its license, shown when it is opened */
   source: string;
   /** it as an edit under sample number `num`: its audio at SAMPLE_RATE and its points */
-  edit(num: number): SampleEdit;
+  load(num: number): Promise<SampleEdit>;
 }
 
 const SOURCE = 'made by this editor by additive synthesis (web/src/sample-bank.ts), part of Matryoshka under GPL-3.0: no recording';
+const VCSL = 'a Steinway Model B, close microphones, C4 without the pedal, from the Versilian Community Sample Library (github.com/sgossner/VCSL), CC0 1.0: public domain, no credit needed. A one-shot of 2.5 s (8 slots on the FM-1): trim it shorter to take fewer';
+/** the grand piano's file, under the site's base (vite's public/) */
+export const GRAND_PIANO_URL = 'samples/grand-piano-c4.wav';
 
 /** one partial: its frequency (Hz, before rounding), its level t seconds into the sound, and after the loop its level
  *  dt seconds past loop end, from `held`, its level through the loop */
@@ -49,19 +52,6 @@ export function synth(partials: Partial[], f0: number, periods: number, loopStar
 
 const C4 = 261.6255653;
 
-/** a struck string at C4: slightly stretched partials (inharmonicity 0.0004), the hammer's comb on their levels (struck
- *  at 0.13 of the string), each falling in two stages and faster the higher it is; past the loop the damper stops it in
- *  about a tenth of a second, the highest first. 1.28 s, its loop 100 cycles (0.38 s) from 0.45 s: four slots */
-export function piano(): Synth {
-  const partials: Partial[] = [];
-  for (let n = 1; n <= 24; n++) {
-    const a = (Math.abs(Math.sin(Math.PI * n * 0.13)) + 0.08) / n ** 1.1, fast = 0.12 / (1 + 0.35 * n), slow = 2.6 / (1 + 0.18 * n);
-    const level = (t: number): number => a * (0.55 * Math.exp(-t / fast) + 0.45 * Math.exp(-t / slow)) * Math.min(1, t / 0.002);
-    partials.push({ hz: n * C4 * Math.sqrt(1 + 0.0004 * n * n), level, after: (held, dt) => held * Math.exp(-dt / (0.12 / (1 + 0.1 * n))) });
-  }
-  return synth(partials, C4, 100, 0.45, 1.28);
-}
-
 /** a brass note at C4: harmonics shaped by a formant near 1.2 kHz, coming in one after another (the higher, the later)
  *  over the first 0.12 s, a steady sustain to loop, and a fall of about 80 ms. 0.62 s, its loop 100 cycles: two slots */
 export function trumpet(): Synth {
@@ -79,9 +69,27 @@ const asEdit = (num: number, name: string, s: Synth): SampleEdit => ({
   root: 60, loop: true, releaseOn: true,
 });
 
+/** the grand piano's file as an edit: a one-shot (no loop, no release point: it plays to its end) at root C4 */
+export function grandEdit(num: number, wav: Uint8Array): SampleEdit {
+  const w = readWav16(wav);
+  if (!w || w.rate !== SAMPLE_RATE) throw new Error('the grand piano’s file is not 16-bit mono at the stored rate');
+  const n = w.pcm.length;
+  return { num, name: 'GRAND PIANO C4', pcm: w.pcm, from: 0, to: n, start: 0, loopStart: 0, loopEnd: n, release: n, root: 60, loop: false, releaseOn: false };
+}
+
+/** the site's base for its files (vite's BASE_URL; '/' where there is none, as in the tests) */
+const base = (): string => (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+
 export const BUNDLED_SAMPLES: BundledSample[] = [
-  { label: 'Piano C4 (synthesized)', source: SOURCE, edit: (num) => asEdit(num, 'PIANO C4', piano()) },
-  { label: 'Trumpet C4 (synthesized)', source: SOURCE, edit: (num) => asEdit(num, 'TRUMPET C4', trumpet()) },
+  {
+    label: 'Grand piano C4 (Steinway B)', source: VCSL,
+    load: async (num) => {
+      const r = await fetch(`${base()}${GRAND_PIANO_URL}`);
+      if (!r.ok) throw new Error(`the grand piano did not load (${r.status})`);
+      return grandEdit(num, new Uint8Array(await r.arrayBuffer()));
+    },
+  },
+  { label: 'Trumpet C4 (synthesized)', source: SOURCE, load: async (num) => asEdit(num, 'TRUMPET C4', trumpet()) },
 ];
 
-export const bundledEdit = (b: BundledSample, num: number): SampleEdit => b.edit(num);
+export const bundledEdit = (b: BundledSample, num: number): Promise<SampleEdit> => b.load(num);

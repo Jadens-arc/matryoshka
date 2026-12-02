@@ -187,3 +187,35 @@ export function editOf(num: number, name: string, pieces: Uint8Array[]): SampleE
   return { num, name, pcm, from: 0, to: s.frames, start: s.start, loopStart: s.loopStart, loopEnd: s.loopEnd, release: s.release,
     root: s.root, loop: s.loop, releaseOn: s.releaseOn };
 }
+
+/** 16-bit mono PCM as a WAV file */
+export function wavFile(pcm: Int16Array, rate: number): Uint8Array {
+  const out = new Uint8Array(44 + 2 * pcm.length), v = new DataView(out.buffer);
+  const tag = (at: number, s: string): void => [...s].forEach((ch, i) => (out[at + i] = ch.charCodeAt(0)));
+  tag(0, 'RIFF'); v.setUint32(4, 36 + 2 * pcm.length, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, 'data'); v.setUint32(40, 2 * pcm.length, true);
+  pcm.forEach((s, i) => v.setInt16(44 + 2 * i, s, true));
+  return out;
+}
+
+/** a 16-bit mono WAV file's samples and rate (the bundled samples: wavFile's); null when it is another kind */
+export function readWav16(bytes: Uint8Array): { pcm: Int16Array; rate: number } | null {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = (at: number): string => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let at = 12, rate = 0, ok = false;
+  while (at + 8 <= bytes.length) {
+    const id = tag(at), len = v.getUint32(at + 4, true), body = at + 8;
+    if (id === 'fmt ') {
+      rate = v.getUint32(body + 4, true);
+      ok = v.getUint16(body, true) === 1 && v.getUint16(body + 2, true) === 1 && v.getUint16(body + 14, true) === 16;
+    }
+    if (id === 'data' && ok) {
+      const n = Math.min(len, bytes.length - body) >> 1, pcm = new Int16Array(n);
+      for (let i = 0; i < n; i++) pcm[i] = v.getInt16(body + 2 * i, true);
+      return { pcm, rate };
+    }
+    at = body + len + (len & 1);
+  }
+  return null;
+}

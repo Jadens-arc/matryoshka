@@ -332,8 +332,10 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     const b = BUNDLED_SAMPLES[Number(bundled.value)];
     bundled.value = '';
     if (!b) return;
-    setEdit(bundledEdit(b, Number(numSel.value)));
-    status.textContent = `${b.label}: ${b.source}`;
+    void run('Opening the sample', async () => {
+      setEdit(await bundledEdit(b, Number(numSel.value)));
+      status.textContent = `${b.label}: ${b.source}`;
+    });
   };
   for (const c of [numSel, nameIn, rootSel, loopChk, relChk]) c.addEventListener('change', () => { fromForm(); suggestSlots(); refresh(); });
   placeBtns.forEach((b, i) => (b.onclick = () => { place = MARKS[i]; refresh(); }));
