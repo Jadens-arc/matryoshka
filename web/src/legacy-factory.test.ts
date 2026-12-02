@@ -97,6 +97,7 @@ typedef struct { char name[M1_NAME]; uint32_t len; } sl_hdr_t;
 static struct { sl_hdr_t h; uint8_t data[65536]; uint32_t len; } slots[M1_SLOTS];
 static uint8_t sl_buf[65536];
 static uint64_t bank_mask;
+static uint64_t smp_mask;                 /* (samplestore.c's stored samples, D-1601: none here) */
 static uint8_t bank_fmt;
 static uint32_t bank_set, cur_preset, sel;
 static int boot_safe, flash_ok = 1, boot_msg_ms, factories, fallbacks, settings_writes, loads;
@@ -130,6 +131,8 @@ static void sl_scan(void) {}
 static void pt_claim(void) {}            /* (the pattern store's claim, slotstore.c: nothing to move here) */
 static uint8_t pt_on;                   /* (the store, #1202: off here) */
 static void pt_scan(void) {}
+static void smp_scan(int gc) { (void)gc; }
+static void smp_to_engine(void) {}
 static const char *bank_patterns(const char **then) { (void)then; return 0; }
 static const struct { uint32_t slots; } SL_L48 = { 48u };
 static void settings_ext_load(void) {}   /* (the settings record's extension, main.c settings_ext.h: the master EQ, none here) */

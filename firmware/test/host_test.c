@@ -34,6 +34,41 @@ static uint8_t *slurp(const char *path, long *n)
     return b;
 }
 
+/* the stored samples beside the patch (samples.smp, golden.ts writes it, D-1612): for each, its number, its piece count,
+ * then each piece as a 16-bit length (little-endian) and its record data; handed to eng_sample_set as the FM-1 does.
+ * No file: no samples. */
+static void load_samples(const char *patch_path)
+{
+    static uint8_t buf[1u << 20];
+    const uint8_t *pieces[64];
+    uint32_t lens[64];
+    char path[1024];
+    const char *slash = strrchr(patch_path, '/');
+    size_t d = slash ? (size_t)(slash - patch_path + 1) : 0, n, at = 0;
+    FILE *f;
+    if (d + 12 >= sizeof path)
+        return;
+    memcpy(path, patch_path, d);
+    strcpy(path + d, "samples.smp");
+    if (!(f = fopen(path, "rb")))
+        return;
+    n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    while (at + 2 <= n) {
+        uint32_t num = buf[at], count = buf[at + 1], k;
+        at += 2;
+        for (k = 0; k < count && k < 64u && at + 2 <= n; k++) {
+            lens[k] = (uint32_t)buf[at] | (uint32_t)buf[at + 1] << 8;
+            pieces[k] = buf + at + 2;
+            at += 2 + lens[k];
+        }
+        if (at > n || eng_sample_set(num, pieces, lens, count)) {
+            fprintf(stderr, "%s: sample %u makes no whole sample\n", path, num);
+            exit(2);
+        }
+    }
+}
+
 static int rc;
 int main(int argc, char **argv)
 {
@@ -54,6 +89,7 @@ int main(int argc, char **argv)
         return 2;
     }
     patch = slurp(argv[1], &np);
+    load_samples(argv[1]);
     ref_raw = slurp(argv[3], &nr);
     ref = (float *)ref_raw;
     if ((rc = eng_load(patch, (uint32_t)np)) != 0) {

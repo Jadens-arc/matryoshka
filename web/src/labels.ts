@@ -179,6 +179,9 @@ const HINTS: Record<string, string> = {
   'eq.freq': 'Where the band sits, 10 Hz to 22 kHz: a bell\'s peak, the middle of a shelf\'s slope (half its gain), a filter\'s cutoff, a notch\'s centre. The curve keeps its analog shape right up to the top, without the squeeze (cramping) a plain digital EQ has there.',
   'eq.gain': 'How far a shelf or a bell boosts or cuts, -18..18 dB. 0: the band passes the sound unchanged. Not used by low pass, high pass or notch.',
   'eq.q': 'A bell\'s width: 0.7 is about two octaves, 4 a narrow peak, 0.1 very broad. For low pass and high pass the resonance (0.707 flat, higher a peak at freq); for a notch its width. On a shelf the knee: 0.707 a smooth slope, higher a small bump either side; a shelf stops at 2.',
+  'sampler.sample': 'Which of the FM-1\'s stored samples it plays, 1 to 8 (none: silent). The samples live on the FM-1, shared by every patch, and the Samples page puts them there. Each sample carries its own root note, loop and release point.',
+  'sampler.tune': 'Moves the sample up or down, -24..24 semitones, on top of the pitch input (at the sample\'s root note it plays at its own speed).',
+  'sampler.level': 'How loud it plays, 0..1: at 1 a full-scale sample reaches ±1.',
   'nout.channel': 'Sends MIDI from the FM-1 only (the editor sends nothing). The MIDI channel, 1..16 (16 as made), its CCs or notes go out on over USB. MENU > MIDI OUT does not turn it off: a patch with a Note Out always sends. For a sidechain across FM-1s, set the receiving FM-1\'s Compressor SIDE row (a CC) or Voicing (a note) to this channel. For a note, set the receiver\'s other Voicings to another channel so they leave the note alone.',
   'nout.note': 'Sends MIDI from the FM-1 only (the editor sends nothing). The note a rising gate sends (Note On, velocity from vel at that moment, 100 with nothing in vel); the gate falling sends its Note Off. On the receiving FM-1, a Voicing with low and high both on this note hears it alone.',
   'nout.send': 'Sends MIDI from the FM-1 only (the editor sends nothing). CC (as made): a control change, the cc row\'s, so an MPE controller\'s notes never meet it; as made CC 119 on channel 16, which a Compressor set to SIDE = MIDI hears as made. note: a Note On and Note Off instead; pick the channel the receiving Voicing is on.',
@@ -213,7 +216,7 @@ const TAGS: Record<string, [string, TagFamily]> = {
   mixer: ['MIX', 'util'], math: ['MATH', 'util'], logic: ['LOGIC', 'util'], const: ['DC', 'util'], macro: ['MACRO', 'util'], scale: ['SCALE', 'util'],
   output: ['OUT', 'util'], fm1: ['MAIN', 'util'], part: ['PART', 'util'], alloc: ['VOICES', 'util'], scope: ['SCOPE', 'util'],
   drummap: ['MAP', 'mod'], pd: ['PD', 'src'], select: ['SEL', 'util'], shreg: ['SHREG', 'mod'], comp: ['COMP', 'util'], range: ['RANGE', 'util'], matrix: ['MATRIX', 'util'], lpg: ['LPG', 'shp'],
-  limit: ['LIMIT', 'shp'], euclid: ['EUCLID', 'mod'], eq: ['EQ', 'shp'], dx7: ['DX7', 'src'], stutil: ['STEREO', 'util'], nout: ['MIDI', 'util'],
+  limit: ['LIMIT', 'shp'], euclid: ['EUCLID', 'mod'], eq: ['EQ', 'shp'], dx7: ['DX7', 'src'], stutil: ['STEREO', 'util'], nout: ['MIDI', 'util'], sampler: ['SAMPLE', 'src'],
 };
 
 /** the short tag before a card's title and the family that colours it */
@@ -244,6 +247,7 @@ const ALIASES: Record<string, string> = {
   dx7: 'dx7 yamaha fm synthesis six operator 6op algorithm dexed msfa sysex voice e piano bass bell tx802 tx7',
   stutil: 'stereo utility split merge mid side ms m/s encode decode balance width swap invert phase polarity haas delay left right l/r',
   nout: 'midi out note send sidechain duck trigger gate kick key external another fm-1 host daw',
+  sampler: 'sample sampler rompler recording wav audio file piano trumpet loop sustain release one shot playback',
   euclid: 'euclidean bjorklund rhythm pattern trigger gate clock drum sequencer fill hits pulses rotate accent tresillo polyrhythm',
   // (the envelopes, modules.ts ENVELOPE_TYPES: `envelope` finds all four, the ADSR first as the commonest, owner 2026-11-19)
   adsr: 'envelope eg contour attack decay sustain release',

@@ -229,6 +229,7 @@ export const OUTPUT_RANGES: Record<string, Record<string, Range>> = {
     },
   },
   stutil: { out: stutilRange('left'), l: stutilRange('left'), r: stutilRange('right') },
+  sampler: { out: (p) => `audio: the stored sample's own values × level (${num(get(p, 'level', 0.8))}), at most ${sym(get(p, 'level', 0.8))}; silent with no sample or when it ends` },
 };
 
 /** the range an output carries, worked out from the module's parameters now ('' for an output without one) */

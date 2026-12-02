@@ -35,6 +35,7 @@ import { packedListC } from './factory-lz';
 import { writeFxPanelFixtures } from './panel-fixtures';
 import { DX7_INIT_VOICE, voiceHex } from '../src/dx7-voice';
 import { bankFrames, WT_BUILTIN } from '../src/wt-custom';
+import { packSample, setStoredSample, type SampleSpec } from '../src/adpcm';
 
 const SR = DEVICE_SR;
 const OUT = new URL('../../build/golden/', import.meta.url);
@@ -78,6 +79,33 @@ const POLY_EVENTS: Ev[] = [
   [128 * 130, 'off', 60],
 ];
 const END_DEFAULT = 128 * 180;
+
+// The stored samples the Sampler kits play (D-1612): the same pieces go to the reference engine (setStoredSample) and, in
+// samples.smp beside the kits, to the C engine (host_test load_samples, eng_sample_set). 1: a decaying tone over three
+// pieces with its loop and release on (root A3); 2: a short noisy hit in one piece, nothing on (root C4); 3: a loop that
+// ends at its last frame with the release off (root C4).
+const GOLDEN_SAMPLES: SampleSpec[] = (() => {
+  let x = 7;
+  const rnd = (): number => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) >>> 16) - 32768;
+  const tone = Int16Array.from({ length: 20000 }, (_, i) => Math.round(Math.exp(-i / 9000) * (16000 * Math.sin((2 * Math.PI * 220 * i) / 22059) + 5000 * Math.sin((2 * Math.PI * 661 * i) / 22059))));
+  const hit = Int16Array.from({ length: 3000 }, (_, i) => Math.round(Math.exp(-i / 500) * rnd() * 0.7));
+  const pad = Int16Array.from({ length: 9000 }, (_, i) => Math.round(9000 * Math.sin((2 * Math.PI * 130.8 * i) / 22059) + rnd() / 16));
+  return [
+    { num: 1, name: 'GOLDEN TONE', pcm: tone, root: 57, start: 0, loopStart: 6017, loopEnd: 9033, release: 15001, loop: true, releaseOn: true },
+    { num: 2, name: 'GOLDEN HIT', pcm: hit, root: 60, start: 40, loopStart: 100, loopEnd: 200, release: 0, loop: false, releaseOn: false },
+    { num: 3, name: 'GOLDEN PAD', pcm: pad, root: 60, start: 0, loopStart: 4500, loopEnd: 9000, release: 0, loop: true, releaseOn: false },
+  ];
+})();
+{
+  const smp: number[] = [];
+  for (const spec of GOLDEN_SAMPLES) {
+    const pieces = packSample(spec);
+    if (!setStoredSample(spec.num, pieces)) throw new Error(`golden sample ${spec.num} makes no whole sample`);
+    smp.push(spec.num, pieces.length);
+    for (const pc of pieces) smp.push(pc.length & 255, pc.length >> 8, ...pc);
+  }
+  writeFileSync(new URL('samples.smp', OUT), new Uint8Array(smp));
+}
 
 const tests: Record<string, Patch> = {};
 const events: Record<string, Ev[]> = {};
@@ -812,6 +840,40 @@ kit('note-out', (add, wire) => {
   wire(vca, 'out', out, 'l'); wire(kb, 'gate', a, 'gate'); wire(sq, 'out', b, 'gate'); wire(tri, 'out', b, 'vel');
   wire(tri, 'out', b, 'p1'); wire(sq, 'out', b, 'p2'); wire(sq, 'out', out, 'r');
 });
+// The Sampler (D-1612): integers in both engines, so with Main's pitch and gate (the same Q16 steps in both) they give the
+// same samples. The keys play the looped tone (left: its loop while held, the release point when let go) and the hit a
+// fifth up (right); the second note moves the pitch while the gate is held
+kit('sampler-keys', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 1 });
+  const a = add('sampler', 0, 0, { sample: 1, level: 1 }), b = add('sampler', 0, 0, { sample: 2, tune: 7, level: 0.7 });
+  wire(kb, 'pitch', a, 'pitch'); wire(kb, 'gate', a, 'gate'); wire(kb, 'pitch', b, 'pitch'); wire(kb, 'gate', b, 'gate');
+  wire(a, 'out', out, 'l'); wire(b, 'out', out, 'r');
+});
+// tune and level through the pins from LFOs (the rate moving within a note, every SAMPLER_SPAN samples), a fast square
+// LFO retriggering the hit, and the pad's loop that ends at its last frame, played six octaves up: held to the fastest rate
+kit('sampler-mod', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 1 });
+  const vib = add('lfo', 0, 0, { wave: 0, rate: 5.5, depth: 1 }), sq = add('lfo', 0, 0, { wave: 3, rate: 7, depth: 1 });
+  const a = add('sampler', 0, 0, { sample: 1, level: 0.9 }, { map: { p1: ['tune'], p2: ['level'] } });
+  const b = add('sampler', 0, 0, { sample: 2, level: 0.8 }), c = add('sampler', 0, 0, { sample: 3, tune: 24, level: 0.5 });
+  const hi = add('const', 0, 0, { value: 4 });
+  wire(kb, 'pitch', a, 'pitch'); wire(kb, 'gate', a, 'gate'); wire(vib, 'out', a, 'p1'); wire(sq, 'out', a, 'p2');
+  wire(sq, 'out', b, 'gate'); wire(hi, 'out', c, 'pitch'); wire(kb, 'gate', c, 'gate');
+  wire(a, 'out', out, 'l'); wire(b, 'out', out, 'r'); wire(c, 'out', out, 'r');
+});
+// the pad's loop with the release off: it keeps looping after the gate falls, until a new gate starts it again
+kit('sampler-hold', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 1 }), a = add('sampler', 0, 0, { sample: 3, level: 1 });
+  wire(kb, 'pitch', a, 'pitch'); wire(kb, 'gate', a, 'gate'); wire(a, 'out', out, 'l');
+});
+events['sampler-hold'] = [[0, 'on', 72], [128 * 20, 'off', 72], [128 * 120, 'on', 48], [128 * 130, 'off', 48]];
+ends['sampler-hold'] = 128 * 300;
+// four voices of the looped tone, the chord and stealing of POLY_EVENTS
+kit('sampler-poly', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 });
+  const a = add('sampler', 0, 0, { sample: 1, level: 1 });
+  wire(kb, 'pitch', a, 'pitch'); wire(kb, 'gate', a, 'gate'); wire(a, 'out', out, 'l');
+}, 4);
 // modulation scaling (#526): the Range module (a curve, unclamped past its input range; clamped and inverted), its curve
 // moved through p1; a depth past 1 (up to 2) on both pins; a bipolar macro range next to a plain one
 kit('range-curve', (add, wire) => {
