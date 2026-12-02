@@ -278,10 +278,10 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     const mine = local.find((s) => s.num === num), there = onFm1?.find((s) => s.num === num && s.whole);
     const desc = (frames: number): string => { const c = costOf(frames); return `${c.seconds.toFixed(2)} s · ${c.slots} slot${c.slots === 1 ? '' : 's'}`; };
     const mineEdit = mine ? editOf(num, mine.name, mine.pieces) : null;
-    return el('div', { class: 'bank-row' },
+    return el('div', { class: 'bank-row sample-row' },
       el('span', { class: 'mtag src', textContent: String(num) }),
       el('span', { class: 'grow', textContent: mine ? `${mine.name} (${desc(mineEdit?.pcm.length ?? 0)})` : '—', title: 'In this browser: what the editor’s Sampler plays' }),
-      el('span', { class: 'grow muted', textContent: !connected() ? '' : !onFm1 ? 'FM-1: not read' : there ? `FM-1: ${there.name} (${desc(there.frames)}), slots ${there.slots.map(slotLabel).join(' ')}` : 'FM-1: —' }),
+      ...(connected() ? [el('span', { class: 'grow muted', textContent: !onFm1 ? 'FM-1: not read' : there ? `FM-1: ${there.name} (${desc(there.frames)}), slots ${there.slots.map(slotLabel).join(' ')}` : 'FM-1: —' })] : []),
       el('button', { textContent: 'Edit', disabled: !mine || !ready(), title: 'Open this browser’s copy in the editor above', onclick: () => mineEdit && setEdit(mineEdit) }),
       el('button', { textContent: 'From FM-1', disabled: !there || !ready(), title: 'Read the FM-1’s sample into this browser (the editor’s Sampler then plays it too)', onclick: () => void run('Reading the sample', async () => {
         const pieces = await device.readSample(num, there!.slots.length);

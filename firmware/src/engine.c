@@ -26,7 +26,7 @@ typedef struct {
     uint32_t f, frac, nx, inc, pbase, pend;
     int32_t s0, s1;
     adpcm_t dec;
-    uint8_t on, rel, g1, num, pk;
+    uint8_t on, rel, g1, num, pk, leave;    /* leave: the gate fell inside the loop: at loop end, on from the release point (D-1618) */
 } smp_voice_t;
 
 #if defined(__clang__)
@@ -13820,14 +13820,18 @@ static void m_sampler(inst_t *it, uint32_t n)
             v->num = (uint8_t)(cur ? num : 0);
             v->on = cur && cur->start + 1u < cur->frames;
             v->rel = 0;
+            v->leave = 0;
             v->frac = 0;
             if (v->on) {
                 v->f = cur->start;
                 smp_seek(cur, v, cur->start, cur->at_start, cur->start);
             }
         } else if (!g && v->g1 && v->on && x->rel_on) {
+            uint32_t in_loop = x->loop && !v->rel && v->f >= x->loop_start && v->f < x->loop_end;
             v->rel = 1;
-            if (v->f < x->release) {
+            if (in_loop && x->release >= x->loop_end)   /* (on to loop end, then the release point: no cut mid-cycle) */
+                v->leave = x->release > x->loop_end;
+            else if (v->f < x->release) {
                 if (x->release + 1u < x->frames) {
                     v->f = x->release;
                     smp_seek(x, v, x->release, x->at_release, x->release);
@@ -13851,15 +13855,21 @@ static void m_sampler(inst_t *it, uint32_t n)
         v->f += v->frac >> 16;
         v->frac &= 0xFFFFu;
         {
-            uint32_t wrap = x->loop && !v->rel && v->f >= x->loop_end;
+            uint32_t wrap = x->loop && !v->rel && v->f >= x->loop_end, out = v->leave && v->f >= x->loop_end;
             if (wrap)
                 v->f = x->loop_start + (v->f - x->loop_end) % (x->loop_end - x->loop_start);
+            if (out) {
+                v->leave = 0;
+                v->f = x->release + (v->f - x->loop_end);
+            }
             if (v->f + 1u >= x->frames && !(x->loop && !v->rel)) {   /* (the end; a loop wraps before it) */
                 v->on = 0;
                 continue;
             }
             if (wrap)
                 smp_seek(x, v, x->loop_start, x->at_loop, v->f);
+            else if (out)
+                smp_seek(x, v, x->release, x->at_release, v->f);
             else
                 while (v->nx < v->f + 2u)
                     smp_dec(x, v);

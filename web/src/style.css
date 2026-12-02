@@ -1740,6 +1740,9 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 .sample-wave { display: block; width: 100%; height: 140px; margin: 8px 0; border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); border-radius: 6px; color: var(--muted); cursor: crosshair; }
 .sample-editor .toolbar { flex-wrap: wrap; }
 .sample-field { display: inline-flex; align-items: center; gap: 4px; }
+.sample-row { flex-wrap: wrap; row-gap: 4px; }
+.sample-row .grow { min-width: 10em; }
+.bank-row.sample-row > span.mtag:first-child { flex: none; }
 .sample-editor button[aria-pressed="true"] { outline: 2px solid var(--accent); }
 #tab-library .card > h2 .lib-state { margin-left: auto; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
   font: 500 12px/1 'Barlow', system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--muted); white-space: nowrap; }

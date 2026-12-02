@@ -5568,6 +5568,7 @@ export const SAMPLER_INC_MAX = 16 << 16;
 interface SamplerState {
   on: boolean;          // playing
   rel: boolean;         // the gate fell with the release on: no more looping
+  leave: boolean;       // and it fell inside the loop: at loop end, on from the release point (D-1618)
   g1: boolean;          // the gate at the last sample
   f: number;            // the frame it is at
   frac: number;         // and how far past it, Q16
@@ -5602,7 +5603,8 @@ function samplerSeek(s: SamplerState, x: StoredSample, from: number, at: AdpcmSt
  * Sampler (docs/ledger/samples.md D-1603, D-1604, D-1612): plays stored sample `sample` (1..8; 0 none) from the FM-1's
  * store (the editor's copy: adpcm.ts STORED_SAMPLES). A rising `gate` plays from the sample's start; with its loop on, it
  * goes back to loop start each time it reaches loop end while the gate is held; the gate falling with its release on jumps
- * to the release point (unless already past it) and plays to the end; with the release off and the loop on it keeps
+ * to the release point (unless already past it) and plays to the end, but inside the loop, with the release point at or
+ * past loop end, it plays on to loop end first (D-1618); with the release off and the loop on it keeps
  * looping. `pitch` (octaves, 0 = C4) plays it at its own speed at its root note; `tune` moves it -24..24 semitones. Linear
  * interpolation between stored values. Integers throughout, as engine.c m_sampler, so both engines give the same samples:
  * the rate is 2^(octaves + 15) frames a sample in Q16 (the sample's own rate is half the FM-1's), worked out when the gate
@@ -5621,7 +5623,7 @@ const sampler: ModuleImpl<SamplerState> = {
       param('level', 0, 1, 0.8, { step: 0.01 }),
     ],
   },
-  init: () => ({ on: false, rel: false, g1: false, f: 0, frac: 0, nx: 0, s0: 0, s1: 0, dec: { pred: 0, step: 0 }, inc: 0, smp: null }),
+  init: () => ({ on: false, rel: false, leave: false, g1: false, f: 0, frac: 0, nx: 0, s0: 0, s1: 0, dec: { pred: 0, step: 0 }, inc: 0, smp: null }),
   process(c, s) {
     const n = c.n, pitch = c.inp.pitch, gt = c.inp.gate, o = c.out.out;
     const num = (q16s(c.p.sample ?? 1) + 32768) >> 16, lvl = Math.max(0, Math.min(65536, q16s(c.p.level ?? 0.8)));
@@ -5636,15 +5638,19 @@ const sampler: ModuleImpl<SamplerState> = {
         s.smp = cur;
         s.on = !!cur && cur.start + 1 < cur.frames;
         s.rel = false;
+        s.leave = false;
         s.frac = 0;
         if (s.on && cur) {
           s.f = cur.start;
           samplerSeek(s, cur, cur.start, cur.atStart, cur.start);
         }
       } else if (!g && s.g1 && s.on && s.smp?.releaseOn) {
-        const x = s.smp;
+        const x = s.smp, inLoop = x.loop && !s.rel && s.f >= x.loopStart && s.f < x.loopEnd;
         s.rel = true;
-        if (s.f < x.release) {
+        // (inside the loop, with the release point at or past loop end: on to loop end, then from the release point, so
+        // the sound is not cut mid-cycle; at loop end itself that is no jump at all, D-1618)
+        if (inLoop && x.release >= x.loopEnd) s.leave = x.release > x.loopEnd;
+        else if (s.f < x.release) {
           if (x.release + 1 < x.frames) {
             s.f = x.release;
             samplerSeek(s, x, x.release, x.atRelease, x.release);
@@ -5667,13 +5673,18 @@ const sampler: ModuleImpl<SamplerState> = {
       s.frac += s.inc;
       s.f += s.frac >>> 16;
       s.frac &= 0xffff;
-      const wrap = x.loop && !s.rel && s.f >= x.loopEnd;
+      const wrap = x.loop && !s.rel && s.f >= x.loopEnd, out = s.leave && s.f >= x.loopEnd;
       if (wrap) s.f = x.loopStart + ((s.f - x.loopEnd) % (x.loopEnd - x.loopStart));
+      if (out) {
+        s.leave = false;
+        s.f = x.release + (s.f - x.loopEnd);
+      }
       if (s.f + 1 >= x.frames && !(x.loop && !s.rel)) {   // (the end; a loop wraps before it)
         s.on = false;
         continue;
       }
       if (wrap) samplerSeek(s, x, x.loopStart, x.atLoop, s.f);
+      else if (out) samplerSeek(s, x, x.release, x.atRelease, s.f);
       else while (s.nx < s.f + 2) samplerDecode(s, x);
     }
   },
