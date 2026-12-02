@@ -3,6 +3,7 @@
 // Saving under an existing name replaces that patch. Separate from the FM-1 bank (bank.ts), which is the list to upload.
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
+import { tweakBody } from './snapshots';
 
 const STORE = 'matryoshka.patches';
 
@@ -95,6 +96,21 @@ export function unsavedChanges(p: Patch, saved: SavedPatch[]): boolean {
     return content(copy.patch) !== content(validatePatch(JSON.parse(JSON.stringify(p)), DEFS));
   } catch {
     return true; // a patch this version cannot read back differs from any copy it could read
+  }
+}
+
+/** `p` sounds or is wired differently from the patch as saved (owner 2026-12-02, N4: a sound named after its patch gets an
+ *  asterisk then): the copy of its name in `saved`, else `factory` (the factory patch of its name); with neither, it
+ *  differs. Both are compared as they read back (validatePatch), and card positions, the view, the name and the preset
+ *  names cards show do not count (snapshots.ts tweakBody) */
+export function differsFromSaved(p: Patch, saved: SavedPatch[], factory?: Patch | null): boolean {
+  const copy = saved.find((e) => e.name === (p.name.trim() || 'Untitled'))?.patch ?? factory;
+  if (!copy) return true;
+  const read = (x: Patch): string => tweakBody(validatePatch(JSON.parse(JSON.stringify(x)), DEFS));
+  try {
+    return read(copy) !== read(p);
+  } catch {
+    return true;
   }
 }
 

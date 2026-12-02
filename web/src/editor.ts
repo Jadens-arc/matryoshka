@@ -93,7 +93,8 @@ import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, matchesPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
+import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
+import { engineName } from './sound-names';
 import type { SavedPreset } from './preset-sync';
 import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
@@ -5018,6 +5019,7 @@ export class Editor {
     this.endPass();
     this.syncShown();
     const s = this.snaps.take(this.patch, `copy:${this.snaps.current}`, this.snaps.list.indexOf(this.snaps.shown) + 1);
+    if (this.snaps.shown.grown) s.grown = this.snaps.shown.grown;
     this.swapStacks(s.letter);
     this.snaps.current = s.letter;
     this.madeNow = null;
@@ -5082,10 +5084,17 @@ export class Editor {
 
   /** Save preset (owner 2026-11-30, D-1232) on engines `ids` of the patch heard: each one edited (it holds no preset's
    *  values, heldPreset) is saved over the preset it remembers (a factory one: a user preset of its name takes its place,
-   *  D-1229), one step; an edited one that remembers none opens Save as… instead. False when none was edited ("Saved") */
+   *  D-1229), one step; an edited one that remembers none opens Save as… instead. A Mutate, Generate or Randomize result
+   *  (Snapshot.grown) always asks for each edited engine's name instead, the preset's name filled in (owner 2026-12-02,
+   *  N5), so saving several never overwrites one with another. False when none was edited ("Saved") */
   savePresets(ids: readonly number[]): boolean {
     const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
     if (!edited.length) return false;
+    if (this.snaps.shown.grown) {
+      const ask = (i: number): void => { if (edited[i]) this.storePresetDialog(edited[i], { grown: true, then: () => ask(i + 1) }); };
+      ask(0);
+      return true;
+    }
     const over = edited.filter((a) => a.preset);
     if (over.length) this.storePresets(over.map((a) => ({ a, name: rememberedPreset(this.patch, a)?.name ?? a.preset! })));
     const unnamed = edited.find((a) => !a.preset);
@@ -5096,7 +5105,7 @@ export class Editor {
   /** Save as… on engine `asmId` of the patch heard: the Save dialog (a new name, or one in use to replace that preset) */
   savePresetAs(asmId: number): void {
     const a = assemblyById(this.patch, asmId);
-    if (a) this.storePresetDialog(a);
+    if (a) this.storePresetDialog(a, { grown: !!this.snaps.shown.grown });
   }
 
   /** Add to palette's edited sound (D-1233): each of engines `ids` edited since its preset is saved as preset `name`,
@@ -5126,6 +5135,8 @@ export class Editor {
       }
     });
     if (threw || !saved.length) return null;
+    // (named now: the candidate is the user's sound, no longer a result to tell apart, N5)
+    delete this.snaps.shown.grown;
     this.chipsSoon();
     if (tell) this.ev.onPresetsSaved?.(saved, since);
     return { saved, since };
@@ -5200,7 +5211,7 @@ export class Editor {
     // (a Mutate moves few rows, and a row chosen at the end of its range may stay: one that moved nothing is made again)
     for (let tries = 0; made.length < n && tries < n * MUTATE_TRIES; tries++) {
       const patch = round.next();
-      if (patch) made.push(this.snaps.take(patch, round.from));
+      if (patch) made.push(Object.assign(this.snaps.take(patch, round.from), { grown: 'mutate' as const }));
     }
     if (!made.length) return this.ev.onError(`Generate: nothing to move there (${NOTHING_TO_MOVE})`), [];
     this.endCandidates(made);
@@ -5231,6 +5242,7 @@ export class Editor {
   /** a candidate of a round into the list (endCandidates ends the round); `aim`: its category and whether it passed */
   takeCandidate(patch: Patch, from: string, aim?: Snapshot['aim']): Snapshot {
     const s = this.snaps.take(patch, from);
+    s.grown = 'mutate';
     if (aim) s.aim = aim;
     this.ev.onSnapshots?.();
     return s;
@@ -5325,6 +5337,7 @@ export class Editor {
     for (let tries = 1; !moved && tries < MUTATE_TRIES; tries++) ({ patch, moved, roles } = mutatePatch(this.patch, scope, mode, this.mutateAmount, DEFS, Math.random, opts));
     if (!moved) return this.ev.onError(`${verb}: nothing to move there (${NOTHING_TO_MOVE})`), 0;
     this.applyLive(patch);
+    this.snaps.shown.grown = mode;
     this.mutateRun = run();
     const amount = mode === 'mutate' ? ` by up to ±${Math.round(this.mutateAmount * 100)} %` : '';
     const aim = this.mutateCategory === 'any' ? '' : `, aimed at ${this.mutateCategory}: ${roles ? `${roles} envelope, cutoff or glide row${roles === 1 ? '' : 's'} in its ranges` : 'no envelope, cutoff or glide row on these cards'}`;
@@ -6178,14 +6191,14 @@ export class Editor {
     // (an instrument with a drawer: the list ends under the chip, over the card, so the tab beside it shows the preview)
     const name = this.button('', '', () => this.popMenu(this.presetItems(a), { x: 0, y: 0, from: name, end: !!drawerScope(this.patch, a) }), 'sm preset-name');
     const show = (): void => {
-      const edited = !!a.preset && !matchesPreset(this.patch, a);
-      // (the preset's own spelling: the FM-1 names it in capitals)
-      const shown = a.preset && (presetsOf(this.patch, a).find((x) => sameName(x.name, a.preset))?.name ?? a.preset);
+      // (the live asterisk, N2/N3/N7: sound-names.ts engineName, the preset's own spelling, as the FM-1 names it in capitals;
+      // with none loaded, a preset whose values it holds exactly, N4)
+      const n = engineName(this.patch, a);
       // (the star outside the cut text: a long name ends in "…" and keeps its star)
       const text = document.createElement('span');
-      text.textContent = shown || `${list.length} preset${list.length === 1 ? '' : 's'}`;
-      name.replaceChildren(text, ...(edited ? ['*'] : []));
-      name.title = a.preset ? `Preset ${shown}${edited ? ' (edited since)' : ''}: click for the list` : 'Presets of this assembly: click for the list';
+      text.textContent = n?.name || `${list.length} preset${list.length === 1 ? '' : 's'}`;
+      name.replaceChildren(text, ...(n?.star ? ['*'] : []));
+      name.title = n ? `Preset ${n.name}${n.star ? ' (edited since)' : a.preset ? '' : ' (its values)'}: click for the list` : 'Presets of this assembly: click for the list';
     };
     show();
     this.chips.set(a.id, show);
@@ -6378,8 +6391,9 @@ export class Editor {
    *  name in use replaces that preset, with Undo; a factory one's takes its place, D-1229), and what it holds. An
    *  instrument with an FX drawer: the instrument and its chain as one sound, with the count of values against the 176 a
    *  preset holds; the Output drawer belongs to the patch and is not stored. An effect: its own controls, loadable onto
-   *  any copy of it. */
-  storePresetDialog(a: AssemblyInst): void {
+   *  any copy of it. `grown`: the prompt for a Mutate, Generate or Randomize result (owner 2026-12-02, N5, N6): a name in
+   *  use says "Replaces <name>" and its button reads Replace. `then`: after it saved (the next engine's prompt) */
+  storePresetDialog(a: AssemblyInst, o: { grown?: boolean; then?: () => void } = {}): void {
     const p = this.patch;
     const scope = drawerScope(p, a);
     const values = capturePreset(p, a, a.label).values.length;
@@ -6423,6 +6437,13 @@ export class Editor {
       const n = input.value.trim();
       const mine = [...list, ...unloadable.map((u) => u.preset)].find((x) => !x.factory && sameName(x.name, n));
       const factory = list.find((x) => x.factory && sameName(x.name, n));
+      if (o.grown) {
+        const over = mine ?? factory;
+        store.textContent = over ? 'Replace' : 'Save';
+        note.textContent = !over ? '' : mine ? `Replaces ${mine.name}. Undo is offered, and Library › Presets keeps the one replaced.`
+          : `Replaces ${over.name} in the lists: its menu then has Restore factory.`;
+        return;
+      }
       store.textContent = mine ? `Replace "${mine.name}"` : 'Save';
       note.textContent = mine ? `Saves over your preset "${mine.name}": Undo is offered, and Library › Presets keeps the one replaced.`
         : factory ? `Takes the factory "${factory.name}"’s place in the lists: its menu then has Restore factory.` : '';
@@ -6439,7 +6460,7 @@ export class Editor {
     dlg.addEventListener('close', () => {
       const name = input.value.trim();
       dlg.remove();
-      if (dlg.returnValue === 'store' && name) this.storePresets([{ a, name }]);
+      if (dlg.returnValue === 'store' && name && this.storePresets([{ a, name }])) o.then?.();
     }, { once: true });
     dlg.showModal();
     input.select();

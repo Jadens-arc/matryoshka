@@ -8,7 +8,9 @@
 // narrowest width. It runs the window's whole height, and the workspace beside it (the canvas, the deck, Connect FM-1, ?)
 // gives up its width (style.css .snap-column). This browser remembers the width and the fold; nothing about it is
 // saved in the patch. main.ts fills it (renderSnapshots) through renderList, renderRail and renderProgress.
+import { resultIcon } from './result-icons';
 import { CANDIDATE_LIMIT, fitText, originText, type Deleted, type Snapshot } from './snapshots';
+import type { SoundLabel } from './sound-names';
 
 /** where this browser keeps it */
 export const SNAP_SIDE_STORE = 'matryoshka.snapSidebar';
@@ -164,6 +166,8 @@ export interface SideView {
   tweaked(s: Snapshot): boolean;
   /** how many settings it differs by from the one heard */
   changes(s: Snapshot): number;
+  /** the name its sound shows (sound-names.ts soundLabel: its engines' presets, the live asterisk, N1–N4) */
+  label(s: Snapshot): SoundLabel;
   /** the rows picked as parents (⌘/Ctrl/Shift-click), in pick order */
   picks: readonly string[];
   /** Recently deleted, newest first */
@@ -264,13 +268,16 @@ export function renderList(strip: HTMLElement, v: SideView, act: SideActions): v
     r.classList.toggle('shown', shown);
     r.classList.toggle('picked', picked);
     r.setAttribute('aria-current', String(shown));
-    r.title = `${candidateTitle(s.letter, s.name)}: ${originText(s)}${fit ? `, ${fit}` : ''}${tweaked ? ', tweaked since it was made' : ''}${picked ? ', picked as a parent' : ''}. `
+    const label = v.label(s);
+    // (a Mutate, Generate or Randomize result shows its icon while it differs from what it is named after, N5)
+    const grown = s.grown && label.star ? s.grown : undefined;
+    const called = s.name ? `${candidateTitle(s.letter, s.name)} (${label.text})` : `${s.letter} ${label.text}`;
+    r.title = `${called}${grown ? `, ${grown === 'randomize' ? 'randomized' : 'mutated'}: saving it asks for a name` : ''}: ${originText(s)}${fit ? `, ${fit}` : ''}${tweaked ? ', tweaked since it was made' : ''}${picked ? ', picked as a parent' : ''}. `
       + (shown ? 'The current patch, the one you hear (Alt+J / Alt+K: the next / the one before)' : `${n ? `${plural(n, 'setting')} differ from the one you hear` : 'The same as the one you hear'}; click to make it the current patch`)
       + '; ⌘ or Shift-click to pick it as a parent for Generate; drag it up or down to change the order; right-click or double-click for more';
     const body = el('div', 'snap-body');
     const meta = el('div', 'snap-meta');
-    const parts: HTMLElement[] = [];
-    if (s.name) parts.push(el('span', 'src', originText(s)));
+    const parts: HTMLElement[] = [el('span', 'src', originText(s))];
     if (fit) parts.push(el('span', s.aim!.fits ? 'fit' : 'miss', fit));
     if (tweaked) {
       const t = el('span', 'snap-tweaked', 'tweaked');
@@ -278,7 +285,9 @@ export function renderList(strip: HTMLElement, v: SideView, act: SideActions): v
       parts.push(t);
     }
     parts.forEach((x, i) => meta.append(...(i ? [' · '] : []), x));
-    body.append(el('div', `snap-name${s.name ? '' : ' dim'}`, s.name ?? originText(s)), meta);
+    const name = el('div', 'snap-name');
+    name.append(el('span', 'snap-name-text', s.name ?? label.text), ...(grown ? [resultIcon(grown)] : []));
+    body.append(name, meta);
     r.append(el('span', 'snap-let', s.letter), body);
     r.onclick = (e) => (picking(e) ? act.pick(s.letter) : act.hear(s.letter));
     r.onkeydown = (e) => { if (e.key === 'Enter' && e.target === r) act.hear(s.letter); };
@@ -364,7 +373,7 @@ export function renderRail(body: HTMLElement, v: SideView, act: SideActions): vo
   const s = v.list.find((x) => x.letter === v.current) ?? v.list[0];
   const at = v.list.indexOf(s) + 1;
   const tile = el('div', 'snap-rail-tile', s.letter);
-  tile.title = `Hearing ${candidateTitle(s.letter, s.name)}: the current patch`;
+  tile.title = `Hearing ${candidateTitle(s.letter, s.name)}, ${v.label(s).text}: the current patch`;
   const pos = el('span', 'snap-rail-pos', `${at} / ${v.list.length}`);
   pos.title = `Candidate ${at} of ${v.list.length}`;
   const dots = el('div', 'snap-rail-dots');

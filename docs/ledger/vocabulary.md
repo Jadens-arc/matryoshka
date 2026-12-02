@@ -402,6 +402,10 @@ MIDI Polyphonic Expression: a way of sending MIDI where each held note gets its 
 
 The channels an [MPE](#mpe) controller uses: one [master channel](#master-channel) and a range of [member channels](#member-channel). The lower zone has master channel 1 and member channels from 2 up.
 
+### Mutate result
+
+A [candidate](#candidate) that Generate made, or that Mutate or Randomize changed last, until a save stores it under a name. While it differs from the presets its [sound name](#sound-name) comes from, an icon follows that name: a seedling for Mutate and Generate, dice for Randomize. Saving one always asks for a name. `Snapshot.grown` in the code.
+
 ### Not yet settled
 
 The list at the end of every subject file: questions we know we have not answered, each with the ticket where it is being worked. Not rows; no IDs.
@@ -639,6 +643,10 @@ The FM-1's page for a patch's songs, opened from the SEQ page by tapping SEL: on
 ### Sound
 
 On the FM-1, a device of a patch that plays the keys by itself, such as an instrument or a drum kit, counted together with the track or Arpeggiator in front of it. Main, a Steps track and an Arpeggiator alone are not sounds. A patch with two sounds can play them together: ENV, then SEL on each.
+
+### Sound name
+
+The name a sound shows in the editor: on a [candidate](#candidate) in the Sound design sidebar, on a device card's [preset chip](#preset-chip), and on a [palette](#palette) chip. It is the name of the [preset](#preset) each engine loaded, several joined with " + ", with an asterisk after a preset whose values the engine no longer holds exactly ("Velour Bass*"). An engine with no preset loaded takes the name of a preset whose values it holds exactly. With no such names, it is the patch's name, with an asterisk while the patch differs from the patch as saved. Not the same as a [sound](#sound) on the FM-1, which is a device.
 
 ### Source
 

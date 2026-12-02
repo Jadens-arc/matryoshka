@@ -180,6 +180,9 @@ export interface Chip {
   copy: boolean;
   /** the FM-1 linked can send the slot back (firmware 1.26 or later): a position with no copy opens from the FM-1 */
   fromFm1?: boolean;
+  /** the playing chip while the sound the editor plays is its sound with an engine's values changed (the live asterisk,
+   *  owner 2026-12-02, N7) */
+  star?: boolean;
 }
 
 /** what the palette needs from the editor */

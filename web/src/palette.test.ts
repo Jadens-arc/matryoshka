@@ -79,8 +79,8 @@ describe('the entry of a patch (#1196)', () => {
   it('moves a chip onto an empty position, and swaps it with a full one', () => {
     expect(moveOrder(0, 3)).toEqual([3, 1, 2, 0, 4, 5, 6, 7]);
   });
-  it('shows the first preset, +n, and the pattern on a chip', () => {
-    expect(chipMeta({ pos: 0, state: 'ok', name: 'X', presets: ['WARM1', 'B', 'C'], pattern: 2, cur: false, next: false, copy: true })).toBe('WARM1 +2 · P03');
+  it('a chip named after its presets shows its own name beside the pattern (owner 2026-12-02, N7)', () => {
+    expect(chipMeta({ pos: 0, state: 'ok', name: 'X', presets: ['WARM1', 'B', 'C'], pattern: 2, cur: false, next: false, copy: true })).toBe('X · P03');
     expect(chipMeta({ pos: 0, state: 'ok', name: 'X', presets: [], pattern: 0, cur: false, next: false, copy: true })).toBe('P01');
   });
 });

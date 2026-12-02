@@ -10,6 +10,7 @@ import { renderFm1Help } from './controls-help';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
 import { addUserPreset, capturePreset, exportPresets, forgetReplaced, importPresets, migrateUserPresets, presetsOf, replaceUserPresets, userPresets } from './device-presets';
 import { presetEngines, presetsSaved, soundName } from './snapshot-presets';
+import { chipStar, soundLabel } from './sound-names';
 import { fm1Takes, presetsSaved as syncSaved, sendToFm1, type SavedPreset } from './preset-sync';
 import { CandidateStore, idbBackend, legacySet, LEGACY_STORE, memoryBackend, SET_STORE } from './candidate-store';
 import { armedFromMask, armMask } from './arm';
@@ -45,7 +46,7 @@ import { LimiterMeters } from './limit-view';
 import { EnvScreens } from './env-view';
 import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
 import { askConsolidate } from './consolidate-view';
-import { Palette } from './palette';
+import { Palette, type Chip as PaletteChip } from './palette';
 import { fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
 import { ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
@@ -60,7 +61,7 @@ import { restoreBankBackup, savedSlots } from './bank-backup';
 import { PATTERNS_MAX, READ_ONLY_ID, type PatternLink } from './track';
 import { bindPatchPresetTransfer } from './patch-presets';
 import { buildCommunitySection, migrateArchivedTitles } from './library-community';
-import { isSaved, onSavedChange, putBackSaved, removeSaved, restoreSaved, savedPatches, savePatch as keepPatch, unsavedChanges } from './saved';
+import { differsFromSaved, isSaved, onSavedChange, putBackSaved, removeSaved, restoreSaved, savedPatches, savePatch as keepPatch, unsavedChanges, type SavedPatch } from './saved';
 import { showAction, showToast, showUndo } from './toast';
 import { popMenu, type MenuItem } from './menu';
 import type { CapabilityInspector } from './capability-inspector';
@@ -188,7 +189,8 @@ const queueSave = (p: Patch): void => {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     save(editor.patch);   // (as it is then: a switch in between makes another candidate the patch heard)
-    renderSnapshots();   // (each candidate's count of changes, and whether it is tweaked)
+    renderSnapshots();   // (each candidate's count of changes, whether it is tweaked, and its name's live asterisk)
+    if (palette && curChipStar(palette.chips()) !== chipStarShown) renderPalette();   // (the playing chip's, N7)
   }, 300);
 };
 
@@ -1927,9 +1929,15 @@ const paletteShown = (): HTMLElement | null =>
 /** how the chips work now: live with an FM-1 that keeps a palette, disabled with one whose firmware has none, read-only
  *  (the last palette read) with none */
 const paletteMode = (): PaletteMode => (palette?.linked ? 'live' : device.connected && device.info ? 'old' : 'offline');
+/** the playing chip's live asterisk as last drawn (N7) */
+let chipStarShown = false;
+/** the playing chip's live asterisk now: the editor plays its sound with an engine changed (sound-names.ts chipStar) */
+const curChipStar = (chips: readonly PaletteChip[]): boolean => chips.some((c) => c.cur && chipStar(editor.patch, c.presets));
 function renderPalette(): void {
   if (!palette) return;
   const chips = palette.chips(), mode = paletteMode();
+  chipStarShown = curChipStar(chips);
+  for (const c of chips) if (c.cur) c.star = chipStarShown;
   // ON THE FM-1, and after Send to FM-1 the saved palette it came from (its name now, when it is still kept)
   const from = palette.from;
   const sub = from ? `from ${paletteStore.get(from.id)?.name ?? from.name}` : '';
@@ -2276,7 +2284,10 @@ function renderSnapshots(): void {
   if (picksOf !== editor.snaps.id) [picks, picksOf] = [[], editor.snaps.id];
   picks = picks.filter((l) => editor.snaps.get(l));
   const { list, current, deleted } = editor.snaps;
-  const view: SideView = { list, current, tweaked: (s) => editor.tweaked(s), changes: snapChanges, picks, deleted, engines: presetEngines(editor.patch).length, saved: presetsSaved(editor.patch), round, count: candidates, playing: listenPlaying() };
+  // (the patch as saved, read once per drawing, for the candidates named after their patch, N4)
+  let saved: SavedPatch[] | null = null;
+  const differs = (p: Patch): boolean => differsFromSaved(p, saved ??= savedPatches(), Object.hasOwn(PRESETS, p.name) ? PRESETS[p.name]() : null);
+  const view: SideView = { list, current, tweaked: (s) => editor.tweaked(s), changes: snapChanges, label: (s) => soundLabel(editor.snapshotVersion(s), differs), picks, deleted, engines: presetEngines(editor.patch).length, saved: presetsSaved(editor.patch), round, count: candidates, playing: listenPlaying() };
   renderList(snapStrip, view, sideActions);
   renderRail(snapSide.rail, view, sideActions);
   renderProgress($('snap-progress'), round);
@@ -2387,8 +2398,8 @@ const revertCandidate = (letter: string): void => {
   showStop(letter);
   if (editor.revert()) status.textContent = `${snapTitle(editor.snaps.shown)} is back to how it was made (Ctrl/Cmd+Z undoes it)`;
 };
-/** Save preset (owner 2026-11-30, D-1232): each engine of the candidate heard edited since its preset is saved over it
- *  (Editor.savePresets); none edited: "Saved", nothing to do */
+/** Save preset (owner 2026-11-30, D-1232): each engine of the candidate heard edited since its preset is saved over it,
+ *  or, on a Mutate result, asked a name (D-1508; Editor.savePresets); none edited: "Saved", nothing to do */
 const savePreset = (): void => {
   const engines = presetEngines(editor.patch);
   if (!engines.length) return void (status.textContent = 'Save preset: this patch has no engine with presets');

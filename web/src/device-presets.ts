@@ -388,7 +388,9 @@ export const shortPresetText = (engine: string, missing: number, rows: number): 
  * one of no values never) */
 const agrees = (now: number[], values: number[]): boolean => values.length > 0 && values.length <= now.length && values.every((v, i) => Math.abs(v - now[i]) < 1e-6);
 
-function agreesWithPreset(p: Patch, a: AssemblyInst, preset: Preset, scope: DrawerScope | null = drawerScope(p, a)): boolean {
+/** the assembly's values are exactly preset `preset`'s (an FX drawer preset: with its drawer), the comparison matchesPreset
+ *  and heldPreset make */
+export function agreesWithPreset(p: Patch, a: AssemblyInst, preset: Preset, scope: DrawerScope | null = drawerScope(p, a)): boolean {
   if (drawerPresetInfo(preset)) {
     if (!scope || scope.structure !== preset.structure) return false;
     const now = currentDrawerValues(p, a, scope, currentValues(p, a));

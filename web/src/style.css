@@ -299,7 +299,7 @@ dialog.about .floating-chat-kofi-popup-iframe { left: auto !important; right: 16
 .ai-source code { font-size: 10.5px; }
 .credit { padding: 4px 0; }
 .credit + .credit { border-top: 1px dashed color-mix(in srgb, var(--line) 70%, transparent); }
-.credit-links { font-size: 12px; }
+.credit-links, .credit-icons { font-size: 12px; }
 .about-foot { margin-top: 6px !important; font-size: 11px; }
 /* the card's section headings (Slop Disclosure, Built on) at twice the size of the help dialog's */
 dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .06em; color: var(--ink); }
@@ -411,7 +411,11 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
 .snap-let { position: relative; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--snap-tile); color: var(--ink);
   font: 700 15px/1 'Barlow Condensed', system-ui, sans-serif; }
 .snap-body { min-width: 0; }
-.snap-name { font: 500 14px/1.15 var(--snap-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snap-name { font: 500 14px/1.15 var(--snap-body); display: flex; align-items: center; gap: 5px; min-width: 0; }
+.snap-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* the Mutate / Generate (seedling) and Randomize (dice) icon beside a result's name (result-icons.ts, N5, N8): one line
+   of text high, in the text's colour */
+.result-icon { width: 0.95em; height: 0.95em; flex: none; fill: currentColor; vertical-align: -0.125em; }
 .snap-name.dim { color: var(--muted); font-style: italic; }
 .snap-meta { margin-top: 2px; font: 400 12px/1.2 var(--snap-body); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .snap-meta .src { color: var(--secondary); }
