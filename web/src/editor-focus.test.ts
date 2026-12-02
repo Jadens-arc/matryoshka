@@ -146,3 +146,24 @@ describe('USER presets with a factory sound’s name', () => {
     expect(JSON.parse(localStorage.getItem('matryoshka.presets.replaced')!)[0].preset.name).toBe('Electro Snap');
   });
 });
+
+describe('the preset menu of an archived Community instrument (owner 2026-12-02)', () => {
+  const labels = (editor: Editor, name: string): string[] => {
+    const card = editor.patch.assemblies!.find((a) => a.name === name)!;
+    document.querySelector<HTMLButtonElement>(`[data-asm="${card.id}"] .preset-chip .preset-name`)!.click();
+    const out = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map((b) => b.textContent!.replace(/^● /, '').replace(/ · .*$/, ''));
+    document.body.replaceChildren();
+    return out;
+  };
+
+  it('lists an earlier engine’s presets, which share today’s names, without "(factory)"; today’s factory Oracle V keeps it', () => {
+    const old = labels(editorOn('Oracle V v1.13', relocatedPatches['Oracle V']).editor, 'Oracle V');
+    expect(old).toContain('Bright');
+    expect(old.filter((l) => l.endsWith('(factory)'))).toEqual([]);
+    expect(labels(editorOn('Oracle V').editor, 'Oracle V')).toContain('Init (factory)');
+  });
+
+  it('keeps "(factory)" where the archived instrument’s engine is today’s factory one (Monolith D: the factory set itself)', () => {
+    expect(labels(editorOn('Monolith D v1.13', relocatedPatches['Monolith D']).editor, 'Monolith D')).toContain('Fat Bass (factory)');
+  });
+});

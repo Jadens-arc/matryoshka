@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { beforeEach, describe, expect, it } from 'vitest';
 import RAW from './community.json';
+import ARCHIVED from '../community/factory.json';
 import {
-  addCommunity, addedCommunity, addedTitles, ageOf, communityEntries, enginesOf, entryProblems, familiesOf, ISSUE_FORM, isAdded, loadCommunity, pairXl,
-  removeCommunity, submitUrl, unlinkSaved, xlBase, type CommunityEntry,
+  addCommunity, addedCommunity, addedTitles, ageOf, communityEntries, enginesOf, entryProblems, familiesOf, ISSUE_FORM, isAdded, loadCommunity, openCommunity,
+  pairXl, releaseless, removeCommunity, submitUrl, unlinkSaved, xlBase, type CommunityEntry,
 } from './community';
+import { relocatedPatches } from './community-factory';
+import { deviceName } from './bank';
 import { chipOf } from './sandbox';
 import { DEFS } from './modules';
 import { PRESETS } from './presets';
+import { NAME_BYTES } from './protocol';
 import { decodeShare, encodeShare } from './share';
 
 describe('the community list (#157)', () => {
@@ -152,18 +156,18 @@ describe('adding community patches to Your patches', () => {
 
   it('keeps already-added originals accessible with their original payload and attribution', async () => {
     await loadCommunity();
-    mem.set('matryoshka.community-added', JSON.stringify(['Oracle V', 'Hera 4', 'Hera 6 XL']));
-    expect(communityEntries().some(entry => entry.title === 'Oracle V')).toBe(true);
+    mem.set('matryoshka.community-added', JSON.stringify(['Oracle V v1.13', 'Hera 4 v1.13', 'Hera 6 XL']));
+    expect(communityEntries().some(entry => entry.title === 'Oracle V v1.13')).toBe(true);
     const added = addedCommunity();
-    expect(added.map(c => c.entry.title)).toEqual(['Oracle V', 'Hera 4', 'Hera 6 XL']);
+    expect(added.map(c => c.entry.title)).toEqual(['Oracle V v1.13', 'Hera 4 v1.13', 'Hera 6 XL']);
     for (const c of added) {
       const raw = RAW.find(entry => entry.title === c.entry.title)!;
       expect(c.entry).toEqual(raw);
       expect(c.patch).toEqual(await decodeShare(raw.code, DEFS));
       expect(c.patch.name).toBe(c.entry.title);
     }
-    unlinkSaved(['Oracle V']);
-    expect(addedCommunity().map(c => c.entry.title)).toEqual(['Hera 4', 'Hera 6 XL']);
+    unlinkSaved(['Oracle V v1.13']);
+    expect(addedCommunity().map(c => c.entry.title)).toEqual(['Hera 4 v1.13', 'Hera 6 XL']);
   });
 
   it('drops the link once the user saves a patch of that name, and leaves out titles no longer in the list', async () => {
@@ -177,5 +181,43 @@ describe('adding community patches to Your patches', () => {
   it('reads nothing when the storage holds garbage', () => {
     mem.set('matryoshka.community-added', '{"no": 1}');
     expect(addedTitles()).toEqual([]);
+  });
+});
+
+describe('archived originals carry the release they last shipped in (owner 2026-12-02)', () => {
+  const originals = ARCHIVED.filter((e) => !e.title.endsWith(' XL'));
+
+  it('titles every archived original "<name> v<release>", never a factory patch name, whole on the FM-1', () => {
+    expect(originals.map((e) => e.title)).toContain('Monolith D v1.13');
+    expect(originals.map((e) => e.title)).toContain('Perun 4 v1.16');
+    const factory = new Set(Object.keys(PRESETS));
+    for (const e of originals) {
+      expect(e.title, e.file).toMatch(/^.*\S v\d+\.\d+$/);
+      expect(relocatedPatches[releaseless(e.title)], e.title).toBeDefined();
+      expect(deviceName(e.title), e.title).toBe(e.title.toUpperCase());   // (the FM-1 keeps NAME_BYTES characters of a slot name)
+      expect(e.title.length, e.title).toBeLessThanOrEqual(NAME_BYTES);
+    }
+    for (const e of communityEntries()) expect(factory.has(e.title), e.title).toBe(false);
+  });
+
+  it('opens under its title: the decoded patch is named after the entry, with the archived patch data unchanged', async () => {
+    const list = await loadCommunity();
+    for (const e of originals) {
+      const c = list.find((x) => x.entry.title === e.title)!;
+      expect(c.patch!.name).toBe(e.title);
+      expect(openCommunity(c).name).toBe(e.title);
+      expect({ ...c.patch!, name: '' }).toEqual({ ...relocatedPatches[releaseless(e.title)](), name: '' });
+    }
+  });
+
+  it('pairs an XL with its archived original, release and all', () => {
+    expect(releaseless('Monolith D v1.13')).toBe('Monolith D');
+    expect(releaseless('Sol 29N')).toBe('Sol 29N');
+    expect(xlBase('Oracle V XL', new Set(['Oracle V v1.13']))).toBe('Oracle V v1.13');
+    expect(xlBase('Oracle V XL', new Set(['Oracle V v1.13', 'Oracle V']))).toBe('Oracle V');
+    expect(xlBase('Hera 6 XL', new Set(['Hera 4 v1.13']))).toBe('Hera 4 v1.13');
+    const families = familiesOf(communityEntries().map((entry) => ({ entry })));
+    expect(families.find((f) => f.name === 'Oracle V v1.13')?.members.map((m) => m.entry.title)).toEqual(['Oracle V v1.13', 'Oracle V XL']);
+    expect(families.find((f) => f.name === 'Hera 4 v1.13')?.members.map((m) => m.entry.title)).toEqual(['Hera 4 v1.13', 'Hera 6 XL']);
   });
 });

@@ -5,7 +5,7 @@ import MANIFEST from '../community/factory.json';
 import FINGERPRINTS from '../community/fingerprints.json';
 import SUBMISSIONS from '../community/submissions.json';
 import RAW from './community.json';
-import { communityEntries, familiesOf, loadCommunity, xlBase } from './community';
+import { communityEntries, familiesOf, loadCommunity, releaseless, xlBase } from './community';
 import { relocatedPatches } from './community-factory';
 import { inflate } from './share';
 
@@ -17,11 +17,13 @@ describe('preserved factory patches in Community', () => {
     for (const { file, ...meta } of MANIFEST) {
       const original = originals[`../community/factory/${file}`];
       const entry = RAW.find(e => e.title === meta.title);
-      expect(createHash('sha256').update(JSON.stringify(original)).digest('hex')).toBe(FINGERPRINTS[meta.title as keyof typeof FINGERPRINTS]);
-      expect(relocatedPatches[meta.title]().name).toBe(meta.title);
+      // (the archived file keeps its own name; the entry's title adds the release it last shipped in, D-1247)
+      expect(releaseless(meta.title)).toBe(original.name);
+      expect(createHash('sha256').update(JSON.stringify(original)).digest('hex')).toBe(FINGERPRINTS[original.name as keyof typeof FINGERPRINTS]);
+      expect(relocatedPatches[original.name]().name).toBe(original.name);
       expect(entry).toMatchObject(meta);
       expect(entry!.licence).toBe('GPL-3.0-only');
-      expect(JSON.parse(await inflate(entry!.code))).toEqual(original);
+      expect(JSON.parse(await inflate(entry!.code))).toEqual({ ...original, name: meta.title });
       expect(entries.find(e => e.title === meta.title)).toEqual(entry);
     }
   });
@@ -39,9 +41,9 @@ describe('preserved factory patches in Community', () => {
   it('keeps Hera 4 attributed and visible beside its XL without renaming it to the selected Hera 6', async () => {
     const families = familiesOf(await loadCommunity());
     expect(xlBase('Hera 6 XL')).toBe('Hera 6');
-    const hera = families.find(f => f.name === 'Hera 4')!;
-    expect(hera.members.map(m => m.entry.title)).toEqual(['Hera 4', 'Hera 6 XL']);
-    expect(hera.members.map(m => m.patch?.name)).toEqual(['Hera 4', 'Hera 6 XL']);
+    const hera = families.find(f => f.name === 'Hera 4 v1.13')!;
+    expect(hera.members.map(m => m.entry.title)).toEqual(['Hera 4 v1.13', 'Hera 6 XL']);
+    expect(hera.members.map(m => m.patch?.name)).toEqual(['Hera 4 v1.13', 'Hera 6 XL']);
     for (const member of hera.members) {
       expect(member.entry).toMatchObject({ author: 'michael glaviano', licence: 'GPL-3.0-only', source: 'https://github.com/glvno/matryoshka' });
     }

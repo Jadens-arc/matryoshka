@@ -35,6 +35,9 @@ export interface Preset {
   fx?: PresetEffect[];
   /** shipped with the app: read-only */
   factory?: true;
+  /** with `factory`: one of an archived Community instrument's engine (an earlier engine than today's factory one, owner
+   *  2026-12-02), read-only like a factory preset but not one of the current factory sets, so never marked "(factory)" */
+  community?: true;
   /** saved in this browser while no FM-1 was linked (or the FM-1 did not take it): Library › Presets marks it "not on the
    *  FM-1", and the editor offers to send it when an FM-1 connects (D-1231) */
   unsent?: true;
