@@ -16,9 +16,9 @@
    "detail": "screen font: installed, font 528f1926"
   },
   {
-   "name": "the factory region: layout 4 .*format 73, version 28, set 1b2ee8",
+   "name": "the factory region: layout 4 .*format 73, version 28, set 21729e",
    "ok": true,
-   "detail": "factory region: valid; layout 4 (the firmware reads 4), format 73, version 28, set 1b2ee8, 58808 of 73728 bytes, 12 patches; the firmware tier: version 28, 9 patches; 21 factory patches in all"
+   "detail": "factory region: valid; layout 4 (the firmware reads 4), format 73, version 28, set 21729e, 58897 of 73728 bytes, 12 patches; the firmware tier: version 28, 9 patches; 21 factory patches in all"
   },
   {
    "name": "the bank has 48 slots",
@@ -28,7 +28,7 @@
   {
    "name": "every slot as on the base (name, length), but an untouched factory slot whose patch changed since the base",
    "ok": true,
-   "detail": "17 untouched factory slots took the new version: 1 MONOLITH D 2654 -> 2792 B, 2 ORACLE V 3045 -> 3184 B, 3 SILVER BOX 1302 -> 1440 B, 4 HERA 6 2315 -> 2454 B, 5 SALLEN 20 2359 -> 2489 B, 6 EXPANDER S 2061 -> 2199 B, 7 ALGO FOUR 2020 -> 2158 B, 8 CANVAS 3614 -> 3744 B, 9 WANDERER 3028 -> 3166 B, 10 BRIEFCASE 3 3609 -> 3738 B, 11 IO 4 2698 -> 2836 B, 12 VERNON 100 2894 -> 3032 B, 15 SCROUNGE 3517 -> 3082 B, 17 808 KIT 3420 -> 3477 B, 18 909 KIT 3781 -> 3466 B, 20 VERONA DRUM 1 3788 -> 3603 B, 21 SHUSH 101 2112 -> 2249 B"
+   "detail": "17 untouched factory slots took the new version: 1 MONOLITH D 2654 -> 2792 B, 2 ORACLE V 3045 -> 3184 B, 3 SILVER BOX 1302 -> 1440 B, 4 HERA 6 2315 -> 2454 B, 5 SALLEN 20 2359 -> 2489 B, 6 EXPANDER S 2061 -> 2199 B, 7 ALGO FOUR 2020 -> 2158 B, 8 CANVAS 3614 -> 3744 B, 9 WANDERER 3028 -> 3166 B, 10 BRIEFCASE 3 3609 -> 3738 B, 11 IO 4 2698 -> 2836 B, 12 VERNON 100 2894 -> 3032 B, 15 SCROUNGE 3517 -> 3232 B, 17 808 KIT 3420 -> 3477 B, 18 909 KIT 3781 -> 3466 B, 20 VERONA DRUM 1 3788 -> 3603 B, 21 SHUSH 101 2112 -> 2249 B"
   },
   {
    "name": "byte for byte: exactly the 17 slots of 808 KIT, 909 KIT, ALGO FOUR, BRIEFCASE 3, CANVAS, EXPANDER S, HERA 6, IO 4, MONOLITH D, ORACLE V, SALLEN 20, SCROUNGE, SHUSH 101, SILVER BOX, VERNON 100, VERONA DRUM 1, WANDERER changed (D-887), every other slot identical",
@@ -106,7 +106,7 @@
    ],
    "15": [
     "SCROUNGE",
-    3082
+    3232
    ],
    "16": [
     "MERIDIAN 8",
@@ -251,7 +251,7 @@
    "6  empty",
    "7  empty",
    "8  empty",
-   "record seq 1420"
+   "record seq 1474"
   ],
   "hash": {
    "1": "d99d8c3fbba0",
@@ -268,7 +268,7 @@
    "12": "bbd592e17cf6",
    "13": "e78e745b9567",
    "14": "729f98848341",
-   "15": "cb61946948f3",
+   "15": "d53a6fa09607",
    "16": "916d5aed4f7a",
    "17": "9932a4c713a9",
    "18": "f94bf9d741a0",
