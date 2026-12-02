@@ -19,6 +19,9 @@
  * than the slots and the settings record: one is always free). The scan still reads all 66 (records an older firmware
  * wrote there move at the next claim). A bank of more than 60 patches keeps the 64 slots and the 66 sectors (65 records
  * at most), and the store stays off until slots are freed. The ids stay 0..63 (M1_SLOTS) for the records of before.
+ * A slot can hold one piece of a stored sample instead of a patch (D-1601): the same header with the magic "M1SM",
+ * under the slot's id. smp_mask says which; bank_mask stays the patches only. A patch write over a piece is refused
+ * (D-1606), and the claim moves a piece as a piece. samplestore.c reads and writes the pieces.
  * Needs st_read / st_erase / st_prog (storage_hw.c), m1_crc16 (proto.c), and patstore.c after it. */
 #define SL_NSEC 66u
 typedef struct { uint8_t slots, nsec, pt_nsec; } sl_layout_t;   /* the slots, the bank's sectors (from 0), the store's
@@ -27,6 +30,7 @@ static const sl_layout_t SL_L48 = { 48u, 50u, 13u };            /* 1.26 (#1202):
 static const sl_layout_t SL_L60 = { 60u, 62u, 4u };             /* 1.16 .. 1.25 (#901): 16 KB of patterns */
 #define SL_MAGIC 0x3253314Du            /* "M1S2" */
 #define SL_MAGIC_V1 0x4C53314Du         /* "M1SL": the 32-slot bank (slot n at 0xA0000 + n x 4 KiB) */
+#define SL_MAGIC_SMP 0x4D53314Du        /* "M1SM": one piece of a stored sample (D-1601), ids below M1_SLOTS only */
 #define SL_PAYLOAD 256u
 #define SL_SETTINGS 64u                 /* the record id of the panel settings (main.c); never the slot count */
 #define SL_NONE 0xFFu
@@ -50,6 +54,7 @@ static uint8_t sl_live[SL_NSEC];                 /* the sector holds a live reco
 static uint32_t sl_seq;                          /* the next sequence number */
 static uint32_t sl_next;                         /* where the search for a free sector starts (spreads the wear) */
 static uint64_t bank_mask;                       /* bit n: slot n holds a patch */
+static uint64_t smp_mask;                        /* bit n: slot n holds a piece of a stored sample (samplestore.c) */
 static uint32_t bank_slots;                      /* the slots there are: 48 (60 in the layout of 1.25) when the pattern
                                                   * store is on, else 64 (proto.c defines it, 64 until pt_claim, ahead of its
                                                   * slot checks) */
@@ -105,6 +110,9 @@ static int sl_check(uint32_t i, sl_hdr_t *h, int check)
         h->crc = o.crc;
         for (k = 0; k < M1_NAME; k++)
             h->name[k] = o.name[k];
+    } else if (h->magic == SL_MAGIC_SMP) {
+        if (h->id >= M1_SLOTS)
+            return -1;
     } else if (h->magic != SL_MAGIC || h->id > SL_SETTINGS) {
         return -1;
     }
@@ -123,7 +131,7 @@ static void sl_scan(void)
 {
     sl_hdr_t h, o;
     uint32_t i;
-    bank_mask = 0;
+    bank_mask = smp_mask = 0;
     sl_seq = 1;
     for (i = 0; i <= SL_SETTINGS; i++)
         sl_sec[i] = SL_NONE;
@@ -146,9 +154,14 @@ static void sl_scan(void)
         }
         sl_sec[h.id] = (uint8_t)i;
         sl_live[i] = 1;
-        if (h.id < M1_SLOTS)
-            bank_mask |= (uint64_t)1 << h.id;
     }
+    for (i = 0; i < M1_SLOTS; i++)                         /* the masks from the records that won */
+        if (sl_sec[i] != SL_NONE && !sl_check(sl_sec[i], &h, 0)) {
+            if (h.magic == SL_MAGIC_SMP)
+                smp_mask |= (uint64_t)1 << i;
+            else
+                bank_mask |= (uint64_t)1 << i;
+        }
 }
 
 /* the header of slot (or the settings record) if it is valid; with check != 0 also its data's CRC (data in sl_buf) */
@@ -183,12 +196,16 @@ static int sl_read(uint32_t id, uint8_t *dst, uint32_t *len, char *name)
  * own settings record has none (the erased flash reads 0xFF) */
 #define SL_EXT_AT 3776u
 #define SL_EXT_MAX 64u
-static int sl_write_ext(uint32_t id, const char *name, const uint8_t *p, uint32_t len, const uint8_t *ext, uint32_t extn)
+/* record id written with the magic `magic` (SL_MAGIC, or SL_MAGIC_SMP for a sample piece below M1_SLOTS) */
+static int sl_put(uint32_t id, uint32_t magic, const char *name, const uint8_t *p, uint32_t len, const uint8_t *ext,
+                  uint32_t extn)
 {
     sl_hdr_t h, c;
     uint32_t i, s = SL_NONE, old, n = sl_nalloc();
     int rc;
     if (id > SL_SETTINGS || len < 1u || len > M1_PATCH_MAX || extn > SL_EXT_MAX || (extn && len > SL_EXT_AT))
+        return -1;
+    if (magic == SL_MAGIC_SMP ? id >= M1_SLOTS || extn : magic != SL_MAGIC)
         return -1;
     for (i = 0; i < n && s == SL_NONE; i++) {               /* a sector without a live record */
         uint32_t k = (sl_next + i) % n;
@@ -198,7 +215,7 @@ static int sl_write_ext(uint32_t id, const char *name, const uint8_t *p, uint32_
     if (s == SL_NONE)
         return -1;
     sl_next = (s + 1u) % n;
-    h.magic = SL_MAGIC;
+    h.magic = magic;
     h.id = id;
     h.seq = sl_seq++;
     h.len = len;
@@ -233,9 +250,24 @@ static int sl_write_ext(uint32_t id, const char *name, const uint8_t *p, uint32_
         (void)st_erase(sl_sector_addr(old));
         sl_live[old] = 0;
     }
-    if (id < M1_SLOTS)
-        bank_mask |= (uint64_t)1 << id;
+    if (id < M1_SLOTS) {
+        if (magic == SL_MAGIC_SMP) {
+            smp_mask |= (uint64_t)1 << id;
+            bank_mask &= ~((uint64_t)1 << id);
+        } else {
+            bank_mask |= (uint64_t)1 << id;
+            smp_mask &= ~((uint64_t)1 << id);
+        }
+    }
     return 0;
+}
+
+/* a patch (or the settings record) into id; refused over a sample piece (D-1606: delete the sample first) */
+static int sl_write_ext(uint32_t id, const char *name, const uint8_t *p, uint32_t len, const uint8_t *ext, uint32_t extn)
+{
+    if (id < M1_SLOTS && (smp_mask >> id & 1u))
+        return -1;
+    return sl_put(id, SL_MAGIC, name, p, len, ext, extn);
 }
 
 static int sl_write(uint32_t id, const char *name, const uint8_t *p, uint32_t len)
@@ -264,8 +296,10 @@ static int sl_erase(uint32_t id)
             sl_sec[id] = SL_NONE;
         }
     }
-    if (!rc && id < M1_SLOTS)
+    if (!rc && id < M1_SLOTS) {
         bank_mask &= ~((uint64_t)1 << id);
+        smp_mask &= ~((uint64_t)1 << id);
+    }
     return rc;
 }
 
@@ -282,17 +316,20 @@ static void sl_clear_all(void)
     }
     for (i = 0; i <= SL_SETTINGS; i++)
         sl_sec[i] = SL_NONE;
-    bank_mask = 0;
+    bank_mask = smp_mask = 0;                    /* (FACTORY RESET erases the stored samples too: D-1606) */
     sl_layout(&SL_L48);
     pt_on = 1;
 }
 
-/* record `from` written again as id `to` (into a free sector of the bank's), then the old one erased */
+/* record `from` written again as id `to` (into a free sector of the bank's), then the old one erased; a sample piece
+ * stays a piece (to below M1_SLOTS: the claim moves pieces only between slots) */
 static int sl_move(uint32_t from, uint32_t to)
 {
+    sl_hdr_t h;
     uint32_t len;
     char name[M1_NAME + 1];
-    if (sl_read(from, sl_buf, &len, name) || sl_write(to, name, sl_buf, len))
+    if (sl_head(from, &h, 0) || sl_read(from, sl_buf, &len, name)
+        || sl_put(to, h.magic == SL_MAGIC_SMP ? SL_MAGIC_SMP : SL_MAGIC, name, sl_buf, len, 0, 0u))
         return -1;
     return from == to ? 0 : sl_erase(from);
 }
@@ -304,26 +341,28 @@ static uint32_t sl_twin(const sl_hdr_t *h, uint32_t below)
     sl_hdr_t o;
     uint32_t s, k;
     for (s = 0; s < below; s++) {
-        if (sl_head(s, &o, 0) || o.len != h->len || o.crc != h->crc)
+        if (sl_head(s, &o, 0) || o.len != h->len || o.crc != h->crc || (o.magic == SL_MAGIC_SMP) != (h->magic == SL_MAGIC_SMP))
             continue;
         for (k = 0; k < M1_NAME && o.name[k] == h->name[k]; k++)
             ;
         if (k == M1_NAME)
             return s;
     }
-    for (s = 0; s < below && (bank_mask >> s & 1u); s++)
+    for (s = 0; s < below && ((bank_mask | smp_mask) >> s & 1u); s++)
         ;
     return s;
 }
 
-/* the patches the bank holds, with layout l's slots (one at or above them with a twin below counts once) */
+/* the slots the bank's patches and sample pieces take, with layout l's slots (one at or above them with a twin below
+ * counts once) */
 static uint32_t sl_count(uint32_t slots)
 {
     sl_hdr_t h;
+    uint64_t used = bank_mask | smp_mask;
     uint32_t id, s, n = 0;
     for (id = 0; id < M1_SLOTS; id++)
-        if ((bank_mask >> id & 1u) && (id < slots || sl_head(id, &h, 0) || (s = sl_twin(&h, slots)) == slots
-                                       || !(bank_mask >> s & 1u)))
+        if ((used >> id & 1u) && (id < slots || sl_head(id, &h, 0) || (s = sl_twin(&h, slots)) == slots
+                                  || !(used >> s & 1u)))
             n++;
     return n;
 }
@@ -348,7 +387,7 @@ static void pt_claim(void)
         if (sl_head(id, &h, 0))
             continue;
         s = sl_twin(&h, l->slots);
-        if (s == l->slots || ((bank_mask >> s & 1u) ? sl_erase(id) : sl_move(id, s)))
+        if (s == l->slots || (((bank_mask | smp_mask) >> s & 1u) ? sl_erase(id) : sl_move(id, s)))
             goto off;
     }
     for (id = 0; id <= SL_SETTINGS; id++)
