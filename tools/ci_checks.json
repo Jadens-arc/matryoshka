@@ -121,6 +121,7 @@
     "preset-pattern": ["tools/preset_pattern_test.sh"],
     "bank": ["tools/bank_new_test.sh", "tools/bank_upgrade_test.sh"],
     "patstore": ["tools/patstore_test.sh"],
+    "samplestore": ["sh", "tools/samplestore_test.sh"],
     "ui": ["tools/ui_preview.sh", "build/ui-preview.png", "0", "1"],
     "selector": ["python3", "tools/ci_checks_test.py"],
     "usb_return": ["sh", "tools/usb_return_test.sh"],
@@ -142,7 +143,7 @@
     "dx7": ["sh", "tools/dx7_test.sh"],
     "worktree-gc": ["python3", "tools/worktree_gc_test.py"]
   },
-  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "dx7"],
+  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "samplestore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "dx7"],
   "optional_host": {"usb_return": "firmware/src/usb_return.h"},
   "rules": [
     {"name": "Pan arithmetic", "paths": ["firmware/src/engine.c", "firmware/test/pan_exact_test.c", "tools/pan_test.sh"], "host": ["pan"], "web": []},
@@ -221,6 +222,7 @@
     {"name": "A user preset takes the place of a same-named factory preset (D-1235): the device's list, PRESET, the palette's recall, ENV held + SAVE, INFO byte 25 bit 6", "paths": ["firmware/src/pages_ui.c", "firmware/src/presetstore.c", "firmware/src/proto.c", "firmware/test/preset_over_factory_test.c", "firmware/test/preset_pattern_proto_bridge.c", "firmware/test/panel_test.c", "firmware/test/proto_test.c", "tools/preset_over_factory_test.sh"], "host": ["preset-over-factory"], "web": []},
     {"name": "Host test bank", "paths": ["tools/bank_new_test.sh", "firmware/test/bank_new_test.c", "tools/bank_upgrade_test.sh", "firmware/test/bank_upgrade_test.c"], "host": ["bank"], "web": []},
     {"name": "Pattern store and the bank's hand-over of its sectors", "paths": ["firmware/src/patstore.c", "firmware/src/slotstore.c", "firmware/test/patstore_test.c", "tools/patstore_test.sh"], "host": ["patstore", "usb_return"], "web": []},
+    {"name": "Stored samples: their pieces in the bank's slots (D-1600 .. D-1606)", "paths": ["firmware/src/samplestore.c", "firmware/src/slotstore.c", "firmware/src/patstore.c", "firmware/test/samplestore_test.c", "tools/samplestore_test.sh"], "host": ["samplestore", "patstore", "bank"], "web": []},
     {"name": "Host test ui", "paths": ["tools/ui_preview.sh", "firmware/test/ui_preview.c"], "host": ["ui"], "web": []},
     {"name": "Panel fixtures", "paths": ["firmware/test/*test.h", "firmware/test/midi_redraw_test.c", "firmware/test/lanes_host.h", "firmware/test/legacy_fx_fixtures.h", "web/scripts/panel-fixtures.ts"], "host": ["panel", "pal-preset"], "web": []},
     {"name": "Ledger checks handled by the required ledger job", "paths": ["tools/ledger_check*", ".github/workflows/ledger-check.yml"], "host": [], "web": []},

@@ -212,6 +212,7 @@ _Static_assert(sizeof sx_frame >= 4u + (8u * M1_RX_MAX + 7u) / 7u && sizeof sx_f
 #include "font_area.c"         /* the type's larger sizes in their own flash sectors (#602) */
 #include "slotstore.c"
 #include "patstore.c"          /* the pattern store in the bank's last 4 sectors (#901; slotstore.c pt_claim hands them over) */
+#include "samplestore.c"       /* stored samples: pieces in the bank's slots (D-1600 .. D-1606) */
 #include "patlink.c"           /* the pattern store's glue: the payloads, the running patch's links (#901) */
 #include "presetstore.c"
 #if M1_BENCH

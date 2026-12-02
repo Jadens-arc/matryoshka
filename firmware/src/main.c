@@ -1112,6 +1112,8 @@ static int m1_slot_erase(uint32_t slot)
     int rc;
     if (!flash_ok)
         return -1;
+    if (slot < M1_SLOTS && (smp_mask >> slot & 1u))
+        return -1;                               /* (a sample's piece: the sample is deleted whole, D-1606) */
     rc = sl_erase(slot);
     if (!rc)
         pl_gc();
@@ -1220,7 +1222,7 @@ static int bank_add(uint32_t set, char *msg)
                 named |= (uint64_t)1 << i;
         }
     }
-    bn_plan(set, bank_mask, named, bank_slots, &plan);
+    bn_plan(set, bank_mask | smp_mask, named, bank_slots, &plan);   /* (a sample's slots are taken: D-1601) */
     for (i = 0; i < fc_npatches(); i++)
         if (plan.slot[i] != BN_NONE)
             factory_write(plan.slot[i], i);
@@ -1351,6 +1353,7 @@ static void patch_boot(void)                    /* the slot the settings record 
     pt_claim();                                  /* (the pattern store's sectors, before any factory patch is placed: #901) */
     if (pt_on)
         pt_scan();                               /* (before anything else uses m1_up and sl_buf, its table) */
+    smp_scan(1);                                 /* the stored samples; the pieces of a cut write go (D-1601) */
     fa_scan();                                   /* (the font area, once the claim says whose its bank-range sectors are, #602) */
     boot_step("FACTORY");
     fc_scan();                                   /* (the firmware tier, and the factory region when valid, #915) */
