@@ -200,6 +200,7 @@ static uint32_t m1_font_commit(const uint8_t *h);
 static void m1_font_changed(void);                            /* main.c: the font area changed: the screen drawn again */
 #include "tempo_glo.h"            /* the global tempo (D-907): proto.c, menu.c, main.c */
 #include "pad_map.h"              /* the global pad map (#1067): proto.c's PADS, ui.c's FACTORY RESET, midi_learn.c, main.c */
+#define M1_SAMPLES 1           /* the stored samples' link commands (smp_link.c, D-1614) */
 #include "proto.c"
 #if FELUCCA_OTA
 /* usb.c's frame holds the longest frame proto.c's m1_handle and ota.c's ota_take accept: (8 M + 7) / 7 wire bytes is the
@@ -213,6 +214,7 @@ _Static_assert(sizeof sx_frame >= 4u + (8u * M1_RX_MAX + 7u) / 7u && sizeof sx_f
 #include "slotstore.c"
 #include "patstore.c"          /* the pattern store in the bank's last 4 sectors (#901; slotstore.c pt_claim hands them over) */
 #include "samplestore.c"       /* stored samples: pieces in the bank's slots (D-1600 .. D-1606) */
+#include "smp_link.c"          /* their link commands and the engine's table of them (D-1613, D-1614) */
 #include "patlink.c"           /* the pattern store's glue: the payloads, the running patch's links (#901) */
 #include "presetstore.c"
 #if M1_BENCH

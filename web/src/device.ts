@@ -29,6 +29,7 @@ import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGe
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { factoryInfo, installFactory } from './factory-content';
 import { installFont } from './font-content';
+import { deleteSample, FEATURE25_SAMPLES, listSamples, readSamplePieces, sendSample, type SampleInfo, type SampleTransport } from './sample-link';
 import { drawerPresetInfo, fxPresetInfo } from './fx-preset-format';
 import { autoPick, fm1Label, NOT_CHOSEN, readFm1Id, rememberedFm1, rememberFm1, suggested, type Fm1Choice, type Fm1Id } from './fm1-choice';
 
@@ -742,6 +743,40 @@ export class DeviceLink {
     const out: SlotInfo[] = [];
     for (let s = 0; s < this.bankSlots; s++) out.push(await this.readSlot(s));
     return out;
+  }
+
+  /** the FM-1 keeps stored samples for the Sampler (INFO byte 25 bit 7, D-1614) */
+  get hasSamples(): boolean {
+    return !!((this.info?.features25 ?? 0) & FEATURE25_SAMPLES);
+  }
+
+  /** this link as sample-link.ts uses it (inside the serial queue) */
+  private sampleTransport(): SampleTransport {
+    if (!this.connected || !this.hasSamples) throw new Error('Connect an FM-1 with firmware that keeps samples (the Sampler).');
+    return {
+      request: (f, match, timeout, most) => this.request(f, match, timeout, most),
+      ack: async (f, cmd, seq, timeout, most) => void (await this.ackFor(f, cmd, seq, timeout, STATUS_TEXT, most)),
+    };
+  }
+
+  /** the FM-1's stored samples, 1..8 (D-1614: SMP_INFO) */
+  listSamples(): Promise<SampleInfo[]> {
+    return this.serial(() => listSamples(this.sampleTransport()));
+  }
+
+  /** sample `num` (its pieces, adpcm.ts packSample) into `slots` on the FM-1, one a piece */
+  sendSample(num: number, name: string, pieces: Uint8Array[], slots: number[]): Promise<void> {
+    return this.serial(() => sendSample(this.sampleTransport(), num, name, pieces, slots));
+  }
+
+  /** sample `num`'s pieces as the FM-1 stores them (`count`: SampleInfo.slots.length) */
+  readSample(num: number, count: number): Promise<Uint8Array[]> {
+    return this.serial(() => readSamplePieces(this.sampleTransport(), num, count));
+  }
+
+  /** sample `num` deleted on the FM-1 */
+  deleteSample(num: number): Promise<void> {
+    return this.serial(() => deleteSample(this.sampleTransport(), num));
   }
 
   /** the FM-1's pattern store is on (INFO feature bit 25, #901) */

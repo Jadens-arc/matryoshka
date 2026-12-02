@@ -120,6 +120,8 @@
 //                                                    low 15 bits are the total. Firmware before 1.26 refuses it (S_RANGE)
 //   3E PAT_DEL  id u16, force u8                     delete it; PAT_STORED. Without force, an id the bank's patches link
 //                                                    answers S_USED with how many slots link it
+//   04..07 SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET       the stored samples (D-1614, INFO byte 25 bit 7): their layout, and the
+//                                                    replies SMP (6B) and SMP_DATA (6C), are in sample-link.ts
 // device -> host
 //   42 SLOT    slot u8, used u8 (0/1), length u16, name 20 bytes
 //   43 SLOT_NOW  slot u8, name 20 bytes                unasked: the slot the FM-1 plays now (a patch from its panel, program
