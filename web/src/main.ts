@@ -1994,6 +1994,11 @@ palette = new Palette({
   changed: renderPalette,
   banked: () => libraryPanes.patches?.deviceChanged(currentView === 'library' && librarySection === 'patches'),
   inBank,
+  // (the slot of its patch holds it from older factory sounds: the add stored a patch, and Update brings the newer set,
+  // after which Consolidate makes that patch a preset on the slot, D-1503)
+  factoryOlder(text) {
+    showAction(text, 'Update', () => { if (factoryNow?.set) void installFactoryContent(factoryNow.set); }, 20000);
+  },
   undoable(line, undo) {
     showUndo(line, () => void undo().then((t) => { status.textContent = t; showToast(t); editor.rebuild(); libraryPanes.presets?.refresh(); }));
   },

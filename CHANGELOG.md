@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Add to palette now says why a sound took a new patch when a patch of that name is on your FM-1** ([D-1227](docs/ledger/patches-and-presets.md#D-1227), [D-1503](docs/ledger/editor.md#D-1503)). Library › Your patches can hold Community's Monolith D, an earlier instrument that keeps the factory name, has no FX drawer and lists its presets as factory ones. A preset of it cannot go on the FM-1's factory Monolith D. Before, the line said only "no patch with its modules and cables is on the FM-1". Now it says this Monolith D is Community's and to open the factory one to add it as a preset; a slot of that name that holds another patch is named too. When your FM-1 still holds the patch from older factory sounds (an FM-1 on 1.33 before the factory update: Hera 6 without DUCK), the line says so and a message offers Update. After the update, Consolidate… turns the new patch into a preset on that slot. Editor only.
+
 ## 1.33.0 — 2026-12-01
 
 - **Newer factory sounds are offered in a banner that stays, and FM-1 & MIDI can install them any time** ([D-1503](docs/ledger/editor.md#D-1503)). When a connected FM-1 has older factory sounds, a banner at the top says "Newer factory sounds (27 → 28)" with Update and Not now; no other message replaces it, and it stays until you choose. Before, the offer was a message at the bottom that the next one replaced, often Connect FM-1's own "following the FM-1's panel", so it was sometimes never seen. FM-1 & MIDI now has a Factory sounds line: the version on the FM-1, the newest it can play, and Update (Install again when it already has the newest). Editor only.

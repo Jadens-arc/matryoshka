@@ -4751,6 +4751,131 @@ async function main() {
       for (const pos of [6, 7]) await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
       await openSynced('Init');
     },
+    async paletteFactoryPreset() {   // owner 2026-12-01 ("velour bass on the monolith d", FM-1 on factory v28): a custom preset of a factory patch goes into the palette as a preset on its factory slot; Community's Monolith D and a slot from older factory sounds say why they take a patch
+      const SUF = Date.now() % 1000, BASS = `Velour Bass ${SUF}`;   // (a name no earlier run left on the FM-1)
+      const pal = async () => (await T()).palette;
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const sentSince = (t) => page.evaluate((t0) => window.__sent.filter((s) => s[0] >= t0).map((s) => s[1]), t);
+      const now = () => page.evaluate(() => Math.round(performance.now()));
+      const slots = () => page.evaluate(() => window.__m1test.slots());
+      const clear = async () => {
+        for (let p = 0; p < 8; p++) {
+          if ((await pal()).chips[p]?.state === 'empty') continue;
+          await page.evaluate((x) => document.querySelector(`#snap-column .pal-chip[data-pos="${x}"] .pal-x`)?.click(), p);
+          await until(async () => (await pal()).chips[p]?.state === 'empty', 4000);
+        }
+      };
+      /** the engine `name`'s first card row moved by a step */
+      const tweak = (name) => page.evaluate(async (n) => {
+        const { rowOrder } = await import('/src/structure.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => x.name === n);
+        const r = rowOrder(p, a)[0], m = p.modules.find((x) => x.id === r.module);
+        const pd = DEFS[m.type].params.find((x) => x.name === r.param), v = m.params[r.param] ?? pd.min;
+        const by = pd.step ?? (pd.max - pd.min) / 10;
+        window.__m1test.param(m.id, r.param, v + by <= pd.max ? v + by : v - by);
+      }, name);
+      /** Save as… from the sidebar's ▾, under `name` */
+      const saveAs = async (name) => {
+        await page.click('.snap-preset-as');
+        if (!(await page.waitForSelector('dialog[open] input', { timeout: 3000 }).catch(() => null))) return false;
+        await page.fill('dialog[open] input', name);
+        await page.keyboard.press('Enter');
+        return !!(await until(async () => (await statusText()).startsWith('Saved preset'), 6000));
+      };
+      /** Add to palette in Commands (a name asked only for an edited sound, D-1233): the chip it filled, the frames it
+       *  sent and the slots it stored */
+      const add = async () => {
+        const before = await slots(), t0 = await now();
+        await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+        await page.waitForSelector('#commands[open]', { timeout: 3000 }).catch(() => {});
+        await page.fill('#commands-input', 'add to palette');
+        await page.keyboard.press('Enter');
+        const asked = !!(await page.waitForSelector('.name-prompt input', { timeout: 1500 }).catch(() => null));
+        if (asked) await page.keyboard.press('Enter');
+        const chip = await until(async () => (await pal()).chips.find((x) => x.state !== 'empty') ?? null, 30000);
+        await until(async () => /palette \d/.test(await statusText()), 10000);
+        const sent = await sentSince(t0);
+        const stored = (await slots()).filter((s) => s.used && !before[s.slot]?.used);
+        return { asked, chip, sent, stored, line: await statusText() };
+      };
+      const erase = async (list) => { for (const s of list) await page.evaluate((n) => window.__m1test.eraseSlot(n), s.slot).catch(() => {}); };
+      await check('palette factory preset: the factory Monolith D opens, synced', await openSynced('Monolith D', (n) => page.evaluate((x) => window.__m1test.openFactory(x), n)));
+      await check('palette factory preset: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+      await clear();
+      // the owner's path: factory preset Velour Lead loaded from the card's menu, a row changed, Save as… Velour Bass, Add
+      await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Monolith D'))?.click());
+      const lead = page.locator('.ctx-fixed [role="menuitem"]', { hasText: /^Velour Lead \(factory\)/ }).first();
+      await check('palette factory preset: the card\'s menu lists Velour Lead (factory)', await lead.click({ timeout: 3000 }).then(() => true, () => false));
+      await until(async () => JSON.parse(await patchJson()).assemblies.find((x) => x.name === 'Monolith D')?.preset === 'Velour Lead', 3000);
+      await tweak('Monolith D');
+      await emu.elapse(300);
+      await check(`palette factory preset: Save as… ${BASS}, on the FM-1 too`, await saveAs(BASS), await statusText());
+      const a = await add();
+      await check(`palette factory preset: Add to palette asks nothing and puts ${BASS} on slot MONOLITH D, no patch stored (no SLOT)`,
+        !a.asked && a.chip?.name === 'MONOLITH D' && a.chip.presets.includes(BASS) && !a.sent.includes(0x13) && !a.stored.length, JSON.stringify(a));
+      await shot('palette-factory-preset');
+      await erase(a.stored);
+      await clear();
+      // a user preset in a factory preset's place (D-1235): Save as… Velour Lead over the factory one, Add
+      await tweak('Monolith D');
+      await emu.elapse(300);
+      await check('palette factory preset: Save as… Velour Lead takes the factory Velour Lead\'s place, on the FM-1 too', await saveAs('Velour Lead'), await statusText());
+      const b = await add();
+      await check('palette factory preset: Add to palette puts Velour Lead on slot MONOLITH D, no patch stored (no SLOT)',
+        !b.asked && b.chip?.name === 'MONOLITH D' && b.chip.presets.includes('Velour Lead') && !b.sent.includes(0x13) && !b.stored.length, JSON.stringify(b));
+      await erase(b.stored);
+      await clear();
+      // (the factory Velour Lead back in this browser, for the runs after)
+      await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); const u = m.userPresets().find((p) => p.name === 'Velour Lead'); if (u) m.restoreFactory(u); });
+      // Community's Monolith D (a preserved former factory instrument of that name, no FX drawer): a patch of its own,
+      // and the line says which Monolith D it is
+      await check('palette factory preset: Community\'s Monolith D opens, synced', await openSynced('Monolith D', open));
+      const c = await add();
+      await check('palette factory preset: Community\'s Monolith D is stored as a patch, and the line says it is Community\'s, not the factory one in slot 1',
+        c.chip?.name !== 'MONOLITH D' && c.stored.length === 1 && c.line.includes('is Community\'s, an earlier instrument than the factory Monolith D in slot'), JSON.stringify(c));
+      await shot('palette-factory-preset-community');
+      await erase(c.stored);
+      await clear();
+      // a slot from older factory sounds (Hera 6 of set v27, no DUCK, as a 1.33 FM-1 keeps it until the factory update):
+      // a patch of its own, the line says so, and a toast offers Update. The slot gets its bytes back after
+      if (DEVICE) return skip('palette factory preset: a slot from older factory sounds offers the update', 'it rewrites a factory slot: the emulator only');
+      const hera = (await slots()).find((s) => s.used && s.name.toUpperCase() === 'HERA 6');
+      if (!hera) return skip('palette factory preset: a slot from older factory sounds offers the update', 'no HERA 6 in the bank');
+      const was = await page.evaluate((n) => window.__m1test.slotBin(n), hera.slot);
+      const v27 = await page.evaluate(async () => {
+        const { lzUnpack } = await import('/scripts/factory-lz.ts');
+        const img = new Uint8Array(await (await fetch('/firmware/factory/matryoshka-factory-v27-b749a2.bin')).arrayBuffer());
+        const h = new DataView(img.buffer), dir = h.getUint32(32, true);
+        for (let i = 0; i < h.getUint16(20, true); i++) {
+          const e = dir + 36 * i;
+          if (String.fromCharCode(...img.subarray(e, e + 20)).replace(/\0+$/, '').toUpperCase() !== 'HERA 6') continue;
+          const at = h.getUint32(e + 20, true);
+          return Array.from(lzUnpack(img.subarray(at, at + h.getUint16(e + 24, true))).slice(0, h.getUint16(e + 26, true)));
+        }
+        return null;
+      });
+      try {
+        await page.evaluate(([n, nm, bin]) => window.__m1test.storeBin(n, nm, bin), [hera.slot, hera.name, v27]);
+        await check('palette factory preset: Hera 6 of factory set v27 into its slot', JSON.stringify(await page.evaluate((n) => window.__m1test.slotBin(n), hera.slot)) === JSON.stringify(v27));
+        await check('palette factory preset: today\'s Hera 6 opens, synced', await openSynced('Hera 6', (n) => page.evaluate((x) => window.__m1test.openFactory(x), n)));
+        await tweak('Hera 4');
+        await emu.elapse(300);
+        await check(`palette factory preset: Save as… Hera Bass ${SUF} on Hera 6`, await saveAs(`Hera Bass ${SUF}`), await statusText());
+        const d = await add();
+        const offer = await until(() => page.evaluate(() => { const t = document.querySelector('.toast'); return t && t.querySelector('button:not(.toast-close)')?.textContent === 'Update' ? t.querySelector('span')?.textContent ?? '' : null; }), 4000);
+        await check(`palette factory preset: a slot from older factory sounds: stored as a patch, the line says so`,
+          d.stored.length === 1 && d.line.includes(`as slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds`) && d.line.endsWith('Update the FM-1\'s factory sounds, then Consolidate… makes it a preset on that slot'), JSON.stringify(d));
+        await check(`palette factory preset: and a toast offers Update: "Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them…"`, !!offer && offer.startsWith(`Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them, then Consolidate…`), String(offer));
+        await shot('palette-factory-preset-older');
+        await erase(d.stored);
+      } finally {
+        await clear();
+        if (was) await page.evaluate(([n, nm, bin]) => window.__m1test.storeBin(n, nm, bin), [hera.slot, hera.name, was]);
+      }
+      await openSynced('Init');
+    },
     async factoryOffer() {   // D-1503 (owner 2026-12-01: "factory sounds aren't always offered"): an FM-1 on an older set gets
       // the banner pinned at the top on connect, which Connect FM-1's toast of the last status line, Sync and the follow
       // no longer replace; FM-1 & MIDI's Factory sounds line says the version against the newest, and Update brings it
