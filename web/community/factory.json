@@ -1,6 +1,6 @@
 [
  {
-  "title": "Oracle V",
+  "title": "Oracle V v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -9,7 +9,7 @@
   "notes": ""
  },
  {
-  "title": "Monolith D",
+  "title": "Monolith D v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -18,7 +18,7 @@
   "notes": ""
  },
  {
-  "title": "Hera 4",
+  "title": "Hera 4 v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -27,7 +27,7 @@
   "notes": "Juno-106 panel, four voices (the original has six; Hera 6 XL plays six in the browser). MIDI CC 64 is the hold pedal; Output sets volume. Poly 2 steals when all voices are busy. HPF 2/3 and chorus II settings are approximated by ear. Patch shift, tape, memory and the MIDI function switch are hardware or storage, not reproduced."
  },
  {
-  "title": "Sallen 20",
+  "title": "Sallen 20 v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -36,7 +36,7 @@
   "notes": ""
  },
  {
-  "title": "Expander S",
+  "title": "Expander S v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -45,7 +45,7 @@
   "notes": ""
  },
  {
-  "title": "Algo Four",
+  "title": "Algo Four v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -54,7 +54,7 @@
   "notes": ""
  },
  {
-  "title": "Canvas",
+  "title": "Canvas v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -63,7 +63,7 @@
   "notes": "Music Easel patch field with four independent random outputs. Select PATCH to connect any control source to an input. FX fires the pulser. The Arpeggiator has a rate input in Hz. Missing: external audio/preamp/envelope detector and linear decay. Pulse/wave rows use numbers; sine is extra. Plates, trims, program cards and local/remote switching need hardware or storage. Low range starts at 0.22 Hz, not 0.17. Output split remains unverified."
  },
  {
-  "title": "Wanderer",
+  "title": "Wanderer v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -72,7 +72,7 @@
   "notes": ""
  },
  {
-  "title": "Briefcase 3",
+  "title": "Briefcase 3 v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -81,7 +81,7 @@
   "notes": ""
  },
  {
-  "title": "Io 4",
+  "title": "Io 4 v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -90,7 +90,7 @@
   "notes": "Jupiter-4 architecture, four voices. UNISON ON is UNISON I; SHARE is UNISON II: one key uses four voices, two keys use two each, three or four use one each. Assignment still uses separate assign and unison rows. Other control gaps remain under the 1.5 fidelity audit."
  },
  {
-  "title": "Vernon 100",
+  "title": "Vernon 100 v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -99,7 +99,7 @@
   "notes": ""
  },
  {
-  "title": "Cassia 1",
+  "title": "Cassia 1 v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -108,7 +108,7 @@
   "notes": ""
  },
  {
-  "title": "Drift Poly",
+  "title": "Drift Poly v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -117,7 +117,7 @@
   "notes": "The drift poly engine as made, so its presets (PRESET on its page) are at hand on the FM-1."
  },
  {
-  "title": "Supersaw Stack",
+  "title": "Supersaw Stack v1.13",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -126,7 +126,7 @@
   "notes": "The supersaw stack engine as made, so its presets (PRESET on its page) are at hand on the FM-1."
  },
  {
-  "title": "Perun 4",
+  "title": "Perun 4 v1.16",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",
@@ -135,7 +135,7 @@
   "notes": "The PERKONS HD-01 drum machine's FM-1 version, a factory patch until 1.17. Four drum voices on F3 to B3; Perun 4 XL has the whole instrument."
  },
  {
-  "title": "Spokes 6",
+  "title": "Spokes 6 v1.16",
   "author": "michael glaviano",
   "licence": "GPL-3.0-only",
   "source": "https://github.com/glvno/matryoshka",

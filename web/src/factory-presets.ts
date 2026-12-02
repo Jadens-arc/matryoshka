@@ -158,11 +158,13 @@ export function communityPresetsOfDef(def: AssemblyDef): Preset[] {
   return carried ?? presetsByRules(def, COMMUNITY_RULES);
 }
 
-/** Original Community engines' presets, by patch name: browser only. */
+/** Original Community engines' presets, by patch name: browser only. Each is marked `community`: an earlier engine's, not
+ *  a current factory preset, so the presets menu does not call it "(factory)" (owner 2026-12-02). */
 export const communityEnginePresets = once((): Record<string, Preset[]> => Object.fromEntries(
   Object.entries(relocatedPatches).map(([name, make]) => {
     const p = make();
-    return [name, (p.assemblies ?? []).filter((a) => instIsEngine(p, a)).flatMap((a) => communityPresetsOfDef(toDef(p, a)))];
+    return [name, (p.assemblies ?? []).filter((a) => instIsEngine(p, a)).flatMap((a) => communityPresetsOfDef(toDef(p, a)))
+      .map((pr): Preset => ({ ...pr, community: true }))];
   }),
 ));
 

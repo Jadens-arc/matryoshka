@@ -3,108 +3,109 @@
  "b": "/Users/mg/projects/music/fm1/modular-1/build/release-1.33.0/qual/aud909-1.33.0.json",
  "notes": {
   "54": {
-   "peak": 1757,
-   "max_diff": 3336,
-   "share_differ": 0.07591,
-   "floor_a": 1875,
-   "floor_b": 1770
+   "peak": 1752,
+   "max_diff": 3348,
+   "share_differ": 0.07701,
+   "floor_a": 1507,
+   "floor_b": 2025
   },
   "55": {
-   "peak": 2560,
-   "max_diff": 2115,
-   "share_differ": 0.04312,
-   "floor_a": 2100,
-   "floor_b": 2194
+   "peak": 2500,
+   "max_diff": 2231,
+   "share_differ": 0.04299,
+   "floor_a": 2789,
+   "floor_b": 2363
   },
   "56": {
-   "peak": 2769,
-   "max_diff": 2316,
-   "share_differ": 0.05856,
-   "floor_a": 2302,
-   "floor_b": 2189
+   "peak": 2484,
+   "max_diff": 2714,
+   "share_differ": 0.05817,
+   "floor_a": 2772,
+   "floor_b": 2127
   },
   "57": {
-   "peak": 855,
-   "max_diff": 725,
-   "share_differ": 0.11354,
-   "floor_a": 734,
-   "floor_b": 779
+   "peak": 719,
+   "max_diff": 637,
+   "share_differ": 0.11383,
+   "floor_a": 751,
+   "floor_b": 757
   },
   "59": {
-   "peak": 1251,
-   "max_diff": 1251,
-   "share_differ": 0.0437,
-   "floor_a": 1427,
-   "floor_b": 1382
+   "peak": 1287,
+   "max_diff": 1336,
+   "share_differ": 0.04255,
+   "floor_a": 1404,
+   "floor_b": 1390
   },
   "60": {
-   "peak": 619,
-   "max_diff": 785,
-   "share_differ": 0.40301,
-   "floor_a": 761,
-   "floor_b": 785
+   "peak": 629,
+   "max_diff": 745,
+   "share_differ": 0.40524,
+   "floor_a": 735,
+   "floor_b": 755
   },
   "62": {
-   "peak": 664,
-   "max_diff": 436,
-   "share_differ": 0.29407,
-   "floor_a": 128,
-   "floor_b": 975
+   "peak": 679,
+   "max_diff": 749,
+   "share_differ": 0.29798,
+   "floor_a": 763,
+   "floor_b": 897
   },
   "63": {
-   "peak": 652,
-   "max_diff": 945,
-   "share_differ": 0.30246,
-   "floor_a": 1119,
-   "floor_b": 374
+   "peak": 692,
+   "max_diff": 473,
+   "share_differ": 0.31178,
+   "floor_a": 811,
+   "floor_b": 44
   },
   "64": {
-   "peak": 565,
-   "max_diff": 498,
-   "share_differ": 0.02223,
-   "floor_a": 453,
-   "floor_b": 282
+   "peak": 486,
+   "max_diff": 366,
+   "share_differ": 0.02166,
+   "floor_a": 490,
+   "floor_b": 301
   },
   "65": {
-   "peak": 693,
-   "max_diff": 207,
-   "share_differ": 0.23277,
-   "floor_a": 551,
-   "floor_b": 568
+   "peak": 686,
+   "max_diff": 89,
+   "share_differ": 0.2175,
+   "floor_a": 595,
+   "floor_b": 492
   },
   "66": {
-   "peak": 680,
-   "max_diff": 519,
-   "share_differ": 0.25225,
-   "floor_a": 163,
-   "floor_b": 221
+   "peak": 684,
+   "max_diff": 854,
+   "share_differ": 0.25341,
+   "floor_a": 370,
+   "floor_b": 284
   },
   "67": {
-   "peak": 687,
-   "max_diff": 910,
-   "share_differ": 0.27167,
-   "floor_a": 449,
-   "floor_b": 405
+   "peak": 664,
+   "max_diff": 380,
+   "share_differ": 0.2692,
+   "floor_a": 307,
+   "floor_b": 901
   },
   "68": {
-   "peak": 671,
-   "max_diff": 1027,
-   "share_differ": 0.28605,
-   "floor_a": 240,
-   "floor_b": 857
+   "peak": 662,
+   "max_diff": 735,
+   "share_differ": 0.28383,
+   "floor_a": 409,
+   "floor_b": 312
   },
   "69": {
-   "peak": 587,
-   "max_diff": 779,
-   "share_differ": 0.9776,
-   "floor_a": 772,
-   "floor_b": 777
+   "peak": 613,
+   "max_diff": 807,
+   "share_differ": 0.97737,
+   "floor_a": 768,
+   "floor_b": 800
   }
  },
- "worst": 3336,
+ "worst": 3348,
  "silent_notes": [],
  "over_floor": [
-  54
+  54,
+  66
  ],
  "ok": false
 }

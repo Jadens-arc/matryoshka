@@ -126,12 +126,24 @@ export function chipOfEntry(c: CommunityPatch, allocation: BufferAllocation = 0,
   return chip;
 }
 
-/** Hera's full version follows the selected name, falling back to the original name in archive-only lists. */
+/** an archived original's title: its patch name and the release it last shipped in as a factory patch, "Monolith D v1.13"
+ *  (owner 2026-12-02: so it never reads as today's factory patch of that name) */
+const RELEASE = / v\d+\.\d+$/;
+/** the name a title is of without the release an archived original's carries ("Monolith D v1.13" is "Monolith D") */
+export const releaseless = (title: string): string => title.trim().replace(RELEASE, '');
+/** `base`, or the archived original of it the list holds ("Oracle V v1.13" for the Oracle V XL when no "Oracle V" is there) */
+const inList = (base: string, available?: ReadonlySet<string>): string =>
+  !available || available.has(base) ? base : [...available].find((t) => t !== base && RELEASE.test(t) && releaseless(t) === base) ?? base;
+
+/** the FM-1 version an XL is of, in `available` when it has it (an archived original counts, with its release). Hera's full
+ *  version follows the selected name, falling back to the original name in archive-only lists. */
 export const xlBase = (name: string, available?: ReadonlySet<string>): string | null => {
   if (name.trim() === 'Hera 6 XL') {
-    return available && !available.has('Hera 6') && available.has('Hera 4') ? 'Hera 4' : 'Hera 6';
+    const hera4 = inList('Hera 4', available);
+    return available && !available.has('Hera 6') && available.has(hera4) ? hera4 : 'Hera 6';
   }
-  return /^(.*\S) XL$/.exec(name.trim())?.[1] ?? null;
+  const base = /^(.*\S) XL$/.exec(name.trim())?.[1];
+  return base === undefined ? null : inList(base, available);
 };
 
 /** names in their order with each XL moved right under its FM-1 version (an XL without one stays where it is) */
@@ -195,6 +207,13 @@ export function unlinkSaved(savedNames: Iterable<string>): void {
   const saved = new Set(savedNames);
   const list = addedTitles();
   if (list.some((t) => saved.has(t))) writeAdded(list.filter((t) => !saved.has(t)));
+}
+/** an added entry the catalogue gave a new title stays added, under that title (`titles`: the old title to the new) */
+export function retitleAdded(titles: ReadonlyMap<string, string>): void {
+  const list = addedTitles();
+  if (!list.some((t) => titles.has(t))) return;
+  const out = list.map((t) => titles.get(t) ?? t);
+  writeAdded(out.filter((t, i) => out.indexOf(t) === i));
 }
 
 /** the added entries, decoded, latest added first (empty until loadCommunity has finished; an entry gone from the list

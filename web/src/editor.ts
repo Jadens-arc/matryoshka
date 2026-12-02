@@ -6346,7 +6346,9 @@ export class Editor {
       const lit = view ? view.chain.filter((_, i) => view.on[i]) : [];
       const tail = !view ? '' : view.noFx ? ' · no FX · instrument only, your drawer stays'
         : ` · ${!view.chain.length ? 'empty drawer' : lit.length ? lit.join(', ') : 'all effects off'}${change ? ` · ${change}` : ''}`;
-      return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory ? ' (factory)' : ''}${tail}`, run: () => this.loadPreset(a, pr),
+      // ("(factory)" only for a current factory set's: an archived Community instrument's are an earlier engine's, owner
+      // 2026-12-02)
+      return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory && !pr.community ? ' (factory)' : ''}${tail}`, run: () => this.loadPreset(a, pr),
         ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}) };
     });
     for (const u of unloadable) items.push({ text: `${u.preset.name} · cannot be loaded`, run: () => this.ev.onError(`${a.label}: preset "${u.preset.name}" cannot be loaded. ${u.reason}.`) });

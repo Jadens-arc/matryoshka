@@ -4,7 +4,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AssemblyInst } from './assembly';
 import { saveCandidate } from './candidate-save';
-import { capturePreset, currentValues, setFactoryPresets, userPresets } from './device-presets';
+import { applyPreset, capturePreset, currentValues, setFactoryPresets, userPresets } from './device-presets';
+import { communityEnginePresets } from './factory-presets';
+import { relocatedPatches } from './community-factory';
 import { drawerScope, setRows } from './fx-preset';
 import { drawerPresetInfo } from './fx-preset-format';
 import { DEFS } from './modules';
@@ -86,5 +88,18 @@ describe('Save… on a candidate (owner 2026-11-24: "if it can be saved as an ex
     const picked = pair().sound;
     picked.modules.find((m) => m.type === 'fm1')!.seq = { pattern: 2 };
     expect(saveCandidate(picked, base, 'Monolith D C', encode)).toEqual({ kind: 'patch', why: 'tempo/pattern changes need a patch' });
+  });
+});
+
+describe('Save… on an archived Community instrument (owner 2026-12-02)', () => {
+  it('names its earlier engine’s preset without calling it a factory one', () => {
+    const presets = communityEnginePresets()['Oracle V'];
+    setFactoryPresets(presets);
+    const base = relocatedPatches['Oracle V'](), sound = relocatedPatches['Oracle V']();
+    const bright = presets.find((p) => p.name === 'Bright')!;
+    expect(bright).toMatchObject({ factory: true, community: true });
+    const engine = sound.assemblies!.find((a) => a.name === 'Oracle V')!;
+    applyPreset(sound, engine, bright);
+    expect(saveCandidate(sound, base, 'Oracle V B', encode)).toMatchObject({ kind: 'presets', line: 'Oracle V is preset Bright' });
   });
 });
