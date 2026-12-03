@@ -44,7 +44,7 @@ typedef struct {                         /* the 32-slot bank's header */
     uint32_t rsv[3];
 } sl_hdr_v1_t;
 
-static uint8_t sl_buf[M1_PATCH_MAX] ENG_POOL;
+static uint8_t sl_buf[M1_PATCH_MAX] ENG_POOL __attribute__((aligned(4)));   /* (word aligned: pages_ui.c dp_body) */
 static uint8_t sl_sec[SL_SETTINGS + 1];          /* the sector of each record, SL_NONE: none */
 static uint8_t sl_live[SL_NSEC];                 /* the sector holds a live record */
 static uint32_t sl_seq;                          /* the next sequence number */

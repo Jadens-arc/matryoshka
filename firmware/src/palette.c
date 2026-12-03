@@ -45,22 +45,29 @@ static int pal_slot_name(uint32_t slot, char *name, uint32_t *len)
     *len = h.len;
     return 0;
 }
-/* palette.h: the entry's first device preset's name, read from the record (the entry's first device that keeps one:
- * pal_capture writes them in page order) */
+/* palette.h: the entry's device presets' names joined with " + " (N1), read from the record (pal_capture writes them in
+ * page order); a name that would pass PAL_PJOIN characters is left out with those after it */
 static uint32_t pal_preset(uint32_t pos, char *out)
 {
-    uint8_t e[PAL_FIXED + 10u + PAL_PNAME];
-    uint32_t at, n, nl = 0, i;
+    uint8_t e[PAL_ENTRY_MAX];
+    uint32_t at, n = 0, w = 0, i, k, nl, ndev = 0;
     if (pos < PAL_N && pal_ix[pos].state != PAL_EMPTY && !pal_at(pos, &at, &n) && n >= PAL_FIXED + 11u && n <= PAL_ENTRY_MAX
-        && !st_read(at + 2u, e, n < sizeof e ? n : sizeof e) && e[PAL_FIXED - 1u]) {
-        nl = e[PAL_FIXED + 9u];
-        if (nl > PAL_PNAME || PAL_FIXED + 10u + nl > n)
-            nl = 0;
+        && !st_read(at + 2u, e, n))
+        ndev = e[PAL_FIXED - 1u];
+    for (at = PAL_FIXED, k = 0; k < ndev && at + 10u <= n; k++, at += 10u + nl) {
+        nl = e[at + 9u];
+        if (!nl || nl > PAL_PNAME || at + 10u + nl > n || w + (w ? 3u : 0u) + nl > PAL_PJOIN)
+            break;
+        if (w) {
+            out[w++] = ' ';
+            out[w++] = '+';
+            out[w++] = ' ';
+        }
+        for (i = 0; i < nl; i++)
+            out[w++] = e[at + 10u + i] >= 32u && e[at + 10u + i] < 127u ? (char)e[at + 10u + i] : ' ';
     }
-    for (i = 0; i < nl; i++)
-        out[i] = e[PAL_FIXED + 10u + i] >= 32u && e[PAL_FIXED + 10u + i] < 127u ? (char)e[PAL_FIXED + 10u + i] : ' ';
-    out[nl] = 0;
-    return nl;
+    out[w] = 0;
+    return w;
 }
 
 /* PALETTE_NOW's payload (6 + 8 x 27 bytes) */
@@ -158,6 +165,7 @@ static int pal_prepare(uint32_t pos)
     bank_claim();                                /* (a preset load's glides in it end first: main.c, #1545) */
     if (!end || sl_read(e[0], bank_buf, &len, name) || !pal_name_eq(name, (const char *)e + 2))
         return -1;
+    (void)fs_slot_presets(bank_buf, &len, name, sl_buf);   /* (a factory slot: the user presets SAVE kept there, D-1693) */
     (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, end - (PAL_FIXED - 1u));
     pal_pattern_into(bank_buf, len, e[1]);
     if (tempo)

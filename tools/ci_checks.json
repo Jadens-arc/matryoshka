@@ -136,13 +136,14 @@
     "pal-fade": ["sh", "tools/pal_fade_test.sh"],
     "pal-preset": ["sh", "tools/pal_preset_test.sh"],
     "preset-over-factory": ["sh", "tools/preset_over_factory_test.sh"],
+    "fm1-save": ["sh", "tools/fm1_save_test.sh"],
     "factory": ["sh", "tools/factory_test.sh"],
     "font-area": ["sh", "tools/font_area_test.sh"],
     "floor": ["sh", "tools/floor_test.sh"],
     "dx7": ["sh", "tools/dx7_test.sh"],
     "worktree-gc": ["python3", "tools/worktree_gc_test.py"]
   },
-  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "dx7"],
+  "full_host": ["pan", "golden", "buffer-budget", "sched-record", "aot", "usb", "usb_return", "clock", "clock-in", "note-out", "peak", "audio", "frame", "ota", "guard", "power", "input", "installer", "panel", "preset", "preset-pattern", "bank", "patstore", "ui", "fx-tail", "harness-compile", "patlink", "factory", "font-area", "floor", "palette", "pal-fade", "pal-preset", "preset-over-factory", "fm1-save", "dx7"],
   "optional_host": {"usb_return": "firmware/src/usb_return.h"},
   "rules": [
     {"name": "Pan arithmetic", "paths": ["firmware/src/engine.c", "firmware/test/pan_exact_test.c", "tools/pan_test.sh"], "host": ["pan"], "web": []},
@@ -222,6 +223,7 @@
     {"name": "Host test panel", "paths": ["tools/panel_test.sh", "firmware/test/panel_test.c"], "host": ["panel"], "web": []},
     {"name": "Host test preset", "paths": ["tools/preset_test.sh", "firmware/test/preset_test.c"], "host": ["preset"], "web": []},
     {"name": "A user preset takes the place of a same-named factory preset (D-1235): the device's list, PRESET, the palette's recall, ENV held + SAVE, INFO byte 25 bit 6", "paths": ["firmware/src/pages_ui.c", "firmware/src/presetstore.c", "firmware/src/proto.c", "firmware/test/preset_over_factory_test.c", "firmware/test/preset_pattern_proto_bridge.c", "firmware/test/panel_test.c", "firmware/test/proto_test.c", "tools/preset_over_factory_test.sh"], "host": ["preset-over-factory"], "web": []},
+    {"name": "SAVE on the FM-1 keeps changed devices as presets (Q13, Q12; D-1691..D-1693) and names sounds with the live asterisk (N7, D-1694)", "paths": ["firmware/src/fm1_save.h", "firmware/src/pages_ui.c", "firmware/src/main.c", "firmware/src/palette.c", "firmware/src/ui.c", "firmware/src/presetstore.c", "firmware/src/patstore.c", "firmware/test/fm1_save_test.c", "firmware/test/preset_pattern_proto_bridge.c", "firmware/test/panel_test.c", "tools/fm1_save_test.sh"], "host": ["fm1-save"], "web": []},
     {"name": "Host test bank", "paths": ["tools/bank_new_test.sh", "firmware/test/bank_new_test.c", "tools/bank_upgrade_test.sh", "firmware/test/bank_upgrade_test.c"], "host": ["bank"], "web": []},
     {"name": "Pattern store and the bank's hand-over of its sectors", "paths": ["firmware/src/patstore.c", "firmware/src/slotstore.c", "firmware/test/patstore_test.c", "tools/patstore_test.sh"], "host": ["patstore", "usb_return"], "web": []},
     {"name": "Host test ui", "paths": ["tools/ui_preview.sh", "firmware/test/ui_preview.c"], "host": ["ui"], "web": []},

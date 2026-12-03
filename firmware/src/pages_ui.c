@@ -152,6 +152,13 @@ static int32_t poly_max(uint32_t f) { return f == 0u || f == ENG_POLY_STACK ? EN
 
 static const ppage_t *pages_now(void);
 static void caps(char *out, const char *s, uint32_t n, uint32_t max);
+static uint32_t snd_name(char *out, const font_t *f, uint32_t px);   /* N7: the sound's name (below, after the presets) */
+static uint32_t dn_label(uint32_t d, char *out);                    /* N7: device d's preset name, its live asterisk */
+static int snd_star(void);                                          /* N7: some engine plays other values than its preset */
+static uint32_t dn_epoch UI_POOL;                                   /* N7: a preset deleted (ps_seq counts the stores) */
+static uint32_t dn_base[PG_DEVS] UI_POOL;                           /* each device's values as loaded or saved (dn_rebase) */
+static uint32_t dn_pbase[PG_DEVS] UI_POOL;                          /* each device's selected pattern as loaded or saved (dp_pattern_hash) */
+static void dn_rebase(void);
 
 /* a Delay's rate step's k (#659): 1, 2 or 4 samples a line sample */
 static int32_t dly_k(uint32_t m)
@@ -796,6 +803,7 @@ static void pages_ensure(void)
             pg_names_fresh = 1;
         pages_build();
         if (fresh) {                                    /* another patch: its home device's first page, no list */
+            dn_rebase();                                /* (its values as loaded: what SAVE compares with) */
             pg_cur_dev = pages_home();
             pg_cur_page = 0;
             pg_list_btn = -1;
@@ -1966,7 +1974,8 @@ static void toast_first(void)
     ut_end(UT_TOAST);
 }
 
-/* ---- the footer (LK_FH high, sand): the patch's name (ARM / REC and the track while one is armed; " *" when edited;
+/* ---- the footer (LK_FH high, sand): the sound's name (N7, snd_name: its engines' presets joined with " + ", each with its
+ * live asterisk; none named: the patch's name, " *" when edited; ARM / REC and the track while one is armed;
  * KEYS WIRED after it while nothing is armed, #395, the name cut first), the tempo and a quarter note ("MIDI" on MIDI
  * clock), the octave as = OCT = / OCT + / -- OCT and the battery, spread from margin to margin. In sandbox mode (D-232)
  * the same on gold, with SANDBOX in place of the name and the editor's tempo (sandbox_ui.c sb_foot). The battery: 0..3
@@ -1996,7 +2005,7 @@ static const uint8_t NOTE_A[9][6] = {                   /* the quarter note as t
 static uint32_t foot_layout(foot_t *f)
 {
     uint32_t h = 2166136261u, wa, wt, wo, wm, gap16, i;
-    int panel = eng_find(T_FM1), rec = 0, wired;
+    int panel = eng_find(T_FM1), rec = 0, wired, named = 0;
     const char *s;
     char *q;
     memset(f, 0, sizeof *f);
@@ -2011,9 +2020,7 @@ static uint32_t foot_layout(foot_t *f)
             f->rec = (uint8_t)rec;
             caps(f->a, f->a, str_len(f->a), 30);
         } else {
-            caps(f->a, patch_label ? patch_label : "", patch_label ? str_len(patch_label) : 0u, 30);
-            if (m1_edited)
-                put(f->a + str_len(f->a), " *")[0] = 0;
+            named = 1;                                  /* the sound's name (N7, snd_name), fitted below */
         }
         if (eng_clock_is_external())
             put(f->t, "MIDI")[0] = 0;
@@ -2035,7 +2042,10 @@ static uint32_t foot_layout(foot_t *f)
             wo = text_w(&FONT_F, MSG_ROWS "17-24", -1);
         {                                               /* nothing armed: KEYS WIRED after the name, in the tempo's ink */
             uint32_t ww = wired ? text_w(&FONT_F, " " MSG_KEYS_WIRED, -1) : 0u;
-            fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww);
+            if (named)
+                (void)snd_name(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww);
+            else
+                fit(f->a, &FONT_F, 240u - 12u - 13u - wm - wt - wo - 3u * 6u - ww);
             wa = text_w(&FONT_F, f->a, -1);
             if (ww) {
                 put(f->w, MSG_KEYS_WIRED)[0] = 0;
@@ -2737,9 +2747,9 @@ static uint32_t list_shown[ENV_ROWS];
 /* screen row i of the environment: device d (none past pg_ndev), drawn only when its look changed */
 static void env_row(uint32_t d, uint32_t i)
 {
-    char name[24], pre[24], st[16];
+    char name[24], pre[24], st[16], lab[18];
     const char *pn;
-    uint32_t pl, tr, x = 6u, right, w, mark_x = 0, mark_w = 0, h, y = ENV_Y0 + i * ENV_ROW_H;
+    uint32_t pl, tr, x = 6u, right, w, mark_x = 0, mark_w = 0, h, y = ENV_Y0 + i * ENV_ROW_H, n;
     int on, tn, hue = 0;
     if (d >= pg_ndev) {
         if (list_shown[i] != 1u)
@@ -2748,6 +2758,10 @@ static void env_row(uint32_t d, uint32_t i)
         return;
     }
     tr = env_extras(d, &pn, &pl);
+    if (pg_dev[d].structure) {                          /* (N7: the live asterisk; set to none, the preset it matches) */
+        pl = dn_label(d, lab);
+        pn = pl ? lab : 0;
+    }
     on = d == pg_cur_dev;
     tn = env_track_no(d);
     if (tn >= 0)                                        /* a track: a square in its hue */
@@ -2763,8 +2777,10 @@ static void env_row(uint32_t d, uint32_t i)
     w = text_w(&FONT_M, name, -1);
     pre[0] = 0;
     if (pn && x + w + 8u + 20u < 236u - right) {        /* the preset's name: what room is left (cut first) */
-        caps(pre, pn, pl, 16);
+        caps(pre, pn, pl, 18);
         fit(pre, &FONT_M, 236u - right - x - w - 8u);
+        if ((n = str_len(pre)) != 0u && n < pl && pn[pl - 1u] == '*')
+            pre[n - 1u] = '*';                          /* (cut short: the asterisk stays) */
     }
     h = row_sig_word(row_sig_word(2166136261u, d), (uint32_t)on << 16 | mark_w << 8 | (uint32_t)hue);
     h = row_sig(row_sig(row_sig(h, name, str_len(name) + 1u), pre, str_len(pre) + 1u), st, str_len(st) + 1u);
@@ -3998,6 +4014,16 @@ static int dp_pattern_is(uint32_t d, const uint8_t *mods, uint32_t nt, uint32_t 
     return id && !pl_entry_stat(id, &len, &h) && pl_preset_payload(p, mods, nt, pg_dev[d].structure, dp_mem, nm, 0, 0, &now) == len
         && now == h;
 }
+/* device d's selected pattern (of the tracks that drive it) as a hash, with its number: 0 none or empty */
+static uint32_t dp_pattern_hash(uint32_t d)
+{
+    uint8_t mods[ENG_MAX_TRACKS];
+    uint32_t nm, nt, h = 0;
+    int p = eng_pattern();
+    if (p >= 0 && d < pg_ndev && (nt = dp_tracks_of(d, mods, &nm)) != 0u && !dp_pattern_bare(mods, nt, (uint32_t)p))
+        (void)pl_preset_payload((uint32_t)p, mods, nt, pg_dev[d].structure, dp_mem, nm, 0, 0, &h);
+    return h ? h + (uint32_t)p : 0;
+}
 
 /* pattern p of device d's driving tracks is as the last preset put it there (Q11c: D-882's rule, D-1677): it holds
  * nothing, or what the preset the device is set to now points at for it (its PATTERN entry, or its song's entry for p),
@@ -4225,9 +4251,9 @@ static void dp_more_set(uint32_t d, uint32_t mod, uint32_t par, int32_t value)
  * values at pr_at[at ..] */
 static int dp_prepare_poly(uint32_t d, uint32_t at)
 {
-    static int32_t before[PS_MAXV] ENG_POOL;            /* (351 rows: off the stack) */
+    static int16_t before[PS_MAXV] ENG_POOL;            /* each row's poly value (eng_poly_get: -1 .. 255; 351 rows: off the stack) */
     uint32_t i, count = pg_dev[d].nrows;
-    for (i = 0; i < count; i++) before[i] = dp_row_value(d, i);
+    for (i = 0; i < count; i++) before[i] = (int16_t)(dp_row_value(d, i) / 65536);
     for (i = 0; i < count; i++) {
         uint32_t m = pg_dev[d].rows[2u * i], p = pg_dev[d].rows[2u * i + 1u];
         int32_t v;
@@ -4238,8 +4264,8 @@ static int dp_prepare_poly(uint32_t d, uint32_t at)
             while (i) {
                 i--;
                 m = pg_dev[d].rows[2u * i]; p = pg_dev[d].rows[2u * i + 1u];
-                if (m != 0xFFu && (p & POLY_ROW) && poly_value(m, p & 0x7Fu) != before[i] / 65536)
-                    (void)poly_row_set(m, p & 0x7Fu, before[i] / 65536);
+                if (m != 0xFFu && (p & POLY_ROW) && poly_value(m, p & 0x7Fu) != before[i])
+                    (void)poly_row_set(m, p & 0x7Fu, before[i]);
             }
             return 0;
         }
@@ -4475,32 +4501,38 @@ static __attribute__((unused)) uint32_t pal_capture(uint8_t *out, uint32_t cap)
     return w;
 }
 
-/* the preset `name` of the patch s's device, as dp_list finds it: the user store's under pstructure (0 unknown: the
- * device's structure, then its rack's); else the factory's (its rack's when the factory has some for it, else its
- * structure's), unless a user preset of its name in either namespace takes its place (D-1235). Its values into pr_at as
- * dp_entry gives them, its stored name into nm (17 bytes): how many values, -1 none */
-static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm)
+/* the preset `name` of a device of this structure and rack namespace (scoped: its FX-scoped one, else its structure), as
+ * dp_list finds it: the user store's under pstructure (0 unknown: the device's structure, then its rack's); else the
+ * factory's (its rack's when the factory has some for it, else its structure's), unless a user preset of its name in
+ * either namespace takes its place (D-1235). Its list entry (PR_USER | slot, or the factory index), -1 none */
+static int32_t dp_preset_of(uint32_t structure, uint32_t scoped, uint32_t pstructure, const char *name)
 {
-    uint32_t scoped = ds_scope(s), factory = s->structure, k = 0;
+    uint32_t factory = structure, k = 0;
     char fn[FC_PNAME + 1u];
     int f, slot;
-    if (!scoped)
-        scoped = s->structure;
-    slot = ps_find(pstructure ? pstructure : s->structure, name);
-    if (slot < 0 && !pstructure && scoped != s->structure)
+    slot = ps_find(pstructure ? pstructure : structure, name);
+    if (slot < 0 && !pstructure && scoped != structure)
         slot = ps_find(scoped, name);
     if (slot >= 0)
-        return dp_entry((uint16_t)(PR_USER | (uint32_t)slot), nm);
+        return (int32_t)(PR_USER | (uint32_t)slot);
     if (scoped != factory && fc_preset_find(scoped, 0) >= 0)
         factory = scoped;
     for (f = fc_preset_find(factory, 0); f >= 0 && k < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u), k++)
         if (fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, name)) {
-            slot = ps_find(s->structure, name);
-            if (slot < 0 && scoped != s->structure)
+            slot = ps_find(structure, name);
+            if (slot < 0 && scoped != structure)
                 slot = ps_find(scoped, name);
-            return dp_entry((uint16_t)(slot < 0 ? (uint32_t)f : PR_USER | (uint32_t)slot), nm);
+            return (int32_t)(slot < 0 ? (uint32_t)f : PR_USER | (uint32_t)slot);
         }
     return -1;
+}
+/* the preset `name` of the patch s's device (dp_preset_of). Its values into pr_at as dp_entry gives them, its stored name
+ * into nm (17 bytes): how many values, -1 none */
+static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm)
+{
+    uint32_t scoped = ds_scope(s);
+    int32_t e = dp_preset_of(s->structure, scoped ? scoped : s->structure, pstructure, name);
+    return e < 0 ? -1 : dp_entry((uint16_t)e, nm);
 }
 
 /* the palette (#1196, palette.c): an entry's device presets into the patch binary buf (*len bytes, room for cap) before it
@@ -4619,21 +4651,73 @@ static uint32_t dp_values(uint32_t d)
     return dp_validate(d, (int)at) ? at : 0;
 }
 
-/* ENV held + SAVE: the device in focus's values as a preset: over the user preset it was set to; under the name of the
- * factory preset it was set to, as a user preset that takes that one's place (D-1235: dp_list, pb_preset); else under a
- * new name: the preset it was based on (none: the first of its list, a factory engine's Init; none either: the device's
- * name) with the next free number ("BRIGHT 2", from "BRIGHT 2": "BRIGHT 3"). The message says what happened. */
-static void dp_store(uint32_t d)
+/* the pattern pointers' side (fw-contract.md (a)): device d's driving tracks' pattern p as a store payload, its length (0
+ * none); 1 when that pattern is as a preset put it there (the rule a preset load replaces it by); the PATTERN / SONG
+ * sections of the record d is set to applied to the running patch */
+static uint32_t dp_pattern_payload(uint32_t d, uint32_t p, uint8_t *out, uint32_t cap);
+static int dp_pattern_unedited(uint32_t d, uint32_t p);
+static void dp_pointers_apply(uint32_t d);
+/* what dp_save did besides the values (*what) and why it stored nothing (its result) */
+#define DS_PATTERN 1u                                   /* the device's pattern went to the pattern store, the record points at it */
+#define DS_PATFULL 2u                                   /* its edited pattern could not be stored (the store full or off) */
+enum { DS_OK = 0, DS_ASSEMBLY = -1, DS_NAME_FULL = -2, DS_VALUES = -3, DS_FULL = -4, DS_FLASH = -5 };
+#define dp_body ((int32_t *)(void *)sl_buf)             /* the v2 payload dp_save builds, in slotstore.c's sl_buf (ps_put2's must not be ps_vbuf) */
+_Static_assert(4u * PS_MAXW <= M1_PATCH_MAX, "dp_body fits in sl_buf");
+
+/* the PATTERN section (fw-contract.md (a), Q11c) of device d's record into w (its head and 3 words): the selected pattern
+ * of the tracks that drive it, into the pattern store (pt_put, before the record that points at it: a cut between them
+ * leaves an entry no record names, which pl_gc removes) when it was edited since a preset put it there (dp_pattern_unedited:
+ * the rule a load replaces it by), else the pointer of the record it replaces (o, 3 words; 0 none). Its words, 0 none */
+static uint32_t dp_pattern_sec(uint32_t d, const char *nm, int32_t *w, const int32_t *o, uint32_t *what)
 {
-    char nm[17], base[17], num[8];
-    uint32_t k, n, len, structure, factory = 0;
-    int rc;
-    pages_ensure();
-    if (d >= pg_ndev || !pg_dev[d].structure) {
-        ui_msg("PRESETS: ASSEMBLIES ONLY", 1200);
-        return;
+    int p = eng_pattern();
+    uint32_t len, id = 0, k;
+    char pn[PT_NAME + 1u], num[4];
+    if (p >= 0 && !dp_pattern_unedited(d, (uint32_t)p) && (len = dp_pattern_payload(d, (uint32_t)p, m1_up, sizeof m1_up)) != 0u) {
+        for (k = 0; k < PT_NAME - 4u && nm[k]; k++)    /* (named after the preset: VELOUR BASS P03, as patlink.c pl_name) */
+            pn[k] = nm[k] >= 'a' && nm[k] <= 'z' ? (char)(nm[k] - 32) : nm[k];
+        fmt_int(num, p + 1);
+        put(put(put(pn + k, " P"), p < 9 ? "0" : ""), num)[0] = 0;
+        if (!pt_put(&id, pn, m1_up, len, 0)) {
+            w[0] = (int32_t)(PS_SEC_PATTERN | 3u << 16);
+            w[1] = (int32_t)id;
+            w[2] = (int32_t)pt_fnv(PT_FNV0, m1_up, len);
+            w[3] = p;
+            *what |= DS_PATTERN;
+            return 4;
+        }
+        *what |= DS_PATFULL;
     }
+    if (!o)
+        return 0;
+    w[0] = (int32_t)(PS_SEC_PATTERN | 3u << 16);
+    w[1] = o[0];
+    w[2] = o[1];
+    w[3] = o[2];
+    return 4;
+}
+
+/* device d's values as a preset (ENV held + SAVE; SAVE, Q12 / Q13: main.c fm1_save.h), its name into nm (17 bytes): over
+ * the user preset it was set to; under the name of the factory preset it was set to, as a user preset that takes that
+ * one's place (D-1235: dp_list, pb_preset); else under a new name: the preset it was based on (none: the first of its
+ * list, a factory engine's Init; none either: the device's name) with the next free number ("BRIGHT 2", from "BRIGHT 2":
+ * "BRIGHT 3"). An instrument with an FX drawer is stored as a v2 record keyed by its own structure with a DRAWER section
+ * naming its effects (its v1 FXD1 twin of that name deleted); the record keeps its pattern pointer (dp_pattern_sec) and
+ * the song pointer of the record it replaces (fw-contract.md (e), D-1691). v1 when it has no section and at most
+ * PS_V1_MAXV values. Tells the editor (PRESET_STORED). DS_OK and *what (DS_PATTERN, DS_PATFULL), else a DS_ code */
+static int dp_save(uint32_t d, char *nm, uint32_t *what)
+{
+    char base[17], num[8];
+    int32_t op[3], pw[4];
+    const int32_t *sec;
+    uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0, np;
+    int rc, old;
+    *what = 0;
+    pages_ensure();
+    if (d >= pg_ndev || !pg_dev[d].structure)
+        return DS_ASSEMBLY;
     structure = dp_structure(d);
+    key = structure != pg_dev[d].structure && dp_drawer(d, &first, &cnt) ? pg_dev[d].structure : structure;
     for (k = 0; k < 16u && pg_pname[d][k]; k++)
         nm[k] = pg_pname[d][k];
     nm[k] = 0;
@@ -4644,7 +4728,7 @@ static void dp_store(uint32_t d)
         for (f = fc_preset_find(s, 0); f >= 0 && !factory; f = fc_preset_find(s, (uint32_t)f + 1u))
             factory = fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, nm);
     }
-    if (!nm[0] || (!factory && ps_find(structure, nm) < 0)) {   /* (a name neither stored nor the factory's: numbered) */
+    if (!nm[0] || (!factory && ps_find(structure, nm) < 0 && ps_find(key, nm) < 0)) {   /* (neither stored nor the factory's: numbered) */
         int taken;
         uint32_t m = dp_list(d);
         if (!nm[0] && (!m || dp_entry(pr_list[0], nm) < 0))
@@ -4667,30 +4751,70 @@ static void dp_store(uint32_t d)
             if (!taken)
                 break;
         }
-        if (k == 100u) {
-            ui_msg("PRESET NAME FULL", 1500);
-            return;
-        }
+        if (k == 100u)
+            return DS_NAME_FULL;
     }
     n = dp_values(d);                                   /* (after the names: dp_entry reads a user one's values into pr_vals) */
-    if (!n) {
-        ui_msg("PRESET NOT STORED", 1500);              /* includes >176: never truncate the rack or synth */
-        return;
+    if (!n)
+        return DS_VALUES;                               /* (never cut short: the rack or the synth whole, or nothing) */
+    if ((old = ps_find(key, nm)) >= 0 && ps_read((uint32_t)old, &k, base, &len))   /* (the record it replaces: its pointers) */
+        old = -1;
+    if (old >= 0 && (sec = ps_section(PS_SEC_PATTERN, &w)) != 0 && w == 3u) {
+        op[0] = sec[0], op[1] = sec[1], op[2] = sec[2];
+        has_op = 1;
     }
-    rc = ps_put(structure, nm, pr_vals, n);
-    if (rc) {
-        ui_msg(rc == -2 ? "PRESETS FULL" : "PRESET NOT STORED", 1500);
-        return;
+    np = dp_pattern_sec(d, nm, pw, has_op ? op : 0, what);   /* (before dp_body: pt_put works in sl_buf) */
+    for (k = 0; k < n; k++)
+        dp_body[1u + k] = pr_vals[k];
+    nw = 1u + n;
+    if (key != structure) {                             /* DRAWER: the effects' structures in chain order */
+        dp_body[nw++] = (int32_t)(PS_SEC_DRAWER | (1u + cnt) << 16);
+        dp_body[nw++] = (int32_t)cnt;
+        for (k = first; k < first + cnt; k++)
+            dp_body[nw++] = (int32_t)pg_dev[pages_dev_of(eng_fx_device(k))].structure;
+        nsec++;
     }
+    if (old >= 0 && (sec = ps_section(PS_SEC_SONG, &w)) != 0 && nw + 1u + w + 4u <= PS_MAXW) {
+        dp_body[nw++] = (int32_t)(PS_SEC_SONG | w << 16);
+        for (k = 0; k < w; k++)
+            dp_body[nw++] = sec[k];
+        nsec++;
+    }
+    if (np && nw + 4u <= PS_MAXW) {
+        for (k = 0; k < np; k++)
+            dp_body[nw++] = pw[k];
+        nsec++;
+    }
+    if (!nsec && n <= PS_V1_MAXV) {
+        rc = ps_put(key, nm, dp_body + 1, n);
+    } else {
+        dp_body[0] = (int32_t)(n | nsec << 16 | PS_LAYOUT2 << 24);
+        rc = ps_put2(key, nm, dp_body, nw);
+    }
+    if (rc)
+        return rc == -2 ? DS_FULL : rc == -1 ? DS_FLASH : DS_VALUES;
+    if (key != structure)
+        (void)ps_del(structure, nm);                    /* (its v1 FXD1 twin of a 1.33 save goes) */
     dp_name_set(d, nm);
-    pg_pstructure[d] = structure;
+    pg_pstructure[d] = key;
     dp_clear_origin(d);
-    {
-        char m[40];
-        put(put(m, "STORED "), nm)[0] = 0;
-        ui_msg(m, 1500);
+    m1_preset_stored(key, nm);                          /* editor fetches the same namespace that was written */
+    return DS_OK;
+}
+
+/* ENV held + SAVE: the device in focus's values as a preset (dp_save); the message says what happened */
+static void dp_store(uint32_t d)
+{
+    char nm[17], m[40];
+    uint32_t what;
+    int rc = dp_save(d, nm, &what);
+    if (rc) {
+        ui_msg(rc == DS_ASSEMBLY ? "PRESETS: ASSEMBLIES ONLY" : rc == DS_NAME_FULL ? "PRESET NAME FULL"
+               : rc == DS_FULL ? "PRESETS FULL" : "PRESET NOT STORED", rc == DS_ASSEMBLY ? 1200 : 1500);
+        return;
     }
-    m1_preset_stored(structure, nm);                    /* editor fetches the same namespace that was written */
+    put(put(put(m, "STORED "), nm), what & DS_PATTERN ? MSG_SAVED_PATTERN : "")[0] = 0;
+    ui_msg(m, 1500);
 }
 
 /* the editor deleted a preset on the FM-1: a device set to it keeps its sound but no longer names it (ENV shows no preset,
@@ -4699,6 +4823,7 @@ static void dp_deleted(uint32_t structure, const char *name)
 {
     uint32_t d, hit = 0;
     pages_ensure();
+    dn_epoch++;                                         /* (N7: the names worked out again) */
     for (d = 0; d < pg_ndev; d++)
         if ((pg_pstructure[d] ? pg_pstructure[d] == structure :
              (pg_dev[d].structure == structure || dp_structure(d) == structure)) &&
@@ -4750,4 +4875,183 @@ static int dev_preset_step(int32_t st)
     put(put(m, MSG_PRESET), t)[0] = 0;
     ui_msg(m, 1000);
     return 1;
+}
+
+/* ---- the sound's name on the FM-1 (N7, D-1694; the owner's naming rules N1-N4, build/design/presets133/decisions.md):
+ * an engine (a device with presets that is no effect of an FX drawer) is named by the preset it is set to, with an
+ * asterisk while its values differ from what that preset holds (N2, N3: compared live, as dp_same compares them for
+ * PRESET; turning a knob back clears it). An engine set to no preset takes the name of a preset whose values it has,
+ * without an asterisk (N4). The sound: its engines' names joined with " + " (N1); none named: the patch's name, with
+ * " *" while it has edits not saved (N4, as before). Each device's answer is kept until its values, its preset, the
+ * preset store or the patch change (dn_sig), so a redraw reads the store only after a change. */
+#define DN_NONE 0xFFFFu
+#define DN_STAR 1u
+static uint32_t dn_sig[PG_DEVS] UI_POOL;               /* what device d's answer was worked out for, 0 never */
+static uint16_t dn_entry[PG_DEVS] UI_POOL;             /* N4: the list entry whose values it has (set to none), DN_NONE */
+static uint8_t dn_flag[PG_DEVS] UI_POOL;               /* DN_STAR */
+
+static uint32_t dn_mix(uint32_t h, uint32_t v)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++, v >>= 8)
+        h = (h ^ (v & 255u)) * 16777619u;
+    return h;
+}
+/* device d's values (and its drawer's, on/off too) mixed into h */
+static uint32_t dn_vals(uint32_t h, uint32_t d)
+{
+    uint32_t i, e, first, cnt;
+    for (i = 0; i < pg_dev[d].nrows; i++)
+        h = dn_mix(h, (uint32_t)dp_row_value(d, i));
+    if (dp_drawer(d, &first, &cnt))
+        for (e = first; e < first + cnt; e++) {
+            uint32_t ed = pages_dev_of(eng_fx_device(e));
+            h = dn_mix(h, (uint32_t)eng_fx_on(e));
+            for (i = 0; ed < pg_ndev && i < pg_dev[ed].nrows; i++)
+                h = dn_mix(h, (uint32_t)dp_row_value(ed, i));
+        }
+    return h | 1u;
+}
+/* device d's preset, its values (and its drawer's), the store and the patch, as one number (never 0) */
+static uint32_t dn_sig_of(uint32_t d)
+{
+    uint32_t h = dn_mix(dn_mix(dn_mix(2166136261u, dn_epoch), ps_seq), pages_gen()), i;
+    h = dn_mix(h, pg_pstructure[d]);
+    for (i = 0; i < 16u && pg_pname[d][i]; i++)
+        h = dn_mix(h, (uint8_t)pg_pname[d][i]);
+    return dn_vals(h, d);
+}
+/* every device's values as the patch loaded or was last saved (SAVE keeps only devices changed since: fm1_save.h, as the
+ * editor's Save compares with the patch as opened, D-1660) */
+static void dn_rebase(void)
+{
+    uint32_t d;
+    for (d = 0; d < pg_ndev; d++) {
+        dn_base[d] = dn_vals(2166136261u, d);
+        dn_pbase[d] = dp_pattern_hash(d);
+    }
+}
+/* device d's values changed since the patch loaded or SAVE kept it */
+static int dn_moved(uint32_t d) { return d < pg_ndev && dn_base[d] != dn_vals(2166136261u, d); }
+/* device d's selected pattern changed since the patch loaded or SAVE kept it (a save clears its factory origin, so
+ * dp_pattern_unedited alone would call an untouched factory pattern edited after it) */
+static int dn_pmoved(uint32_t d) { return d < pg_ndev && dn_pbase[d] != dp_pattern_hash(d); }
+/* device d's answer brought up to date (pages_ensure first) */
+static void dn_update(uint32_t d)
+{
+    uint32_t sig, n, k;
+    int32_t e;
+    int c;
+    char nm[17];
+    if (d >= pg_ndev || !pg_dev[d].structure || dn_sig[d] == (sig = dn_sig_of(d)))
+        return;
+    dn_sig[d] = sig;
+    dn_flag[d] = 0;
+    dn_entry[d] = DN_NONE;
+    if (pg_pname[d][0]) {                               /* (a preset gone from this FM-1: its name, nothing to compare) */
+        e = dp_preset_of(pg_dev[d].structure, dp_structure(d), pg_pstructure[d], pg_pname[d]);
+        if (e >= 0 && ((c = dp_entry((uint16_t)e, nm)) < 0 || !dp_same(d, c)))
+            dn_flag[d] = DN_STAR;
+        return;
+    }
+    for (n = dp_list(d), k = 0; k < n; k++)
+        if ((c = dp_entry(pr_list[k], nm)) >= 0 && dp_same(d, c)) {
+            dn_entry[d] = pr_list[k];
+            return;
+        }
+}
+/* an engine: a device with presets, no effect of an FX drawer (its values are its instrument's preset's) */
+static int dn_engine(uint32_t d) { return d < pg_ndev && pg_dev[d].structure && fx_drawer_at(pg_dev[d].bin) == UINT32_MAX; }
+
+/* device d's name as a sound's (out: 18 bytes): its preset's in capitals and the asterisk, else the preset whose values it
+ * has; its length, 0 and "" none */
+static uint32_t dn_label(uint32_t d, char *out)
+{
+    char nm[24];
+    uint32_t n;
+    out[0] = 0;
+    if (d >= pg_ndev || !pg_dev[d].structure)
+        return 0;
+    dn_update(d);
+    if (pg_pname[d][0])
+        caps(out, pg_pname[d], str_len(pg_pname[d]), 16);
+    else if (dn_entry[d] != DN_NONE && ((dn_entry[d] & PR_USER) ? !ps_name_of(dn_entry[d] & 0xFFu, nm)
+                                                                 : fc_preset_name(dn_entry[d], nm) >= 0))
+        caps(out, nm, str_len(nm), 16);
+    else
+        return 0;
+    n = str_len(out);
+    if (dn_flag[d] & DN_STAR) {
+        out[n++] = '*';
+        out[n] = 0;
+    }
+    return n;
+}
+/* some engine set to a preset plays other values than it holds */
+static int snd_star(void)
+{
+    uint32_t d;
+    pages_ensure();
+    for (d = 0; d < pg_ndev; d++)
+        if (dn_engine(d) && pg_pname[d][0]) {
+            dn_update(d);
+            if (dn_flag[d] & DN_STAR)
+                return 1;
+        }
+    return 0;
+}
+#define SND_MAX 39u                                     /* the sound's name at most (the footer's foot_t a) */
+#define SND_ENGINES 4u                                  /* engines named at most */
+#define SND_FIT_MIN 4u                                  /* a name shortened to fit keeps this many characters */
+/* the sound's name (N1-N4) into out (SND_MAX + 1 bytes), fitted into px pixels of f: the engines' names joined with " + ",
+ * the longest shortened first (its asterisk kept), down to SND_FIT_MIN characters each, then cut; none named: the patch's
+ * name and " *" while it has edits not saved. Its length */
+static uint32_t snd_name(char *out, const font_t *f, uint32_t px)
+{
+    char lab[SND_ENGINES][18];
+    uint32_t len[SND_ENGINES], star[SND_ENGINES], n = 0, d, k, m;
+    char *q;
+    pages_ensure();
+    for (d = 0; d < pg_ndev && n < SND_ENGINES; d++)
+        if (dn_engine(d) && (len[n] = dn_label(d, lab[n])) != 0) {
+            star[n] = lab[n][len[n] - 1u] == '*';
+            len[n] -= star[n];
+            n++;
+        }
+    if (!n) {
+        caps(out, patch_label ? patch_label : "", patch_label ? str_len(patch_label) : 0u, 30);
+        if (m1_edited)
+            put(out + str_len(out), " *")[0] = 0;
+        fit(out, f, px);
+        return str_len(out);
+    }
+    for (;;) {                                          /* (SND_ENGINES x (SND_FIT_MIN + 1) + 3 x 3 < SND_MAX: it always fits) */
+        uint32_t total = 3u * (n - 1u);
+        for (k = 0; k < n; k++)
+            total += len[k] + star[k];
+        if (total <= SND_MAX) {
+            q = out;
+            for (k = 0; k < n; k++) {
+                if (k)
+                    q = put(q, " + ");
+                for (m = 0; m < len[k]; m++)
+                    *q++ = lab[k][m];
+                if (star[k])
+                    *q++ = '*';
+            }
+            *q = 0;
+            if (text_w(f, out, -1) <= px)
+                return total;
+        }
+        for (m = 0, k = 1; k < n; k++)                  /* the longest gives up a character (and a space left at the cut) */
+            if (len[k] > len[m])
+                m = k;
+        if (len[m] <= SND_FIT_MIN) {
+            fit(out, f, px);
+            return str_len(out);
+        }
+        do
+            len[m]--;
+        while (len[m] > SND_FIT_MIN && lab[m][len[m] - 1u] == ' ');
+    }
 }

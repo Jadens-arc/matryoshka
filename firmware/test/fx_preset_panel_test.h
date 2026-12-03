@@ -389,8 +389,8 @@ static void fxd_preset_suite(void)
     dp_name_set(d, "");
     pages_ensure();
     dp_store(d);
-    check("FXD1: ENV+SAVE stores under the scoped identity, the editor told", pg_pstructure[d] == scope
-          && host_preset_structure == scope && ps_find(scope, pg_pname[d]) >= 0);
+    check("FXD1: ENV+SAVE stores a v2 record under the instrument's structure (D-1691), the editor told", pg_pstructure[d] == base
+          && host_preset_structure == base && ps_find(base, pg_pname[d]) >= 0 && ps_find(scope, pg_pname[d]) < 0);
     saved = pg_dev[d].nrows;
     pg_dev[d].nrows = (uint8_t)(PS_MAXV + 1u - (n - rows));   /* (with the effects and the footer: 177 values) */
     check("FXD1: a capture past 176 values refuses rather than cutting it short", !dp_values(d));

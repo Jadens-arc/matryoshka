@@ -67,6 +67,15 @@
 #define MSG_SANDBOX_EDITED MSG_SANDBOX " *"             /* the same, the patch with unsaved edits */
 #define MSG_BROWSER_PLAYS "THE BROWSER PLAYS THIS PATCH"
 
+/* SAVE keeps changed devices as presets (Q13 on a factory slot, Q12 on the user's own; fm1_save.h, D-1692): the bar names
+ * what it kept, fitted to the bar: SAVED: VELOUR BASS + PATTERN, SAVED: VELOUR BASS + PATCH, SAVED: 3 PRESETS + PATTERN */
+#define MSG_SAVED "SAVED: "
+#define MSG_SAVED_PATTERN " + PATTERN"                  /* an edited pattern went to the pattern store with its preset */
+#define MSG_SAVED_PATCH " + PATCH"                      /* the slot written too (the user's copy, or a structural edit) */
+#define MSG_SAVED_PRESETS " PRESETS"                    /* SAVED: 3 PRESETS, when the names do not fit */
+#define MSG_SAVED_NOTHING "NOTHING TO SAVE"             /* a factory slot, nothing SAVE keeps changed (Q11a) */
+#define MSG_SAVED_PAT_FULL "PATTERN STORE FULL"         /* an edited pattern could not be stored (its preset was) */
+
 /* the palette (#1196: palette.c, pal_ui.c; the owner's wording, C1): a position's number 1..8 and a slot's 1..60 go
  * between the parts */
 #define MSG_PAL "PALETTE "                              /* PALETTE 3 EMPTY: HOLD KEY, PALETTE 3: MISSING */

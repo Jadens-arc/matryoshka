@@ -1829,11 +1829,16 @@ int main(void)
         enc(2, 5);                                          /* K1 */
         k1_px = lcd_px;
         check("K1: its row's parameter moved, the editor told", eng_get_param(mod, par) != v0 && param_now == 1);
-        for (i = 0; i < 240u * 240u; i++)
-            outside += was[i] != fb[i] && (i / 240u < y_lo || i / 240u >= y_hi || i % 240u < BAR_X || i % 240u >= BAR_X + BAR_W);
+        for (i = 0; i < 240u * 240u; i++)                   /* (the footer apart: the sound's name gains its asterisk, N7) */
+            outside += was[i] != fb[i] && i / 240u < FOOT_Y && (i / 240u < y_lo || i / 240u >= y_hi || i % 240u < BAR_X || i % 240u >= BAR_X + BAR_W);
         printf("      LCD pixels for a K1 turn: %u in %u transfers\n", k1_px, lcd_xfers);
-        check("K1: no pixel outside its bar changes, and the bar moves (no toast)", outside == 0u
+        check("K1: no pixel outside its bar and the footer changes, and the bar moves (no toast)", outside == 0u
               && memcmp(was, fb, sizeof was) != 0 && K1_TAB == KNOB_HUE[0]);
+        {
+            foot_t f;
+            foot_layout(&f);
+            check("  the footer names the sound with the live asterisk (N7: its engine's preset, edited)", strchr(f.a, '*') != 0);
+        }
         memcpy(was, fb, sizeof was);
         lcd_px = 0;
         enc(2, 1);                                          /* K1 again: one click */
@@ -2452,8 +2457,8 @@ int main(void)
         uint32_t dm = (uint32_t)eng_steps_module(0), om = (uint32_t)eng_find(T_OUTPUT);
         eng_mset_t kit;
         foot_t f;
-        check("the edited patch stays WIRED: nothing armed, the footer marks the edit and says KEYS WIRED", m64(eng_arm_mask_get()) == 0u
-              && (foot_layout(&f), !strcmp(f.a, "808 KIT *") && !strcmp(f.w, MSG_KEYS_WIRED)));
+        check("the edited patch stays WIRED: nothing armed, the footer names the edited sound (N7: INIT*) and says KEYS WIRED",
+              m64(eng_arm_mask_get()) == 0u && (foot_layout(&f), !strcmp(f.a, "INIT*") && !strcmp(f.w, MSG_KEYS_WIRED)));
         pages_focus(1, 0);                                  /* the 808 kit card */
         loop();
         kit = env_listeners(1);

@@ -175,6 +175,13 @@ static void pal_tempo_into(uint8_t *buf, uint32_t *len, uint32_t cap, int32_t v)
     tempo_put = v;
     memcpy(buf + 50, &v, 4);                       /* (where the stand-in binary keeps it: the load can be told apart) */
 }
+/* fm1_save.h: a factory slot's user presets (none here; sl_buf its scratch, slotstore.c's) */
+static uint8_t sl_buf[16];
+static uint32_t fs_slot_presets(uint8_t *buf, uint32_t *len, const char *name, uint8_t *scratch)
+{
+    (void)buf; (void)len; (void)name; (void)scratch;
+    return 0;
+}
 
 /* the engine and the fade (pal_fade.h) */
 static volatile uint8_t eng_run = 1, pal_fade_st;

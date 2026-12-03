@@ -375,15 +375,19 @@ static void pages_strip(void);
 static uint8_t ui_yielding;                     /* panel.c: keys are taken from inside a redraw (#230): nothing may draw */
 static uint8_t ui_header_due;                   /* a header_draw asked for meanwhile: panel_draw does it at the end */
 static void header_draw_now(void);
-/* position pos's name as the FM-1 shows it (D-942, the owner 2026-11-27): its preset's name in capitals, then the patch's
- * (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. Wider than px pixels of FONT_S, the patch's
- * name shortens first, then the preset's, each down to PAL_FIT_MIN characters (a space left at the cut goes too); out:
+static int snd_star(void);                      /* pages_ui.c: some engine plays other values than its preset (N7) */
+/* position pos's name as the FM-1 shows it (D-942, the owner 2026-11-27): its presets' names in capitals (N1: joined with
+ * " + "), then the patch's (BRIGHT PAD | HERA 6), or the patch's alone when the entry keeps no preset. The entry playing
+ * gets the live asterisk (N7, D-1694): after its presets while an engine plays other values than its preset holds, after
+ * the patch's name while an entry of no preset has edits not saved. Wider than px pixels of FONT_S, the patch's name
+ * shortens first, then the presets', each down to PAL_FIT_MIN characters (a space left at the cut goes too); out:
  * PAL_LABEL bytes, zero ended. Returns its end */
 static char *pal_label(char *out, uint32_t pos, uint32_t px)
 {
-    char pn[PAL_PNAME + 1u], *q;
+    char pn[PAL_PJOIN + 1u], *q;
     const char *nm = pal_ix[pos].name;
     uint32_t np = pal_preset(pos, pn), nn = 0, k;
+    int star = pos == pal_cur && (np ? snd_star() : m1_edited != 0);
     if (!PAL_SHOW_INIT && np == 4u && (pn[0] | 32) == 'i' && (pn[1] | 32) == 'n' && (pn[2] | 32) == 'i' && (pn[3] | 32) == 't')
         np = 0;                                 /* (Init: no name of its own, D-1457) */
     while (nn < PAL_NAME && nm[nn])
@@ -392,10 +396,14 @@ static char *pal_label(char *out, uint32_t pos, uint32_t px)
         q = out;
         for (k = 0; k < np; k++)
             *q++ = pn[k] >= 'a' && pn[k] <= 'z' ? (char)(pn[k] - 32) : pn[k];
+        if (np && star)
+            *q++ = '*';
         if (np)
             q = put(q, MSG_PAL_SEP);
         for (k = 0; k < nn; k++)
             *q++ = nm[k];
+        if (!np && star)
+            *q++ = '*';
         *q = 0;
         if (text_w(&FONT_S, out, -1) <= px)
             return q;
