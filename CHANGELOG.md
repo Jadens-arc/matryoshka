@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Firmware pull requests report their space against the 1.35 budget; the full emulator suite runs in CI for outside contributors or on demand** ([D-1195](docs/ledger/releases.md#D-1195)). Every firmware pull request's CI puts the image, static RAM, pool, `.lowram`, `.fast_text` and factory region in a pull-request comment against main's last green run and `tools/budget135.json`. A pull request whose author is not the owner, one labelled `emu-full` or a dispatch with `emu` also runs `emu:boot` and `emu:smoke` on its own build and every scenario of a release candidate's run on its emulator bridge build, over four macOS machines (`emu:scenarios -- --part K/4`); a failed check fails the run. It runs only after the owner approves it (the GitHub environment `emulator`), and its required check `emu-gate` must pass to merge. The owner's pull requests skip it, with `emu-gate` passing, and are merged when the full suite is green locally; a push to `main` never runs it.
+- **Firmware 1.35: the 808 Kit's and 909 Kit's old factory patterns are no longer in the firmware** ([D-1701](docs/ledger/patch-format.md#D-1701), amending [D-1033](docs/ledger/patch-format.md#D-1033)). Firmware 1.26 to 1.34 copied them into your pattern store the first time it booted, so a slot it ever booted keeps every pattern. Only a slot saved by 1.25 or older that never booted on 1.26 to 1.34 still links them: it loads, but those patterns are empty, and their tracks play pattern 1. This frees 2.8 KB of the firmware for the drawer rebuild.
 
 ## 1.34.0 — 2026-12-03
 

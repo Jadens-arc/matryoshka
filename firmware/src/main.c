@@ -1371,12 +1371,12 @@ static void fallback_boot(void)
     screen_idle();
 }
 
-/* boot, with the bank as it is (#1202): each slot whose binary holds patterns 2..64, or links a legacy factory pattern,
+/* boot, with the bank as it is (#1202): each slot whose binary holds patterns 2..64
  * gets them into the pattern store as user entries, as SAVE does (patlink.c pl_commit: loaded, its patterns stored and
  * linked, the slot written again), so the patterns two patches linked or held alike stay shared. Then the entries no slot
  * links go (pl_gc: a cut after a SAVE, or edits never saved). An entry is written before its slot: a cut between them
  * leaves the slot as it was, and the next boot does it again, finding that entry by its bytes. The store full: what it
- * cannot take stays in its binary (a legacy link stays), and every boot tries again. What the bar says, 0 nothing (*then:
+ * cannot take stays in its binary, and every boot tries again. What the bar says, 0 nothing (*then:
  * what it says next) */
 static const char *bank_patterns(const char **then)
 {
