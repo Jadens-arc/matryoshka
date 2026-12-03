@@ -85,7 +85,7 @@ const RIG_SCENARIOS = {
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
  *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer'];
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202) */
@@ -5008,8 +5008,8 @@ async function main() {
         const d = await add();
         const offer = await until(() => page.evaluate(() => { const t = document.querySelector('.toast'); return t && t.querySelector('button:not(.toast-close)')?.textContent === 'Update' ? t.querySelector('span')?.textContent ?? '' : null; }), 4000);
         await check(`palette factory preset: a slot from older factory sounds: stored as a patch, the line says so`,
-          d.stored.length === 1 && d.line.includes(`as slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds`) && d.line.endsWith('Update the FM-1\'s factory sounds, then Consolidate… makes it a preset on that slot'), JSON.stringify(d));
-        await check(`palette factory preset: and a toast offers Update: "Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them…"`, !!offer && offer.startsWith(`Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them, then Consolidate…`), String(offer));
+          d.stored.length === 1 && d.line.includes(`as slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds`) && d.line.endsWith('Update the FM-1\'s factory sounds, then Update palette makes it a preset on that slot'), JSON.stringify(d));
+        await check(`palette factory preset: and a toast offers Update: "Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them…"`, !!offer && offer.startsWith(`Slot ${hera.slot + 1} · ${hera.name} holds this patch from older factory sounds: update them, then Update palette`), String(offer));
         await shot('palette-factory-preset-older');
         await erase(d.stored);
       } finally {
@@ -5141,6 +5141,56 @@ async function main() {
       await check('factory offer: Update installs v28 and the line says it is the newest', now?.line === 'Version 28 on this FM-1, the newest it can play.' && now.action === 'Install again', JSON.stringify(await F()));
       await page.evaluate(() => document.querySelector('.pinned-banner button.primary')?.click());   // (its Close)
       await check('factory offer: Close takes the banner down', (await F()).banner === null);
+    },
+    async updatePalette() {   // Q16, Q15 (issues #1541, #1540): a preset made on an older version on the FM-1 is offered in
+      // the pinned banner on connect, and Update writes it back for today's version; a palette entry stored as a whole patch
+      // of an older Algo Four becomes a preset on the factory ALGO FOUR slot through Update palette, its slot freed
+      if (DEVICE) return skip('update palette: older presets and an old entry brought up to date', 'it writes presets, slots and the palette: the emulator only');
+      // (Algo Four as the 1.29 editor saved it into a palette: its engine an older version, v1.13)
+      const old = await page.evaluate(async () => {
+        const file = await (await fetch('/src/test-fixtures/palette-4-1.29.0.palette.json')).json();
+        const { validatePatch } = await import('/src/patch.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const { currentValues } = await import('/src/device-presets.ts');
+        const { structureOf } = await import('/src/structure.ts');
+        const p = validatePatch(file.sounds.find((s) => s?.name === 'Algo Four T').patch, DEFS);
+        const a = p.assemblies.find((x) => x.name === 'Algo Four' && !x.drawer);
+        return { structure: structureOf(p, a), values: currentValues(p, a), json: JSON.stringify(p) };
+      });
+      await page.evaluate((o) => window.__m1test.putPreset(o.structure, 'OLD VELOUR', o.values), old);
+      const O = async () => (await T()).olderPresets;
+      await page.evaluate(() => document.getElementById('dev-btn').click());   // (FM-1 & MIDI's Reconnect)
+      const offered = await until(async () => { const o = await O(); return o.banner === '1 preset on your FM-1 was made on older versions' ? o : null; }, 15000);
+      await check('update palette: on connect the banner says "1 preset on your FM-1 was made on older versions"', !!offered, JSON.stringify(await O()));
+      await shot('update-palette-banner');
+      await page.evaluate(() => [...document.querySelectorAll('.pinned-banner')].find((b) => b.textContent.includes('older versions'))?.querySelector('button.primary')?.click());   // (Update)
+      const done = await until(async () => { const o = await O(); return !o.busy && /^1 preset on the FM-1 updated/.test(o.banner ?? '') ? o : null; }, 15000);
+      const presets = await page.evaluate(() => window.__m1test.presets());
+      const velour = presets.filter((p) => p.name === 'OLD VELOUR');
+      await check('update palette: Update writes it back for today\'s Algo Four and takes the original off the FM-1', !!done && velour.length === 1 && velour[0].structure !== old.structure, JSON.stringify({ banner: (await O()).banner, velour }));
+      await shot('update-palette-banner-done');
+      await page.evaluate(() => [...document.querySelectorAll('.pinned-banner')].find((b) => b.textContent.includes('updated'))?.querySelector('button.primary')?.click());   // (its Close)
+      // (the same patch stored whole in a free slot, palette 1 pointing at it, as an editor before 1.30 stored it)
+      const free = (await page.evaluate(() => window.__m1test.slots())).find((s) => !s.used)?.slot;
+      await check('update palette: the FM-1 has a free slot', free !== undefined);
+      if (free === undefined) return;
+      const bytes = await page.evaluate((json) => window.__m1test.binFor(json), old.json);
+      await page.evaluate(async ([slot, b, json]) => { await window.__m1test.storeBin(slot, 'ALGO FOUR T', b); await window.__m1test.putPaletteEntry(0, window.__m1test.entryFor(slot, 'ALGO FOUR T', json)); }, [free, bytes, old.json]);
+      await page.evaluate(() => document.getElementById('dev-btn').click());
+      // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
+      const chip = await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[0]?.name === 'ALGO FOUR T' && p.chips[0].fromFm1 ? p.chips[0] : null; }, 15000);
+      await check('update palette: palette 1 plays the stored ALGO FOUR T', !!chip, JSON.stringify((await T()).palette?.chips[0]));
+      await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
+      const row = await until(() => page.evaluate(() => document.querySelector('form.consolidate .consolidate-line')?.textContent ?? null), 60000);
+      await check('update palette: its confirmation lists palette 1 folding onto slot 7 · ALGO FOUR', !!row && row.startsWith('1 · ALGO FOUR T → slot 7 · ALGO FOUR'), String(row));
+      await shot('update-palette-confirm');
+      await page.evaluate(() => document.querySelector('form.consolidate button.primary')?.click());
+      const line = await until(async () => { const l = (await T()).line ?? ''; return /^Updated the FM-1’s palette/.test(l) ? l : null; }, 60000);
+      const after = (await T()).palette?.chips[0];
+      const slots = await page.evaluate(() => window.__m1test.slots());
+      await check('update palette: the summary says palette 1 folded onto slot 7, its slot freed', !!line && line.includes('1 · ALGO FOUR T: folded onto slot 7 · ALGO FOUR') && line.includes(`slot ${free + 1} freed`), String(line));
+      await check('update palette: the extra slot is free and palette 1 still plays its sound', !slots.find((s) => s.slot === free)?.used && !!after && after.state === 'ok', JSON.stringify(after));
+      await shot('update-palette-done');
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)

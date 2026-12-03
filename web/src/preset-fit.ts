@@ -10,6 +10,7 @@ import { deviceName } from './bank';
 import { KIND_LABEL, type ButtonKind } from './buttons';
 import type { DeviceLink } from './device';
 import { applyPreset, capturePreset, currentValues, factoryShadowed, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
+import { identityOf, translate, versionOf } from './instrument';
 import { withSlotScOut } from './factory-bank';
 import { drawerScope, factoryDrawerBefore, setEffectEnabled } from './fx-preset';
 import { DEFS } from './modules';
@@ -18,7 +19,7 @@ import { placeOf, type Device } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
 import { devicePresetName, PALETTE_DEVS, PRESET_VALUES_MAX, type PaletteDevice, type PaletteEntry } from './protocol';
-import { structureAndRows, structureOf } from './structure';
+import { rowOrder, structureAndRows, structureOf } from './structure';
 import { fixSeq } from './track';
 
 /** the characters of a preset name the patch binary keeps (the FM-1 compares this many) */
@@ -268,7 +269,7 @@ export function narrowTo(sound: Patch, slot: Patch, asMade = false, soundBin?: A
   for (const d of drawers(narrowed)) {
     const key = ownerKey(narrowed, d);
     let k = left.findIndex((x) => x.key === key);
-    if (k < 0 && key !== 'output') k = left.findIndex((x) => x.key !== 'output' && laterInLineage(x.key.slice(1), key.slice(1)));
+    if (k < 0 && key !== 'output') k = left.findIndex((x) => x.key !== 'output' && laterVersion(x.key.slice(1), key.slice(1)));
     const want = k < 0 ? [] : effectsOf(sound, left[k].d).map((e) => structureOf(sound, e));
     if (k < 0) gone.push(d.id);
     else left.splice(k, 1);
@@ -355,6 +356,17 @@ export function addsToDrawer(slot: Patch, wide: Patch): string | null {
  *  (preset-lineage.json, its moves preset-migrations.json, written from the factory engines' history) */
 const laterInLineage = (s: string, t: string): boolean => s !== t && PRESET_MIGRATIONS[s]?.to === t;
 
+/** `t` is a later version of the instrument whose version `s` is (owner 2026-12-02, Q2/Q15): a step of the factory
+ *  lineage, or a later version in its identity's list (instrument.ts: a user's own edits, an archived original). Update
+ *  palette folds an entry onto a slot of the later version, its values translated (upgradeToSlot) */
+function laterVersion(s: string, t: string): boolean {
+  if (laterInLineage(s, t)) return true;
+  const id = identityOf(s);
+  if (s === t || id !== identityOf(t)) return false;
+  const a = versionOf(id, s), b = versionOf(id, t);
+  return !!a && !!b && b.n > a.n;
+}
+
 /** the factory's revisions of its patches' keys path, the lineage of a rewiring no engine's structure records (D-1227):
  *  a factory patch whose engine (its definition's name) is one of `engines` ran its keys through the modules `was` (by type,
  *  from Main on) up to `since`, and through `now` from it. 1.31: the Harmonizer before Steps, so Steps records the chord
@@ -424,6 +436,9 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
   const typeOf = (p: Patch, id: number): string | undefined => p.modules.find((m) => m.id === id)?.type;
   const shown = (p: Patch, id: number): boolean => EDITOR_ONLY.has(typeOf(p, id) ?? '');
   const mods = new Map<number, number>(), asms = new Map<number, number>(), changed: [AssemblyInst, AssemblyInst][] = [];
+  /** devices of a later version of their instrument whose modules do not pair (rows renamed, removed, rebuilt): the
+   *  slot's kept whole, at the sound's card values translated (instrument.ts translate, Q4/Q5) */
+  const translated: { a: AssemblyInst; b: AssemblyInst; values: number[]; says: string }[] = [];
   /** a device's assembly paired with the slot's: its modules (its nested ones too, an FX drawer's not) each with the
    *  slot's next of its type in patch order, the order the binary and gen-assemblies keep (a card the reader rebuilt holds
    *  them all, unnested); `later`: the slot's may hold more after them all, the modules the revision added. Scopes
@@ -457,7 +472,7 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
       const b = asmOf(slot, theirs[i]);
       if (!a || !b) return !a && !b && d.module !== undefined && typeOf(sound, d.module) === typeOf(slot, theirs[i].module ?? -1);
       const t = slots(theirs[i]);
-      return s === t || laterInLineage(s!, t);
+      return s === t || laterVersion(s!, t);
     });
     if (k < 0) return null;
     const td = theirs[left[k]];
@@ -467,9 +482,22 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
       if (d.module !== undefined && td.module !== undefined) mods.set(d.module, td.module);
       continue;
     }
-    const later = slots(td) !== s;
-    if (!pairAsm(a, b, later)) return null;
-    if (later) changed.push([a, b]);
+    const later = slots(td) !== s, before = new Map(mods);
+    if (pairAsm(a, b, later)) {
+      if (later) changed.push([a, b]);
+      continue;
+    }
+    // (a later recorded version of its instrument whose modules do not line up: the card rows carried by the version map,
+    // else by name; never for a structure the instrument has no record of)
+    const id = later && versionOf(identityOf(s!), slots(td)) ? identityOf(s!) : null;
+    const t = id ? translate(currentValues(sound, a), s!, slots(td), id) : null;
+    if (!id || !t) return null;
+    mods.clear();
+    before.forEach((v, k) => mods.set(k, v));
+    asms.set(a.id, b.id);
+    const tag = (v: string): string => versionOf(id, v)?.tag ?? v;
+    const notes = [...(t.dropped.length ? [`not carried: ${t.dropped.map((r) => r.label).join(', ')}`] : []), ...(t.defaulted.length ? [`new, at their defaults: ${t.defaulted.map((r) => r.label).join(', ')}`] : [])];
+    translated.push({ a, b, values: t.values, says: `${b.label || b.name} ${tag(s!)} → ${tag(slots(td))}${notes.length ? ` (${notes.join('; ')})` : ''}` });
   }
   // (the FX drawers by their owners; then every other module by its type, the revised engines' new ones aside. With no
   // engine revised, the keys path may still be: the cables say, below)
@@ -479,11 +507,12 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
     if (!t) return null;
     asms.set(d.id, t.id);
   }
-  const added = new Set(changed.flatMap(([, b]) => deviceModules(slot, b)));
+  const added = new Set([...changed.map(([, b]) => b), ...translated.map((x) => x.b)].flatMap((b) => deviceModules(slot, b)));
+  const kept = new Set(translated.flatMap((x) => deviceModules(sound, x.a)));
   const paired = new Set(mods.values());
   const rest = slot.modules.filter((m) => !paired.has(m.id) && !added.has(m.id));
   for (const m of sound.modules) {
-    if (mods.has(m.id)) continue;
+    if (mods.has(m.id) || kept.has(m.id)) continue;
     const k = rest.findIndex((x) => x.type === m.type);
     if (k >= 0) {
       mods.set(m.id, rest[k].id);
@@ -497,10 +526,13 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
     const sets = list.map((a) => new Set(deviceModules(p, a)));
     return (c) => shown(p, c.from.module) || shown(p, c.to.module) || sets.some((x) => x.has(c.from.module) && x.has(c.to.module));
   };
-  const inMine = within(sound, changed.map(([a]) => a)), inTheirs = within(slot, changed.map(([, b]) => b));
-  const key = (c: Patch['cables'][number], f: (id: number) => number | undefined): string => `${f(c.from.module)}.${c.from.port}>${f(c.to.module)}.${c.to.port}${c.side ?? ''}×${c.gain ?? 1}+${c.offset ?? 0}`;
-  const outMine = sound.cables.filter((c) => !inMine(c)).map((c) => key(c, (id) => mods.get(id))).sort();
-  const outTheirs = slot.cables.filter((c) => !inTheirs(c)).map((c) => key(c, (id) => id)).sort();
+  const inMine = within(sound, [...changed.map(([a]) => a), ...translated.map((x) => x.a)]), inTheirs = within(slot, [...changed.map(([, b]) => b), ...translated.map((x) => x.b)]);
+  // (a cable into or out of a translated device keys by that device and the port)
+  const edge = (p: Patch, side: 'a' | 'b'): Map<number, string> => new Map(translated.flatMap((x) => deviceModules(p, x[side]).map((id): [number, string] => [id, `a${x.b.id}`])));
+  const edgeMine = edge(sound, 'a'), edgeTheirs = edge(slot, 'b');
+  const key = (c: Patch['cables'][number], f: (id: number) => number | string | undefined): string => `${f(c.from.module)}.${c.from.port}>${f(c.to.module)}.${c.to.port}${c.side ?? ''}×${c.gain ?? 1}+${c.offset ?? 0}`;
+  const outMine = sound.cables.filter((c) => !inMine(c)).map((c) => key(c, (id) => edgeMine.get(id) ?? mods.get(id))).sort();
+  const outTheirs = slot.cables.filter((c) => !inTheirs(c)).map((c) => key(c, (id) => edgeTheirs.get(id) ?? id)).sort();
   let rekeyed: string | null = null;
   if (JSON.stringify(outMine) !== JSON.stringify(outTheirs)) {
     // (only the keys path rewired, as the factory did: the rest the same)
@@ -529,7 +561,7 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
         revalued.push({ id: tid, param: r.param, now: t.params[r.param], says: `${engine.label || engine.name}'s ${r.says}` });
     }
   }
-  if (!changed.length && !rekeyed && !revalued.length) return null;
+  if (!changed.length && !translated.length && !rekeyed && !revalued.length) return null;
   // (the slot's patch with the sound's settings on the modules it had, in the slot's places; its effects as made too)
   const out = structuredClone(target);
   const ref = (key: string): string => {
@@ -548,16 +580,27 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
     if (copy.panel?.pages) copy.panel.pages = Object.fromEntries(Object.entries(copy.panel.pages).map(([b, list]) => [b, list.map((e) => ({ ...e, device: ref(e.device) }))]));
     out.modules[i] = copy;
   }
-  const revised = new Set(changed.map(([, b]) => b.id));
+  const revised = new Set([...changed.map(([, b]) => b.id), ...translated.map((x) => x.b.id)]);
+  const whole = new Set(translated.map((x) => x.b.id));
   for (const [from, to] of asms) {
     const a = assemblyById(sound, from)!, b = assemblyById(out, to)!;
     if (a.bypass) b.bypass = true;
     else delete b.bypass;
-    if (a.kept) b.kept = a.kept.map((id) => mods.get(id) ?? id);
-    else delete b.kept;
     // (a preset name of a revised engine names a preset of its earlier structure: dropped; the fit names one if true)
     if (a.preset && !revised.has(to)) b.preset = a.preset;
     else delete b.preset;
+    // (a translated device keeps the slot's version whole, its own kept modules with it)
+    if (whole.has(to)) continue;
+    if (a.kept) b.kept = a.kept.map((id) => mods.get(id) ?? id);
+    else delete b.kept;
+  }
+  // (a translated device: its card rows at the translated values)
+  for (const x of translated) {
+    const b = assemblyById(out, x.b.id)!;
+    rowOrder(out, b).forEach((r, i) => {
+      const m = out.modules.find((q) => q.id === r.module);
+      if (m && i < x.values.length) m.params[r.param] = x.values[i];
+    });
   }
   if (sound.midiLearn?.length) out.midiLearn = sound.midiLearn.map((x) => ({ ...x, module: mods.get(x.module) ?? x.module }));
   else delete out.midiLearn;
@@ -569,7 +612,7 @@ export function upgradeToSlot(sound: Patch, target: Patch, bins: { sound?: Array
     // (a row label that repeats, one per channel, named once)
     return fresh.length ? `${label}'s new ${[...new Set(fresh)].join(', ')} row${fresh.length > 1 ? 's' : ''}` : `${label}'s revision`;
   });
-  return { patch: out, takes: [...takes, ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
+  return { patch: out, takes: [...takes, ...translated.map((x) => x.says), ...(rekeyed ? [rekeyed] : []), ...new Set(revalued.map((v) => v.says))] };
 }
 
 /** binary patch `b`'s SC OUT, a factory kit's since D-1241 (factory-bank.ts withSlotScOut): its device and module, as
@@ -590,7 +633,7 @@ function withoutFactoryAdded(a: BinPatch, b: BinPatch): Pick<BinPatch, 'modules'
   for (const d of b.rack?.drawers ?? []) {
     const owner = hex(b.extras[d.owner]?.structure ?? 0), fx = fxOf(b, d), before = factoryDrawerBefore(owner, fx);
     if (before === null) continue;
-    const was = a.rack?.drawers.find((x) => { const o = hex(a.extras[x.owner]?.structure ?? 0); return o === owner || laterInLineage(o, owner); });
+    const was = a.rack?.drawers.find((x) => { const o = hex(a.extras[x.owner]?.structure ?? 0); return o === owner || laterVersion(o, owner); });
     if (was && JSON.stringify(fxOf(a, was)) === JSON.stringify(fx.slice(0, before))) dropped.push(...b.rack!.effects.slice(d.first + before, d.first + d.count));
   }
   if (!dropped.length) return b;
@@ -622,7 +665,7 @@ export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boo
   for (const e of a.extras) {
     const s = hex(e.structure);
     if (!e.structure || theirs.includes(s)) continue;
-    if (!theirs.some((t) => laterInLineage(s, t))) return false;
+    if (!theirs.some((t) => laterVersion(s, t))) return false;
     later = true;
   }
   if (later) return true;

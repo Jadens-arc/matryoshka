@@ -490,12 +490,15 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
 .palette-keys { margin-left: auto; font: 400 11px/1 'Barlow', system-ui, sans-serif; color: var(--muted); opacity: .8; }
 /* after Send to FM-1, the saved palette it came from; Save as a palette (#1236) */
 .palette-from { font: 400 11px/1 'Barlow', system-ui, sans-serif; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.palette-from[hidden], .palette-save[hidden], .palette-consolidate[hidden], .palette-keys[hidden] { display: none; }
-.palette-save, .palette-consolidate { margin-left: auto; flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--ink);
+.palette-from[hidden], .palette-save[hidden], .palette-update[hidden], .palette-keys[hidden], .palette-older[hidden] { display: none; }
+.palette-save, .palette-update { margin-left: auto; flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--ink);
   font: 500 11px/1 'Barlow', system-ui, sans-serif; cursor: pointer; }
-.palette-save:hover, .palette-consolidate:hover { border-color: var(--secondary); color: var(--secondary); }
-/* Consolidate… before Save as a palette (D-1441): the first shown takes the push to the right */
-.palette-consolidate:not([hidden]) + .palette-save { margin-left: 4px; }
+.palette-save:hover, .palette-update:hover { border-color: var(--secondary); color: var(--secondary); }
+/* Update palette… before Save as a palette (Q15): the first shown takes the push to the right */
+.palette-update:not([hidden]) + .palette-save { margin-left: 4px; }
+/* "3 entries use older versions · Update palette" under the head (Q15) */
+.palette-older { margin: 0 0 6px; font: 400 11px/1.3 'Barlow', system-ui, sans-serif; color: var(--muted); }
+.palette-older-go { padding: 0; border: 0; background: none; color: var(--secondary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 /* the name a sound goes into a palette under (name-prompt.ts): a small popover by what the add came from */
 .name-prompt { position: fixed; inset: auto; margin: 0; display: flex; flex-direction: column; gap: 8px; width: 260px; padding: 10px; border: 1px solid var(--muted); border-radius: 8px;
   background: var(--panel); color: var(--ink); box-shadow: 0 6px 18px var(--shadow); font: 400 12px/1.3 'Barlow', system-ui, sans-serif; }
@@ -1662,8 +1665,10 @@ input#patch-name:focus { border-color: var(--secondary); background: var(--bar);
 .toast button.toast-close { border-color: transparent; color: var(--muted); padding: 0 6px; }
 /* a toast about the palette, just above its chips (toast.ts place sets bottom and right) */
 .toast.toast-near { left: auto; transform: none; }
-/* the banner pinned at the top (pinned-banner.ts, D-1503): the factory sounds' offer, above toasts, until the user chooses */
-.pinned-banner { position: fixed; z-index: 70; top: 56px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+/* the banners pinned at the top (pinned-banner.ts, D-1503): the factory sounds' offer and the FM-1's older presets' (Q16),
+   above toasts, until the user chooses; stacked one under the other when both show */
+.pinned-stack { position: fixed; z-index: 70; top: 56px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: calc(100vw - 32px); }
+.pinned-banner { display: flex; align-items: center; gap: 10px;
   max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; border: 2px solid var(--secondary); border-radius: 6px; background: var(--panel); color: var(--ink);
   box-shadow: 0 8px 28px color-mix(in srgb, #000 30%, transparent); font-size: 14px; font-weight: 600; }
 .pinned-banner[hidden] { display: none; }
@@ -2827,7 +2832,7 @@ dialog.commands li.cmd-also kbd { margin-left: auto; color: var(--muted); font: 
 dialog.commands li.cmd-also:hover { background: var(--surface-tint); color: var(--ink); }
 @media (max-width: 700px) { dialog.commands li.cmd-also { padding-left: 24px; } }
 .commands-filters[hidden] { display: none; }
-/* Consolidate the FM-1's palette (consolidate-view.ts): one confirmation listing every change, each ticked */
+/* Update palette (update-palette-view.ts): one confirmation listing every entry's change, each ticked */
 .consolidate { position: fixed; inset: auto; margin: 0; display: flex; flex-direction: column; gap: 8px; width: min(440px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 12px;
   border: 1px solid var(--muted); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 6px 18px var(--shadow); font: 400 12px/1.3 'Barlow', system-ui, sans-serif; }
 .consolidate-title { margin: 0; font-size: 14px; font-weight: 600; }

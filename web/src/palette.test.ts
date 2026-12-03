@@ -990,8 +990,8 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
     expect(await r.palette.add('Hera 6 B', moved(hera(), 0))).toBe(true);
     await r.fm1.quiet();
     expect(r.fm1.entries[0]?.slot).not.toBe(3);
-    expect(r.said.at(-1)).toMatch(/stored as a new patch in slot \d+, as slot 4 · HERA 6 holds this patch from older factory sounds.*\. Update the FM-1's factory sounds, then Consolidate… makes it a preset on that slot$/);
-    expect(r.older).toEqual(['Slot 4 · HERA 6 holds this patch from older factory sounds: update them, then Consolidate… makes "Hera 6 B" a preset on it']);
+    expect(r.said.at(-1)).toMatch(/stored as a new patch in slot \d+, as slot 4 · HERA 6 holds this patch from older factory sounds.*\. Update the FM-1's factory sounds, then Update palette makes it a preset on that slot$/);
+    expect(r.older).toEqual(['Slot 4 · HERA 6 holds this patch from older factory sounds: update them, then Update palette makes "Hera 6 B" a preset on it']);
   });
   it('Community\'s Monolith D against the factory one in slot 1 takes a patch of its own, and the line says which Monolith D it is', async () => {
     const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });

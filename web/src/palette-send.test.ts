@@ -616,7 +616,7 @@ describe('FX drawer effects switched, in a palette saved before 1.30 (owner 2026
       fm1.bins[VERONA] = narrow;
       fm1.slots[VERONA] = { ...fm1.slots[VERONA], length: narrow.length };
       const offer = await palette.widenAgain();
-      expect(offer?.text).toBe('Slot 20 · VERONA DRUM 1 holds its patch from before Consolidate widened it (after a FACTORY RESET?), so palette 7 plays without its Drive. Widen it again: it adds a Drive, switched off; every sound on the slot plays the same; the slot no longer gets factory updates');
+      expect(offer?.text).toBe('Slot 20 · VERONA DRUM 1 holds its patch from before Update palette widened it (after a FACTORY RESET?), so palette 7 plays without its Drive. Widen it again: it adds a Drive, switched off; every sound on the slot plays the same; the slot no longer gets factory updates');
       expect(await offer!.run()).toBe('slot 20 · VERONA DRUM 1 widened again: a Drive added, switched off');
       await fm1.quiet();
       expect(fm1.bins[VERONA]).toEqual(wide);

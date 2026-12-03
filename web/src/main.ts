@@ -28,7 +28,7 @@ import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
 import { sandboxKey, sandboxPage, sandboxStep, sandboxTempoTurn } from './sandbox-mode';
-import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
+import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type DevicePresetEntry, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
 import { chooseSlot } from './store-slot';
 import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
@@ -45,9 +45,11 @@ import { OutputLoudness } from './loudness-view';
 import { LimiterMeters } from './limit-view';
 import { EnvScreens } from './env-view';
 import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
-import { askConsolidate } from './consolidate-view';
+import { askUpdatePalette } from './update-palette-view';
+import { planSavedUpdate, updateNote, type SavedUpdatePlan } from './palette-update';
+import { olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
 import { Palette, type Chip as PaletteChip } from './palette';
-import { fm1Presets } from './preset-fit';
+import { entryOf as paletteEntryOf, fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
 import { saveBase, saveOpenPatch } from './patch-save';
 import { ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
@@ -319,8 +321,13 @@ const devStatus = (s: string): void => {
   $('dev-status').textContent = s;
   syncChip();
 };
-/** the factory sounds' offer, pinned at the top (D-1503, offerFactoryContent) */
-const factoryBanner = new PinnedBanner();
+/** the factory sounds' offer and the FM-1's older presets' (Q16), pinned at the top (D-1503, offerFactoryContent,
+ *  offerOlderPresets), stacked when both show */
+const pinnedStack = document.createElement('div');
+pinnedStack.className = 'pinned-stack';
+document.body.append(pinnedStack);
+const factoryBanner = new PinnedBanner(pinnedStack);
+const olderBanner = new PinnedBanner(pinnedStack);
 /** the connected FM-1's FACT_INFO and the set this site has for its firmware (null: not read, or no FM-1) */
 let factoryNow: { info: FactoryInfo; set: FactorySet | null } | null = null;
 let factoryBusy = false;
@@ -1988,7 +1995,7 @@ const paletteActs: PaletteActions = {
   move: (from, to) => void palette?.move(from, to),
   drop: (pos, item) => void dropOnFm1(pos, item),
   save: () => void saveFm1Palette(),
-  consolidate: (anchor) => void consolidateFm1Palette(anchor),
+  update: (anchor) => void updateFm1Palette(anchor),
 };
 /** the Library's dock: the FM-1's palette, or the saved palette open in Library › Palettes */
 const dockActs: PaletteActions = {
@@ -1997,7 +2004,7 @@ const dockActs: PaletteActions = {
   move: (from, to) => { const p = dockState()?.saved; if (p) paletteStore.move(p.id, from, to); else paletteActs.move(from, to); },
   drop: (pos, item) => { const p = dockState()?.saved; if (p) void dropOnSaved(p.id, pos, item, chipAt(pos)); else paletteActs.drop(pos, item); },
   save: paletteActs.save,
-  consolidate: paletteActs.consolidate,
+  update: (anchor) => { const p = dockState()?.saved; if (p) updateSavedPalette(p); else paletteActs.update?.(anchor); },
 };
 const paletteSide = new PaletteView(paletteActs);
 snapColumn.querySelector('.snap-foot')!.after(paletteSide.el);
@@ -2028,21 +2035,24 @@ function renderPalette(): void {
   const save = mode === 'old' || !palette.now ? null
     : palette.linked ? 'Save the FM-1’s palette as a new palette in Library › Palettes, each sound read back from the FM-1'
       : 'Save the palette as last read as a new palette in Library › Palettes, from the sounds this browser has copies of';
-  // (Consolidate…, D-1441: with an FM-1 that keeps a palette holding a sound and sends its slots back)
-  const consolidate = palette.linked && device.readsSlots && palette.now?.positions.some((p) => p.state === 1)
-    ? 'Turn palette entries stored as extra copies of another slot’s patch into presets on that slot, and free the extra slots' : null;
+  // (Update palette, Q15: with an FM-1 that keeps a palette holding a sound and sends its slots back; the count of its
+  // entries on older versions as last worked out, olderFm1Entries)
+  const update = palette.linked && device.readsSlots && palette.now?.positions.some((p) => p.state === 1)
+    ? 'Bring the palette’s entries onto today’s versions: older presets translated and sent, instruments in your patches updated, stored patches folded into presets where they now fit' : null;
   for (const v of [paletteSide, paletteLib]) {
     v.setHead(ON_THE_FM1, sub);
     v.setSave(save);
-    v.setConsolidate(consolidate);
+    v.setUpdate(update, update && fm1Older.n ? updateNote(fm1Older.n, 0) : null);
   }
+  if (update) olderFm1Entries();
   paletteSide.render(chips, mode);
   const dock = dockState();
   if (dock) paletteLib.el.hidden = dock.hidden;
   if (dock?.saved) {
     paletteLib.setHead(dock.saved.name);
     paletteLib.setSave(null);
-    paletteLib.setConsolidate(null);
+    const plan = savedPlan(dock.saved);
+    paletteLib.setUpdate(plan.changes ? 'Bring this palette’s sounds onto today’s versions: instruments updated, their presets translated, sounds that are a factory patch plus presets folded' : null, updateNote(plan.older, plan.changes));
     paletteLib.render(dock.saved.sounds.map(soundChip), 'saved');
   } else paletteLib.render(chips, mode);
   renderPaletteRail(paletteRail, chips, mode, paletteActs.click);
@@ -2175,30 +2185,69 @@ async function saveFm1Palette(): Promise<boolean> {
   showAction(status.textContent, 'Open', () => openSavedPalette(p.id), got.missed.length ? 12000 : undefined);
   return true;
 }
-/** Consolidate… (owner 2026-11-27, D-1441): the FM-1's palette entries that play an extra copy of another slot's patch,
- *  listed in one confirmation; the ones ticked become presets on that slot and their extra slots are freed; Undo after */
-async function consolidateFm1Palette(anchor?: HTMLElement | null): Promise<void> {
+/** the FM-1's entries on older versions as last counted (Palette.olderEntries), for the palette as it was (`key`) */
+const fm1Older = { key: '', n: 0, busy: false };
+/** count the FM-1's entries on older versions again when its palette changed (slots read only as needed), then draw */
+function olderFm1Entries(): void {
+  const key = JSON.stringify(palette?.now?.positions.map((p) => [p.state, p.slot, p.name, p.len]) ?? []);
+  if (!palette || fm1Older.busy || key === fm1Older.key) return;
+  fm1Older.busy = true;
+  void palette.olderEntries().catch(() => null).then((n) => {
+    Object.assign(fm1Older, { key, n: n ?? 0, busy: false });
+    if (n) renderPalette();
+  });
+}
+/** Update palette on a saved palette (Q15) as planned for its sounds (planSavedUpdate), kept while they stay the same */
+const savedPlans = new Map<string, { changed: number; plan: SavedUpdatePlan }>();
+function savedPlan(p: SavedPalette): SavedUpdatePlan {
+  const kept = savedPlans.get(p.id);
+  if (kept?.changed === p.changed) return kept.plan;
+  const plan = planSavedUpdate(p.sounds);
+  savedPlans.set(p.id, { changed: p.changed, plan });
+  return plan;
+}
+/** the summary of an Update palette: each entry's line, then the status line and a toast with Undo */
+function sayUpdated(head: string, entries: readonly string[], undo: (() => Promise<string> | string) | null): void {
+  status.textContent = `${head}${entries.length ? ` · ${entries.join(' · ')}` : ''}`;
+  if (!undo) return void showToast(status.textContent);
+  showUndo(status.textContent, () => void Promise.resolve(undo()).then((t) => { status.textContent = t; showToast(t); renderPalette(); libraryPanes.presets?.refresh(); }));
+}
+/** Update palette on saved palette `p` (owner 2026-12-02, Q15): each sound updated or folded (palette-update.ts), the
+ *  rest kept, said per entry; one Undo puts every sound back */
+function updateSavedPalette(p: SavedPalette): void {
+  const plan = savedPlan(p), was = [...p.sounds];
+  const entries = plan.updates.flatMap((u, pos) => (u && was[pos] ? [`${pos + 1} · ${was[pos]!.name}: ${u.says}`] : []));
+  plan.updates.forEach((u, pos) => { if (u?.sound) paletteStore.setSound(p.id, pos, u.sound); });
+  savedPlans.delete(p.id);
+  if (!plan.changes) return sayUpdated(`${p.name} is up to date`, entries, null);
+  sayUpdated(`Updated ${p.name}: ${plan.changes} entr${plan.changes === 1 ? 'y' : 'ies'} changed`, entries, () => {
+    plan.updates.forEach((u, pos) => { if (u?.sound) paletteStore.setSound(p.id, pos, was[pos]); });
+    savedPlans.delete(p.id);
+    return `${p.name} is back as it was`;
+  });
+}
+/** Update palette on the FM-1 (owner 2026-12-02, Q15, replacing Consolidate…, D-1441): what each entry needs, listed in
+ *  one confirmation (Fold anyway and Widen unticked); the ones ticked are done, the summary says each entry, one Undo */
+async function updateFm1Palette(anchor?: HTMLElement | null): Promise<void> {
   if (!palette) return;
-  status.textContent = 'Comparing the FM-1’s slots with its palette…';
-  const plan = await palette.planConsolidate().catch((e: Error) => `Consolidating failed: ${e.message}`);
+  status.textContent = 'Comparing the FM-1’s palette with today’s versions…';
+  const plan = await palette.planUpdate().catch((e: Error) => `Update palette failed: ${e.message}`);
   if (typeof plan === 'string') {
     status.textContent = plan;
     return void showToast(plan);
   }
-  const left = plan.skipped.length ? `. Left as they are: ${plan.skipped.join(', ')}` : '';
+  const left = plan.kept.length ? ` · ${plan.kept.join(' · ')}` : '';
   if (!plan.items.length) {
-    status.textContent = `Nothing to consolidate: no palette entry plays an extra copy of another slot’s patch${left}`;
+    status.textContent = `The FM-1’s palette is up to date${plan.current ? ` (${plan.current} entr${plan.current === 1 ? 'y' : 'ies'})` : ''}${left}`;
     return void showToast(status.textContent);
   }
-  const anyway = plan.items.filter((i) => i.step.adopts).length;
-  status.textContent = `${plan.items.length} palette entr${plan.items.length > 1 ? 'ies' : 'y'} can become presets on the slot they were made from${anyway ? ` (${anyway} only with Fold anyway)` : ''}${left}`;
-  const chosen = await askConsolidate(plan.items.map((i) => i.step), { anchor });
-  if (!chosen?.length) return void (status.textContent = 'Consolidate cancelled: nothing changed');
-  const r = await palette.consolidate(plan.items.filter((i) => chosen.includes(i.step)));
-  status.textContent = r.line;
-  if (!r.undo) return void showToast(r.line);
-  const undo = r.undo;
-  showUndo(r.line, () => void undo().then((t) => { status.textContent = t; showToast(t); }));
+  status.textContent = `${plan.items.length} palette entr${plan.items.length > 1 ? 'ies' : 'y'} can be updated${left}`;
+  const chosen = await askUpdatePalette(plan.items.map((i) => i.row), { anchor });
+  if (!chosen?.length) return void (status.textContent = 'Update palette cancelled: nothing changed');
+  const r = await palette.update(chosen.map((i) => plan.items[i]));
+  fm1Older.key = '';
+  renderPalette();
+  sayUpdated('Updated the FM-1’s palette', [...r.entries, ...plan.kept], r.undo);
 }
 /** Send to FM-1: saved palette `p` replaces the FM-1's whole palette, after a confirm that offers to save the FM-1's
  *  palette first (shown and ticked when it holds a sound) */
@@ -2822,7 +2871,7 @@ const commands = (): Command[] => {
     { kind: 'command', label: 'Add to palette: new palette', detail: 'a new saved palette in Library › Palettes', keywords: 'palette collect saved library create', run: () => void addHeardToSaved(null) },
     ...paletteStore.all().map((p) => ({ kind: 'command' as const, label: `Send ${p.name} to the FM-1`, detail: 'replaces the FM-1’s whole palette', keywords: 'palette saved upload device', run: () => void sendSavedPalette(p) })),
     { kind: 'command', label: 'Save the FM-1’s palette as a palette', detail: 'a new saved palette in Library › Palettes', keywords: 'palette saved capture keep device', run: () => void saveFm1Palette() },
-    { kind: 'command', label: 'Consolidate the FM-1’s palette', detail: 'extra copies of a slot’s patch become presets on it, their slots freed', keywords: 'palette consolidate duplicate extra slot preset free tidy', run: () => void consolidateFm1Palette() },
+    { kind: 'command', label: 'Update the FM-1’s palette', detail: 'entries onto today’s versions; stored patches become presets where they now fit', keywords: 'palette update older version consolidate fold widen duplicate extra slot preset free tidy', run: () => void updateFm1Palette() },
     { kind: 'command', label: 'Import a palette from .json', keywords: 'palette saved load file', run: () => $('load-file').click() },
     { kind: 'command', label: 'Reset canvas scale', detail: 'Ctrl/Cmd+0', keywords: 'zoom 100%', run: inPatch(() => editor.zoomAround(1)) },
     // the patch's modules with their own names (#518): picking one selects it
@@ -3688,11 +3737,37 @@ function showLibrarySection(): void {
   renderPalette();   // (the dock square follows: a saved palette open in Library › Palettes)
 }
 /** an FM-1 connected or went away: the Library's FM-1 columns follow (the one on screen reads the FM-1 now); once its
- *  palette is read, a slot Consolidate widened that holds its narrow patch again is offered to widen again, else the
- *  presets saved while no FM-1 was linked are offered to send (nothing syncs by itself, D-1231) */
+ *  palette is read, a slot Update palette widened that holds its narrow patch again is offered to widen again, else the
+ *  presets saved while no FM-1 was linked are offered to send (nothing syncs by itself, D-1231); then its presets made
+ *  on older versions are counted for the pinned banner (Q16) */
 function libraryDeviceChanged(): void {
   for (const [k, pane] of Object.entries(libraryPanes)) pane.deviceChanged(currentView === 'library' && k === librarySection);
-  void palette?.connected().then(() => offerWidenAgain()).then((offered) => { if (!offered) offerUnsent(); });
+  void palette?.connected().then(() => offerWidenAgain()).then((offered) => { if (!offered) offerUnsent(); }).then(() => offerOlderPresets());
+}
+/** an Update of the FM-1's older presets is writing (the banner then stays up for its result) */
+let olderBusy = false;
+/** an FM-1 connected holding user presets made on older versions of their instruments (owner 2026-12-02, Q16): the
+ *  pinned banner (D-1503) says "N presets on your FM-1 were made on older versions · Update"; Update writes each back
+ *  translated for today's version, the originals onto the Replaced history, its result in the banner, with Undo */
+async function offerOlderPresets(): Promise<void> {
+  if (!device.connected || !device.hasPresets || olderBusy) return;
+  const list = await olderOnFm1(device).catch(() => []);
+  if (!list.length || !device.connected || olderBusy) return;
+  olderBanner.offer(olderOnFm1Text(list.length), 'Update', () => void (async () => {
+    olderBusy = true;
+    olderBanner.say(`Updating ${list.length} preset${list.length === 1 ? '' : 's'} on the FM-1…`, false);
+    try {
+      const r = await updateOlderOnFm1(list, device);
+      olderBanner.say(r.line, true);
+      devStatus(r.line);
+      libraryPanes.presets?.refresh();
+      if (r.updated) showUndo(r.line, () => void r.undo().then((t) => { devStatus(t); showToast(t); libraryPanes.presets?.refresh(); }));
+    } catch (e) {
+      olderBanner.say(`Updating the FM-1's presets failed: ${(e as Error).message}`, true);
+    } finally {
+      olderBusy = false;
+    }
+  })());
 }
 /** a slot Consolidate widened in this browser (#1406) that holds its narrow patch again, as after a FACTORY RESET, while
  *  a palette entry points at it: one click widens it again (owner 2026-11-28, E3: "The editor notices on connect and
@@ -3871,6 +3946,7 @@ function factoryGone(): void {
   factoryNow = null;
   showFactoryLine();
   if (!factoryBusy) factoryBanner.hide();
+  if (!olderBusy) olderBanner.hide();
 }
 async function readFactory(): Promise<void> {
   factoryNow = null;
@@ -4946,6 +5022,10 @@ if (import.meta.env.DEV) {
       uploadPending: linkBusy(),
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
+      // the FM-1's presets made on older versions (Q16, the scenario updatePalette): the pinned banner's text (null:
+      // hidden); and the status line, where Update palette says what it did to each entry (Q15)
+      olderPresets: { banner: olderBanner.shown ? olderBanner.text : null, busy: olderBusy },
+      line: status.textContent,
       // the palette's chips as drawn and whether they are live (#1196, the scenario paletteEditor)
       palette: palette ? { linked: palette.linked, chips: palette.chips(), cur: palette.now?.cur ?? null, next: palette.now?.next ?? null, from: palette.from } : null,
       // the saved palettes (#1236, the scenario paletteEditor): each one's name and its sounds' names
@@ -5029,6 +5109,11 @@ if (import.meta.env.DEV) {
     binFor: (json: string): number[] => Array.from(device.encodeFor(validatePatch(JSON.parse(json), DEFS))),
     paletteEntry: (pos: number): Promise<PaletteEntry | null> => device.readPaletteEntry(pos),
     putPaletteEntry: (pos: number, entry: PaletteEntry | null): Promise<void> => device.putPaletteEntry(pos, entry),
+    // the scenario updatePalette (Q15, Q16): the FM-1's user presets (PRESETS), one put there (PRESET_PUT), and a palette
+    // entry pointing at a slot with a patch's devices and presets
+    presets: (): Promise<DevicePresetEntry[]> => device.listPresets(),
+    putPreset: (structure: string, name: string, values: number[]): Promise<void> => device.putPreset(structure, name, values),
+    entryFor: (slot: number, name: string, json: string): PaletteEntry => paletteEntryOf(validatePatch(JSON.parse(json), DEFS), slot, name),
     // the browser's own output (sandbox mode plays here) since the last ask, read every 20 ms from an analyser on the
     // engine's output (audio.ts meter): its loudest sample (0..1) and its energy (the sum of the squares of each read, an
     // analyser's 2048 samples: comparable between asks, not a level); null while the audio does not run

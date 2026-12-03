@@ -6,9 +6,10 @@
 // the bar line. With an FM-1 that keeps a palette: a click switches to it, a patch dropped on it goes there, a chip
 // dragged onto another moves there (onto a full one the two swap), × empties it. With no FM-1: the last palette read,
 // greyed and read-only; a click opens the entry from this browser's copy. palette.ts holds the model. The FM-1's square
-// is headed ON THE FM-1 (after Send to FM-1: "· from Palette 3") with Consolidate… and Save as a palette; a saved palette (#1236,
-// library-palettes.ts) uses the same square in mode `saved`: a click hears the sound, drops, moves and × change the
-// saved palette.
+// is headed ON THE FM-1 (after Send to FM-1: "· from Palette 3") with Update palette… and Save as a palette; a saved
+// palette (#1236, library-palettes.ts) uses the same square in mode `saved`: a click hears the sound, drops, moves and ×
+// change the saved palette. Under the head, when entries use older versions: "3 entries use older versions · Update
+// palette" (owner 2026-12-02, Q15).
 import type { Chip } from './palette';
 import { patchDropTarget, DRAG_START_PX, type PatchDragItem } from './patch-drag';
 import { chipName } from './sound-names';
@@ -24,8 +25,9 @@ export interface PaletteActions {
   drop(pos: number, item: PatchDragItem): void;
   /** Save as a palette (the FM-1's square): the palette as a new saved palette */
   save?(): void;
-  /** Consolidate… (the FM-1's square, D-1441): extra copies of a slot's patch become presets on it; `anchor` the button */
-  consolidate?(anchor: HTMLElement): void;
+  /** Update palette (owner 2026-12-02, Q15): entries onto today's versions, stored patches folded into presets where
+   *  they now fit; `anchor` the button pressed */
+  update?(anchor: HTMLElement): void;
 }
 
 /** the head of the FM-1's square */
@@ -76,7 +78,9 @@ export class PaletteView {
   private sub: HTMLElement;
   private keys: HTMLElement;
   private saveBtn: HTMLButtonElement;
-  private consolidateBtn: HTMLButtonElement;
+  private updateBtn: HTMLButtonElement;
+  private older: HTMLElement;
+  private olderText: HTMLElement;
 
   constructor(private act: PaletteActions, className = '') {
     this.el = document.createElement('div');
@@ -101,18 +105,28 @@ export class PaletteView {
     this.saveBtn.textContent = 'Save as a palette';
     this.saveBtn.hidden = true;
     this.saveBtn.onclick = () => this.act.save?.();
-    this.consolidateBtn = document.createElement('button');
-    this.consolidateBtn.type = 'button';
-    this.consolidateBtn.className = 'palette-consolidate';
-    this.consolidateBtn.textContent = 'Consolidate…';
-    this.consolidateBtn.hidden = true;
-    this.consolidateBtn.onclick = () => this.act.consolidate?.(this.consolidateBtn);
-    head.append(this.title, this.sub, this.keys, this.consolidateBtn, this.saveBtn);
+    this.updateBtn = document.createElement('button');
+    this.updateBtn.type = 'button';
+    this.updateBtn.className = 'palette-update';
+    this.updateBtn.textContent = 'Update palette…';
+    this.updateBtn.hidden = true;
+    this.updateBtn.onclick = () => this.act.update?.(this.updateBtn);
+    head.append(this.title, this.sub, this.keys, this.updateBtn, this.saveBtn);
+    this.older = document.createElement('p');
+    this.older.className = 'palette-older';
+    this.older.hidden = true;
+    this.olderText = document.createElement('span');
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'palette-older-go';
+    go.textContent = 'Update palette';
+    go.onclick = () => this.act.update?.(go);
+    this.older.append(this.olderText, ' · ', go);
     this.grid = document.createElement('div');
     this.grid.className = 'palette-grid';
     this.note = document.createElement('p');
     this.note.className = 'palette-note';
-    this.el.append(head, this.grid, this.note);
+    this.el.append(head, this.older, this.grid, this.note);
   }
 
   /** the head: the FM-1's square says ON THE FM-1 and, after Send to FM-1, "· from Palette 3" (`sub`); a saved palette
@@ -130,10 +144,13 @@ export class PaletteView {
     this.saveBtn.title = title ?? '';
   }
 
-  /** Consolidate…: shown with `title` as its hover text, or hidden (null) */
-  setConsolidate(title: string | null): void {
-    this.consolidateBtn.hidden = title === null || !this.act.consolidate;
-    this.consolidateBtn.title = title ?? '';
+  /** Update palette…: shown with `title` as its hover text, or hidden (null); `note` ("3 entries use older versions")
+   *  shows the line under the head with its own Update palette, none hides it */
+  setUpdate(title: string | null, note: string | null = null): void {
+    this.updateBtn.hidden = title === null || !this.act.update;
+    this.updateBtn.title = title ?? '';
+    this.older.hidden = title === null || !note || !this.act.update;
+    this.olderText.textContent = note ?? '';
   }
 
   render(chips: Chip[], mode: PaletteMode): void {

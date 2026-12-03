@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Consolidate the FM-1's palette: the one confirmation that lists every change. Each palette entry that points at an
-// extra slot holding a tweak of another slot's patch (an old Add to palette stored it as a whole patch) becomes a preset
-// on that base slot, and the extra slot is freed when nothing else needs it. One row per change, each ticked; a Fold
+// Update palette on the FM-1 (owner 2026-12-02, Q15, issue #1540): the one confirmation that lists what it does to each
+// entry. An entry made on older versions is updated (its presets translated and sent, or its own slot rewritten with
+// today's instruments); an entry stored as a whole patch that now fits a slot as presets is folded onto that slot,
+// its extra slot freed when nothing else needs it (Consolidate's step, D-1441). One row per entry, each ticked; a Fold
 // anyway row (the entry then takes the base slot's settings no device preset holds, each listed) and a Widen row (the base
-// slot is rewritten with the effects the entry adds, switched off) start unticked. Enter or Consolidate takes the ticked
-// ones, Escape, Cancel or a press elsewhere takes none. A popover like every other (popover.ts, D-1423). The finding and
-// the doing are palette.ts's; this file only asks.
+// slot is rewritten with the effects the entry adds, switched off) start unticked. Enter or Update takes the ticked ones,
+// Escape, Cancel or a press elsewhere takes none. A popover like every other (popover.ts, D-1423). The finding and the
+// doing are palette.ts's; this file only asks.
 import { closeFloat, openFloat } from './popover';
 
+/** a fold Update palette offers: an entry stored as an extra slot that becomes presets on another slot (Consolidate) */
 export interface ConsolidateStep {
   /** palette position 0..7 */
   pos: number;
@@ -36,7 +38,12 @@ export interface ConsolidateStep {
   /** a later factory revision of the sound's engine on `to` (D-1227): what the sound takes from it at `to`'s values, as
    *  "Algo Four's new velocity row"; the row stays ticked */
   takes?: string[];
+  /** the instruments of the sound updated to today's versions first (Q14), as "Algo Four v1.13 → v1.33" */
+  updates?: string[];
 }
+
+/** a row of the confirmation: its line, its notes, and Fold anyway or Widen (the row starts unticked) */
+export interface UpdateRow { line: string; notes: string[]; opt?: 'anyway' | 'widen' }
 
 /** "a", "a and b", "a, b and c" */
 const list = (xs: readonly string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -48,12 +55,25 @@ export function stepLine(s: ConsolidateStep): string {
   return `${s.pos + 1} · ${s.from.name} → slot ${s.to.slot + 1} · ${s.to.name}${presets}${s.free ? `; slot ${s.from.slot + 1} freed` : ''}`;
 }
 
-/** one confirmation listing every step, each with a checkbox (ticked, a Fold anyway or Widen step's not), shown under
- *  `anchor` (the middle of the window without one); resolves the ticked steps in their order, or null on Cancel/Escape */
-export function askConsolidate(steps: readonly ConsolidateStep[], o: { anchor?: HTMLElement | null } = {}): Promise<ConsolidateStep[] | null> {
+/** a fold's row: its line, then what it takes, adds, updates, switches off, keeps and plays from the slot */
+export function stepRow(s: ConsolidateStep): UpdateRow {
+  const kept = s.free ? null : `slot ${s.from.slot + 1} kept${s.keep ? `: ${s.keep}` : ''}`;
+  const anyway = s.adopts ? `Fold anyway: it takes slot ${s.to.slot + 1}'s ${s.adopts.join('; ')}` : null;
+  const off = s.off?.length ? `${list(s.off)} switched off (not in this sound)` : null;
+  const widen = s.widen ? `Widen: ${s.widen}` : null;
+  const takes = s.takes?.length ? `takes ${list(s.takes)} (a later factory revision of its engine)` : null;
+  const updates = s.updates?.length ? `updated ${list(s.updates)}` : null;
+  const notes = [anyway, widen, updates, takes, off, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null].filter((n): n is string => !!n);
+  return { line: stepLine(s), notes, ...(s.adopts ? { opt: 'anyway' as const } : s.widen ? { opt: 'widen' as const } : {}) };
+}
+
+/** one confirmation listing every row, each with a checkbox (ticked, a Fold anyway or Widen row's not), shown under
+ *  `anchor` (the middle of the window without one); resolves the ticked rows' indices in their order, or null on
+ *  Cancel/Escape */
+export function askUpdatePalette(rows: readonly UpdateRow[], o: { anchor?: HTMLElement | null } = {}): Promise<number[] | null> {
   return new Promise((resolve) => {
-    let answer: ConsolidateStep[] | null = null;
-    const title = 'Consolidate the FM-1’s palette?';
+    let answer: number[] | null = null;
+    const title = 'Update the FM-1’s palette?';
     const form = document.createElement('form');
     form.className = 'consolidate';
     form.setAttribute('role', 'dialog');
@@ -63,29 +83,23 @@ export function askConsolidate(steps: readonly ConsolidateStep[], o: { anchor?: 
     head.textContent = title;
     const text = document.createElement('p');
     text.className = 'consolidate-text';
-    text.textContent = `Each entry below plays a patch stored as an extra slot. It becomes a preset on the slot it was made from, and the extra slot is freed. Untick what to leave as it is.${steps.some((s) => s.adopts) ? ' A Fold anyway entry differs from that slot in settings no preset holds: ticked, it takes the slot’s, as listed.' : ''}${steps.some((s) => s.widen) ? ' A Widen entry has effects that slot lacks: ticked, the slot is rewritten with them switched off, as listed.' : ''}`;
-    const rows = document.createElement('ul');
-    rows.className = 'consolidate-steps';
-    const boxes = steps.map((s) => {
+    text.textContent = `Each entry below is brought onto today’s versions, or becomes a preset on the slot it now fits, its extra slot freed. Untick what to leave as it is. Undo puts everything back.${rows.some((r) => r.opt === 'anyway') ? ' A Fold anyway entry differs from that slot in settings no preset holds: ticked, it takes the slot’s, as listed.' : ''}${rows.some((r) => r.opt === 'widen') ? ' A Widen entry has effects that slot lacks: ticked, the slot is rewritten with them switched off, as listed.' : ''}`;
+    const ul = document.createElement('ul');
+    ul.className = 'consolidate-steps';
+    const boxes = rows.map((r) => {
       const li = document.createElement('li');
       const label = document.createElement('label');
       label.className = 'consolidate-step';
       const box = document.createElement('input');
       box.type = 'checkbox';
-      box.checked = !s.adopts && !s.widen;
+      box.checked = !r.opt;
       const body = document.createElement('span');
       body.className = 'consolidate-body';
       const line = document.createElement('span');
       line.className = 'consolidate-line';
-      line.textContent = stepLine(s);
+      line.textContent = r.line;
       body.append(line);
-      const kept = s.free ? null : `slot ${s.from.slot + 1} kept${s.keep ? `: ${s.keep}` : ''}`;
-      const anyway = s.adopts ? `Fold anyway: it takes slot ${s.to.slot + 1}'s ${s.adopts.join('; ')}` : null;
-      const off = s.off?.length ? `${list(s.off)} switched off (not in this sound)` : null;
-      const widen = s.widen ? `Widen: ${s.widen}` : null;
-      const takes = s.takes?.length ? `takes ${list(s.takes)} (a later factory revision of its engine)` : null;
-      for (const note of [anyway, widen, takes, off, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null]) {
-        if (!note) continue;
+      for (const note of r.notes) {
         const n = document.createElement('span');
         n.className = 'consolidate-note';
         n.textContent = note;
@@ -93,7 +107,7 @@ export function askConsolidate(steps: readonly ConsolidateStep[], o: { anchor?: 
       }
       label.append(box, body);
       li.append(label);
-      rows.append(li);
+      ul.append(li);
       return box;
     });
     const actions = document.createElement('div');
@@ -101,13 +115,13 @@ export function askConsolidate(steps: readonly ConsolidateStep[], o: { anchor?: 
     const ok = document.createElement('button');
     ok.type = 'submit';
     ok.className = 'primary';
-    ok.textContent = 'Consolidate';
+    ok.textContent = 'Update';
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.textContent = 'Cancel';
     cancel.onclick = () => closeFloat(true, form);
     actions.append(cancel, ok);
-    const ticked = (): ConsolidateStep[] => steps.filter((_, i) => boxes[i].checked);
+    const ticked = (): number[] => rows.flatMap((_, i) => (boxes[i].checked ? [i] : []));
     const refresh = (): void => { ok.disabled = !ticked().length; };
     form.onchange = refresh;
     refresh();
@@ -123,7 +137,7 @@ export function askConsolidate(steps: readonly ConsolidateStep[], o: { anchor?: 
       e.preventDefault();
       form.requestSubmit();
     };
-    form.append(head, text, rows, actions);
+    form.append(head, text, ul, actions);
     document.body.append(form);
     openFloat(form, { owner: form, anchor: o.anchor ?? null, back: o.anchor ?? undefined, onClose: () => resolve(answer) });
     const r = form.getBoundingClientRect();

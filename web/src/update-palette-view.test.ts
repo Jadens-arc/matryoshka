@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: GPL-3.0-only
-// Consolidate the FM-1's palette: the one confirmation that lists every change (consolidate-view.ts).
+// Update palette on the FM-1 (Q15): the one confirmation that lists every entry's change (update-palette-view.ts); its
+// folds are Consolidate's steps (D-1441), Fold anyway and Widen rows unticked as before.
 import { afterEach, describe, expect, it } from 'vitest';
-import { askConsolidate, type ConsolidateStep, stepLine } from './consolidate-view';
+import { askUpdatePalette, type ConsolidateStep, stepLine, stepRow } from './update-palette-view';
 import { closeFloat } from './popover';
+
+/** the fold steps asked as rows; the ticked steps back */
+const askConsolidate = async (steps: ConsolidateStep[]): Promise<ConsolidateStep[] | null> => {
+  const got = await askUpdatePalette(steps.map(stepRow));
+  return got && got.map((i) => steps[i]);
+};
 
 const hera: ConsolidateStep = { pos: 1, from: { slot: 23, name: 'HERA 6 PLUCKPAD' }, to: { slot: 22, name: 'HERA 6' }, presets: ['Hera 6 pluckpad'], free: true };
 const kept: ConsolidateStep = {
@@ -36,13 +43,13 @@ describe('stepLine', () => {
   });
 });
 
-describe('askConsolidate', () => {
+describe('askUpdatePalette', () => {
   afterEach(() => {
     closeFloat();
     document.body.innerHTML = '';
   });
 
-  it('one row per step, all ticked, with the kept and plays notes; Consolidate takes them all', async () => {
+  it('one row per step, all ticked, with the kept and plays notes; Update takes them all', async () => {
     const got = askConsolidate([hera, kept]);
     expect(form().getAttribute('popover')).toBe('manual');   // (a popover like every other, D-1423)
     expect(boxes().map((b) => b.checked)).toEqual([true, true]);
@@ -55,7 +62,7 @@ describe('askConsolidate', () => {
     expect(document.querySelector('form.consolidate')).toBeNull();
   });
 
-  it('an unticked step is left out; with none ticked Consolidate is disabled', async () => {
+  it('an unticked step is left out; with none ticked Update is disabled', async () => {
     const got = askConsolidate([hera, kept]);
     tick(boxes()[0], false);
     expect(ok().disabled).toBe(false);
@@ -80,7 +87,7 @@ describe('askConsolidate', () => {
     expect(await got).toEqual([hera, padding]);
   });
 
-  it('with only Fold anyway rows nothing is ticked and Consolidate is disabled until one is', async () => {
+  it('with only Fold anyway rows nothing is ticked and Update is disabled until one is', async () => {
     const got = askConsolidate([padding]);
     expect(ok().disabled).toBe(true);
     tick(boxes()[0], true);
@@ -119,5 +126,18 @@ describe('askConsolidate', () => {
     const b = askConsolidate([hera]);
     form().querySelector<HTMLButtonElement>('button:not(.primary)')!.click();
     expect(await b).toBeNull();
+  });
+
+  it('an update row is ticked and lists what it does; a fold says the instruments it updated first', async () => {
+    const got = askUpdatePalette([
+      { line: '3 · MY PAD: slot 12 rewritten with today’s Algo Four', notes: ['updated Algo Four v1.13 → v1.33 (not carried: Fold)'] },
+      stepRow({ ...hera, updates: ['Hera 4 v1.20 → v1.33'] }),
+    ]);
+    expect(boxes().map((b) => b.checked)).toEqual([true, true]);
+    expect(form().querySelector('h3')!.textContent).toBe('Update the FM-1’s palette?');
+    expect([...form().querySelectorAll('.consolidate-note')].map((n) => n.textContent)).toEqual(['updated Algo Four v1.13 → v1.33 (not carried: Fold)', 'updated Hera 4 v1.20 → v1.33']);
+    expect(ok().textContent).toBe('Update');
+    ok().click();
+    expect(await got).toEqual([0, 1]);
   });
 });
