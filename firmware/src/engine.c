@@ -14251,6 +14251,47 @@ static void smp_seek(smp_voice_t *v, uint32_t from, adpcm_t at, uint32_t to)
         smp_dec(v);
 }
 
+/* a gate's rise: the voice takes sample num's settings (cur) and starts at its start frame */
+ENG_RARE ENG_SMALL void smp_start(smp_voice_t *v, const eng_sample_t *cur, uint32_t num)
+{
+    const uint8_t *in = cur->p0 + ENG_SMP_HDR;
+    uint32_t start = smp_u32(in + 4);
+    v->num = (uint8_t)num;
+    v->gen = cur->gen;
+    v->frames = smp_u32(in);
+    v->loop_start = smp_u32(in + 8);
+    v->loop_end = smp_u32(in + 12);
+    v->release = smp_u32(in + 16);
+    v->root = in[20];
+    v->loop = in[21] & 1u;
+    v->rel_on = in[21] >> 1 & 1u;
+    v->at_loop = smp_state(in + 28);
+    v->at_release = smp_state(in + 32);
+    v->on = start + 1u < v->frames;
+    if (v->on) {
+        v->lsv = smp_value(v, v->loop_start, v->at_loop);
+        v->rlv = smp_value(v, v->release, v->at_release);
+        v->f = start;
+        smp_seek(v, start, smp_state(in + 24), start);
+    }
+}
+
+/* a gate's fall with the release point on */
+ENG_RARE ENG_SMALL void smp_release(smp_voice_t *v)
+{
+    uint32_t in_loop = v->loop && !v->rel && v->f >= v->loop_start && v->f < v->loop_end;
+    v->rel = 1;
+    if (in_loop && v->release >= v->loop_end)   /* (on to loop end, then the release point: no cut mid-cycle) */
+        v->leave = v->release > v->loop_end;
+    else if (v->f < v->release) {
+        if (v->release + 1u < v->frames) {
+            v->f = v->release;
+            smp_seek(v, v->release, v->at_release, v->release);
+        } else
+            v->on = 0;
+    }
+}
+
 /* Sampler (D-1603, D-1604, D-1612): modules.ts sampler, step for step, so both engines give the same samples */
 static void m_sampler(inst_t *it, uint32_t n)
 {
@@ -14272,41 +14313,10 @@ static void m_sampler(inst_t *it, uint32_t n)
             v->rel = 0;
             v->leave = 0;
             v->frac = 0;
-            if (cur) {
-                const uint8_t *in = cur->p0 + ENG_SMP_HDR;
-                uint32_t start = smp_u32(in + 4);
-                v->num = (uint8_t)num;
-                v->gen = cur->gen;
-                v->frames = smp_u32(in);
-                v->loop_start = smp_u32(in + 8);
-                v->loop_end = smp_u32(in + 12);
-                v->release = smp_u32(in + 16);
-                v->root = in[20];
-                v->loop = in[21] & 1u;
-                v->rel_on = in[21] >> 1 & 1u;
-                v->at_loop = smp_state(in + 28);
-                v->at_release = smp_state(in + 32);
-                v->on = start + 1u < v->frames;
-                if (v->on) {
-                    v->lsv = smp_value(v, v->loop_start, v->at_loop);
-                    v->rlv = smp_value(v, v->release, v->at_release);
-                    v->f = start;
-                    smp_seek(v, start, smp_state(in + 24), start);
-                }
-            }
-        } else if (!g && v->g1 && v->on && v->rel_on) {
-            uint32_t in_loop = v->loop && !v->rel && v->f >= v->loop_start && v->f < v->loop_end;
-            v->rel = 1;
-            if (in_loop && v->release >= v->loop_end)   /* (on to loop end, then the release point: no cut mid-cycle) */
-                v->leave = v->release > v->loop_end;
-            else if (v->f < v->release) {
-                if (v->release + 1u < v->frames) {
-                    v->f = v->release;
-                    smp_seek(v, v->release, v->at_release, v->release);
-                } else
-                    v->on = 0;
-            }
-        }
+            if (cur)
+                smp_start(v, cur, (uint32_t)num);
+        } else if (!g && v->g1 && v->on && v->rel_on)
+            smp_release(v);
         v->g1 = (uint8_t)g;
         if (!v->on) {
             o[i] = 0;

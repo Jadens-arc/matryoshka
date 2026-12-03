@@ -86,21 +86,26 @@ static uint32_t smp_uid(uint32_t s)
     return smp_slot_num[s] == SMP_NONE || smp_hdr(s, &p) ? 0u : p.uid;
 }
 
+/* a piece header that fits a record of len bytes: a number, an index below the count, the decoder's step in range, the
+ * audio bytes the record holds, and every piece but the last full */
+static int smp_piece_ok(const smp_piece_t *p, uint32_t len)
+{
+    uint32_t need = (uint32_t)sizeof *p + (p->index == 0u ? (uint32_t)sizeof(smp_info_t) : 0u) + p->nbytes;
+    return p->num < 1u || p->num > SMP_MAX || !p->count || p->index >= p->count || p->at.step > 88u || need != len
+        || (p->index + 1u < p->count && p->nbytes != (p->index ? SMP_AUDIO : SMP_AUDIO0)) ? -1 : 0;
+}
+
 /* slot s's piece header (its data's CRC checked; the data stay in sl_buf); 0 = a valid piece. Every piece but the last
  * holds as much audio as a piece can (the engine finds a frame's piece by arithmetic) */
 static int smp_piece_head(uint32_t s, smp_piece_t *p)
 {
     sl_hdr_t h;
-    uint32_t i, need;
+    uint32_t i;
     if (s >= M1_SLOTS || !(smp_mask >> s & 1u) || sl_head(s, &h, 1) || h.len < sizeof *p)
         return -1;
     for (i = 0; i < sizeof *p; i++)
         ((uint8_t *)p)[i] = sl_buf[i];
-    need = (uint32_t)sizeof *p + (p->index == 0u ? (uint32_t)sizeof(smp_info_t) : 0u) + p->nbytes;
-    if (p->num < 1u || p->num > SMP_MAX || !p->count || p->index >= p->count || p->at.step > 88u || need != h.len
-        || (p->index + 1u < p->count && p->nbytes != (p->index ? SMP_AUDIO : SMP_AUDIO0)))
-        return -1;
-    return 0;
+    return smp_piece_ok(p, h.len);
 }
 
 /* sample n's settings as piece 0 of the write `uid` holds them, checked against its frames; 0 = ok */
@@ -275,16 +280,14 @@ static int smp_begin(uint32_t n, uint32_t count)
 static int smp_put(uint32_t s, const char *name, uint8_t *p, uint32_t len)
 {
     smp_piece_t h;
-    uint32_t i, need;
+    uint32_t i;
     if (!smp_w_num || s >= bank_slots || (bank_mask >> s & 1u) || len < sizeof h)
         return -1;
     if ((smp_mask >> s & 1u) && smp_slot_num[s] != smp_w_num)
         return -1;
     for (i = 0; i < sizeof h; i++)
         ((uint8_t *)&h)[i] = p[i];
-    need = (uint32_t)sizeof h + (h.index == 0u ? (uint32_t)sizeof(smp_info_t) : 0u) + h.nbytes;
-    if (h.num != smp_w_num || h.count != smp_w_count || h.index >= h.count || h.at.step > 88u || need != len
-        || (h.index + 1u < h.count && h.nbytes != (h.index ? SMP_AUDIO : SMP_AUDIO0)))
+    if (h.num != smp_w_num || h.count != smp_w_count || smp_piece_ok(&h, len))
         return -1;
     h.uid = smp_w_uid;
     for (i = 0; i < sizeof h; i++)
