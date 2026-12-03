@@ -151,3 +151,27 @@ v1.32.0 stereo-util-pan
 #   dropped later hits of their ratchets, which now play.
 v1.32.0 steps-ratchets
 v1.32.0 steps-ratchets-trig
+
+# v1.33.0: 1.34.0 changed the engine on purpose, and the change reaches these 17 golden kits.
+#   #1572 (#1518, D-1554): arming waits for held keys. Each kit changes the armed set while keys are held, and the change
+#   now takes once the last of them is let go.
+v1.33.0 arm-many
+v1.33.0 arm-many-counted
+v1.33.0 arm-many-slim
+v1.33.0 arm-own-channel
+v1.33.0 arm-set
+v1.33.0 arm-set-counted
+v1.33.0 arm-set-slim
+v1.33.0 arm-wide
+v1.33.0 arm-wide-counted
+v1.33.0 arm-wide-list
+v1.33.0 arm-wide-list-counted
+v1.33.0 arm-wide-list-slim
+v1.33.0 arm-wide-slim
+v1.33.0 steps-arm
+v1.33.0 steps-arm-dir-1
+v1.33.0 steps-arm-dir-2
+v1.33.0 steps-arm-dir-3
+
+# v1.4.1: 1.34.0's #1572 (#1518, D-1554, arming waits for held keys) reaches one more golden kit.
+v1.4.1 arm-set
