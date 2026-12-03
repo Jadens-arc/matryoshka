@@ -157,6 +157,13 @@ HOT int32_t block_mean(int64_t sum, uint32_t n)
  * block runs, which the FM-1 fetches through an instruction cache the voices empty every block. ENG_RARE: a function of
  * its own; ENG_RARELY(x): x is seldom true (the compiler moves the code it guards to the end of the function) */
 #define ENG_RARE static __attribute__((noinline, cold))
+/* ENG_SMALL: code built for size though the audio path reaches it (tools/size_fns.py builds that path for speed): a
+ * module's control-rate planning, run once a segment, where flash matters more than its few cycles (clang's minsize) */
+#if defined(__clang__)
+#define ENG_SMALL __attribute__((minsize))
+#else
+#define ENG_SMALL
+#endif
 #if defined(__GNUC__)
 #define ENG_RARELY(x) __builtin_expect(!!(x), 0)
 #else
@@ -13788,11 +13795,12 @@ static void spk_set(speak_t *s, uint32_t j, float a, float b)
     s->b[j] = b;
     s->hold &= ~(1u << j);
 }
-static void spk_formants(speak_t *s, const float *f, const float *g)
+/* the formants to rows f and g of the int16 tables (octaves x SPK_OCT_Q, a power of two: the floats speak.ts has) */
+static void spk_formants(speak_t *s, const int16_t *f, const int16_t *g)
 {
     uint32_t j;
     for (j = 0; j < 3u; j++)
-        spk_set(s, j, f[j], g[j]);
+        spk_set(s, j, (float)f[j] * (1.0f / SPK_OCT_Q), (float)g[j] * (1.0f / SPK_OCT_Q));
 }
 static void spk_levels(speak_t *s, float av, float ah, float af, float ab, float an)
 {
@@ -13803,14 +13811,16 @@ static void spk_levels(speak_t *s, float av, float ah, float af, float ab, float
     spk_set(s, SPK_T_AV + 4u, an, an);
 }
 /* the segment of the phoneme at s->pos, part s->sub; 0 when it has no such part (speak.ts plan) */
-static int spk_plan(speak_t *s, float k, float inton)
+static ENG_SMALL int spk_plan(speak_t *s, float k, float inton)
 {
     int i = spk_at(s, s->pos), n = spk_at(s, s->pos + 1u);
     uint32_t sub = s->sub, stressed = (s->data[s->pos] & SPK_STRESS) != 0u;
-    const float *lv;
+    float lv[5];
+    uint32_t j;
     if (i < 0)
         return 0;
-    lv = SPK_LV[i];
+    for (j = 0; j < 5u; j++)
+        lv[j] = (float)SPK_LV[i][j] / 100.0f;   /* (percent: the division gives the float nearest av ah af ab an, as before) */
     s->tf = spk_len(SPK_MS_TF, k);
     s->tp = spk_len(SPK_MS_TP, k);
     s->ta = spk_len(SPK_MS_TA, k);
@@ -13818,7 +13828,6 @@ static int spk_plan(speak_t *s, float k, float inton)
     switch (SPK_KIND[i]) {
     case SPK_K_VOWEL: case SPK_K_DIPHTHONG: {
         int last = 1;   /* (no vowel after it before a sentence end or the phrase's end) */
-        uint32_t j;
         float accent = stressed ? inton : 0.0f;
         if (sub)
             return 0;
@@ -13975,7 +13984,7 @@ static int spk_advance(speak_t *s, float k, float inton, int words)
     }
     return word;
 }
-static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
+static __attribute__((noinline)) ENG_SMALL void m_speak(const node_t *nd, inst_t *it, uint32_t n)
 {
     speak_t *s = it->s.spk.s;
     const esig_t *g = it->in[SPEAK_I_GATE];

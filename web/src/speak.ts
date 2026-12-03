@@ -128,13 +128,20 @@ export const SPEAK_TRACKS = ['f1', 'f2', 'f3', 'ff', 'pitch', 'av', 'ah', 'af', 
 const T_FF = 3, T_PITCH = 4, T_AV = 5, NT = 10;
 const oct = (hz: number): number => Math.log2(hz / 1000);
 const reduce = (f: number[]): number[] => f.map((x, j) => x + (SPEAK_SCHWA[j] - x) * SPEAK_REDUCE);
-/** each phoneme's formant targets as the outputs carry them, octaves from 1 kHz (export-defs writes them for engine.c):
- * its own (OCT) and a diphthong's second (GOCT, else its own), and both for an unstressed vowel, moved toward the neutral
- * vowel (OCTU, GOCTU); its band pass's frequency (FFOCT; 0 when it has none: FF is 0 Hz) */
-export const SPEAK_OCT = PHONEMES.map((p) => p.f.map(oct));
-export const SPEAK_GOCT = PHONEMES.map((p) => (p.g ?? p.f).map(oct));
-export const SPEAK_OCTU = PHONEMES.map((p) => reduce(p.f).map(oct));
-export const SPEAK_GOCTU = PHONEMES.map((p) => reduce(p.g ?? p.f).map(oct));
+/** the steps of an octave in the formant tables (engine.c keeps them as int16, octave x SPEAK_OCT_Q; 1/8192 octave is
+ * 0.008 % in Hz) */
+export const SPEAK_OCT_Q = 8192;
+const octq = (hz: number): number => Math.round(oct(hz) * SPEAK_OCT_Q) / SPEAK_OCT_Q;
+/** the vowels and diphthongs come first, phonemes 0 .. SPEAK_NV - 1 (the only ones with a second target or a reduced form) */
+export const SPEAK_NV = PHONEMES.findIndex((p) => p.kind > K.diphthong);
+/** each phoneme's formant targets as the outputs carry them, octaves from 1 kHz in steps of 1/SPEAK_OCT_Q (export-defs
+ * writes them for engine.c): its own (OCT); for a vowel, a diphthong's second (GOCT, else its own), and both moved toward
+ * the neutral vowel (OCTU, GOCTU), for an unstressed one; its band pass's frequency (FFOCT; 0 when it has none: FF is 0 Hz) */
+export const SPEAK_OCT = PHONEMES.map((p) => p.f.map(octq));
+const VOWELS = PHONEMES.slice(0, SPEAK_NV);
+export const SPEAK_GOCT = VOWELS.map((p) => (p.g ?? p.f).map(octq));
+export const SPEAK_OCTU = VOWELS.map((p) => reduce(p.f).map(octq));
+export const SPEAK_GOCTU = VOWELS.map((p) => reduce(p.g ?? p.f).map(octq));
 export const SPEAK_FFOCT = PHONEMES.map((p) => (p.ff ? oct(p.ff) : 0));
 /** where a track rests before anything plays: the neutral vowel, the band pass at 4 kHz, nothing sounding */
 export const SPEAK_REST = [...SPEAK_SCHWA.map(oct), 2, 0, 0, 0, 0, 0, 0];

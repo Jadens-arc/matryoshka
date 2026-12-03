@@ -162,11 +162,17 @@ w(`#define NOUT_CC_VALUE_DEFAULT ${NOTE_OUT_CC_VALUE}u   /* the value a Note Out
   w(`#define SPK_ASP ${f(SPK.SPEAK_ASP)}   /* an aspirated stop's aspiration level */`);
   w(`static const uint8_t SPK_KIND[${P.length}] = {${P.map((p) => p.kind).join(', ')}};`);
   w(`static const uint16_t SPK_MSI[${P.length}] = {${P.map((p) => p.ms).join(', ')}};   /* inherent durations, ms */`);
-  w(`static const float SPK_LV[${P.length}][5] = {${rows(P.map((p) => [p.av, p.ah, p.af, p.ab, p.an]))}};   /* av ah af ab an */`);
+  const lv = P.map((p) => [p.av, p.ah, p.af, p.ab, p.an].map((v) => Math.round(v * 100)));
+  if (lv.some((r, i) => r.some((v, j) => v / 100 !== [P[i].av, P[i].ah, P[i].af, P[i].ab, P[i].an][j] || v > 255)))
+    throw new Error('export-defs: a Speak level is not a whole percent 0..255');
+  w(`static const uint8_t SPK_LV[${P.length}][5] = {${lv.map((r) => `{${r.join(', ')}}`).join(', ')}};   /* av ah af ab an, percent */`);
   w(`static const uint8_t SPK_HASFF[${P.length}] = {${P.map((p) => (p.ff ? 1 : 0)).join(', ')}};`);
   w(`static const float SPK_FFOCT[${P.length}] = {${SPK.SPEAK_FFOCT.map(f).join(', ')}};   /* the band pass, octaves from 1 kHz */`);
+  if (P.some((p, i) => p.kind <= SPK.K.diphthong && i >= SPK.SPEAK_NV)) throw new Error('export-defs: a Speak vowel after the first consonant');
+  w(`#define SPK_NV ${SPK.SPEAK_NV}   /* the vowels and diphthongs: phonemes 0 .. SPK_NV - 1 */`);
+  w(`#define SPK_OCT_Q ${SPK.SPEAK_OCT_Q}.0f   /* the formant tables' steps an octave */`);
   for (const [name, t] of [['OCT', SPK.SPEAK_OCT], ['GOCT', SPK.SPEAK_GOCT], ['OCTU', SPK.SPEAK_OCTU], ['GOCTU', SPK.SPEAK_GOCTU]] as const)
-    w(`static const float SPK_${name}[${P.length}][3] = {${rows(t)}};   /* speak.ts SPEAK_${name}: F1 F2 F3, octaves from 1 kHz */`);
+    w(`static const int16_t SPK_${name}[${t.length}][3] = {${t.map((r) => `{${r.map((v) => Math.round(v * SPK.SPEAK_OCT_Q)).join(', ')}}`).join(', ')}};   /* speak.ts SPEAK_${name}: F1 F2 F3, octaves from 1 kHz x SPK_OCT_Q */`);
   w(`static const float SPK_REST[${SPK.SPEAK_REST.length}] = {${SPK.SPEAK_REST.map(f).join(', ')}};   /* each track before anything plays */`);
 }
 w(`#define EQ_LIM ${EQ_LIM * 65536}.0f   /* the EQ's states and output are held to +-this, in steps of Q16 (#1107) */`);
