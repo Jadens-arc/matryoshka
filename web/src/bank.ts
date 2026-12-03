@@ -24,7 +24,7 @@ import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { deviceBudget, encodePatch, type BudgetStore } from './patchbin';
 import { EXAMPLE_PRESETS, FM1_PRESETS, PRESETS } from './presets';
-import { BANK_SLOTS, NAME_BYTES, SLOTS_MAX, slotLabel, type SlotInfo } from './protocol';
+import { BANK_SLOTS, holdsPatch, NAME_BYTES, SLOTS_MAX, slotLabel, type SlotInfo } from './protocol';
 import { restoreBankBackup, savedSlots } from './bank-backup';
 import { renamedKey } from './storage-key';
 import { addCommunity, addedCommunity, onAddedChange, openCommunity, removeCommunity } from './community';
@@ -164,14 +164,14 @@ export const deviceName = (name: string): string =>
  *  is not in the list (overwritten). Upload asks before it writes when there are any (#148) */
 export function uploadLoses(have: SlotInfo[], names: string[]): SlotInfo[] {
   const kept = new Set(names.map(deviceName));
-  return have.filter((s) => s.used && (s.slot >= names.length || !kept.has(s.name)));
+  return have.filter((s) => holdsPatch(s) && (s.slot >= names.length || !kept.has(s.name)));
 }
 
 /** the slot a patch named `name` goes to on the FM-1: the used slot of that name (it replaces it: asked first), else the
  *  first empty one; null when the bank is full */
 export function slotFor(have: SlotInfo[], name: string): { slot: number; replaces: SlotInfo | null } | null {
   const n = deviceName(name);
-  const same = have.find((s) => s.used && s.name === n);
+  const same = have.find((s) => holdsPatch(s) && s.name === n);
   if (same) return { slot: same.slot, replaces: same };
   const free = have.find((s) => !s.used);
   return free ? { slot: free.slot, replaces: null } : null;
@@ -179,7 +179,7 @@ export function slotFor(have: SlotInfo[], name: string): { slot: number; replace
 
 /** the FM-1's bank holds the offline copy: its used slots are 0..n-1, with the copy's names and binary lengths in order */
 export function bankMatches(have: SlotInfo[], copy: { name: string; length: number }[]): boolean {
-  return have.filter((s) => s.used).length === copy.length
+  return have.filter(holdsPatch).length === copy.length
     && copy.every((e, i) => have[i]?.used && have[i].name === deviceName(e.name) && have[i].length === e.length);
 }
 
@@ -206,7 +206,7 @@ export interface KnownCopy { name: string; patch: Patch; factory: boolean }
 /** this browser's copy of a slot's patch: the first candidate with the slot's name and binary length; null when there is
  *  none (slotCopy then reads it from an FM-1 that can send it) */
 export function knownCopy(s: SlotInfo, candidates: Candidate[], length: (p: Patch) => number = binLength): KnownCopy | null {
-  if (!s.used) return null;
+  if (!holdsPatch(s)) return null;
   for (const c of candidates) {
     if (deviceName(c.name) !== s.name) continue;
     const p = c.patch();
@@ -243,7 +243,7 @@ export async function readFm1Bin(d: Pick<DeviceLink, 'getPattern'>, bin: Uint8Ar
  *  (readFm1Slot, under the slot's name; `read` says how it was rebuilt); null with neither */
 export async function slotCopy(s: SlotInfo, candidates: Candidate[], d: SlotReader, length: (p: Patch) => number = binLength): Promise<(KnownCopy & { read?: FromFm1 }) | null> {
   const copy = knownCopy(s, candidates, length);
-  if (copy || !s.used) return copy;
+  if (copy || !holdsPatch(s)) return copy;
   const read = await readFm1Slot(d, s.slot, s.name);
   return read && { name: s.name, patch: read.patch, factory: false, read };
 }
@@ -264,7 +264,7 @@ export function slotMoves(have: SlotInfo[], sent: { name: string; length: number
   const moves = new Map<number, number>();
   const taken = new Set<number>();
   for (const s of have) {
-    if (!s.used) continue;
+    if (!holdsPatch(s)) continue;
     const i = sent.findIndex((e, k) => !taken.has(k) && deviceName(e.name) === s.name && e.length === s.length);
     if (i < 0) continue;
     taken.add(i);
@@ -523,7 +523,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     resetList.hidden = emptyList.hidden = live();
     resetList.disabled = emptyList.disabled = busy;
     if (onDevice) {
-      const used = slots!.filter((s) => s.used);
+      const used = slots!.filter(holdsPatch);
       const known = candidates();
       // (firmware 1.26 or later sends a slot back: one this browser has no copy of is read from the FM-1, readFm1Slot)
       const reads = device.readsSlots;
@@ -587,7 +587,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
   };
   saveAs.onclick = () => {
     if (!slots) return;
-    const used = slots.filter((s) => s.used);
+    const used = slots.filter(holdsPatch);
     const known = candidates();
     const missing = used.filter((s) => !knownCopy(s, known, lengthIn));
     const reads = device.readsSlots;
@@ -646,7 +646,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       }
     }
     for (let i = total; i < have.length; i++)
-      if (have[i].used) {
+      if (holdsPatch(have[i])) {
         status.textContent = `Emptying slot ${slotLabel(i)}`;
         await device.eraseSlot(i);
       }
@@ -665,7 +665,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     if (busy || !window.confirm('Erase every patch slot on the FM-1? HOME + PRESET then steps through the factory patches built into the firmware.')) return;
     void run('Emptying the FM-1 bank', async () => {
       const have = await device.readBank();
-      for (const s of have) if (s.used) await device.eraseSlot(s.slot);
+      for (const s of have) if (holdsPatch(s)) await device.eraseSlot(s.slot);   // (a stored sample's pieces stay: D-1606)
       slots = await device.readBank();
       status.textContent = 'The FM-1 bank is empty.';
     });

@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);
+#define ENG_SMP_PIECE(num, k) smp_xip_piece(num, k)   /* (as modular.c: the engine finds the pieces in the store) */
 #include "../src/engine.c"
 #include "adpcm_cases.h"
 
@@ -21,6 +23,8 @@ enum { S_OK, S_RANGE, S_CRC, S_LOAD, S_FLASH, S_CMD, S_NONE, S_FULL, S_MISSING, 
 #define FLASH_LO 0x97000u
 #define FLASH_HI 0xE0000u
 static uint8_t flash[FLASH_HI];
+static int flash_ok = 1, erased_live;
+static int m1_flash_ok(void) { return flash_ok; }
 static void fm1_wdt_feed(void) {}
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
@@ -34,11 +38,13 @@ static int st_erase(uint32_t off)
     /* (the engine must not hold a sample whose sector this erases: smp_link.c clears its entry first) */
     uint32_t n, k;
     for (n = 1; n <= ENG_SMP_MAX; n++)
-        for (k = 0; eng_smp[n].frames && k < eng_smp[n].npieces; k++)
-            if (eng_smp[n].audio[k] >= flash + off && eng_smp[n].audio[k] < flash + off + 0x1000u) {
+        for (k = 0; eng_smp[n - 1u].p0 && k < eng_smp[n - 1u].n; k++) {
+            const uint8_t *a = k ? smp_xip_piece(n, k) : eng_smp[n - 1u].p0;
+            if (a >= flash + off && a < flash + off + 0x1000u) {
                 printf("FAIL  sector 0x%x erased while the engine reads sample %u from it\n", (unsigned)off, (unsigned)n);
-                eng_smp[0].frames = 1;                   /* (marks the failure for main) */
+                erased_live = 1;
             }
+        }
     if (off < FLASH_LO || off + 0x1000u > FLASH_HI || (off & 0xFFFu))
         return -8;
     memset(flash + off, 0xFF, 0x1000u);
@@ -86,9 +92,12 @@ static void m1_reply_long(uint32_t cmd, const uint8_t *p, uint32_t n)
 
 #include "../src/slotstore.c"
 #include "../src/patstore.c"
-#include "../src/samplestore.c"
 #define SMP_XIP(off) ((const uint8_t *)flash + (off))
+#include "../src/samplestore.c"
 #include "../src/smp_link.c"
+
+/* the engine plays sample n: it has piece 0 and the piece count */
+static int eng_has(uint32_t n) { return eng_smp[n - 1u].p0 != 0; }
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL  "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -180,12 +189,14 @@ int main(void)
 
     /* a write: silent while it goes, set when it ends */
     CHECK(put(3, 0, ADPCM_NPIECES, slots_a[0]) == S_OK, "SMP_PUT piece 0 of sample 3 into slot 5");
-    CHECK(!eng_smp[3].frames, "while the write goes, the engine has no sample 3");
+    CHECK(!eng_has(3), "while the write goes, the engine has no sample 3");
     for (k = 1; k < ADPCM_NPIECES; k++)
         CHECK(put(3, k, ADPCM_NPIECES, slots_a[k]) == S_OK, "SMP_PUT piece %u", k);
-    CHECK(eng_smp[3].frames == ADPCM_SAMPLE_FRAMES && eng_smp[3].npieces == ADPCM_NPIECES,
-          "after the last piece the engine plays sample 3 (%u frames, %u pieces)", eng_smp[3].frames, eng_smp[3].npieces);
-    CHECK(eng_smp[3].audio[0] == flash + smp_piece_addr(3, 0) + 64u, "the engine reads piece 0's audio in place");
+    CHECK(eng_has(3) && eng_smp[2].n == ADPCM_NPIECES, "after the last piece the engine plays sample 3 (%u pieces)", eng_smp[2].n);
+    CHECK(eng_smp[2].p0 == flash + smp_piece_addr(3, 0), "the engine reads piece 0 in place");
+    for (k = 1; k < ADPCM_NPIECES; k++)
+        CHECK(smp_xip_piece(3, k) == flash + smp_piece_addr(3, k), "and finds piece %u in place through the store", k);
+    CHECK(!smp_xip_piece(3, ADPCM_NPIECES) && !smp_xip_piece(4, 0), "and no piece the sample has not");
 
     info(3);
     CHECK(reply_cmd == R_SMP && reply_len == SMP_INFO_LEN + ADPCM_NPIECES && reply[0] == 3 && reply[1] == 1 && reply[2] == ADPCM_NPIECES,
@@ -205,7 +216,18 @@ int main(void)
     /* refusals */
     CHECK(put(4, 0, ADPCM_NPIECES, 7) == S_USED, "a piece over a patch: S_USED");
     CHECK(put(4, 0, ADPCM_NPIECES, slots_a[1]) == S_USED, "a piece over another sample's piece: S_USED");
-    CHECK(eng_smp[3].frames == ADPCM_SAMPLE_FRAMES, "sample 3 still plays");
+    CHECK(eng_has(3), "sample 3 still plays");
+    CHECK(put(3, 0, ADPCM_NPIECES, 7) == S_USED && eng_has(3), "sample 3 again over the patch: S_USED, and the old one plays on");
+    CHECK(put(3, 0, ADPCM_NPIECES, 40) == S_OK && eng_has(3), "a new write of sample 3 into free slots: the old one plays on");
+    CHECK(put(3, 1, ADPCM_NPIECES, 7) == S_USED && eng_has(3), "its next piece over the patch: S_USED, the old one plays on");
+    flash_ok = 0;
+    CHECK(put(3, 0, ADPCM_NPIECES, 41) == S_FLASH && eng_has(3), "no flash the firmware knows: S_FLASH, nothing written");
+    d[0] = 3;
+    m1_smp_cmd(C_SMP_DEL, d, 1);
+    CHECK(ack_status == S_FLASH && eng_has(3) && smp_have(3), "SMP_DEL with no flash: S_FLASH, the sample stays");
+    flash_ok = 1;
+    boot();
+    CHECK(eng_has(3) && !(smp_mask >> 40 & 1u), "the dropped write's piece goes at the next boot; sample 3 plays");
     CHECK(put(5, 1, ADPCM_NPIECES, 40) == S_RANGE, "a piece with no write begun: S_RANGE");
     CHECK(put(9, 0, ADPCM_NPIECES, 40) == S_RANGE, "sample number 9: S_RANGE");
     m1_up_got = 0;
@@ -219,24 +241,40 @@ int main(void)
 
     /* a replacement into other slots: the old pieces go, the new sample plays */
     CHECK(send_all(3, slots_b) == S_OK, "sample 3 again, into slots 20..");
-    CHECK(eng_smp[3].frames == ADPCM_SAMPLE_FRAMES && smp_piece_slot(3, 0) == slots_b[0] && !(smp_mask >> slots_a[0] & 1u),
+    CHECK(eng_has(3) && smp_piece_slot(3, 0) == slots_b[0] && !(smp_mask >> slots_a[0] & 1u),
           "the new one plays from slots 20..; slot 5 is free");
     /* a write cut short (the editor lost the link): the old sample plays again after the next boot */
-    CHECK(put(3, 0, ADPCM_NPIECES, slots_a[0]) == S_OK && !eng_smp[3].frames, "a third write begins: silent");
+    CHECK(put(3, 0, ADPCM_NPIECES, slots_a[0]) == S_OK && eng_has(3), "a third write begins in other slots: the old one plays on");
     boot();
-    CHECK(eng_smp[3].frames == ADPCM_SAMPLE_FRAMES && smp_piece_slot(3, 0) == slots_b[0] && !(smp_mask >> slots_a[0] & 1u),
+    CHECK(eng_has(3) && smp_piece_slot(3, 0) == slots_b[0] && !(smp_mask >> slots_a[0] & 1u),
           "it never ended: at the next boot the stray piece goes and the last whole sample plays");
 
     /* delete */
     d[0] = 3;
     m1_smp_cmd(C_SMP_DEL, d, 1);
-    CHECK(ack_cmd == C_SMP_DEL && ack_seq == 3 && ack_status == S_OK && !eng_smp[3].frames && !smp_have(3) && !smp_mask,
+    CHECK(ack_cmd == C_SMP_DEL && ack_seq == 3 && ack_status == S_OK && !eng_has(3) && !smp_have(3) && !smp_mask,
           "SMP_DEL: the engine and the store have no sample 3, its slots are free");
     CHECK(bank_mask == (1ull << 7), "the patch in slot 7 is untouched");
     d[0] = 0;
     m1_smp_cmd(C_SMP_DEL, d, 1);
     CHECK(ack_status == S_RANGE, "SMP_DEL of number 0: S_RANGE");
-    CHECK(!eng_smp[0].frames, "no sector was erased while the engine read from it");
+    CHECK(!erased_live, "no sector was erased while the engine read from it");
+
+    /* FACTORY RESET (main.c defaults_now): sl_clear_all, then smp_reset. Nothing stale is left: a later SMP_DEL of the
+     * old number erases nothing, and the engine plays nothing */
+    CHECK(send_all(2, slots_a) == S_OK && eng_has(2), "sample 2 stored");
+    smp_reset();
+    sl_clear_all();
+    CHECK(!eng_has(2) && !smp_have(2) && !smp_mask && !smp_live, "after FACTORY RESET: no sample in the engine or the store");
+    CHECK(!sl_write(slots_a[0], "FACTORY 1", (const uint8_t *)"\xA1\x40" "factory", 9) && !sl_write(slots_a[1], "FACTORY 2", (const uint8_t *)"\xA1\x40" "factory", 9),
+          "factory patches into the slots the sample had");
+    d[0] = 2;
+    m1_smp_cmd(C_SMP_DEL, d, 1);
+    CHECK(ack_status == S_OK && (bank_mask >> slots_a[0] & 1u) && (bank_mask >> slots_a[1] & 1u),
+          "SMP_DEL 2 after the reset leaves the factory patches alone");
+    info(2);
+    CHECK(reply[1] == 0, "SMP_INFO 2 after the reset: no sample");
+    CHECK(!erased_live, "no sector was erased while the engine read from it (after the reset)");
     printf("sample link: %d of %d checks failed\n", fails, checks);
     return fails != 0;
 }

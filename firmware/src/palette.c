@@ -301,7 +301,7 @@ static __attribute__((noinline)) void pal_save(uint32_t pos)   /* (not inlined: 
     }
     (void)pal_unwait();                          /* (a write at the bar line would lengthen the gap) */
     if (cur_from_editor) {                       /* a patch in no slot (from the editor): the first empty slot */
-        for (i = 0; i < bank_slots && slot_used(i); i++)
+        for (i = 0; i < bank_slots && !slot_free(i); i++)
             ;
         if (i >= bank_slots) {
             ui_msg(MSG_PAL_BANK_FULL, NUDGE_MS);

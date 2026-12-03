@@ -18,7 +18,7 @@ import { runningVersion } from './fm1-version';
 import type { Patch } from './patch';
 import { encodePatch } from './patchbin';
 import { applyPayload, payloadHash, portablePatch, withLinks } from './pattern-store';
-import { BANK_SLOTS, FEATURE25_PATTERNS_STORED, FEATURE25_SLOT_GET, SLOT_INLINE, SLOT_STORED, slotCount, slotLabel, type Info, type SlotInfo, type SlotRefusal, type StoredPatternEntry } from './protocol';
+import { BANK_SLOTS, FEATURE25_PATTERNS_STORED, FEATURE25_SLOT_GET, holdsPatch, SLOT_INLINE, SLOT_STORED, slotCount, slotLabel, type Info, type SlotInfo, type SlotRefusal, type StoredPatternEntry } from './protocol';
 import type { BufferAllocation } from './signal-buffers';
 
 /** a firmware package (its product, FM-1_7MMmmpp) whose bank has BANK_SLOTS slots: Matryoshka 1.26 or later, or a dev or CI
@@ -106,7 +106,7 @@ export async function bankBackup(slots: readonly SlotInfo[], candidates: Candida
   };
   const out: BankBackup = { slots: [], patches: [], kept: [], onlyNew: [], unreadable: [] };
   for (const e of entries.filter((x) => x.kept)) out.kept.push({ name: e.name, payload: await payload(e.id) });
-  for (const s of slots.filter((x) => x.used)) {
+  for (const s of slots.filter(holdsPatch)) {
     const inline = await read.slot(s.slot, SLOT_INLINE);
     if (inline === 'edited' || inline === 'running') throw new BackupHeld(inline);
     const stored = inline === 'empty' ? inline : await read.slot(s.slot, SLOT_STORED);

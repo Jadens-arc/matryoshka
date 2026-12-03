@@ -12,11 +12,11 @@ export function firstFree(slots: readonly SlotInfo[], fallback?: number): number
 }
 
 /** a slot as the list shows it: `03  VERONA 1`, `04  EMPTY` */
-export const slotText = (s: SlotInfo): string => `${slotLabel(s.slot)}  ${s.used ? s.name || '(no name)' : 'EMPTY'}`;
+export const slotText = (s: SlotInfo): string => `${slotLabel(s.slot)}  ${s.sample ? `SAMPLE: ${s.name || '(no name)'}` : s.used ? s.name || '(no name)' : 'EMPTY'}`;
 
 /** the line under the list: what storing into slot `s` does */
 export const slotNote = (s: SlotInfo | undefined, name: string): string =>
-  !s ? '' : s.used ? `Slot ${slotLabel(s.slot)} holds "${s.name}": storing replaces it with "${name}".` : `Slot ${slotLabel(s.slot)} is empty.`;
+  !s ? '' : s.sample ? `Slot ${slotLabel(s.slot)} holds part of the stored sample "${s.name}": delete the sample in Library › Samples to free it.` : s.used ? `Slot ${slotLabel(s.slot)} holds "${s.name}": storing replaces it with "${name}".` : `Slot ${slotLabel(s.slot)} is empty.`;
 
 /** ask which slot to store `name` into; the slot's index, or null on Cancel. `dlg` is index.html's #store-slot */
 export function chooseSlot(dlg: HTMLDialogElement, slots: readonly SlotInfo[], name: string, fallback?: number): Promise<number | null> {
@@ -33,13 +33,14 @@ export function chooseSlot(dlg: HTMLDialogElement, slots: readonly SlotInfo[], n
     const s = slots.find((x) => x.slot === Number(sel.value));
     note.textContent = slotNote(s, name);
     go.textContent = s?.used ? 'Replace' : 'Store';
+    go.disabled = !!s?.sample;   // (a stored sample's piece: the FM-1 answers S_USED, D-1601)
   };
   sel.onchange = show;
   sel.ondblclick = () => dlg.close('store');
   show();
   dlg.returnValue = '';
   return new Promise((done) => {
-    dlg.addEventListener('close', () => done(dlg.returnValue === 'store' && sel.value !== '' ? Number(sel.value) : null), { once: true });
+    dlg.addEventListener('close', () => done(dlg.returnValue === 'store' && sel.value !== '' && !slots.find((x) => x.slot === Number(sel.value))?.sample ? Number(sel.value) : null), { once: true });
     dlg.showModal();
     sel.focus();
     sel.options[sel.selectedIndex]?.scrollIntoView({ block: 'nearest' });

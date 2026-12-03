@@ -5608,6 +5608,9 @@ interface SamplerState {
   dec: AdpcmState;      // the decoder's state before frame nx
   inc: number;          // frames a sample, Q16
   smp: StoredSample | null;   // the sample it is playing (its gate rose with it)
+  num: number;          // its number: when STORED_SAMPLES[num] is another one (replaced or deleted), the voice stops (D-1613)
+  lsv: number;          // the values of frames loopStart and release: what follows loop end's last frame (D-1621)
+  rlv: number;
 }
 
 /** the next frame into s1 (s0 takes the last); past the sample's end s1 holds (a loop that ends at the last frame reads
@@ -5619,6 +5622,13 @@ function samplerDecode(s: SamplerState, x: StoredSample): void {
     s.s1 = adpcmNext(s.dec, adpcmCode(x.audio[k], s.nx - pieceFirst(k)));
   }
   s.nx++;
+}
+
+/** the value of frame `f` decoded from the state `at` before it (engine.c smp_value); 0 past the end */
+function samplerValue(x: StoredSample, f: number, at: AdpcmState): number {
+  if (f >= x.frames) return 0;
+  const k = pieceOf(f);
+  return adpcmNext({ ...at }, adpcmCode(x.audio[k], f - pieceFirst(k)));
 }
 
 /** s0, s1: the values of frames `to` and to + 1, decoding from frame `from` with the decoder state `at` (from <= to) */
@@ -5653,24 +5663,28 @@ const sampler: ModuleImpl<SamplerState> = {
       param('level', 0, 1, 0.8, { step: 0.01 }),
     ],
   },
-  init: () => ({ on: false, rel: false, leave: false, g1: false, f: 0, frac: 0, nx: 0, s0: 0, s1: 0, dec: { pred: 0, step: 0 }, inc: 0, smp: null }),
+  init: () => ({ on: false, rel: false, leave: false, g1: false, f: 0, frac: 0, nx: 0, s0: 0, s1: 0, dec: { pred: 0, step: 0 }, inc: 0, smp: null, num: 0, lsv: 0, rlv: 0 }),
   process(c, s) {
     const n = c.n, pitch = c.inp.pitch, gt = c.inp.gate, o = c.out.out;
     const num = (q16s(c.p.sample ?? 1) + 32768) >> 16, lvl = Math.max(0, Math.min(65536, q16s(c.p.level ?? 0.8)));
     const tune = Math.max(-24 * 65536, Math.min(24 * 65536, q16s(c.p.tune ?? 0)));
     const cur = num >= 1 && num <= SAMPLE_MAX ? STORED_SAMPLES[num] : null;
     const scale = c.sr === SAMPLE_ENG_SR ? 1 : SAMPLE_ENG_SR / c.sr;   // (the browser's rate; the FM-1's: exact)
+    if (s.on && STORED_SAMPLES[s.num] !== s.smp) s.on = false;   // (its sample was replaced or deleted while it played)
     for (let i = 0; i < n; i++) {
       const g = q16s(gt[i]) >= 32768;
       let fresh = false;
       if (g && !s.g1) {
         fresh = true;   // (its rate now, not at the span's next start)
         s.smp = cur;
+        if (cur) s.num = num;
         s.on = !!cur && cur.start + 1 < cur.frames;
         s.rel = false;
         s.leave = false;
         s.frac = 0;
         if (s.on && cur) {
+          s.lsv = samplerValue(cur, cur.loopStart, cur.atLoop);
+          s.rlv = samplerValue(cur, cur.release, cur.atRelease);
           s.f = cur.start;
           samplerSeek(s, cur, cur.start, cur.atStart, cur.start);
         }
@@ -5698,7 +5712,9 @@ const sampler: ModuleImpl<SamplerState> = {
         const inc = Math.min(SAMPLER_INC_MAX, exp2q16(Math.max(-0x80000000, Math.min(0x7fffffff, e))));
         s.inc = scale === 1 ? inc : Math.min(SAMPLER_INC_MAX, Math.round(inc * scale));
       }
-      const v = s.s0 + Math.floor(((s.s1 - s.s0) * s.frac) / 65536);
+      // (the frame after loop end's last is loop start's, or the release point's when it leaves there: D-1621)
+      const s1 = s.f + 1 !== x.loopEnd ? s.s1 : x.loop && !s.rel ? s.lsv : s.leave ? s.rlv : s.s1;
+      const v = s.s0 + Math.floor(((s1 - s.s0) * s.frac) / 65536);
       o[i] = Math.floor((v * lvl) / 32768) / 65536;
       s.frac += s.inc;
       s.f += s.frac >>> 16;

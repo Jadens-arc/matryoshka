@@ -116,6 +116,8 @@ static int eng_lane_wait(void)             /* -1: given up (held, barred): core 
     bt_waited(t, rc);
     return rc;
 }
+static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k);   /* samplestore.c: the Sampler's pieces in place (D-1620) */
+#define ENG_SMP_PIECE(num, k) smp_xip_piece(num, k)
 #include "engine.c"
 typedef char mt_modules_check[MT_MODULES <= ENG_MAX_MODULES ? 1 : -1];   /* (ENG_ITEM_END meters modules below MT_MODULES) */
 static void bt_parts(uint32_t arg)         /* the awake items handed over, per lane: the schedule's (#802), or a poly */

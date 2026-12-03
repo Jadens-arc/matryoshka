@@ -243,5 +243,8 @@ it('plays a stored sample the page hands it, as the browser engine does (D-1613)
   let err = 0;
   for (let i = 0; i < a.length; i++) err = Math.max(err, Math.abs(a[i] - b[i]));
   expect(err).toBeLessThan(1e-4);
+  expect(fm1.sample(3, pieces)).toBe(0);   // (replaced while the key is held: the voice stops, as in the browser engine)
+  frames((l, r) => fm1.render(l, r), 1024);
+  expect(Math.max(...Array.from(frames((l, r) => fm1.render(l, r), 2048), Math.abs))).toBe(0);
   setStoredSample(3, null);
 });

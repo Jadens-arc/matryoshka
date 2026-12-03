@@ -26,7 +26,7 @@ import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
-import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
+import { devicePresetName, holdsPatch, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { withSlotScOut } from './factory-bank';
@@ -628,7 +628,7 @@ export class Palette {
     const d = this.ports.device;
     if (!d.readsSlots) return { why: 'this FM-1 cannot send its slots back to compare' };
     const encode = (p: Patch): Uint8Array => d.encodeFor(p);
-    const used = bank.filter((s) => s.used);
+    const used = bank.filter(holdsPatch);
     const named = (s: SlotInfo, x: string): boolean => deviceName(s.name) === x || isNumbered(deviceName(s.name), x);
     const base = archivedBase(sound.name.trim());
     const own = [deviceName(base || 'PATCH'), deviceName(name.trim() || 'PATCH')];
@@ -843,10 +843,10 @@ export class Palette {
   private placeFor(label: string, bank: SlotInfo[]): { slot: number; label: string; store: boolean; clash?: number } | null {
     const free = bank.find((s) => !s.used);
     if (!free) return null;
-    const taken = new Set(bank.filter((s) => s.used).map((s) => deviceName(s.name)));
+    const taken = new Set(bank.filter(holdsPatch).map((s) => deviceName(s.name)));
     let as = label;
     for (let k = 2; taken.has(as); k++) as = numberedName(label, k);
-    const clash = bank.find((s) => s.used && deviceName(s.name) === label)?.slot;
+    const clash = bank.find((s) => holdsPatch(s) && deviceName(s.name) === label)?.slot;
     return { slot: free.slot, label: as, store: true, ...(clash === undefined ? {} : { clash }) };
   }
 
@@ -1166,7 +1166,7 @@ export class Palette {
     if (!d.readsSlots) return 'Update palette needs an FM-1 that sends its slots back: update the FM-1';
     await this.take(await d.readPalette(), false);
     const now = this.now!;
-    const used = (await d.readBank()).filter((s) => s.used);
+    const used = (await d.readBank()).filter(holdsPatch);
     const bins = new Map<number, Uint8Array | null>();
     const list: { on?: DevicePresetEntry[] } = {};
     const items: ConsolidateItem[] = [], skipped: string[] = [], planned: Preset[] = [];
@@ -1474,7 +1474,7 @@ export class Palette {
     const plan = await this.planConsolidate();
     if (typeof plan === 'string') return plan;
     const d = this.ports.device, now = this.now!;
-    const used = (await d.readBank()).filter((s) => s.used);
+    const used = (await d.readBank()).filter(holdsPatch);
     const bins = new Map<number, Uint8Array | null>();
     const list: { on?: DevicePresetEntry[] } = {};
     // (an entry whose only fold is Fold anyway or Widen, opt-in steps that change its sound or its base slot, while its

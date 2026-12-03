@@ -6,9 +6,11 @@
  *   static int  m1_store(const uint8_t *patch, uint32_t len);   write it to flash, 0 = ok
  *   static int  m1_flash_ok(void);
  *   static void m1_send(const uint8_t *f, uint32_t n);          a full F0 .. F7 message to the host
- *   static int  m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);   preset bank: 0 = ok
+ *   static int  m1_slot_write(uint32_t slot, const char *name, const uint8_t *p, uint32_t len);   preset bank: 0 = ok,
+ *                                                               -2 = the slot holds a stored sample's piece
  *   static int  m1_slot_erase(uint32_t slot);
- *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len);                          1 = the slot holds a preset
+ *   static int  m1_slot_info(uint32_t slot, char *name, uint32_t *len);                          1 = the slot holds a preset,
+ *                                                               2 = a stored sample's piece (D-1601), 0 = empty
  *   static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, uint32_t *len);   SLOT_GET: the slot's
  *                                                               patch binary (mode 0 as stored, mode 1 with every pattern
  *                                                               inside, borrowing the running patch), *len its bytes, else 0
@@ -1502,7 +1504,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_ack(C_SLOT, slot, S_LOAD, 0);
             break;
         }
-        m1_ack(C_SLOT, slot, m1_slot_write(slot, name, m1_up, total) ? S_FLASH : S_OK, 0);
+        i = (uint32_t)m1_slot_write(slot, name, m1_up, total);
+        m1_ack(C_SLOT, slot, i == (uint32_t)-2 ? S_USED : i ? S_FLASH : S_OK, 0);   /* (S_USED: a sample's piece, D-1601) */
         m1_up_got = m1_up_total = 0;
         break;
     }

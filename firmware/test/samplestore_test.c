@@ -443,7 +443,7 @@ static void cut_tests(const char *what, const sample_t *old, const sample_t *neu
             bad++;
         if (!patches_ok())
             bad++;
-        if (popc(smp_mask) != (smp_have(neu->num) ? smp_tab[neu->num].count : 0u))
+        if (popc(smp_mask) != (smp_have(neu->num) ? smp_count(neu->num) : 0u))
             bad++;                                           /* a stray piece left */
         if (done)
             break;

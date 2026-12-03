@@ -88,6 +88,41 @@ describe('the Sampler', () => {
     for (let k = 4000; k < 8000; k++) expect(out[k]).toBe(q(d[2000 + ((k - 4000) % 2000)]));
   });
 
+  it('between loop end\'s last frame and the next, it reads toward loop start, not past loop end (D-1621)', () => {
+    const d = store({ loop: true, loopStart: 2000, loopEnd: 4000 });
+    const out = run(8100, () => 1);   // (at its root: half a frame a sample, so out[2k + 1] is half way from frame k)
+    expect(out[2 * 3998 + 1]).toBe(q(d[3998] + Math.floor((d[3999] - d[3998]) / 2)));
+    expect(out[2 * 3999 + 1]).toBe(q(d[3999] + Math.floor((d[2000] - d[3999]) / 2)));
+    expect(out[2 * 3999 + 1]).not.toBe(q(d[3999] + Math.floor((d[4000] - d[3999]) / 2)));
+    expect(out[8000]).toBe(q(d[2000]));
+  });
+
+  it('leaving the loop for the release point, it reads toward the release point (D-1621)', () => {
+    const d = store({ loop: true, releaseOn: true, release: 9000 });
+    const out = run(8100, (i) => (i < 6000 ? 1 : 0));
+    expect(out[2 * 3999 + 1]).toBe(q(d[3999] + Math.floor((d[9000] - d[3999]) / 2)));
+    expect(out[8000]).toBe(q(d[9000]));
+  });
+
+  it('a sample replaced or deleted while it plays stops it; the next gate plays the new one (D-1613)', () => {
+    store();
+    const impl = IMPLS.sampler, st = impl.init(DEVICE_SR);
+    const block = (g: number): number[] => {
+      const out = { out: new Float32Array(N) };
+      const inp = { pitch: new Float32Array(N), gate: new Float32Array(N).fill(g), p1: new Float32Array(N), p2: new Float32Array(N) };
+      impl.process({ sr: DEVICE_SR, n: N, inp, out, connected: {}, p: { sample: 1, tune: 0, level: 1 }, voice: {} as never }, st);
+      return Array.from(out.out, (v) => Math.round(v * 65536));
+    };
+    block(1);
+    expect(block(1).some((v) => v !== 0)).toBe(true);
+    const d = store({ pcm: SIGNAL.map((v) => -v) });
+    expect(block(1).every((v) => v === 0)).toBe(true);   // (replaced: silent while the key is held)
+    block(0);
+    expect(block(1)[0]).toBe(q(d[0]));                     // (a new gate: the new sample)
+    setStoredSample(1, null);
+    expect(block(1).every((v) => v === 0)).toBe(true);   // (deleted)
+  });
+
   it('the gate falling inside the loop plays on to loop end, then from the release point to the end (D-1618)', () => {
     const d = store({ loop: true, releaseOn: true, release: 9000 });
     const out = run(9000, (i) => (i < 3000 ? 1 : 0), () => 1);

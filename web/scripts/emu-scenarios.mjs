@@ -3226,6 +3226,69 @@ async function main() {
       await check('speak: silent once the key is let go', after < 30, `peak ${after}`);
       await openSynced('Init');
     },
+    // docs/ledger/samples.md (D-1601, D-1612, D-1614): a stored sample sent from the editor plays through a Sampler on the
+    // FM-1; its slots read back as a sample's (SLOT_INFO 2), not as empty or as a patch, and a patch stored there is
+    // refused (S_USED); SMP_DEL gives the slots back and the Sampler goes silent. (A cut write and FACTORY RESET are
+    // checked on the host, tools/sample_link_test.sh: the emulator has no reboot or menu path for them here)
+    async storedSample() {
+      const NUM = 3, NAME = 'T SAMPLER';
+      if (!(await page.evaluate(() => window.__m1test.hasSamples()))) {
+        await check('stored sample: the FM-1 says it keeps stored samples (INFO byte 26 bit 7)', false);
+        return;
+      }
+      const sent = await page.evaluate(async ([num]) => {
+        const { packSample } = await import('/src/adpcm.ts');
+        const t = window.__m1test, bank = await t.slots();
+        // (a 220 Hz tone, 1 s: three pieces, looped while held, into the bank's last empty slots as the Samples page puts them)
+        const pcm = Int16Array.from({ length: 22059 }, (_, i) => Math.round(12000 * Math.sin((2 * Math.PI * 220 * i) / 22059)));
+        const pieces = packSample({ num, name: 'TONE', pcm, root: 60, start: 0, loopStart: 2205, loopEnd: 2205 + 1103, release: 2205 + 1103, loop: true, releaseOn: true });
+        const free = bank.filter((s) => !s.used).map((s) => s.slot).slice(-pieces.length);
+        if (free.length < pieces.length) return { slots: [], why: `${free.length} empty slots` };
+        await t.sendSample(num, 'TONE', pieces.map((p) => Array.from(p)), free);
+        return { slots: free, list: await t.samples() };
+      }, [NUM]);
+      await check('stored sample: SMP_PUT stores a 3-piece sample in the bank\'s last empty slots', sent.slots.length === 3
+        && sent.list.some((s) => s.num === NUM && s.whole), JSON.stringify(sent).slice(0, 300));
+      const read = await page.evaluate(() => window.__m1test.slots());
+      const mine = read.filter((s) => sent.slots.includes(s.slot));
+      await check('stored sample: its slots read back as a stored sample\'s (SLOT_INFO 2), not empty, not a patch',
+        mine.length === 3 && mine.every((s) => s.used && s.sample), JSON.stringify(mine));
+      const refused = await page.evaluate(async ([slot]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { newPatch } = await import('/src/patch.ts');
+        const t = window.__m1test, bin = t.binFor(JSON.stringify(newPatch(DEFS, 'OVER')));
+        try { await t.storeBin(slot, 'OVER', bin); return 'stored'; } catch (e) { return String(e?.message ?? e); }
+      }, [sent.slots[0]]);
+      await check('stored sample: a patch stored over one of its slots is refused, and the piece stays',
+        refused !== 'stored' && (await page.evaluate(([slot]) => window.__m1test.slots().then((b) => !!b[slot].sample), [sent.slots[0]])), refused);
+      const name = await page.evaluate(async ([nm, num]) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { addModule, connect, newPatch } = await import('/src/patch.ts');
+        const p = newPatch(DEFS, nm);
+        const main = p.modules.find((m) => m.type === 'fm1'), out = p.modules.find((m) => m.type === 'output');
+        const smp = addModule(p, DEFS.sampler, 300, 0);
+        Object.assign(smp.params, { sample: num, level: 1 });
+        connect(p, DEFS, { module: main.id, port: 'pitch' }, { module: smp.id, port: 'pitch' });
+        connect(p, DEFS, { module: main.id, port: 'gate' }, { module: smp.id, port: 'gate' });
+        connect(p, DEFS, { module: smp.id, port: 'out' }, { module: out.id, port: 'l' });
+        connect(p, DEFS, { module: smp.id, port: 'out' }, { module: out.id, port: 'r' });
+        window.__m1test.save(JSON.stringify(p));
+        return nm;
+      }, [NAME, NUM]);
+      await check('stored sample: a patch with a Sampler (format 75) opens, synced', await openSynced(name));
+      const played = await emu.notePeak(C4, 900);   // (900 ms: past the 1 s tone's loop many times)
+      await check('stored sample: C4 held on the FM-1 plays it (looped past its first 150 ms)', played > 300, `peak ${played}`);
+      await page.evaluate(([num]) => window.__m1test.deleteSample(num), [NUM]);
+      const after = await page.evaluate(async ([num, slots]) => {
+        const t = window.__m1test, bank = await t.slots();
+        return { list: await t.samples(), free: slots.every((s) => !bank[s].used) };
+      }, [NUM, sent.slots]);
+      await check('stored sample: SMP_DEL deletes it and its slots are empty patch slots again',
+        after.free && !after.list.some((s) => s.num === NUM && s.whole), JSON.stringify(after).slice(0, 300));
+      const silent = await emu.notePeak(C4, 400);
+      await check('stored sample: the Sampler is silent once its sample is gone', silent < 30, `peak ${silent}`);
+      await openSynced('Init');
+    },
     // #1329 (D-1262, D-1042): the Harmonizer's RETRIG row on the polyphonic Hera 6 (chords need one: owner 2026-11-26), its
     // Harmonizer on with TYPE maj. C4 held on the FM-1, then its chord button min (black key 2): OFF keeps C major sounding
     // (D-778); ALL and DIFF sound C minor at once: E♭4 heard and E4 gone in the FM-1's own output (Goertzel). The same

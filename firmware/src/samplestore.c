@@ -18,10 +18,13 @@
  * replaced); smp_end checks that the new pieces make a whole sample and erases the old write's pieces. A cut part-way
  * leaves pieces that make no whole sample: the boot's smp_scan(1) erases them, and never touches a patch. Replacing a
  * sample in its own slots loses it on a cut (its old pieces are overwritten one by one).
- * smp_scan builds smp_tab (each sample's uid, count and whether it is whole) and the per-slot table. Needs slotstore.c
- * before it (sl_head, sl_put, sl_erase, sl_sector_addr, sl_buf, smp_mask, bank_mask, bank_slots). Host test:
+ * smp_scan builds the per-slot tables. Needs slotstore.c before it (sl_head, sl_put, sl_erase, sl_sector_addr, sl_sec,
+ * sl_buf, st_read, smp_mask, bank_mask, bank_slots), engine.c (eng_sample_set) and SMP_XIP. Host test:
  * tools/samplestore_test.sh. */
 
+#ifndef SMP_XIP
+#define SMP_XIP(off) fm1_xip_ptr(off)            /* the flash's read window (D-1605) */
+#endif
 #define SMP_MAX 8u                       /* stored samples, numbered 1 .. SMP_MAX (D-1600) */
 #define SMP_NONE 0xFFu
 
@@ -57,20 +60,34 @@ _Static_assert(sizeof(smp_info_t) == 48u, "sample info");
 #define SMP_AUDIO0 (M1_PATCH_MAX - sizeof(smp_piece_t) - sizeof(smp_info_t))   /* piece 0's audio bytes at most */
 #define SMP_AUDIO (M1_PATCH_MAX - sizeof(smp_piece_t))                          /* any other piece's */
 
-typedef struct {
-    uint32_t uid;                        /* the whole write that stands (0: none) */
-    uint8_t count;                       /* its pieces */
-} smp_tab_t;
-
-static smp_tab_t smp_tab[SMP_MAX + 1u];          /* by number; [0] unused */
+/* The store's tables (D-1620): which sample each slot's piece belongs to and its index, and which pieces belong to the
+ * write that stands (smp_live). A piece's uid is read from flash when needed. The engine finds piece k through
+ * smp_xip_piece, from the audio interrupt: every change here leaves the entries of other samples as they were, at every
+ * step (no table is cleared and filled again). */
 static uint8_t smp_slot_num[M1_SLOTS];           /* each slot's piece: its sample's number, SMP_NONE: no piece */
-static uint8_t smp_slot_idx[M1_SLOTS];           /* its index */
-static uint32_t smp_slot_uid[M1_SLOTS] ENG_POOL; /* its write's uid */
+static uint8_t smp_slot_idx[M1_SLOTS] ENG_POOL;  /* its index */
+static uint64_t smp_live;                        /* bit s: slot s holds a piece of the whole write that stands */
 static uint32_t smp_next_uid = 1u;               /* the uid the next write takes */
 static uint8_t smp_w_num, smp_w_count;           /* the write in progress (smp_begin): its number and pieces, 0: none */
 static uint32_t smp_w_uid;
 
-/* slot s's piece header (its data's CRC checked; the data stay in sl_buf); 0 = a valid piece */
+/* slot s's piece header as stored, unchecked (the scan checked the record); 0 = read */
+static int smp_hdr(uint32_t s, smp_piece_t *p)
+{
+    if (s >= M1_SLOTS || sl_sec[s] == SL_NONE)
+        return -1;
+    return st_read(sl_sector_addr(sl_sec[s]) + SL_PAYLOAD, (uint8_t *)p, sizeof *p) ? -1 : 0;
+}
+
+/* slot s's piece's write (its uid), 0: none */
+static uint32_t smp_uid(uint32_t s)
+{
+    smp_piece_t p;
+    return smp_slot_num[s] == SMP_NONE || smp_hdr(s, &p) ? 0u : p.uid;
+}
+
+/* slot s's piece header (its data's CRC checked; the data stay in sl_buf); 0 = a valid piece. Every piece but the last
+ * holds as much audio as a piece can (the engine finds a frame's piece by arithmetic) */
 static int smp_piece_head(uint32_t s, smp_piece_t *p)
 {
     sl_hdr_t h;
@@ -80,7 +97,8 @@ static int smp_piece_head(uint32_t s, smp_piece_t *p)
     for (i = 0; i < sizeof *p; i++)
         ((uint8_t *)p)[i] = sl_buf[i];
     need = (uint32_t)sizeof *p + (p->index == 0u ? (uint32_t)sizeof(smp_info_t) : 0u) + p->nbytes;
-    if (p->num < 1u || p->num > SMP_MAX || !p->count || p->index >= p->count || p->at.step > 88u || need != h.len)
+    if (p->num < 1u || p->num > SMP_MAX || !p->count || p->index >= p->count || p->at.step > 88u || need != h.len
+        || (p->index + 1u < p->count && p->nbytes != (p->index ? SMP_AUDIO : SMP_AUDIO0)))
         return -1;
     return 0;
 }
@@ -89,17 +107,15 @@ static int smp_piece_head(uint32_t s, smp_piece_t *p)
 static int smp_info_of(uint32_t n, uint32_t uid, smp_info_t *inf, uint32_t *bytes)
 {
     smp_piece_t p;
-    uint32_t s, i, total = 0;
+    uint32_t s, total = 0;
     int got = 0;
     for (s = 0; s < M1_SLOTS; s++) {
-        if (smp_slot_num[s] != n || smp_slot_uid[s] != uid)
+        if (smp_slot_num[s] != n || smp_hdr(s, &p) || p.uid != uid)
             continue;
-        if (smp_piece_head(s, &p))
-            return -1;
         total += p.nbytes;
         if (p.index == 0u) {
-            for (i = 0; i < sizeof *inf; i++)
-                ((uint8_t *)inf)[i] = sl_buf[sizeof p + i];
+            if (st_read(sl_sector_addr(sl_sec[s]) + SL_PAYLOAD + sizeof p, (uint8_t *)inf, sizeof *inf))
+                return -1;
             got = 1;
         }
     }
@@ -122,7 +138,7 @@ static int smp_whole(uint32_t n, uint32_t uid, uint32_t *count)
     smp_piece_t p;
     smp_info_t inf;
     for (s = 0; s < M1_SLOTS; s++) {
-        if (smp_slot_num[s] != n || smp_slot_uid[s] != uid || smp_piece_head(s, &p))
+        if (smp_slot_num[s] != n || smp_hdr(s, &p) || p.uid != uid)
             continue;
         if (c && p.count != c)
             return 0;
@@ -134,63 +150,85 @@ static int smp_whole(uint32_t n, uint32_t uid, uint32_t *count)
     }
     if (!c || k != c || smp_info_of(n, uid, &inf, 0))
         return 0;
-    *count = c;
+    if (count)
+        *count = c;
     return 1;
 }
 
-/* the table from the bank's pieces: for each number the newest whole write. gc != 0 (the boot, after pt_claim) also
- * erases every piece that belongs to no whole write that stands (a cut write, or an old one a cut left behind) */
+/* the tables from the bank's pieces: for each number the newest whole write stands. gc != 0 (the boot, after pt_claim)
+ * also checks every piece's record and erases every piece that belongs to no whole write that stands (a cut write, or an
+ * old one a cut left behind). Each slot's entry is written once, with its final value */
 static void smp_scan(int gc)
 {
     smp_piece_t p;
-    uint32_t s, n, c;
-    for (n = 0; n <= SMP_MAX; n++)
-        smp_tab[n].uid = smp_tab[n].count = 0;
+    uint32_t s, n, u, best[SMP_MAX + 1u];
+    uint64_t live = 0;
     for (s = 0; s < M1_SLOTS; s++) {
-        smp_slot_num[s] = SMP_NONE;
-        smp_slot_uid[s] = 0;
-        if (!(smp_mask >> s & 1u) || smp_piece_head(s, &p))
-            continue;
-        smp_slot_num[s] = p.num;
-        smp_slot_idx[s] = p.index;
-        smp_slot_uid[s] = p.uid;
-        if (p.uid >= smp_next_uid)
-            smp_next_uid = p.uid + 1u;
+        uint32_t num = SMP_NONE;
+        if ((smp_mask >> s & 1u) && (gc ? !smp_piece_head(s, &p) : !smp_hdr(s, &p))) {
+            num = p.num;
+            smp_slot_idx[s] = p.index;
+            if (p.uid >= smp_next_uid)
+                smp_next_uid = p.uid + 1u;
+        }
+        smp_slot_num[s] = (uint8_t)num;
     }
+    for (n = 0; n <= SMP_MAX; n++)
+        best[n] = 0;
     for (s = 0; s < M1_SLOTS; s++) {                    /* each write seen: the newest whole one of its number stands */
         n = smp_slot_num[s];
-        if (n == SMP_NONE || smp_slot_uid[s] <= smp_tab[n].uid || !smp_whole(n, smp_slot_uid[s], &c))
-            continue;
-        smp_tab[n].uid = smp_slot_uid[s];
-        smp_tab[n].count = (uint8_t)c;
+        if (n != SMP_NONE && (u = smp_uid(s)) > best[n] && smp_whole(n, u, 0))
+            best[n] = u;
     }
+    for (s = 0; s < M1_SLOTS; s++)
+        if ((n = smp_slot_num[s]) != SMP_NONE && best[n] && smp_uid(s) == best[n])
+            live |= (uint64_t)1 << s;
+    smp_live = live;
     if (!gc)
         return;
     for (s = 0; s < M1_SLOTS; s++) {
         fm1_wdt_feed();
-        if (!(smp_mask >> s & 1u))
-            continue;
-        n = smp_slot_num[s];
-        if (n == SMP_NONE || smp_slot_uid[s] != smp_tab[n].uid) {
+        if ((smp_mask >> s & 1u) && !(live >> s & 1u)) {
             (void)sl_erase(s);
             smp_slot_num[s] = SMP_NONE;
         }
     }
 }
 
-/* sample n (1 .. SMP_MAX) is stored whole */
-static int smp_have(uint32_t n) { return n >= 1u && n <= SMP_MAX && smp_tab[n].uid != 0u; }
+/* FACTORY RESET (main.c defaults_now, before sl_clear_all erases every piece): no sample, no write in progress, and the
+ * engine plays none (D-1606) */
+static void smp_reset(void)
+{
+    uint32_t s;
+    smp_live = 0;
+    smp_w_num = 0;
+    for (s = 0; s < M1_SLOTS; s++)
+        smp_slot_num[s] = SMP_NONE;
+    for (s = 1; s <= SMP_MAX; s++)
+        (void)eng_sample_set(s, 0, 0, 0u);
+}
 
-/* the slot that holds piece k of sample n, SMP_NONE: none */
+/* the slot that holds piece k of sample n's write that stands, SMP_NONE: none */
 static uint32_t smp_piece_slot(uint32_t n, uint32_t k)
 {
     uint32_t s;
-    if (!smp_have(n))
-        return SMP_NONE;
     for (s = 0; s < M1_SLOTS; s++)
-        if (smp_slot_num[s] == n && smp_slot_uid[s] == smp_tab[n].uid && smp_slot_idx[s] == k)
+        if ((smp_live >> s & 1u) && smp_slot_num[s] == n && smp_slot_idx[s] == k)
             return s;
     return SMP_NONE;
+}
+
+/* sample n (1 .. SMP_MAX) is stored whole */
+static int smp_have(uint32_t n) { return n >= 1u && n <= SMP_MAX && smp_piece_slot(n, 0u) != SMP_NONE; }
+
+/* the pieces of sample n's write that stands */
+static uint32_t smp_count(uint32_t n)
+{
+    uint32_t s, c = 0;
+    for (s = 0; s < M1_SLOTS; s++)
+        if ((smp_live >> s & 1u) && smp_slot_num[s] == n)
+            c++;
+    return c;
 }
 
 /* the flash offset of piece k's data (its smp_piece_t; the read window reads it in place, D-1605); 0 = none */
@@ -207,7 +245,7 @@ static int smp_get(uint32_t n, smp_info_t *inf, char *name, uint32_t *count)
 {
     sl_hdr_t h;
     uint32_t s = smp_piece_slot(n, 0u), i;
-    if (s == SMP_NONE || smp_info_of(n, smp_tab[n].uid, inf, 0) || sl_head(s, &h, 0))
+    if (s == SMP_NONE || smp_info_of(n, smp_uid(s), inf, 0) || sl_head(s, &h, 0))
         return -1;
     if (name) {
         for (i = 0; i < M1_NAME; i++)
@@ -215,7 +253,7 @@ static int smp_get(uint32_t n, smp_info_t *inf, char *name, uint32_t *count)
         name[M1_NAME] = 0;
     }
     if (count)
-        *count = smp_tab[n].count;
+        *count = smp_count(n);
     return 0;
 }
 
@@ -232,7 +270,8 @@ static int smp_begin(uint32_t n, uint32_t count)
 
 /* one piece of the write in progress into slot s: p (len bytes, not sl_buf) starts with its smp_piece_t, whose uid this
  * sets. Refused: no write begun, a slot past the bank's, a slot holding a patch or another sample's piece, a piece that
- * does not belong to the write. 0 = ok */
+ * does not belong to the write. A slot that held a piece of the write that stands holds none of it from here (the caller
+ * stopped the engine reading it first). 0 = ok */
 static int smp_put(uint32_t s, const char *name, uint8_t *p, uint32_t len)
 {
     smp_piece_t h;
@@ -244,39 +283,44 @@ static int smp_put(uint32_t s, const char *name, uint8_t *p, uint32_t len)
     for (i = 0; i < sizeof h; i++)
         ((uint8_t *)&h)[i] = p[i];
     need = (uint32_t)sizeof h + (h.index == 0u ? (uint32_t)sizeof(smp_info_t) : 0u) + h.nbytes;
-    if (h.num != smp_w_num || h.count != smp_w_count || h.index >= h.count || h.at.step > 88u || need != len)
+    if (h.num != smp_w_num || h.count != smp_w_count || h.index >= h.count || h.at.step > 88u || need != len
+        || (h.index + 1u < h.count && h.nbytes != (h.index ? SMP_AUDIO : SMP_AUDIO0)))
         return -1;
     h.uid = smp_w_uid;
     for (i = 0; i < sizeof h; i++)
         p[i] = ((const uint8_t *)&h)[i];
+    smp_live &= ~((uint64_t)1 << s);
     if (sl_put(s, SL_MAGIC_SMP, name, p, len, 0, 0u))
-        return -1;
-    smp_slot_num[s] = h.num;
+        return -1;                               /* (the slot's old record is untouched: smp_scan gives it back) */
     smp_slot_idx[s] = h.index;
-    smp_slot_uid[s] = h.uid;
+    smp_slot_num[s] = h.num;
     return 0;
 }
 
-/* the write in progress ends: when its pieces make a whole sample it stands and the older write's pieces go; 0 = it
- * stands. Otherwise its pieces stay until smp_delete or the next boot */
+/* the write in progress ends: when its pieces make a whole sample it stands and the older write's pieces go (the caller
+ * stopped the engine reading them first); 0 = it stands. Otherwise its pieces stay until smp_delete or the next boot */
 static int smp_end(void)
 {
-    uint32_t n = smp_w_num, uid = smp_w_uid, c, s;
+    uint32_t n = smp_w_num, uid = smp_w_uid, s;
     int rc = -1;
     smp_w_num = 0;
     if (!n)
         return -1;
-    if (smp_whole(n, uid, &c)) {
+    if (smp_whole(n, uid, 0)) {
         for (s = 0; s < M1_SLOTS; s++)
-            if (smp_slot_num[s] == n && smp_slot_uid[s] != uid && !sl_erase(s))
-                smp_slot_num[s] = SMP_NONE;
+            if (smp_slot_num[s] == n && smp_uid(s) != uid) {
+                smp_live &= ~((uint64_t)1 << s);
+                if (!sl_erase(s))
+                    smp_slot_num[s] = SMP_NONE;
+            }
         rc = 0;
     }
     smp_scan(0);
     return rc;
 }
 
-/* sample n deleted: every piece of it, whole or not; its slots are empty patch slots again. 0 = ok */
+/* sample n deleted: every piece of it, whole or not; its slots are empty patch slots again (the caller stopped the
+ * engine reading them first). 0 = ok */
 static int smp_delete(uint32_t n)
 {
     uint32_t s;
@@ -284,8 +328,21 @@ static int smp_delete(uint32_t n)
     if (n < 1u || n > SMP_MAX)
         return -1;
     for (s = 0; s < M1_SLOTS; s++)
-        if (smp_slot_num[s] == n && sl_erase(s))
-            rc = -1;
+        if (smp_slot_num[s] == n) {
+            smp_live &= ~((uint64_t)1 << s);
+            if (sl_erase(s))
+                rc = -1;
+            else
+                smp_slot_num[s] = SMP_NONE;
+        }
     smp_scan(0);
     return rc;
+}
+
+/* piece k of sample n's write that stands, its record data in place (the engine's ENG_SMP_PIECE, from the audio
+ * interrupt), 0: none */
+static const uint8_t *smp_xip_piece(uint32_t n, uint32_t k)
+{
+    uint32_t s = smp_piece_slot(n, k);
+    return s == SMP_NONE || sl_sec[s] == SL_NONE ? 0 : SMP_XIP(sl_sector_addr(sl_sec[s]) + SL_PAYLOAD);
 }
