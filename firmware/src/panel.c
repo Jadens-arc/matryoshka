@@ -1667,15 +1667,23 @@ static __attribute__((noinline)) void panel_status(void)   /* (not inlined: off 
     if (knob_touched || button_touched) {           /* what was just moved, in the bar for a second */
         char m[40], name[16], num[12], *q = m;
         (void)num;
+        int sc = 0;                                 /* a kit's SC OUT on ARP: SIDECHAIN OUT ON / OFF on any page, as only
+                                                     * its LED told before (owner ruling G, #1511) */
         if (!knob_touched) {
-            uint32_t b = button_touched - 1u;
-            if (!m1_panel_label(b, name))
+            uint32_t b = button_touched - 1u, k;
+            const uint8_t *t;
+            uint32_t n = eng_button_targets(b, &t);
+            for (k = 0; k < n && eng_type(t[k]) == T_NOUT; k++)
+                ;
+            if ((sc = n && k == n))
+                put(name, MSG_SIDECHAIN_OUT)[0] = 0;
+            else if (!m1_panel_label(b, name))
                 put(name, PANEL_BTN_NAME[b])[0] = 0;
             q = put(q, name);
             q = put(q, panel_lights() >> b & 1u ? MSG_ON : MSG_OFF);
         }
         *q = 0;
-        if (page == 0 && !knob_touched)
+        if ((page == 0 || sc) && !knob_touched)
             ui_msg(m, 1000);
         knob_touched = button_touched = 0;
     }

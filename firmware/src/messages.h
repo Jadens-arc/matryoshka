@@ -36,6 +36,8 @@
                                                          * device of effect modules it knows no targets of (fx_sel_switch) */
 #define MSG_ON " ON"                                    /* after a button's or a track's name */
 #define MSG_OFF " OFF"
+#define MSG_SIDECHAIN_OUT "SIDECHAIN OUT"              /* a Toggle of Note Outs only (a kit's SC OUT on ARP), then MSG_ON /
+                                                         * MSG_OFF (owner ruling G, #1511) */
 #define MSG_OCTAVE "OCTAVE "                            /* then +1, 0, -1 */
 #define MSG_TEMPO "TEMPO "                              /* then the bpm */
 #define MSG_TURN_PRESET ": TURN PRESET"                 /* after TEMPO n, PLAY held */

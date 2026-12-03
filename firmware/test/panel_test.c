@@ -4826,6 +4826,24 @@ int main(void)
               load("8 LIRE") == 0 && eng_keys_drummap() >= 0 && load("SCROUNGE") == 0 && eng_keys_drummap() >= 0);
     }
 
+    {   /* #1511 (owner ruling G): ARP switching a kit's SC OUT says SIDECHAIN OUT ON / SIDECHAIN OUT OFF in the bar, on the
+         * device pages and on the SEQ page too (where another button's NAME ON is not said) */
+        check("(the shipped 808 Kit, its SC OUT, loads)", load_fixture("build/panel-fixtures/sc-out-kit.m1p") == 0 && eng_find(T_NOUT) >= 0);
+        page = 0;
+        loop();
+        tap(10);
+        check("808 Kit, ARP: SIDECHAIN OUT ON, ARP lit", !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON) && (eng_buttons_lit() >> 6 & 1u));
+        tap(10);
+        check("ARP again: SIDECHAIN OUT OFF, dark", !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_OFF) && !(eng_buttons_lit() >> 6 & 1u));
+        tap(BTN_SEQ);
+        tap(10);
+        check("on the SEQ page: SIDECHAIN OUT ON", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON));
+        tap(10);
+        check("  and SIDECHAIN OUT OFF", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_OFF));
+        page = 0;
+        loop();
+    }
+
     {                                                       /* #231: SEQ held + REC clears the selected track, asked first */
         static uint32_t keep[TRACK_NOTES_MAX];
         const uint32_t *w;

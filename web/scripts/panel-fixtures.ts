@@ -12,6 +12,7 @@ import { FACTORY } from '../src/assemblies';
 import { wireEngine } from '../src/engines';
 import { setKind, setSwitches, setTarget } from '../src/buttons';
 import { addDrawer, EFFECT_CATALOG, insertEffect, takeOut } from '../src/fx-drawer';
+import { FM1_PRESETS } from '../src/presets';
 
 /** a factory instrument, its keys from Main (its audio into the Output when nothing feeds it yet) */
 function instrument(p: Patch, name: string, x: number): AssemblyInst {
@@ -90,4 +91,6 @@ export function writeFxPanelFixtures(out: URL): void {
     connect(p, DEFS, end(pan.outputs[1]), { module: out.id, port: 'r' });
     write('fx-canvas', p);
   }
+  // sc-out-kit: the shipped 808 Kit, its SC OUT a Note Out that ARP toggles (D-1241, D-1243; #1511's SIDECHAIN OUT ON / OFF)
+  write('sc-out-kit', FM1_PRESETS['808 Kit']());
 }
