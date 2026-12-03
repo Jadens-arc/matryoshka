@@ -11,6 +11,13 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.34': [
+    'Speak: a new module that says what you type, with the klatt voice on the Voices shelf. A patch with a Speak needs firmware 1.34 on the FM-1; every other patch still syncs with 1.33.',
+    'Presets glide into place instead of clicking, on the FM-1 and in the editor (under Live too), and a preset on the FM-1 can hold up to 351 values with its pattern.',
+    'SAVE on the FM-1 keeps your changes as presets, and the FM-1 names a sound by its presets: VELOUR BASS* while you have changed it.',
+    'A palette entry keeps its patch\'s tempo (HOME + a black key held). Mute and solo a drum kit\'s rows: SEQ held + a black key mutes, + a white key solos.',
+    'Factory sounds version 29 for firmware 1.34: Cassia 1 gets Duck and drawer Drives a dc row, both off. Patches load faster.',
+  ],
   '1.33': [
     'Update your FM-1 to firmware 1.33 before you sync it with this editor: install it from Install firmware. Until then the editor says "update it to sync".',
     'Sidechain across two FM-1s: ARP on a drum kit switches SC OUT on, and Duck in an instrument\'s FX drawer ducks it on every kick (factory sounds version 28).',
