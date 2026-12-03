@@ -1785,7 +1785,7 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 #tab-library .lpal-list { padding-top: 12px; }
 .lpal-list[hidden] { display: none; }
 #tab-library .lpal-row { cursor: pointer; }
-#tab-library .lpal-row .lpal-count { flex: none; white-space: nowrap; }
+#tab-library .lpal-row .lpal-count, #tab-library .lpal-row .lpal-older { flex: none; white-space: nowrap; }
 #tab-library .lpal-row .lpal-pname, #tab-library .lpal-row-deleted .lpal-pname { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lpal-empty { margin: 4px 0 0; font-size: 13px; }
 .lpal-empty[hidden], .lpal-rows[hidden], .lpal-deleted[hidden] { display: none; }
@@ -2444,6 +2444,9 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .statusline .sl-tag:empty { display: none; }
 .statusline .sl-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .statusline .sl-text.idle { color: var(--muted); }
+/* the open patch's catch-up offer (statusline.ts offerStatus): its own place after the text, kept while hovering or armed */
+.statusline .sl-offer { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.statusline .sl-offer[hidden] { display: none; }
 /* what the last action did (#audio-status, #166): after the hover text, which gives way first */
 .statusline .sl-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .statusline .sl-status:empty { display: none; }

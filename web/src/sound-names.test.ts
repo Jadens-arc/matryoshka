@@ -119,6 +119,17 @@ describe('a sound\'s name (owner 2026-12-02, N1–N4)', () => {
     expect(differsFromSaved(p, saved)).toBe(true);
   });
 
+  it('a patch saved nowhere here (a Community patch) is as saved when it is as it opened: no asterisk on an unedited open (N4; the 1.33.1 checklist\'s "Monolith D v1.13*")', () => {
+    const { p, as: [a] } = patchOf();
+    const opened = copy(p);
+    expect(differsFromSaved(p, [], null, opened)).toBe(false);
+    // (one of another name is not its copy; Your patches' copy of its name comes first)
+    expect(differsFromSaved(p, [], null, { ...opened, name: 'Elsewhere' })).toBe(true);
+    nudge(p, a, 0.01);
+    expect(differsFromSaved(p, [], null, opened)).toBe(true);
+    expect(differsFromSaved(p, [{ name: 'Night Bus', patch: copy(p), saved: 0 }], null, opened)).toBe(false);
+  });
+
   it('a preset made on another version of the instrument names it too, translated (D-1650)', () => {
     const { p, as: [a] } = patchOf();
     delete a.preset;

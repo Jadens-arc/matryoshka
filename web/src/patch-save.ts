@@ -14,6 +14,7 @@ import { FM1_PRESETS } from './presets';
 import { unsavedChanges, type SavedPatch } from './saved';
 import type { PresetChange, SavedPreset } from './preset-sync';
 import { presetEngines } from './snapshot-presets';
+import { engineName } from './sound-names';
 import { structureOf } from './structure';
 
 /** the patch Save compares with: the user's copy in Your patches (`mine`), or a factory patch */
@@ -158,6 +159,13 @@ export interface SavePorts {
   patch(): Patch;
   /** the one question: a name for the new presets of devices `labels` (null: cancelled) */
   ask(labels: readonly string[], initial: string): Promise<string | null>;
+  /** the name of the patch a factory patch's save makes (null: cancelled), `initial` filled in */
+  askPatch(initial: string): Promise<string | null>;
+  /** the sound is a Mutate, Generate or Randomize result (Snapshot.grown, N5) */
+  grown: boolean;
+  /** on such a result, device `id`'s preset name, asked as Save preset asks it there (Editor.askPresetName: the loaded
+   *  preset's name filled in, "Replaces <name>" and Replace for a name in use, N5, N6); null: cancelled */
+  askGrown(id: number): Promise<string | null>;
   /** Editor.savePresetsOver */
   savePresets(list: readonly { id: number; name: string }[]): { saved: SavedPreset[]; since: number } | null;
   /** preset-sync.ts presetsSaved: the linked FM-1 too, the line, the Undo */
@@ -173,26 +181,48 @@ export interface SavePorts {
  *  name the patch was kept under, and whether the user cancelled the name question */
 export interface SaveResult { line: string; undo: (() => Promise<string>) | null; keptAs?: string; cancelled?: boolean }
 
+/** the name a factory patch's first save offers for the patch it makes (owner 2026-12-02, Q11a, N1): the sound's preset
+ *  names (engineName, else the preset a changed device had loaded, `devices`), joined with " + ", without the asterisk;
+ *  with none, the patch's name */
+export function newPatchName(p: Patch, devices: readonly ChangedDevice[] = []): string {
+  const parts = presetEngines(p).flatMap((a) => engineName(p, a)?.name ?? devices.find((d) => d.id === a.id)?.loaded ?? []);
+  return parts.length ? [...new Set(parts)].join(' + ') : p.name.trim() || 'Untitled';
+}
+
 /**
  * Save the patch heard against `base` (owner 2026-12-02, Q10, Q11a, Q12). A patch is written when a preset cannot hold
  * the change (planSave's `patch`: a new one in Your patches, D-1661), and the user's own patch whenever it changed
- * (D-1662), always without the tempo and the selected pattern (D-1663). Each changed device with a loaded preset is saved
- * over it (D-1660). A device with none takes a preset only when no patch is written (else the patch keeps its values):
- * one name asked once for all of them. One Undo for all of it.
+ * (D-1662), always without the tempo and the selected pattern (D-1663). The new patch a factory patch makes is asked its
+ * name first, the sound's preset name filled in (newPatchName), so it never takes the factory patch's name unasked. Each
+ * changed device with a loaded preset is saved over it (D-1660). A device with none takes a preset only when no patch is
+ * written (else the patch keeps its values): one name asked once for all of them. On a Mutate, Generate or Randomize
+ * result nothing is saved over unasked (owner 2026-12-02, N5: "saving one always asks for a name, prefilled with the
+ * preset's name"): each device that takes a preset is asked its name. One Undo for all of it.
  */
 export async function saveOpenPatch(base: SaveBase, io: SavePorts): Promise<SaveResult> {
   const label = base.patch.name.trim();
   const plan = planSave(io.patch(), base.patch);
   const kept = (): Patch => withoutPerformance(io.patch(), base.patch);
   const writes = (): boolean => !!plan.patch || (base.mine && unsavedChanges(kept(), io.saved()));
-  let fresh: string | null = null;
+  const cancelled: SaveResult = { line: 'Nothing saved', undo: null, cancelled: true };
+  const makes = !!plan.patch && !base.mine;
+  const patchName = makes ? await io.askPatch(newPatchName(io.patch(), plan.devices)) : null;
+  if (makes && !patchName) return cancelled;
+  const names = new Map<number, string>();
   const unnamed = plan.devices.filter((d) => !d.loaded);
-  if (unnamed.length && !writes()) {
-    fresh = await io.ask(unnamed.map((d) => d.label), label);
-    if (!fresh) return { line: 'Nothing saved', undo: null, cancelled: true };
+  if (io.grown) {
+    for (const d of plan.devices.filter((x) => x.loaded || !writes())) {
+      const name = await io.askGrown(d.id);
+      if (!name) return cancelled;
+      names.set(d.id, name);
+    }
+  } else if (unnamed.length && !writes()) {
+    const fresh = await io.ask(unnamed.map((d) => d.label), label);
+    if (!fresh) return cancelled;
+    for (const d of unnamed) names.set(d.id, fresh);
   }
   const list = plan.devices.flatMap((d) => {
-    const name = d.loaded ?? fresh;
+    const name = names.get(d.id) ?? d.loaded;
     return name ? [{ id: d.id, name }] : [];
   });
   const r = list.length ? io.savePresets(list) : null;
@@ -200,8 +230,9 @@ export async function saveOpenPatch(base: SaveBase, io: SavePorts): Promise<Save
   let patchLine = '', keptAs: string | undefined, patchUndo: (() => string) | null = null;
   if (writes()) {
     const p = kept();
+    if (patchName) p.name = patchName;
     const { msg, ok, replaced } = io.keep(p);
-    patchLine = plan.patch && !base.mine ? `${msg} (${plan.patch})` : msg;
+    patchLine = makes ? `${msg} (${plan.patch})` : msg;
     if (ok) {
       const name = p.name.trim() || 'Untitled';
       keptAs = name;

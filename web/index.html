@@ -141,8 +141,8 @@
       <div class="deck-keys"><div id="piano" class="piano" role="group" aria-label="Keyboard"></div></div>
       </div>
     </footer>
-    <!-- the status line (statusline.ts): a sandbox patch's SANDBOX pill (main.ts showSandbox), what the pointer is over, then the FM-1 budget (main.ts showBudget) -->
-    <div id="statusline" class="statusline"><button id="sandbox-pill" class="fit-chip sandbox sl-sandbox" type="button" title="Sandbox patch: bigger than the FM-1 holds, so it plays here in the browser, with no limits. Click for what that means" hidden>SANDBOX</button><span class="sl-tag"></span><span class="sl-text" aria-live="off"></span>
+    <!-- the status line (statusline.ts): a sandbox patch's SANDBOX pill (main.ts showSandbox), what the pointer is over, the open patch's catch-up offer (main.ts showCatchUp), then the FM-1 budget (main.ts showBudget) -->
+    <div id="statusline" class="statusline"><button id="sandbox-pill" class="fit-chip sandbox sl-sandbox" type="button" title="Sandbox patch: bigger than the FM-1 holds, so it plays here in the browser, with no limits. Click for what that means" hidden>SANDBOX</button><span class="sl-tag"></span><span class="sl-text" aria-live="off"></span><span class="sl-offer" hidden></span>
       <!-- what the last action did (main.ts writes every message here): beside the hover text, announced politely -->
       <span id="audio-status" class="sl-status" role="status" aria-live="polite">Audio ready · play a key</span>
       <button id="fm1-chip" class="sl-chip" type="button" title="FM-1 & MIDI: connect, send, store, follow its panel"><span class="sl-dot" aria-hidden="true"></span><span class="sl-chip-text">FM-1 · not connected</span></button>

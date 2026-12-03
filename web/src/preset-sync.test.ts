@@ -4,12 +4,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FACTORY } from './assemblies';
 import { insertAssembly } from './assembly';
-import { addUserPreset, currentValues, olderPresets, replacedPresets, setFactoryPresets, storePresetOf, userPresets, type ListedPreset, type Preset } from './device-presets';
+import { addUserPreset, currentValues, olderPresets, replacedPresets, restoreFactory, setFactoryPresets, storePresetOf, userPresets, type ListedPreset, type Preset } from './device-presets';
 import { instrumentOf, translatePreset, versionsOf } from './instrument';
 import { DEFS } from './modules';
 import { newPatch } from './patch';
 import { devicePresetName } from './protocol';
-import { notCarried, presetsSaved, restoreFromHistory, sendToFm1, updateAllOlder, updateOlder, type PresetLink } from './preset-sync';
+import { factoryRestored, notCarried, presetsSaved, restoreFromHistory, sendToFm1, updateAllOlder, updateOlder, type PresetLink } from './preset-sync';
 import { structureOf } from './structure';
 
 const mem = new Map<string, string>();
@@ -126,6 +126,46 @@ describe('presetsSaved', () => {
     const d = fakeFm1(false);
     expect((await presetsSaved([{ ...saved, loaded: 'Bright' }], d, Date.now())).line).toContain('in this browser only');
     expect(d.puts).toEqual([]);
+  });
+});
+
+describe('factoryRestored (Restore factory on the FM-1 too, D-1229, D-1235)', () => {
+  it('deletes the FM-1\'s user preset in the factory one\'s place; Undo puts it back there and in this browser', async () => {
+    const { p, a, s } = hera();
+    setFactoryPresets([{ structure: s, name: 'Bright', values: nudged(currentValues(p, a), 5) }]);
+    a.preset = 'Bright';
+    const d = fakeFm1(true);
+    const saved = storePresetOf(p, a, 'Bright');
+    await presetsSaved([{ ...saved, loaded: 'Bright' }], d, Date.now());
+    const mine = userPresets()[0];
+    const onFm1 = [...d.store.get('BRIGHT')!.values];
+    const since = Date.now();
+    expect(restoreFactory(mine)?.name).toBe('Bright');
+    const r = await factoryRestored(mine, saved.factory!, d, since);
+    expect(r.line).toBe('Preset Bright is the factory one again, on the FM-1 too (your Bright is under Replaced in Library › Presets)');
+    expect(d.store.has('BRIGHT')).toBe(false);
+    expect(userPresets()).toEqual([]);
+    expect(replacedPresets()[0]).toMatchObject({ preset: { name: 'Bright' }, fm1: onFm1 });
+
+    expect(await r.undo()).toBe('Your preset Bright takes the factory one\'s place again, on the FM-1 too');
+    expect(d.store.get('BRIGHT')!.values).toEqual(onFm1);
+    expect(userPresets().map((x) => x.name)).toEqual(['Bright']);
+    expect(replacedPresets()).toHaveLength(0);
+  });
+
+  it('an FM-1 not linked keeps its copy, and says so; firmware that never took it has nothing to delete', async () => {
+    const { p, a, s } = hera();
+    setFactoryPresets([{ structure: s, name: 'Bright', values: nudged(currentValues(p, a), 5) }]);
+    a.preset = 'Bright';
+    const saved = storePresetOf(p, a, 'Bright');
+    const mine = userPresets()[0];
+    restoreFactory(mine);
+    const away = { ...fakeFm1(true), connected: false };
+    expect((await factoryRestored(mine, saved.factory!, away, Date.now())).line).toContain('the FM-1 is not linked: its copy stays until you restore it there');
+    const old = fakeFm1(false);
+    old.store.set('BRIGHT', { structure: s, values: [1] });   // (its own, not the user's: older firmware plays the factory one)
+    expect((await factoryRestored(mine, saved.factory!, old, Date.now())).line).toBe('Preset Bright is the factory one again (your Bright is under Replaced in Library › Presets)');
+    expect(old.store.has('BRIGHT')).toBe(true);
   });
 });
 

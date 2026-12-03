@@ -7,7 +7,7 @@
 // that name (no INFO byte 25 bit 6). An older-version preset rewritten by Update (D-1658) or Update all (D-1659) goes the
 // same way as a save. A preset made on an older version of its instrument goes as its translation for the version the
 // FM-1 holds, under its stored name (D-1654: device-presets.ts fm1Copy).
-import { factoryShadowed, fm1Copy, fm1Refusal, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, updatePreset, updatePresets, type ListedPreset, type Preset, type PresetUpdate, type StoredPreset } from './device-presets';
+import { factoryShadowed, fm1Copy, fm1Refusal, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, updatePreset, updatePresets, type ListedPreset, type Preset, type PresetKey, type PresetUpdate, type StoredPreset } from './device-presets';
 import { versionOf, type Translation, type VersionId } from './instrument';
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { devicePresetName } from './protocol';
@@ -234,4 +234,41 @@ export async function restoreFromHistory(i: number, d: PresetLink): Promise<stri
   if (!fm1Takes(p, d)) return `Preset ${p.name} restored in this browser; the FM-1 keeps its factory ${p.name} until its firmware is updated`;
   const r = await putAll([p], d, since, []);
   return `Preset ${p.name} restored${r.lost.length ? `; not on the FM-1: ${listed(r.lost)}` : ', on the FM-1 too'}`;
+}
+
+/**
+ * After Restore factory took user preset `was` out of this browser in favour of the factory `factory` (from `since`,
+ * device-presets.ts restoreFactory, D-1229): the linked FM-1's copy of it, the user preset that took the factory one's
+ * place there (D-1235), is deleted too, so the FM-1 plays its factory preset again; what it held goes onto the replaced
+ * presets' history beside this browser's. Undo puts both back. The line and the Undo
+ */
+export async function factoryRestored(was: Preset, factory: Preset, d: PresetLink, since: number): Promise<PresetChange> {
+  const undo: (() => Promise<unknown>)[] = [];
+  const gone: PresetKey[] = [];
+  let where = '';
+  if (!d.connected || !d.hasPresets) where = '; the FM-1 is not linked: its copy stays until you restore it there';
+  else if (fm1Takes(was, d)) {
+    const copy = fm1Copy(was).send ?? was;
+    try {
+      const e = (await d.listPresets()).find((x) => x.structure === copy.structure && sameName(devicePresetName(x.name), devicePresetName(copy.name)));
+      const old = e && await d.getPreset(e.structure, e.name);
+      if (e && old) {
+        await d.deletePreset(e.structure, e.name);
+        undo.push(() => d.putPreset(e.structure, e.name, old));
+        rememberFm1Replaced(e.structure, e.name, old, since);
+        gone.push({ structure: e.structure, name: e.name, values: old });
+        where = ', on the FM-1 too';
+      }
+    } catch (err) {
+      where = `; the FM-1 keeps its copy: ${(err as Error).message}`;
+    }
+  }
+  return {
+    line: `Preset ${factory.name} is the factory one again${where} (your ${was.name} is under Replaced in Library › Presets)`,
+    undo: async () => {
+      replaceUserPresets([was], [was]);
+      forgetReplaced([was, ...gone], since);
+      return `Your preset ${was.name} takes the factory one's place again${await takeBack(undo, d)}`;
+    },
+  };
 }

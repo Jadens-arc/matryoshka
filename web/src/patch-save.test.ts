@@ -9,7 +9,7 @@ import './factory-presets';
 import { setRows } from './fx-preset';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
-import { planSave, saveBase, saveOpenPatch, withoutPerformance, type SaveBase, type SavePorts } from './patch-save';
+import { newPatchName, planSave, saveBase, saveOpenPatch, withoutPerformance, type SaveBase, type SavePorts } from './patch-save';
 import type { SavedPreset } from './preset-sync';
 import { FM1_PRESETS } from './presets';
 import { putBackSaved, removeSaved, savedPatches, savePatch } from './saved';
@@ -34,17 +34,23 @@ function tweak(p: Patch, a: AssemblyInst, row = 0): void {
 }
 const main = (p: Patch): Patch['modules'][number] => p.modules.find((m) => m.type === 'fm1')!;
 
-/** Save's ports over patch `p` (each save stores into this browser, as the editor's step does); the questions asked */
-function ports(p: Patch, answer: string | null = 'Mine'): { io: SavePorts; asked: string[][]; synced: SavedPreset[][] } {
-  const asked: string[][] = [], synced: SavedPreset[][] = [];
+/** Save's ports over patch `p` (each save stores into this browser, as the editor's step does); the questions asked:
+ *  `asked` the new presets' one name, `patchAsked` the new patch's name (filled in with), `grownAsked` a Mutate result's
+ *  devices (ids). `o.grown` the sound is such a result, answered `o.names` in turn; `o.patchName` the patch's answer */
+function ports(p: Patch, answer: string | null = 'Mine', o: { grown?: boolean; names?: (string | null)[]; patchName?: string | null } = {}) {
+  const asked: string[][] = [], synced: SavedPreset[][] = [], patchAsked: string[] = [], grownAsked: number[] = [];
+  const names = [...o.names ?? []];
   const io: SavePorts = {
     patch: () => p,
     ask: async (labels) => (asked.push([...labels]), answer),
+    askPatch: async (initial) => (patchAsked.push(initial), o.patchName === undefined ? 'My Patch' : o.patchName),
+    grown: !!o.grown,
+    askGrown: async (id) => (grownAsked.push(id), names.shift() ?? null),
     savePresets: (list) => ({ saved: list.map(({ id, name }) => { const a = assemblyById(p, id)!; const loaded = a.preset; return { ...storePresetOf(p, a, name), ...(loaded ? { loaded } : {}) }; }), since: 0 }),
     sync: async (saved) => (synced.push([...saved]), { line: `presets ${saved.map((s) => s.put.name).join(', ')}`, undo: async () => 'presets back' }),
     keep: savePatch, saved: savedPatches, putBack: putBackSaved, remove: removeSaved,
   };
-  return { io, asked, synced };
+  return { io, asked, synced, patchAsked, grownAsked };
 }
 
 describe('which patch Save compares with', () => {
@@ -152,19 +158,63 @@ describe('Save on a factory patch (owner 2026-12-02, Q10: "each changed device i
     expect(savedPatches()).toEqual([]);
     expect(userPresets()).toEqual([]);
   });
-  it('a structural change makes the user\'s patch as before, with the reason, the presets saved over, and the tempo kept out', async () => {
+  it('a structural change makes the user\'s patch under the name asked, with the reason, the presets saved over, and the tempo kept out', async () => {
     const sound = factory('909 Kit');
     sound.cables.pop();
     main(sound).params.tempo = 97;
     tweak(sound, engine(sound));
-    const r = await saveOpenPatch(base('909 Kit'), ports(sound).io);
-    expect(r.keptAs).toBe('909 Kit');
+    const { io, patchAsked } = ports(sound, 'Mine', { patchName: 'Kit Mine' });
+    const r = await saveOpenPatch(base('909 Kit'), io);
+    expect(patchAsked).toEqual(['Init']);
+    expect(r.keptAs).toBe('Kit Mine');
     expect(r.line).toContain('(its cables changed)');
+    expect(savedPatches().map((e) => e.name)).toEqual(['Kit Mine']);
     expect(main(savedPatches()[0].patch).params.tempo).toBe(main(factory('909 Kit')).params.tempo);
     // (the engine's structure is the factory one: its edit is saved over Init too)
     expect(userPresets().map((x) => x.name)).toEqual(['Init']);
     await r.undo!();
     expect(savedPatches()).toEqual([]);
+  });
+  it('the first save of a new patch never takes the factory patch\'s name unasked (Q11a; the 1.33.1 checklist saved "Hera 6"), and cancelling saves nothing', async () => {
+    const sound = factory('Hera 6');
+    sound.cables.pop();
+    tweak(sound, engine(sound));
+    expect(newPatchName(sound, planSave(sound, factory('Hera 6')).devices)).toBe('Init');
+    const { io, patchAsked } = ports(sound, 'Mine', { patchName: null });
+    const r = await saveOpenPatch(base('Hera 6'), io);
+    expect(patchAsked).toEqual(['Init']);
+    expect(r).toMatchObject({ line: 'Nothing saved', undo: null, cancelled: true });
+    expect(savedPatches()).toEqual([]);
+    expect(userPresets()).toEqual([]);
+    // (no preset name: the patch's)
+    const bare = factory('Monolith D');
+    bare.cables.pop();
+    expect(newPatchName(bare)).toBe('Monolith D');
+  });
+});
+
+describe('Save on a Mutate, Generate or Randomize result (owner 2026-12-02, N5: "saving one always asks for a name, prefilled with the preset\'s name")', () => {
+  const base = (name: string): SaveBase => ({ mine: false, patch: factory(name) });
+
+  it('asks each changed device its name instead of saving over its loaded preset; the name given is the preset saved', async () => {
+    const sound = factory('909 Kit');
+    tweak(sound, engine(sound));
+    const { io, asked, grownAsked } = ports(sound, 'Mine', { grown: true, names: ['Init Grown'] });
+    const r = await saveOpenPatch(base('909 Kit'), io);
+    expect(grownAsked).toEqual([engine(sound).id]);
+    expect(asked).toEqual([]);
+    expect(userPresets().map((x) => x.name)).toEqual(['Init Grown']);
+    expect(r.line).toBe('presets Init Grown');
+  });
+  it('a device with no preset loaded is asked as well, and cancelling saves nothing', async () => {
+    const sound = factory('Monolith D');
+    tweak(sound, engine(sound));
+    const { io, asked, grownAsked } = ports(sound, 'Mine', { grown: true, names: [null] });
+    const r = await saveOpenPatch(base('Monolith D'), io);
+    expect(grownAsked).toEqual([engine(sound).id]);
+    expect(asked).toEqual([]);
+    expect(r).toMatchObject({ line: 'Nothing saved', undo: null, cancelled: true });
+    expect(userPresets()).toEqual([]);
   });
 });
 

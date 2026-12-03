@@ -43,3 +43,11 @@ export function soundName(p: Patch, fallback: string, onFm1: readonly Preset[] =
   }
   return { ask: false, name: [...new Set(uses)].join(' '), uses };
 }
+
+/**
+ * The name a sound that is exactly presets (soundName's `ask: false`) goes into the FM-1's palette under, with no
+ * question: its patch's (`fallback` for one without a name), never a candidate's letter (owner 2026-12-02, N4: "else the
+ * patch's name"; the 1.33.1 checklist found an entry "ALGO FOUR V1.13 D"). The entry names its presets anyway (D-1457:
+ * "OLD HARP | ALGO FOUR V1.13"), and this names the patch a slot stores for it when the FM-1 has none (D-1240).
+ */
+export const fm1EntryName = (p: Patch, fallback: string): string => p.name.trim() || fallback;

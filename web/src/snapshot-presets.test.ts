@@ -13,7 +13,7 @@ import { drawerPresetInfo } from './fx-preset-format';
 import { Editor, type EditorEvents } from './editor';
 import { DEFS } from './modules';
 import { newPatch, validatePatch, type Patch } from './patch';
-import { presetEngines, presetsSaved, soundName } from './snapshot-presets';
+import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
 import type { SavedPreset } from './preset-sync';
 import { rowOrder, structureOf } from './structure';
 
@@ -206,5 +206,34 @@ describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1232, D
     const plain = newPatch(DEFS);
     plain.name = 'Night Drive';
     expect(soundName(plain, 'Night Drive B')).toEqual({ ask: true, initial: 'Night Drive B' });
+  });
+
+  it('the FM-1 palette entry of a sound that is exactly presets: the patch\'s name, never a candidate\'s letter (N4; the 1.33.1 checklist\'s "ALGO FOUR V1.13 D")', () => {
+    const { editor, a } = rig();
+    editor.patch.name = 'Algo Four v1.13';
+    savePreset(editor, a.id, 'Old Harp');
+    expect(soundName(editor.patch, 'Algo Four v1.13 D')).toMatchObject({ ask: false, name: 'Old Harp' });
+    expect(fm1EntryName(editor.patch, 'Algo Four v1.13 D')).toBe('Algo Four v1.13');
+    editor.patch.name = ' ';
+    expect(fm1EntryName(editor.patch, 'Untitled')).toBe('Untitled');
+  });
+
+  it('askPresetName (the floppy Save on a Mutate result, N5, N6): the loaded preset\'s name filled in, a name in use reads Replace, stores nothing itself', async () => {
+    const { editor, a } = rig();
+    savePreset(editor, a.id, 'Pad');
+    nudge(editor, a);
+    const asked = editor.askPresetName(a, { grown: true });
+    const dlg = document.querySelector<HTMLDialogElement>('dialog.preset-store')!;
+    const input = dlg.querySelector('input')!;
+    expect(input.value).toBe('Pad');
+    expect(dlg.querySelector<HTMLButtonElement>('button.primary')!.textContent).toBe('Replace');
+    expect(dlg.querySelector('.preset-store-note')!.textContent).toMatch(/^Replaces Pad\./);
+    input.value = 'Pad 2';
+    input.dispatchEvent(new Event('input'));
+    expect(dlg.querySelector<HTMLButtonElement>('button.primary')!.textContent).toBe('Save');
+    dlg.returnValue = 'store';
+    dlg.dispatchEvent(new Event('close'));
+    expect(await asked).toBe('Pad 2');
+    expect(userPresets().map((x) => x.name)).toEqual(['Pad']);
   });
 });

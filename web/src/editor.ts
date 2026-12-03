@@ -6479,6 +6479,18 @@ export class Editor {
    *  any copy of it. `grown`: the prompt for a Mutate, Generate or Randomize result (owner 2026-12-02, N5, N6): a name in
    *  use says "Replaces <name>" and its button reads Replace. `then`: after it saved (the next engine's prompt) */
   storePresetDialog(a: AssemblyInst, o: { grown?: boolean; then?: () => void } = {}): void {
+    this.presetNameDialog(a, o, (name) => { if (name && this.storePresets([{ a, name }])) o.then?.(); });
+  }
+
+  /** the Save dialog's question alone: the name given for engine `a`'s preset, the preset it remembers filled in, or null
+   *  when cancelled. The sidebar's Save asks it for each device of a Mutate, Generate or Randomize result (`grown`, N5),
+   *  and stores them as one step itself */
+  askPresetName(a: AssemblyInst, o: { grown?: boolean } = {}): Promise<string | null> {
+    return new Promise((resolve) => this.presetNameDialog(a, o, resolve));
+  }
+
+  /** the Save dialog (storePresetDialog, askPresetName): `done` gets the name given as it closes, or null */
+  private presetNameDialog(a: AssemblyInst, o: { grown?: boolean }, done: (name: string | null) => void): void {
     const p = this.patch;
     const scope = drawerScope(p, a);
     const values = capturePreset(p, a, a.label).values.length;
@@ -6548,7 +6560,7 @@ export class Editor {
     dlg.addEventListener('close', () => {
       const name = input.value.trim();
       dlg.remove();
-      if (dlg.returnValue === 'store' && name && this.storePresets([{ a, name }])) o.then?.();
+      done(dlg.returnValue === 'store' && name ? name : null);
     }, { once: true });
     dlg.showModal();
     input.select();

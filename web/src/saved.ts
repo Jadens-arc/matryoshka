@@ -100,11 +100,13 @@ export function unsavedChanges(p: Patch, saved: SavedPatch[]): boolean {
 }
 
 /** `p` sounds or is wired differently from the patch as saved (owner 2026-12-02, N4: a sound named after its patch gets an
- *  asterisk then): the copy of its name in `saved`, else `factory` (the factory patch of its name); with neither, it
- *  differs. Both are compared as they read back (validatePatch), and card positions, the view, the name and the preset
- *  names cards show do not count (snapshots.ts tweakBody) */
-export function differsFromSaved(p: Patch, saved: SavedPatch[], factory?: Patch | null): boolean {
-  const copy = saved.find((e) => e.name === (p.name.trim() || 'Untitled'))?.patch ?? factory;
+ *  asterisk then): the copy of its name in `saved`, else `factory` (the factory patch of its name), else `opened`, the
+ *  patch as it opened when it has `p`'s name (a Community patch, a shared link, a file: it is saved where it came from,
+ *  so opening one unedited shows no asterisk); with none, it differs. Compared as they read back (validatePatch), and
+ *  card positions, the view, the name and the preset names cards show do not count (snapshots.ts tweakBody) */
+export function differsFromSaved(p: Patch, saved: SavedPatch[], factory?: Patch | null, opened?: Patch | null): boolean {
+  const name = p.name.trim() || 'Untitled';
+  const copy = saved.find((e) => e.name === name)?.patch ?? factory ?? (opened && (opened.name.trim() || 'Untitled') === name ? opened : null);
   if (!copy) return true;
   const read = (x: Patch): string => tweakBody(validatePatch(JSON.parse(JSON.stringify(x)), DEFS));
   try {

@@ -10,12 +10,12 @@
 // presets of <instrument>" (D-1659); a name clash offers Replace "<name>" or Keep both on the preset's row (Q20).
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { FACTORY } from './assemblies';
-import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, fm1Copy, forgetReplaced, importPresets, olderPresets, presetsOfStructure, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type ListedPreset, type Preset } from './device-presets';
+import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, fm1Copy, importPresets, olderPresets, presetsOfStructure, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, restoreFactory, sameName, shortPresetText, userPresets, type ListedPreset, type Preset } from './device-presets';
 import { instrument, presetInstrument } from './instrument';
 import { devicePresetName, type DevicePresetEntry } from './protocol';
 import { defStructure, structureOf } from './structure';
 import { showUndo } from './toast';
-import { fm1Takes, restoreFromHistory, sendToFm1, updateAllOlder, updateOlder, type PresetChange } from './preset-sync';
+import { factoryRestored, fm1Takes, restoreFromHistory, sendToFm1, updateAllOlder, updateOlder, type PresetChange } from './preset-sync';
 import type { LibrarySection } from './bank';
 import { drawerPresetInfo } from './fx-preset-format';
 import { FM1_PRESETS } from './presets';
@@ -219,18 +219,11 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
           refresh();
         } }),
         factory
-          ? el('button', { class: 'delete', textContent: 'Restore factory', title: `the factory "${factory.name}" back in its place (yours goes under Replaced; you can undo it)`, onclick: () => {
+          ? el('button', { class: 'delete', textContent: 'Restore factory', title: `the factory "${factory.name}" back in its place, on a linked FM-1 too (yours goes under Replaced; you can undo it)`, onclick: () => tell('Restoring the factory preset', async () => {
             const since = Date.now();
-            if (!restoreFactory(p)) return;
-            ev.changed();
-            refresh();
-            showUndo(`The factory ${factory.name} is back in its place`, () => {
-              replaceUserPresets([p], [p]);
-              forgetReplaced([p], since);
-              ev.changed();
-              refresh();
-            });
-          } })
+            if (!restoreFactory(p)) return { line: `Nothing to restore: ${p.name} no longer takes a factory preset's place`, undo: async () => '' };
+            return factoryRestored(p, factory, device, since);
+          }) })
           : el('button', { class: 'delete', textContent: 'Delete', title: `delete "${p.name}" from this browser (you can undo it; the FM-1's copy stays)`, onclick: () => {
             if (!deletePreset(p.structure, p.name, p.instrument)) return;
             ev.changed();

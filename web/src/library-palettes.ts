@@ -33,7 +33,15 @@ export interface PalettesEvents {
   /** the open palette changed (main's Library dock follows) */
   opened(id: string | null): void;
   say(text: string): void;
+  /** what Update palette would do to palette `p` (owner 2026-12-02, Q15): "3 entries use older versions" (palette-update.ts
+   *  updateNote), or null when it would change nothing */
+  older(p: SavedPalette): string | null;
+  /** Update palette on `p` (main says what it did, with Undo) */
+  update(p: SavedPalette): void;
 }
+
+/** Update palette's hover text on a saved palette (here, and on the Library's dock square) */
+export const SAVED_UPDATE_TITLE = 'Bring this palette’s sounds onto today’s versions: instruments updated, their presets translated, sounds that are a factory patch plus presets folded';
 
 export interface PalettesSection extends LibrarySection {
   /** show a palette open (null, deleted or unknown: the list) */
@@ -109,6 +117,7 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     remove(pos) { if (openId) store.setSound(openId, pos, null); },
     move(from, to) { if (openId) store.move(openId, from, to); },
     drop(pos, item) { dropOn(pos, item); },
+    update() { const p = current(); if (p) ev.update(p); },
   }, 'lpal-chips');
   const candHead = el('h3', { class: 'lpal-sub' });
   const candRows = el('div', { class: 'lpal-cand-list' });
@@ -172,10 +181,13 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
       const names = p.sounds.flatMap((s) => (s ? [s.name] : [])).join(' · ');
       const send = button('Send to FM-1', '', () => ev.send(p));
       sendState(send, p);
+      const older = ev.older(p);
       const row = el('div', { class: 'bank-row lpal-row', title: `Open ${p.name}`, onclick: () => open(p.id) },
         el('span', { class: 'lpal-pname', textContent: p.name }),
         el('span', { class: 'muted lpal-count', textContent: soundsLabel(p) }),
         el('span', { class: 'grow muted lpal-sounds', textContent: names, title: names }),
+        // (Update palette on the palette's own row, Q15, not only on the Library's dock square)
+        ...(older ? [el('span', { class: 'lpal-older', textContent: older }), button('Update palette', SAVED_UPDATE_TITLE, () => ev.update(p), 'lpal-update')] : []),
         button('Open', `Open ${p.name} to change its sounds`, () => open(p.id)),
         send,
         button('Export', `Save ${p.name} as a file (.palette.json)`, () => ev.exportFile(p)),
@@ -203,6 +215,8 @@ export function buildPalettesSection(root: HTMLElement, ev: PalettesEvents): Pal
     nameEl.dataset.id = p.id;
     view.setHead(p.name, `${soundCount(p)} of ${PALETTE_SLOTS}`);
     view.render(p.sounds.map((s, i) => soundChip(s, i)), 'saved');
+    const older = ev.older(p);
+    view.setUpdate(older ? SAVED_UPDATE_TITLE : null, older);
     sendState(sendBtn, p);
     exportBtn.title = `Save ${p.name} as a file (.palette.json)`;
     deleteBtn.title = `Delete ${p.name} (you can undo it)`;
