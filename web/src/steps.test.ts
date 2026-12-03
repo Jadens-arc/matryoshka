@@ -247,18 +247,20 @@ describe('the Steps module (#83, #133)', () => {
     const at = (): [number, number] => { const { l, r } = edges(e, 384); return [l[383], r[383]]; };
     e.noteOn(60, 0.8);
     expect(at()).toEqual([1, 0]);
-    e.arm(st.id); // the key held goes quiet; its release later goes to the track, which never had it
-    expect(at()).toEqual([0, 0]);
+    e.arm(st.id); // the key held keeps sounding until let go; the arm takes then (#1518, D-1554)
+    expect(at()).toEqual([1, 0]);
     e.noteOff(60);
+    expect(at()).toEqual([0, 0]);
     e.noteOn(64, 0.8);
     expect(at()).toEqual([0, 1]); // (two blocks: into the track, then out of it)
     e.noteOff(64);
     expect(at()).toEqual([0, 0]);
     e.noteOn(67, 0.5);
     at();
-    e.arm(null); // the note played through ends; the keys play Main's instrument again
-    expect(at()).toEqual([0, 0]);
+    e.arm(null); // held: the note played through keeps sounding; let go, the keys play Main's instrument again
+    expect(at()).toEqual([0, 1]);
     e.noteOff(67);
+    expect(at()).toEqual([0, 0]);
     e.noteOn(62, 1);
     expect(at()).toEqual([1, 0]);
   });

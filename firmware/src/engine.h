@@ -970,7 +970,9 @@ void eng_arm(int module);
 int eng_armed(void);
 /* arm a set of modules (#191; engine.ts arm / arm.ts armView): while the mask is not 0 Main's keys go only to the key
  * listeners among them (a group's Part or cards, a Drum map, an Arpeggiator, a Steps track, cabled from Main or not for a
- * track) and to nothing else (not the shared keyboard); empty: the cables decide. eng_arm(module) is the one-track form. */
+ * track) and to nothing else (not the shared keyboard); empty: the cables decide. eng_arm(module) is the one-track form.
+ * Asked while Main's keys are held on the device's channels, the set takes once the last is let go (#1518, D-1554); until
+ * then eng_arm_mask_get already says the new set. */
 void eng_arm_mask(eng_mset_t mask);
 eng_mset_t eng_arm_mask_get(void);
 /* what arming module m arms (#395; arm.ts armedWith), as a mask: m itself when it hears Main's keys armed (a Steps track,

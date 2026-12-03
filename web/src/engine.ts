@@ -360,6 +360,7 @@ export class Engine {
    *  no delay line, reverb or chorus rings on */
   load(source: Patch, compile = false, fresh = false): void {
     if (fresh) {
+      this.armWait = null; // (keys held before a fresh load are no longer held for an arm: engine.c eng_load)
       this.allNotesOff();
       this.nodes = new Map();
       this.groups = [];
@@ -1172,7 +1173,10 @@ export class Engine {
    */
   noteOn(note: number, velocity = 1, ch = 1, root = false): void {
     if (this.mpeN) this.mpeKey[note] = this.mpeCh(ch);
-    if (note >= 0 && note < 128) this.polyAt[note] = 0; // (a new press starts with no poly aftertouch, engine.c eng_note_on)
+    if (note >= 0 && note < 128) {
+      this.polyAt[note] = 0; // (a new press starts with no poly aftertouch, engine.c eng_note_on)
+      if (this.listens(ch)) this.keysDown.add(note);
+    }
     for (const g of this.keyGroups()) if ((g.src < 0 || this.passesMain(this.arpById.get(g.src)) || this.harmPasses(g.src)) && this.takes(g.cfg, note, ch)) this.groupOn(g, note, velocity, this.mpeCh(ch));
     if (this.listens(ch)) for (const h of this.keyHarms()) if (!h.node.bypass) harmKey(h.st, note, true, this.harmParams(h), !root, (n) => this.harmOn(h, n, velocity, false, ch), (n) => this.harmOff(h, n), notes => this.harmRoom(h, notes), 0, velocity, ch);
     if (this.listens(ch)) for (const a of this.keyArps()) arpKeyOn(a.st, note, velocity, this.arpParams(a), ch);
@@ -1189,6 +1193,7 @@ export class Engine {
     if (this.listens(ch)) this.mapKeys(-1, note, 0);
     if (this.listens(ch)) for (const n of this.tracks.filter(n => this.fed.includes(n.inst[0].state as StepsState)))
       if (this.entryNotes(n.id, note, false, root).length) this.thru(n.id, note, 0);
+    this.keyUp(note, ch);
   }
 
   /** the groups Main's keys may play: the shared keyboard (Main's pitch / gate) only while nothing is armed */
@@ -1205,16 +1210,37 @@ export class Engine {
    * (noteOn / noteOff: the computer keys, the on-screen keys, MIDI) go to every armed device's keys input, cable or not, and
    * to nothing else (not the shared keyboard, nor the devices only a cable from Main feeds); with none armed the cables
    * decide. A Steps track armed plays the keys through to what it plays (modules.ts steps), as a cable from Main's keys does
-   * (#138). The keys held when the routing changes go quiet: the keys they sounded through let them go (a track's thru
-   * notes end, the groups and the Arpeggiators let go of every key).
+   * (#138). An arm asked while Main's keys are held (on the device's channels) takes once they are all let go (#1518,
+   * D-1554; engine.c eng_arm_mask): a chord held while the FM-1's SEQ page arms its track keeps sounding, and keys pressed
+   * meanwhile go the old way too. When it takes, the old set's keys go quiet: the keys they sounded through let them go
+   * (a track's thru notes end, the groups and the Arpeggiators let go of every key).
    */
   arm(devices: DeviceKey[] | number | null): void {
     const list = devices === null ? [] : typeof devices === 'number' ? [`m${devices}`] : [...new Set(devices)].sort();
+    this.armWait = null;
+    if (list.join() === this.armedKeys.join()) return;
+    if (this.keysDown.size) this.armWait = list;
+    else this.armApply(list);
+  }
+  /** Main's keys down on the device's channels (noteOn / noteOff), and the arm waiting for them to be let go (arm) */
+  private keysDown = new Set<number>();
+  private armWait: DeviceKey[] | null = null;
+  private armApply(list: DeviceKey[]): void {
     if (list.join() === this.armedKeys.join()) return;
     for (const node of this.tracks) this.thruOff(node.inst[0].state as StepsState);
     this.keysOff();
     this.armedKeys = list;
     if (this.src) this.load(this.liveSource(this.src), this.compiled);
+  }
+  /** a key let go: the last one held through an arm lets the arm take */
+  private keyUp(note: number, ch: number): void {
+    if (!this.listens(ch) || note < 0 || note >= 128) return;
+    this.keysDown.delete(note);
+    if (this.armWait && !this.keysDown.size) {
+      const list = this.armWait;
+      this.armWait = null;
+      this.armApply(list);
+    }
   }
 
   /** the patch as it plays now: what setParam / setAtt / setRange / setBypass / setTrack changed since it was loaded put
@@ -1620,6 +1646,12 @@ export class Engine {
   private sideEv: number[] = [];
 
   allNotesOff(): void {
+    this.keysDown.clear();
+    if (this.armWait) { // (no key is held any more: a waiting arm takes, engine.c eng_all_notes_off)
+      const list = this.armWait;
+      this.armWait = null;
+      this.armApply(list);
+    }
     for (const node of this.tracks) this.thruOff(node.inst[0].state as StepsState);
     for (const x of this.maps) dropRows(x.st);
     for (const h of this.harms) harmClear(h.st);

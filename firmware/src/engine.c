@@ -964,6 +964,9 @@ typedef struct {
     eng_mset_t armm;                 /* the armed modules (#191, eng_arm_mask): while any is (armany) only they hear Main's keys */
     uint8_t armany;
     uint32_t armg;                   /* bit g: poly group g hears Main's keys while a module is armed */
+    uint32_t kdown[4];               /* Main's keys down on the device's channels (a note each, eng_note_on / eng_note_off) */
+    eng_mset_t arm_pend;             /* the arm waiting for those keys to be let go (arm_wait, eng_arm_mask, #1518) */
+    uint8_t arm_wait;
     uint16_t trk_rec;                /* bit t: track t records what is played through it (eng_steps_rec) */
     volatile uint16_t thru_kill;     /* bit t: track t lets go of the keys played through it (at its next block) */
     uint16_t nthru;                   /* keys in taken from the ring for this block (m_steps reads its own) */
@@ -3025,6 +3028,8 @@ int eng_load(const uint8_t *p, uint32_t len)
     E.armm = mset_none();                        /* (another patch disarms: #191) */
     E.armany = 0;
     E.armg = 0;
+    E.kdown[0] = E.kdown[1] = E.kdown[2] = E.kdown[3] = 0;
+    E.arm_wait = 0;
     E.trk_rec = E.thru_kill = 0;
     E.nthru = E.nrin = 0;
     thru_tail = thru_head;                       /* (keys still waiting were for the last patch) */
@@ -5875,12 +5880,16 @@ static int steps_control(uint32_t track, uint32_t note, int down)
     return 0;
 }
 
+static void arm_apply(eng_mset_t mask);
 /* kc: the key's channel the Harmonizers, the tracks and the Arpeggiators hand on with its notes (VEL_CH) */
 void eng_note_on(uint32_t note, int32_t vel_q16, uint32_t ch)
 {
     uint32_t g, v = (uint32_t)clampi((int32_t)(((int64_t)vel_q16 * 127 + 32768) >> 16), 1, 127), kc = ch <= 16u ? ch : 0u;
-    if (note < 128u)
+    if (note < 128u) {
         E.poly_at[note] = 0;                     /* (a new press starts with no poly aftertouch, eng_poly_at) */
+        if (dev_hears(ch))
+            E.kdown[note >> 5] |= 1u << (note & 31u);
+    }
     if (E.mpe)
         mpe_key_set(note, mpe_ch(ch));
     for (g = 0; g <= E.ngrp; g++)
@@ -5919,6 +5928,13 @@ void eng_note_off(uint32_t note, uint32_t ch)
         for (g = 0; g < E.nmod; g++)
             if (E.node[g].type == T_STEPS && hears_trk(g) && !steps_control(g, note, 0))
                 thru_put(g, note, 0u);
+    }
+    if (note < 128u && dev_hears(ch)) {
+        E.kdown[note >> 5] &= ~(1u << (note & 31u));
+        if (E.arm_wait && !(E.kdown[0] | E.kdown[1] | E.kdown[2] | E.kdown[3])) {
+            E.arm_wait = 0;                      /* (the last key held through an arm let go: the arm takes now) */
+            arm_apply(E.arm_pend);
+        }
     }
 }
 
@@ -5991,15 +6007,12 @@ static void arp_switched(uint32_t m)
             dm_drop(&inst_pool[E.node[g].inst0]);
 }
 
-/* Arm a set of modules (#191, engine.h). The keys held when the routing changes go quiet. Not saved; another patch disarms. */
-void eng_arm_mask(eng_mset_t mask)
+/* Arm a set of modules (#191, engine.h). The set takes once Main's keys held when it is asked are let go (#1518, D-1554:
+ * a chord held while the SEQ page opens and arms its track keeps sounding until its keys are let go; keys pressed meanwhile
+ * go the old way too); then the old set's listeners let go (keys_off). Not saved; another patch disarms. */
+static void arm_apply(eng_mset_t mask)
 {
     uint32_t m;
-    if (!E.loaded)
-        return;
-    for (m = 0; m < ENG_MAX_MODULES; m++)        /* (only the patch's modules) */
-        if (m >= E.nmod && mset_has(mask, m))
-            mask = mset_flip(mask, m);
     if (mset_eq(mask, E.armm))
         return;
     keys_off();                                  /* (the old set's listeners let go, its tracks' notes played through too) */
@@ -6016,7 +6029,25 @@ void eng_arm_mask(eng_mset_t mask)
             E.arm = (uint8_t)(m + 1u);
     }
 }
-eng_mset_t eng_arm_mask_get(void) { return E.loaded ? E.armm : mset_none(); }
+void eng_arm_mask(eng_mset_t mask)
+{
+    uint32_t m;
+    if (!E.loaded)
+        return;
+    for (m = 0; m < ENG_MAX_MODULES; m++)        /* (only the patch's modules) */
+        if (m >= E.nmod && mset_has(mask, m))
+            mask = mset_flip(mask, m);
+    E.arm_wait = 0;
+    if (mset_eq(mask, E.armm))
+        return;
+    if (E.kdown[0] | E.kdown[1] | E.kdown[2] | E.kdown[3]) {
+        E.arm_pend = mask;
+        E.arm_wait = 1;
+        return;
+    }
+    arm_apply(mask);
+}
+eng_mset_t eng_arm_mask_get(void) { return !E.loaded ? mset_none() : E.arm_wait ? E.arm_pend : E.armm; }
 
 /* the one-track form (#139; engine.ts arm(number); -1 none) */
 void eng_arm(int module)
@@ -7510,6 +7541,11 @@ int eng_shed(void)
 void eng_all_notes_off(void)
 {
     uint32_t i;
+    E.kdown[0] = E.kdown[1] = E.kdown[2] = E.kdown[3] = 0;
+    if (E.arm_wait) {                            /* (no key is held any more: a waiting arm takes) */
+        E.arm_wait = 0;
+        arm_apply(E.arm_pend);
+    }
     for (i = 0; i < E.narp; i++) {
         E.arp[i].n = 0;
         E.arp[i].cur = -1;

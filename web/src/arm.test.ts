@@ -74,7 +74,12 @@ describe('arming as a set (#190)', () => {
     e.noteOn(36, 1);
     expect(at(e)).toEqual([1, 1]); // a layer
     e.arm([]);
-    expect(at(e)).toEqual([0, 0]); // the held key went quiet with the change
+    expect(at(e)).toEqual([1, 1]); // the held key keeps sounding through the change (#1518, D-1554)
+    e.noteOn(38, 1);
+    expect(at(e)).toEqual([1, 1]); // a key pressed meanwhile goes the old way too
+    e.noteOff(36);
+    e.noteOff(38);
+    expect(at(e)).toEqual([0, 0]); // let go: quiet, and the arm takes
     e.noteOn(36, 1);
     expect(at(e)).toEqual([1, 0]); // the cables again
   });
