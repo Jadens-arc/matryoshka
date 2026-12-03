@@ -3006,6 +3006,8 @@ static uint32_t fx_first_page(uint32_t d, uint32_t e)
 static uint16_t pr_list[PR_MAX] UI_POOL;
 static int32_t pr_vals[PS_MAXV] ENG_POOL;              /* existing store/factory decode scratch */
 static uint8_t dp_short;                                /* the entry dp_load loaded last had fewer values than the device's rows */
+static uint8_t dp_kept;                                 /* the entry dp_load loaded last kept a pointer back for an edit
+                                                         * (dp_ptrs_apply: MSG_PATTERN_KEPT is in the bar) */
 static const int32_t *pr_at = pr_vals;                  /* decoded entry values; no heap or audio-path decompression */
 static uint32_t pr_structure;                           /* identity of the last dp_entry, including scoped factory entries */
 static uint32_t pr_key;                                 /* the last dp_entry's namespace in its store (a v2 drawer preset's:
@@ -4144,6 +4146,7 @@ static void dp_ptrs_apply(uint32_t d, const dp_ptrs_t *n)
     pages_ensure();                                     /* (notes precede page metadata: every row pointer can move) */
     if (kept)
         ui_msg(MSG_PATTERN_KEPT, 1500);
+    dp_kept = kept != 0u;
 }
 
 /* the pointers of the user preset device d is set to now into its patterns and song, by the same rule (a factory slot
@@ -4460,6 +4463,7 @@ static int dp_load(uint32_t d, uint32_t k)
     int n, rc;
     uint32_t scoped, structure, key, i;
     dp_at_t s;
+    dp_kept = 0;
     if (d >= pg_ndev || k >= dp_list(d) || (n = dp_entry(pr_list[k], nm)) < 0)
         return -1;
     if (pr_list[k] & PR_USER)
@@ -4887,6 +4891,8 @@ static int dev_preset_step(int32_t st)
     c = c < 0 ? (st > 0 ? 0 : (int)n - 1) : (int)(((int32_t)c + st % (int32_t)n + (int32_t)n) % (int32_t)n);
     if (dp_load(pg_cur_dev, (uint32_t)c))
         return 0;
+    if (dp_kept)                                        /* (a pattern or song kept back for an edit: that message stays, D-1677) */
+        return 1;
     if (dp_short) {                                     /* (some rows kept their values: the editor's status line says what to do) */
         ui_msg(MSG_STORED_SHORT, 1500);                 /* (the bar's 26 characters) */
         return 1;

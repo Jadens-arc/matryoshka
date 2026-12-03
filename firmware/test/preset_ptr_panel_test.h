@@ -88,6 +88,29 @@ static void preset_ptr_suite(void)
     check("  the edit is kept", ptr_holds(mod, sel, we, ce));
     check("  the bar says so", !strcmp(msg_text, MSG_PATTERN_KEPT));
 
+    /* the same through PRESET on the device page (dev_preset_step, checklist H4): the bar keeps PATTERN KEPT: EDITED, the
+     * PRESET <NAME> message does not take its place; the edit stays, both ways round */
+    {
+        int ka = fx_preset_index(d, dp_structure(d), "PA"), kb = fx_preset_index(d, dp_structure(d), "PB");
+        int ok = ka >= 0 && kb >= 0 && ka != kb;
+        pg_cur_dev = d;
+        pages_ensure();
+        msg_text[0] = 0;
+        check("pointers: PRESET turned from PA onto PB over the edited pattern", ok && dev_preset_step(kb - ka) == 1
+              && !ps_name_cmp(pg_pname[d], "PB"));
+        check("  the edit is kept", ptr_holds(mod, sel, we, ce));
+        check("  the bar says PATTERN KEPT: EDITED, not the preset's name", !strcmp(msg_text, MSG_PATTERN_KEPT));
+        msg_text[0] = 0;
+        check("pointers: PRESET turned back onto PA", ok && dev_preset_step(ka - kb) == 1 && !ps_name_cmp(pg_pname[d], "PA"));
+        check("  the edit is kept", ptr_holds(mod, sel, we, ce));
+        check("  the bar says PATTERN KEPT: EDITED", !strcmp(msg_text, MSG_PATTERN_KEPT));
+        check("  (pattern as PA put it there: entry A)", eng_pattern_set_notes(mod, sel, &na, 1) != 0);
+        msg_text[0] = 0;
+        check("pointers: PRESET onto PB over an unedited pattern: its entry, the bar names the preset",
+              ok && dev_preset_step(kb - ka) == 1 && ptr_holds(mod, sel, wb, cb) && !strcmp(msg_text, MSG_PRESET "PB"));
+        check("  (pattern E again, as the song case below expects)", eng_pattern_set_notes(mod, sel, &ne, 1) != 0);
+    }
+
     /* a SONG pointer: song 0 empty and pattern 1 bare, so both take the record's (pattern 1 from entry B) */
     if (eng_song_len(0) <= 0 && sel != 1u && dp_pattern_bare(mods, 1, 1)) {
         check("  (preset PS: song 0 = pattern 1 from entry B)", !ptr_preset_put(d, "PS", 0, 1, idb));
