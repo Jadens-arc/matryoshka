@@ -9,7 +9,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ADSR_LONG, ANALOG_CURVE, ANALOG_DIP, ANALOG_DIP_S, ANALOG_PWO, ANALOG_SKEW, ANALOG_TOL, ASSIGN_MODES, DEFS, ESP_ATTACK, FILTER_OSC_CLIP, FILTER_OSC_FROM, FILTER_OSC_GAIN, FILTER_OSC_K, FILTER_OSC_SEED, FILTER_DRIVE_KNEE, FILTER_DRIVE_TOP, DIODE_W180, DIODE_KCRIT, ESP_CLIP, ESP_FLOOR, ESP_GLIDE_SHIFT, ESP_MAX_PERIOD, ESP_MIN_PERIOD, ESP_PEAK_SHIFT, ESP_RELEASE, DELAY_DIVS, DELAY_CLK_PPQN, DELAY_LENGTH_MAX, DELAY_REACH_MAX, DELAY_RATES, DELAY_TAIL, delayAaCoefs, DEVICE_SR, DELAY_TAPE_LP, DELAY_TAPE_HP, delayTapePole, DELAY_WOW_HZ, DELAY_FLUTTER_HZ, DELAY_WOW_MS, DELAY_FLUTTER_MS, turnInc, delayDepth8, DELAY_HEADS, DELAY_HEAD_MASK, DELAY_HEAD_GAIN, DELAY_LENGTH_MIN, DELAY_NOTES, DELAY_SYNC_TOP, DELAY_SWELL_DEN, DELAY_SWELL_NUM, LEGATO_MODES, LFO_MULTS, LFO_RANGE_K, LFO_TEMPO, RATIO_OCT, RATIO_DETUNE_OCT, PRIORITIES, RANGE_T_MAX, SHREG_FLIP_SEED, SHREG_PAT_SEED, SHREG_PAT_ZERO, SHREG_STAGES, TRACK_POLY, METERS, METER_DEFAULT, CLICK_MS, CLICK_LEVEL_Q16, CLICK_HZ, CLICK_ACCENT_HZ } from '../src/modules';
 import { LPG_ATTACK, LPG_CLIP, LPG_RES_K, RIGHT_IN, RIGHT_OUT, SHAPE_DC_LIM, shapeDcA } from '../src/modules';
-import { effectKind } from '../src/fx-drawer';
+import { catalogEffectDef, dcEffectForms, EFFECT_CATALOG, effectKind, legacyEffectDef } from '../src/fx-drawer';
+import { effectDefinition, EFD1_FLAG_LEGACY, EFD1_FLAG_STEREO_DRY, type EffectDefinition } from '../src/effect-def';
+import { duckDef, DUCK_NAME } from '../src/factory-duck';
 import { EQ_LIM, EQ_SHELF_Q, EQ_SHELF_TOP, EUCLID_RATE_TICKS, EUCLID_STEPS_MAX, LIMIT_AHEAD, LIMIT_CHUNK, LIMIT_KA, NOTE_OUT_CC_VALUE, NOTE_OUT_VEL, STU_DELAY_MAX } from '../src/modules';
 import { encodePatch, TYPE_ORDER, toQ16, VERSION, deviceBudget, DEVICE, FORMAT_1_30 } from '../src/patchbin';
 import { FLAW_RANGE, MAX_PARTS, STEP_NOTE, STEP_VEL, STEPS_MAX, thruInput, TRACK_NAME_MAX, trackName } from '../src/patch';
@@ -340,6 +342,21 @@ const binaries = presetNames.map(name => {
   if (binary.length > DEVICE.bytes) throw new Error(`${name}: selected factory patch exceeds native byte limit`);
   return binary;
 });
+// the built-in factory effects (Q17, #1546, firmware/src/drawer.c, kept in the factory region: factory-region.ts layout 5):
+// every Library effect in its 1.27 form, the legacy Drive and Reverb (the 1.26 drawers' and converted buses' forms; legacy
+// Chorus and Delay are the 1.27 ones), a Drive's and an Overdrive's forms with and without the dc row (#1513, fx-drawer.ts
+// dcEffectForms: the factory drawers' Drives have it, drawers saved before it do not), Duck (the Compressor's structure:
+// one definition serves both), one EFD1 record (src/effect-def.ts) per structure
+const builtinEffects = ((): Uint8Array[] => {
+  const forms: (() => EffectDefinition)[] = [
+    ...EFFECT_CATALOG.map((e) => () => effectDefinition(catalogEffectDef(e), e.name, e.mode === 'wet' ? EFD1_FLAG_STEREO_DRY : 0)),
+    ...(['drive', 'chorus', 'delay', 'reverb'] as const).map((k) => () => effectDefinition(legacyEffectDef(k), k[0].toUpperCase() + k.slice(1), EFD1_FLAG_LEGACY)),
+    ...dcEffectForms().flatMap((f) => [f.def, f.before].map((def) => () => effectDefinition(def, f.name, f.legacy ? EFD1_FLAG_LEGACY : 0))),
+    () => effectDefinition(duckDef(), DUCK_NAME),
+  ];
+  const seen = new Set<string>();
+  return forms.map((make) => make()).filter((d) => !seen.has(d.structure) && !!seen.add(d.structure)).map((d) => d.bytes);
+})();
 let setId = 0;
 { // the factory set's fingerprint (24 bits of FNV-1a over every name and binary, never 0, never the tier-only 0xFFFFFF):
   // stored in the settings record, a change checks new factory names and released copies, without rewriting saved patches
@@ -350,9 +367,11 @@ let setId = 0;
   // then the firmware-tier overrides, when there are any: a region that gains a copy of a tier patch is new content, which
   // the editor offers to an FM-1 that has the region before it (factory-content.ts factoryOffer compares the sets)
   if (FIRMWARE_TIER_OVERRIDES.length) for (const x of new TextEncoder().encode(JSON.stringify(FIRMWARE_TIER_OVERRIDES))) h = Math.imul(h ^ x, 0x01000193) >>> 0;
+  // then the built-in effects' records: a changed effect is new content too
+  for (const r of builtinEffects) for (const x of r) h = Math.imul(h ^ x, 0x01000193) >>> 0;
   setId = (h & 0xffffff) || 1;
   if (setId === TIER_SET) setId = TIER_SET - 1;
-  P.push('', '/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any),', '   24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names new to the bank (main.c bank_add)', '   and gives an untouched released copy today\'s patch (bank_upgrade.h). */');
+  P.push('', '/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any, then the', '   built-in effects\' EFD1 records), 24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names', '   new to the bank (main.c bank_add) and gives an untouched released copy today\'s patch (bank_upgrade.h). */');
   P.push(`#define FACTORY_SET_ID 0x${setId.toString(16).padStart(6, '0')}u`);
 }
 P.push('', `#define N_PRESETS ${presetNames.length}`);
@@ -467,7 +486,7 @@ const tier = buildRegion({
 // It ends with the boot logo (tools/gen_splash.py: firmware 1.35's loading screen), outside the set's fingerprint
 const region = buildRegion({
   kind: KIND_REGION, set: setId, version, released: imageReleased(regionIndexes), minFormat: FORMAT_1_30,
-  copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns,
+  copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
   logo: new Uint8Array(readFileSync(new URL('./splash-logo.bin', import.meta.url))),
 });
 writeFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url), region);

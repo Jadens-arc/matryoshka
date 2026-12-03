@@ -201,6 +201,11 @@ static uint32_t m1_font_write(uint32_t s, uint32_t off, const uint8_t *p, uint32
 static int m1_font_sum(uint32_t s, uint32_t *crc);
 static uint32_t m1_font_commit(const uint8_t *h);
 static void m1_font_changed(void);                            /* main.c: the font area changed: the screen drawn again */
+static uint32_t m1_fx_count(void);                            /* main.c: EFFECTS, the effect definitions (#1546, drawer.c) */
+static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
+static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
+static uint32_t m1_fx_del(uint32_t structure, uint32_t force);
+static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);
 #include "tempo_glo.h"            /* the global tempo (D-907): proto.c, menu.c, main.c */
 #include "pad_map.h"              /* the global pad map (#1067): proto.c's PADS, ui.c's FACTORY RESET, midi_learn.c, main.c */
 #include "proto.c"

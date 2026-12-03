@@ -5,9 +5,10 @@
  * Mode 0: the binary as stored (read into sl_buf).
  * Mode 1: the binary with every pattern inside and no links, as 1.25 reads it. Offset 0 borrows the running patch:
  * refused while the transport runs (0xFFFC), and while the running patch has unsaved edits, the editor's Live holds it or
- * a palette switch waits (0xFFFD: nothing changes). Its binary is kept in bank_buf, the engine stops rendering and the
- * output is muted (snd_muted, the sandbox's), and the bar says BACKING UP SLOT 3. The slot loads as boot's bank_patterns
- * loads one (the engine and m1_cur, its links resolved: proto.c m1_set_current), then its patterns go inline and its links
+ * a palette switch or a rebuilt FX drawer waits (0xFFFD: nothing changes). Its binary is kept in bank_buf, the engine
+ * stops rendering and the output is muted (snd_muted, the sandbox's), and the bar says BACKING UP SLOT 3. The slot loads
+ * as boot's bank_patterns loads one (the engine and m1_cur, its links resolved: proto.c m1_set_current), then its patterns
+ * go inline and its links
  * go (patlink.c pl_relink with no ids; 0xFFFE when the binary cannot hold them, the running patch back). m1_cur holds the
  * result; later offsets of the same slot read it. m1_slot_back brings the running patch back exactly as it ran: its binary,
  * slot, name and the palette's state untouched (no palette function runs), m1_edited clear. It runs after the chunk that
@@ -16,7 +17,8 @@
  *
  * Included by main.c after preset_load, live.c and palette.c; needs m1_engine_load, m1_set_current, m1_cur, m1_cur_len,
  * m1_edited, pl_relink, sl_head / sl_buf, slot_used, flash_ok, bank_slots, bank_buf, eng_transport_running, eng_run,
- * editor_live, pal_next, snd_muted, sb_on, ui_msg, msg_until, ui_full, leds_avail, fallback_boot, put, fmt_int, fm1_ms.
+ * editor_live, pal_next, drw_len, snd_muted, sb_on, ui_msg, msg_until, ui_full, leds_avail, fallback_boot, put, fmt_int,
+ * fm1_ms.
  * Host-tested by firmware/test/patlink_test.c (slot_get). */
 #define SLOT_BK_MS 2000u
 #define SLOT_NONE 0xFFFFu                       /* totals past the bytes: the slot empty, out of range or unreadable */
@@ -71,7 +73,7 @@ static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, ui
         *len = SLOT_RUNNING;
         return 0;
     }
-    if (m1_edited || editor_live() || pal_next != PAL_NONE || !m1_cur_len) {
+    if (m1_edited || editor_live() || pal_next != PAL_NONE || drw_len || !m1_cur_len) {
         *len = SLOT_BUSY;
         return 0;
     }

@@ -16,7 +16,9 @@ import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryDuck, type DrawerScope } from './fx-preset';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
-import { PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
+import { devicePresetName, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
+import { deviceSection } from './patchbin';
+import { deviceView } from './poly';
 
 /** an effect of an FX drawer preset, kept with it in the editor so loading can add a copy back */
 export interface PresetEffect {
@@ -571,6 +573,23 @@ function applyDrawerPreset(p: Patch, a: AssemblyInst, preset: Preset, base: stri
   recalledStructures.set(a, preset.structure);
   a.preset = preset.name;
   return true;
+}
+
+/** EFFECT DRAWER_NOW (FEATURE26_DRAWER_REBUILD, Q1): the FM-1 rebuilt device `device`'s drawer (its index in the patch's
+ *  device pages section) loading the drawer preset keyed `key` (the instrument's base structure) named `name`. The editor
+ *  does the same to its copy: that preset found in the instrument's list (`record`, the FM-1's own, when the list has not
+ *  got it), loaded as the editor's menu loads one, the drawer rebuilt to hold its effects. The instrument it loaded into;
+ *  null when there is none, or the preset is not found or does not fit (nothing changed) */
+export function applyDrawerNow(p: Patch, device: number, key: string, name: string, record?: Preset): AssemblyInst | null {
+  const asm = deviceSection(p, deviceView(p, true).patch)[device]?.asm;
+  const a = asm === undefined ? undefined : (p.assemblies ?? []).find((x) => x.id === asm);
+  if (!a) return null;
+  const keyed = (pr: Preset): boolean => {
+    const info = drawerPresetInfo(pr);
+    return !!info && parseInt(info.baseStructure, 16) === parseInt(key, 16) && sameName(devicePresetName(pr.name), devicePresetName(name));
+  };
+  const pr = presetsOf(p, a).find(keyed) ?? (record && keyed(record) ? record : undefined);
+  return pr && applyPreset(p, a, pr, true) ? a : null;
 }
 
 /** how many of the assembly's card rows a preset leaves as they are (it has fewer values than rows); 0 a whole one */

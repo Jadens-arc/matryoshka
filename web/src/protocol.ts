@@ -112,7 +112,14 @@
 //                                                    drops the gathered ones. A drawer instrument's record is keyed by its
 //                                                    base structure, its DRAWER section names the effects
 //   05 PRESET_GET2  structure u32, name 16 bytes, k u8   device answers PRESET_DATA2 (6B) with chunk k
-//   06 EFFECTS  op u8, ...                           the effect definitions (INFO byte 26 bit 3; fw-contract.md (d))
+//   06 EFFECTS  op u8, ...                           the effect definitions (INFO byte 26 bit 3; fw-contract.md (d)): 0 LIST
+//                                                    (one EFFECT op 0 per definition; none when there are none); 1 PUT
+//                                                    structure u32, total u16, offset u16 (0, 256, .. in order), up to 256
+//                                                    bytes of an EFD1 record (effect-def.ts), the last chunk stores it:
+//                                                    ACK (seq 1: 0 ok / already built in, 1 not an EFD1 of that structure
+//                                                    or out of order, 4 flash, 6 no store, 7 full); 2 DEL structure u32,
+//                                                    force u8: ACK (seq 2: 0 ok, 8 none, 9 a preset names it); 3 GET
+//                                                    structure u32, offset u16: EFFECT op 3
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test
@@ -176,7 +183,12 @@
 //   6B PRESET_DATA2  structure u32, name 16 bytes, k u8, K u8, total u16 (0xFFFF: none, K 0), then up to 700 bytes of
 //                                                    the record's payload words from 700 x k (a v1 record answers as v2:
 //                                                    its descriptor and values, no sections)
-//   6C EFFECT   op u8, ...                           an effect definition (INFO byte 26 bit 3; fw-contract.md (d))
+//   6C EFFECT   op u8, ...                           an effect definition (INFO byte 26 bit 3; fw-contract.md (d)): op 0
+//                                                    k u16, count u16, structure u32, id u16 (0 built in), len u16, flags u8
+//                                                    (bit0 built in, bit1 stored), name 16 bytes (LIST); op 3 structure
+//                                                    u32, total u16 (0xFFFF none), offset u16, up to 256 bytes (GET); op 4
+//                                                    device u8, preset key u32, name 16 bytes: unasked DRAWER_NOW, the FM-1
+//                                                    rebuilt that device's drawer loading that preset
 //   4E PRESET_STORED  structure u32, name 16 bytes  unasked: a preset stored on the FM-1 (ENV held + SAVE)
 //   50 SCREEN   k u8 = 0xFF, count u8, page u8, flags u8 (bit0 sandbox mode, bit1 the boot screen), [buttons u16: Main's
 //               patch buttons as their jacks stand, bit 0 FX .. bit 6 ARP; #368, absent from older firmware]; then k = 0..count-1:
@@ -875,6 +887,53 @@ export function parsePresetData2(p: Parsed): PresetData2 | null {
 /** little-endian bytes as signed 32-bit words (a v2 record's payload put together from its chunks) */
 export function bytesToWords(bytes: readonly number[]): number[] {
   return Array.from({ length: bytes.length >> 2 }, (_, i) => bytes[4 * i] | (bytes[4 * i + 1] << 8) | (bytes[4 * i + 2] << 16) | (bytes[4 * i + 3] << 24));
+}
+
+// ---- effect definitions (1.34, FEATURE26_EFFECTS; fw-contract.md (b), (d)): EFFECTS (06) op u8, then 0 LIST, 1 PUT, 2 DEL,
+// 3 GET; the FM-1 answers EFFECT (6C) op 0 / 3, ACK (EFFECTS, op, status) to PUT and DEL, and sends EFFECT op 4 DRAWER_NOW
+// unasked. A definition is an EFD1 record (effect-def.ts), known by its structure (8 hex digits)
+
+export const EFFECTS_LIST = 0, EFFECTS_PUT = 1, EFFECTS_DEL = 2, EFFECTS_GET = 3, EFFECT_DRAWER_NOW = 4;
+/** EFFECTS PUT / DEL's ACK statuses (proto.c S_*) and what they mean for an effect definition */
+export const EFFECT_OK = 0, EFFECT_RANGE = 1, EFFECT_FLASH = 4, EFFECT_OFF = 6, EFFECT_FULL = 7, EFFECT_MISSING = 8, EFFECT_USED = 9;
+export const EFFECT_STATUS: Record<number, string> = { [EFFECT_OK]: 'ok', [EFFECT_RANGE]: 'not a definition of that effect, or a chunk out of order', [EFFECT_FLASH]: 'flash error', [EFFECT_OFF]: 'the FM-1 has no effect store (its bank holds more than 60 patches)', [EFFECT_FULL]: 'the effect store is full', [EFFECT_MISSING]: 'no such effect', [EFFECT_USED]: 'a preset uses it' };
+/** the EFD1 bytes one EFFECTS PUT / EFFECT GET answer carries at most */
+export const EFFECT_CHUNK = 256;
+/** EFFECT GET's total when the FM-1 has no definition of that structure */
+export const EFFECT_NONE = 0xffff;
+/** a structure (8 hex digits) as the u32 LE the effect frames carry */
+const structureBytes = (structure: string): number[] => { const h = parseInt(structure, 16) >>> 0; return [h & 0xff, (h >>> 8) & 0xff, (h >>> 16) & 0xff, h >>> 24]; };
+export const effectsListFrame = (): Uint8Array => frame(EFFECTS, [EFFECTS_LIST]);
+/** an EFD1 record of effect `structure` as EFFECTS PUT chunks of EFFECT_CHUNK bytes, offsets 0, 256, .. in order (the FM-1
+ *  refuses one out of order); the last one stores it. Each answers ACK (EFFECTS, 1, status) */
+export function effectsPutFrames(structure: string, bytes: Uint8Array): Uint8Array[] {
+  if (!bytes.length || bytes.length > 0xffff) throw new Error('an effect definition holds 1 to 65535 bytes');
+  const head = [EFFECTS_PUT, ...structureBytes(structure), ...u16le(bytes.length)];
+  return Array.from({ length: Math.ceil(bytes.length / EFFECT_CHUNK) }, (_, k) =>
+    frame(EFFECTS, [...head, ...u16le(k * EFFECT_CHUNK), ...bytes.subarray(k * EFFECT_CHUNK, (k + 1) * EFFECT_CHUNK)]));
+}
+/** delete a stored definition; without `force` one a preset names answers S_USED (ACK (EFFECTS, 2, status)) */
+export const effectsDelFrame = (structure: string, force: boolean): Uint8Array => frame(EFFECTS, [EFFECTS_DEL, ...structureBytes(structure), force ? 1 : 0]);
+export const effectsGetFrame = (structure: string, offset: number): Uint8Array => frame(EFFECTS, [EFFECTS_GET, ...structureBytes(structure), ...u16le(offset)]);
+/** one EFFECT: op 0 a definition LIST names (k of count; id 0 a built-in one), op 3 a GET answer (total null: none of that
+ *  structure), op 4 DRAWER_NOW (the FM-1 rebuilt device `device`'s drawer loading the preset keyed `key` named `name`) */
+export type EffectReply =
+  | { op: 0; k: number; count: number; structure: string; id: number; len: number; builtIn: boolean; stored: boolean; name: string }
+  | { op: 3; structure: string; total: number | null; offset: number; bytes: number[] }
+  | { op: 4; device: number; key: string; name: string };
+export function parseEffect(payload: number[]): EffectReply | null {
+  const p = payload;
+  if (p[0] === EFFECTS_LIST && p.length >= 30)
+    return { op: 0, k: p[1] | (p[2] << 8), count: p[3] | (p[4] << 8), ...readKey([...p.slice(5, 9), ...p.slice(14, 30)], 0), id: p[9] | (p[10] << 8), len: p[11] | (p[12] << 8), builtIn: !!(p[13] & 1), stored: !!(p[13] & 2) };
+  if (p[0] === EFFECTS_GET && p.length >= 9) {
+    const total = p[5] | (p[6] << 8);
+    return { op: 3, structure: u32at(p, 1).toString(16).padStart(8, '0'), total: total === EFFECT_NONE ? null : total, offset: p[7] | (p[8] << 8), bytes: p.slice(9) };
+  }
+  if (p[0] === EFFECT_DRAWER_NOW && p.length >= 22) {
+    const { structure: key, name } = readKey(p, 2);
+    return { op: 4, device: p[1], key, name };
+  }
+  return null;
 }
 
 // ---- the pattern store (#901, feature bit 25): stored patterns by id (pattern-store.ts has the payload)

@@ -92,6 +92,13 @@
  *                                                               the image's sector s (one page): a status
  *   static int  m1_font_sum(uint32_t s, uint32_t *crc);         FONT SUM: the image's sector s's CRC-16, 0 = ok
  *   static uint32_t m1_font_commit(const uint8_t *h);           FONT COMMIT: the 64-byte header checked and programmed: a status
+ *   static uint32_t m1_fx_count(void);                          the effect definitions (drawer.c): built in, then stored
+ *   static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);      definition k as EFFECT LIST's bytes from its structure on (25),
+ *                                                               0 none
+ *   static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);   EFFECTS
+ *                                                               PUT's chunk gathered, the last one stored: a status
+ *   static uint32_t m1_fx_del(uint32_t structure, uint32_t force);   EFFECTS DEL: a status
+ *   static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);   a definition's EFD1 record, 0 none
  * and calls m1_handle() with every received frame (the bytes between F0 and F7). */
 #include "engine.h"
 #include "defs.h"
@@ -136,6 +143,19 @@ enum { C_PRESET_PUT2 = 0x04, C_PRESET_GET2 = 0x05, R_PRESET_DATA2 = 0x6B };   /*
                                                              * structure, name, k, K, total u16, the chunk's bytes (a v1 record
                                                              * as a v2 payload without sections; none: K 0, total 0xFFFF) */
 #define M1_P2_CHUNK 700u                                     /* a PRESET_PUT2 / PRESET_DATA2 chunk's bytes at most (M1_RX_B's room) */
+enum { C_EFFECTS = 0x06, R_EFFECT = 0x6C };               /* the effect definitions (1.34, feature bit 43, D-1687,
+                                                             * fw-contract.md (d)): EFFECTS u8 op, then 0 LIST -> one EFFECT
+                                                             * per definition (op 0, k u16, count u16, structure u32, id u16
+                                                             * (0 built in), len u16, flags u8 (bit 0 built in, bit 1 stored),
+                                                             * name[16]); 1 PUT structure u32, total u16, offset u16, up to 256
+                                                             * bytes -> ACK(EFFECTS, 1, S_OK a chunk taken or stored / S_FULL /
+                                                             * S_RANGE not an EFD1 record of that structure, a chunk out of
+                                                             * order / S_NONE no store / S_FLASH); 2 DEL structure u32, force u8
+                                                             * -> ACK(EFFECTS, 2, S_OK / S_USED a preset names it / S_MISSING);
+                                                             * 3 GET structure u32, offset u16 -> EFFECT op 3, structure, total
+                                                             * u16 (0xFFFF none), offset, up to 256 bytes. Unasked EFFECT op 4
+                                                             * DRAWER_NOW: device u8, preset key u32, name[16]: the FM-1
+                                                             * rebuilt that device's drawer loading that preset (drawer.c) */
 enum { C_SLOT_GET = 0x02, R_SLOT_DATA = 0x69 };            /* #1202 P2: slot u8, offset u16 LE, mode u8 (absent: 0) -> SLOT_DATA
                                                              * slot u8, total u16 LE, offset u16 LE, up to 256 bytes from there.
                                                              * Mode 0: the slot's patch binary as stored (SLOT_INFO's length:
@@ -168,7 +188,7 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES3 255u                                      /* INFO byte 12, feature bits 16..23: bit 16 = TEMPO / TEMPO_NOW, the global tempo (D-907), bit 17 = a preset carries up to 176 values (PRESET_PUT / PRESET_DATA; two store slots, #485), bit 18 = KEYS_NOW and GUIDE_NOW (the panel's keys and state, #549), bit 19 = INFO's flags bit 3 says GLO > SYSTEM > EDITOR (#702), bit 20 = ARMS, the editor's armed set (#191), bit 21 = ARMS and ARMS_NOW carry four words at least, modules 0..127 (#721; all ENG_MSET_WORDS with feature bit 36, #1286), bit 22 = device settings, bit 23 = explicit factory pattern origins / snapshots */
 #define M1_FEATURES4 253u                                     /* INFO byte 14, feature bits 24..31: bit 24 = complete FX-scoped preset recall; bit 25 = the pattern store is on (#901: PATS, PAT_GET, PAT_PUT, PAT_DEL, PAT_LINK_NOW, format 59's links; m1_pat_info sets it); bit 26 = the factory region (#915, D-490: FACT_INFO, FACT_BEGIN, FACT_WRITE, FACT_SUM, FACT_READ, FACT_COMMIT); bit 27 = MASTER_EQ (#1107); bit 28 = MIDI learn (#1067: MAP, MAP_NOW, the mapping section after the macro ranges); bit 29 = the global pad map (#1067: PADS, PADS_NOW); bit 30 = PATTERN_OP (#1177, #1178: the SEQ page's copy and clear all); bit 31 = the palette (#1196: PALETTE, PALETTE_NOW, PALETTE_ENTRY; the last free bit: later features go in M1_FEATURES5) */
 #define M1_FEATURES5 253u                                     /* INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): bit 0 = a top-level card with a Steps track inside is that track's device (the device extras name the card itself: SEQ, the environment, P-locks and SEL treat it as the track, pages_ui.c pg_track_mod; #1202 K2, D-1062); bit 1 = every saved patch keeps its patterns 2..64 in the store (m1_pat_info sets it, #1202); bit 2 = SLOT_GET and PAT's kept flag (flags bit 1; #1202 P2); bit 3 = format 66's FX rack and the FX drawer presets (FXD1, #1214); bit 4 (feature bit 36) = format 67 (up to ENG_MAX_MODULES 254 modules, #1286; patterns of up to TRACK_NOTES_MAX 256 words, ENG_COUNT_ESC, and a store payload of version 2; pattern 1 linked to the store when the patch cannot hold it, #1292), TRACK / TRACK_NOW in frames of M1_TRACK_WORDS, and ARMS / ARMS_NOW carry all ENG_MSET_WORDS (8) words; bit 5 (feature bit 37) = VOICE / VOICE_NOW (#1338); bit 6 (feature bit 38) = a user preset takes the place of the factory preset of its name and structure (PRESET_PUT and ENV + SAVE store under a factory name; the panel's list and the palette recall the user one, pages_ui.c dp_list, pb_preset, dp_store; D-1235, web protocol.ts FEATURE25_PRESET_OVER_FACTORY); bit 7 (feature bit 39) = MUTE / MUTE_NOW carry a track's drum row mutes (16 bytes, #1510, D-1552; web protocol.ts FEATURE25_ROW_MUTE) */
-#define M1_FEATURES6 (5u | 16u | 32u | 64u)                   /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 = loading a v2 drawer preset rebuilds the drawer; bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 = EFFECTS / EFFECT, the built-in effects and the effect store; bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694) */
+#define M1_FEATURES6 127u                                     /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: MENU > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > SYSTEM > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
@@ -750,6 +770,17 @@ static void m1_preset_stored(uint32_t structure, const char *name)
     uint8_t p[4u + M1_PNAME];
     m1_pkey(p, structure, name);
     m1_reply(R_PRESET_STORED, p, sizeof p);
+}
+
+/* the FM-1 rebuilt device dev's drawer as it loaded preset (key, name) (drawer.c): the editor rebuilds its copy from the
+ * same preset (EFFECT op 4, DRAWER_NOW, unasked) */
+static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name)
+{
+    uint8_t p[2u + 4u + M1_PNAME];
+    p[0] = 4;
+    p[1] = (uint8_t)dev;
+    m1_pkey(p + 2, key, name);
+    m1_reply(R_EFFECT, p, sizeof p);
 }
 
 /* the name of the preset device `dev` (the device pages section's index) was set to, into its device extras (format 34,
@@ -1698,6 +1729,44 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         p2_got = 0;
         rc = name[0] ? m1_preset_put2(st, name, body, total / 4u) : -3;
         m1_ack(C_PRESET_PUT2, k, rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH, 0);
+        break;
+    }
+    case C_EFFECTS: {                                        /* feature bit 43: op u8 ... (the enum's comment) */
+        uint8_t p[5u + 25u];
+        uint32_t k, cnt, st = len >= 5u ? (uint32_t)d[1] | (uint32_t)d[2] << 8 | (uint32_t)d[3] << 16 | (uint32_t)d[4] << 24 : 0u;
+        if (len < 1u)
+            break;
+        if (d[0] == 0u) {                                    /* LIST */
+            for (cnt = m1_fx_count(), k = 0; k < cnt; k++) {
+                p[0] = 0;
+                p[1] = (uint8_t)k;
+                p[2] = (uint8_t)(k >> 8);
+                p[3] = (uint8_t)cnt;
+                p[4] = (uint8_t)(cnt >> 8);
+                if (!m1_fx_entry(k, p + 5))
+                    break;                                   /* (it changed under the list) */
+                m1_reply(R_EFFECT, p, sizeof p);
+            }
+        } else if (d[0] == 1u)                               /* PUT structure, total u16, offset u16, bytes */
+            m1_ack(C_EFFECTS, 1, len < 9u ? S_RANGE : m1_fx_put(st, (uint32_t)d[5] | (uint32_t)d[6] << 8,
+                                                             (uint32_t)d[7] | (uint32_t)d[8] << 8, d + 9, len - 9u), 0);
+        else if (d[0] == 2u)                                 /* DEL structure, force */
+            m1_ack(C_EFFECTS, 2, len < 5u ? S_RANGE : m1_fx_del(st, len > 5u ? d[5] : 0u), 0);
+        else if (d[0] == 3u && len >= 7u) {                  /* GET structure, offset -> EFFECT op 3 */
+            const uint8_t *r;
+            uint32_t total = 0, off = (uint32_t)d[5] | (uint32_t)d[6] << 8, n;
+            r = m1_fx_get(st, &total);
+            n = r && off < total ? (total - off > 256u ? 256u : total - off) : 0u;
+            if (!r)
+                total = 0xFFFFu;
+            d[5] = (uint8_t)total;
+            d[6] = (uint8_t)(total >> 8);
+            d[7] = (uint8_t)off;
+            d[8] = (uint8_t)(off >> 8);
+            for (k = 0; k < n; k++)
+                d[9u + k] = r[off + k];
+            m1_reply_long(R_EFFECT, d, 9u + n);
+        }
         break;
     }
     case C_PRESET_GET2: {                                    /* feature bit 40: structure, name, k -> PRESET_DATA2 */

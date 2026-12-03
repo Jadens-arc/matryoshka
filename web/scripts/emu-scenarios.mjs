@@ -4365,6 +4365,54 @@ async function main() {
       }
       await openSynced('Init');
     },
+    // 1.34 (#1544, Q1/Q1b, D-1685): loading a v2 drawer preset rebuilds the FM-1's drawer. A variant of a Hera 6 factory
+    // drawer preset holding only its first effect goes to the FM-1 as PRESET_PUT2 with its DRAWER section; Hera 6 opened
+    // again (the factory drawer), PRESET left loads it: the FM-1 rebuilds the drawer and says DRAWER_NOW, and the editor's
+    // card rebuilds its drawer the same way. The FM-1 keeps answering, and a load with the transport running still plays
+    async drawerRebuild() {
+      const NAME = 'ZZ DRAWER';   // (sorts after any user preset: PRESET left from Init loads it)
+      const drawerNow = () => page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
+      await check('drawer rebuild: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await emu.elapse(300);
+      const factory = await drawerNow();
+      await check('drawer rebuild: Hera 6\'s card has an FX drawer of two effects or more', (factory?.effects.length ?? 0) >= 2, JSON.stringify(factory));
+      try {
+        await page.evaluate(() => window.__sent.splice(0));
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1), NAME);
+        const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+        await check('drawer rebuild: the variant (its first effect only) goes as PRESET_PUT2 and reads back whole with a DRAWER of 1',
+          !!r && r.values > 0 && r.drawer === 1 && sent.includes(0x04), `${JSON.stringify(r)}; sent ${sent.map((c) => c.toString(16)).join(' ')}`);
+        if (!r) return;
+        await check('drawer rebuild: Hera 6 opens again, on its factory drawer', await openSynced('Hera 6')
+          && (await drawerNow())?.structure !== r.structure, JSON.stringify(await drawerNow()));
+        await emu.turn(ENC.preset, -1);
+        await check('drawer rebuild: PRESET left loads it on the FM-1', await emu.waitText(`PRESET ${NAME}`, 2000));
+        const now = await until(async () => { const x = await drawerNow(); return x?.structure === r.structure ? x : null; }, 5000);
+        await check('drawer rebuild: DRAWER_NOW: the editor\'s Hera 6 drawer holds the variant\'s effects',
+          !!now && JSON.stringify(now.effects) === JSON.stringify(r.effects), `editor ${JSON.stringify(await drawerNow())}, variant ${JSON.stringify(r)}`);
+        await emu.snap('drawer-rebuild-loaded');
+        const listed = await page.evaluate(() => window.__m1test.presets()).catch(() => null);
+        await check('drawer rebuild: the FM-1 still answers (PRESETS lists the variant)', !!listed?.some((p) => p.name === NAME), JSON.stringify(listed?.map((p) => p.name)));
+        const p0 = await emu.notePeak();
+        await loudCheck('drawer rebuild: the rebuilt Hera 6 plays from a key', p0, p0 > 0, `peak ${p0}`);
+        // (with the transport running: another preset, then the variant again; it fades back in and plays)
+        await emu.tap(B.play);
+        await check('drawer rebuild: PLAY starts the transport', !!(await until(async () => { const x = await T(); return x.playing || x.deviceRunning ? x : null; }, 3000)));
+        await emu.turn(ENC.preset, 1);
+        await emu.elapse(600);
+        await emu.turn(ENC.preset, -1);
+        await check('drawer rebuild: PRESET left loads it again while the transport runs', await emu.waitText(`PRESET ${NAME}`, 2000));
+        await emu.elapse(400);
+        const p1 = await emu.notePeak();
+        await loudCheck('drawer rebuild: it plays after the switch (faded back in)', p1, p1 > 0, `peak ${p1}`);
+        await emu.snap('drawer-rebuild');
+        await emu.tap(B.play);
+        await until(async () => { const x = await T(); return !x.playing && !x.deviceRunning ? x : null; }, 3000);
+      } finally {
+        await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true), NAME).catch(() => {});
+        await openSynced('Hera 6');
+      }
+    },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
     // down on the FM-1 edit B (Init's ADSR: attack, decay and release to their shortest, the sustain to about a third).
     // Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B keeps its edits across

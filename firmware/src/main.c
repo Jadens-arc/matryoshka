@@ -1023,11 +1023,17 @@ static const char *m1_patch_name(void) { return label_buf[0] ? label_buf : patch
 static void fallback_boot(void);
 
 /* a slot's patch as read (preset_load), a factory patch unpacked (factory_write); between them a preset load's glides
- * (#1545: m1_glide_area, engine.c eng_preset_begin) */
+ * (#1545: m1_glide_area, engine.c eng_preset_begin) or a rebuilt FX drawer's patch waiting for its switch (drw_buf) */
 static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
 _Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
-/* bank_buf for a use of its own: a preset load gliding in it ends first, its rows at their new values (#1545) */
-static void bank_claim(void) { eng_preset_snap(); }
+static void drw_unwait(void);
+/* bank_buf for a use of its own: a preset load gliding in it ends first, its rows at their new values (#1545), and a
+ * rebuilt drawer waiting in it for its switch is dropped, the patch playing on as it was (drw_unwait) */
+static void bank_claim(void)
+{
+    eng_preset_snap();
+    drw_unwait();
+}
 
 #include "fm1_save.h"                               /* SAVE keeps changed devices as presets (Q13, Q12); a factory slot's presets */
 
@@ -1069,6 +1075,157 @@ static int preset_load(uint32_t n)
 
 #include "live.c"                                   /* the editor's Live: PRESET and program change wait (#185); sandbox mode */
 #include "palette.c"                                /* the palette (#1196): switch at the bar line, save to a position */
+
+/* ---- the FX drawer rebuild's switch (Q1b, #1544, drawer.c): bank_buf holds the rebuilt patch with the preset's values;
+ * it becomes the running patch as a palette switch does (pal_fade.h: 10 ms out ending on the bar line while the transport
+ * runs, at once (5 ms) while it is stopped, 2.9 ms in), but in place: m1_cur takes it as an edit (the slot, the label and
+ * the page focus stay, m1_edited), its links' patterns again from the store, then drw_commit names the device's preset.
+ * A rebuild is a preset load that uses the palette's fades, not the glide (#1545): it owns bank_buf from drw_buf to its
+ * switch, a preset load's glides there end first (bank_claim), and none starts while it waits (m1_glide_area). Every
+ * other claimer of bank_buf drops it first (bank_claim: drw_unwait); SAVE and a mode 1 SLOT_GET leave bank_buf to it, as
+ * to a waiting palette switch */
+static uint32_t drw_len ENG_POOL;                   /* a rebuilt patch of drw_len bytes waits in bank_buf, 0 none */
+static uint8_t *drw_buf(uint32_t *cap)
+{
+    bank_claim();                                   /* (a preset load's glides end, an earlier rebuild waits no more) */
+    pal_cancel();                                   /* (a palette switch waiting in bank_buf is called off) */
+    *cap = M1_PATCH_MAX;
+    return bank_buf;
+}
+static void drw_switch(uint32_t len)
+{
+    int32_t bar = eng_run ? eng_next_bar(PAL_LEAD_SAMPLES) : -1;
+    drw_len = len;
+    if (eng_run || pal_fade_st)
+        pal_fade_arm(bar);                          /* (armed already: the earlier bar line stays) */
+}
+/* the waiting rebuild dropped: the old patch comes back up (it was never unloaded) unless a palette switch has the fade */
+static void drw_unwait(void)
+{
+    if (!drw_len)
+        return;
+    drw_len = 0;
+    if (pal_next == PAL_NONE)
+        pal_fade_cancel();
+}
+/* the main loop, beside pal_switch_poll: the engine stopped on the bar (or at once): the rebuilt patch loads */
+static void drw_poll(void)
+{
+    uint64_t priv = pl_priv;
+    uint32_t len = drw_len;
+    int rc, faded;
+    if (!len)
+        return;
+    if (pal_next != PAL_NONE) {                     /* (a palette switch asked for since: it has bank_buf) */
+        drw_len = 0;
+        return;
+    }
+    if (!pal_fade_stopped() && (eng_run || pal_fade_st))
+        return;
+    drw_len = 0;
+    faded = pal_fade_stopped();
+    rc = m1_engine_load(bank_buf, len);
+    if (rc)
+        (void)m1_engine_load(m1_cur, m1_cur_len);   /* (never: the old patch plays on) */
+    if (faded)
+        pal_fade_resume();
+    else
+        eng_resume();
+    if (rc) {
+        ui_msg(MSG_DRAWER_KEPT, 1500);
+        return;
+    }
+    memcpy(m1_cur, bank_buf, len);
+    m1_cur_len = len;
+    m1_pat_load();                                  /* (the engine loaded the binary again: its linked patterns from the store) */
+    pl_priv = priv;
+    m1_edited = 1;
+    drw_commit();
+    ui_full = 1;
+}
+
+/* ---- EFFECTS (proto.c, feature bit 43): the built-in effects (the factory region's, factory.c fc_effect), then the effect
+ * store's (patstore.c EFX1) */
+static uint32_t fx_put_got ENG_POOL;                /* EFFECTS PUT: the bytes gathered in m1_up so far */
+static uint32_t m1_fx_count(void)
+{
+    uint32_t nb = fc_neffects(), n = nb, s;
+    pt_hdr_t h;
+    while (!pt_fx_at(n - nb, &s, &h))
+        n++;
+    return n;
+}
+static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)
+{
+    uint32_t s, i, id = 0, len, end = 0, nb = fc_neffects();
+    const char *name;
+    pt_hdr_t h;
+    if (k < nb) {
+        if (fc_effect_at(k, &s, &len) || fc_effect(s, drw_rec, DRW_REC_MAX) < 30)
+            return 0;
+        name = (const char *)drw_rec + 12;              /* (the record's name, 16 bytes) */
+    } else if (!pt_fx_at(k - nb, &s, &h)) {
+        id = h.id;
+        len = h.len;
+        name = h.name;
+    } else
+        return 0;
+    out[0] = (uint8_t)s, out[1] = (uint8_t)(s >> 8), out[2] = (uint8_t)(s >> 16), out[3] = (uint8_t)(s >> 24);
+    out[4] = (uint8_t)id, out[5] = (uint8_t)(id >> 8), out[6] = (uint8_t)len, out[7] = (uint8_t)(len >> 8);
+    out[8] = k < nb ? 1u : 2u;
+    for (i = 0; i < 16u; i++) {                    /* (a name of 16 has no terminator) */
+        end |= !name[i];
+        out[9u + i] = end ? 0u : (uint8_t)name[i];
+    }
+    return 25u;
+}
+static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    drw_def_t f;
+    char name[17];
+    uint32_t i, id;
+    int rc;
+    if (!pt_on)
+        return S_NONE;
+    if (off != (off ? fx_put_got : 0u) || total < 30u || total > PT_MAX || off + n > total || n > 256u) {
+        fx_put_got = 0;
+        return S_RANGE;
+    }
+    for (i = 0; i < n; i++)
+        m1_up[off + i] = p[i];
+    fx_put_got = off + n;
+    m1_up_got = m1_up_total = 0;                    /* (m1_up holds the definition now, not a patch's chunks) */
+    if (fx_put_got < total)
+        return S_OK;
+    fx_put_got = 0;
+    if (drw_parse(m1_up, total, structure, &f))
+        return S_RANGE;
+    if (drw_builtin(structure))
+        return S_OK;                                /* (built in: nothing to keep) */
+    for (i = 0; i < 16u; i++)
+        name[i] = (char)m1_up[12u + i];
+    name[16] = 0;
+    rc = pt_fx_put(name, m1_up, total, &id);
+    return rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH;
+}
+static uint32_t m1_fx_del(uint32_t structure, uint32_t force)
+{
+    int rc;
+    if (!pt_on)
+        return S_NONE;
+    if (!force && drw_fx_used(structure))
+        return S_USED;
+    rc = pt_fx_del(structure);
+    return rc == 0 ? S_OK : rc == -4 ? S_MISSING : S_FLASH;
+}
+static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len)
+{
+    int32_t n = fc_effect(structure, drw_rec, DRW_REC_MAX);
+    if (n < 0 && (n = pt_fx_get(structure, drw_rec, DRW_REC_MAX)) < 0)
+        return 0;
+    *len = (uint32_t)n;
+    return drw_rec;
+}
 
 static void preset_step(int32_t d)                  /* the PRESET knob: the next / previous occupied slot */
 {
@@ -1158,8 +1315,10 @@ static int m1_preset_del(uint32_t structure, const char *name)
         return -1;
     dp_remember_names();                         /* infer saved display-only names before either namespace disappears */
     rc = ps_del(structure, name);
-    if (!rc)
+    if (!rc) {
         dp_deleted(structure, name);             /* (a device set to it drops the name: pages_ui.c) */
+        drw_fx_gc();                             /* (an effect definition only it named goes, D-1687) */
+    }
     return rc;
 }
 
@@ -1198,8 +1357,8 @@ static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uin
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
 /* pages_ui.c dp_load: bank_buf for a preset load's glides (#1545, engine.c eng_preset_begin) while it keeps nothing (no
- * palette switch waits in it, no SLOT_GET borrow); every other use takes it back first (bank_claim) */
-static void *m1_glide_area(void) { return pal_next == PAL_NONE && !slot_bk ? bank_buf : 0; }
+ * palette switch or rebuilt FX drawer waits in it, no SLOT_GET borrow); every other use takes it back first (bank_claim) */
+static void *m1_glide_area(void) { return pal_next == PAL_NONE && !drw_len && !slot_bk ? bank_buf : 0; }
 
 /* The loading screen (splash.c): the logo, then what is being loaded and a bar, from the first LCD write until the patches
  * are up */
@@ -1398,6 +1557,7 @@ static const char *bank_patterns(const char **then)
             moved = 1;
     }
     pl_gc();
+    drw_fx_gc();                                 /* (the effect store: definitions no preset names, D-1687) */
     if (full) {
         *then = "SOME STAYED IN THEIR PATCHES";
         return "PATTERN STORE FULL:";
@@ -1791,7 +1951,7 @@ static void save_state(void)
     }
     ui_msg("SAVING", 5000);
     msg[0] = 0;
-    if (!cur_from_editor && pal_next == PAL_NONE && cur_preset < bank_slots && slot_used(cur_preset)) {   /* (bank_buf: a waiting switch's) */
+    if (!cur_from_editor && pal_next == PAL_NONE && !drw_len && cur_preset < bank_slots && slot_used(cur_preset)) {   /* (bank_buf: a waiting switch's) */
         bank_claim();                               /* (a preset load's glides in bank_buf end first, #1545) */
         if (!sl_read(cur_preset, bank_buf, &len, name)
             && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX), msg)) {
@@ -2117,6 +2277,7 @@ static void fm1_main(int update)                    /* update: the boot guard sa
         }
         panel_status();
         pal_switch_poll();                              /* (a palette switch whose bar line came: the load, #1196) */
+        drw_poll();                                     /* (a drawer rebuild whose bar line came: its switch, #1544) */
         midi_drain();
         keys_poll();
         keys_report();

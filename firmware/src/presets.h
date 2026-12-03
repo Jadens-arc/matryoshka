@@ -5,10 +5,10 @@
 #include <stdint.h>
 
 
-/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any),
-   24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names new to the bank (main.c bank_add)
-   and gives an untouched released copy today's patch (bank_upgrade.h). */
-#define FACTORY_SET_ID 0xabb57bu
+/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any, then the
+   built-in effects' EFD1 records), 24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names
+   new to the bank (main.c bank_add) and gives an untouched released copy today's patch (bank_upgrade.h). */
+#define FACTORY_SET_ID 0xc8ed42u
 
 #define N_PRESETS 21
 /* the factory patches, packed (lz_unpack.h, web/scripts/factory-lz.ts) */

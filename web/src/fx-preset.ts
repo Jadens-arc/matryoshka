@@ -314,6 +314,19 @@ export function knownDrawerEffects(preset: Pick<Preset, 'structure' | 'values'> 
   return lists.find(l => l?.length === info.count && drawerPresetStructure(info.baseStructure, l) === preset.structure) ?? null;
 }
 
+/** an effect a drawer preset names, by structure, with a definition to build its EFD1 record from (effect-def.ts): the
+ *  preset's own copy (Preset.fx), a factory drawer's, else the Library's; null when none is known (device.ts putPreset
+ *  sends it to a 1.34 FM-1 that has not got it) */
+export function knownEffectDef(structure: string, fx?: readonly { structure: string; name?: string; def?: AssemblyDef }[]): { name: string; def: AssemblyDef } | null {
+  const own = fx?.find(f => f.structure === structure && f.def);
+  if (own) return { name: own.name ?? own.def!.name, def: own.def! };
+  for (const chain of factoryDrawerChains().chains.values()) {
+    const f = chain.find(x => x.structure === structure);
+    if (f) return { name: f.name, def: f.def };
+  }
+  return libraryKnown().find(e => e.structure === structure) ?? null;
+}
+
 /** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,
  *  off as made (factory-duck.ts, D-1241), so it lists for the factory patch again and loading it keeps DUCK (presets are
  *  moved as D-865 moves them). Anything else comes back as it is. */

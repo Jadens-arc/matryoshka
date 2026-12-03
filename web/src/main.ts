@@ -99,6 +99,9 @@ import { loadLibrary, summary } from './assemblies';
 import { assembliesOf, assemblyById, drawerOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
 import { addToDrawer, buildEffectsDialog, buildEffectsSection, currentInstrument, drawerName, effectCatalog, entryOf, modeOf, ownerTarget, renamedModuleEffects, type EffectActions, type EffectSource } from './library-effects';
 import { CHAIN_MODE_LABELS, effectModes } from './fx-drawer';
+import { drawerScope, resolveEffects } from './fx-preset';
+import { drawerPresetInfo, drawerPresetValues, splitDrawerValues } from './fx-preset-format';
+import { drawerPresetStructure } from './structure';
 import { defIsEngine, feedsOutput } from './engines';
 import { EngineStart } from './engine-start';
 import { encodeShare, handOut, isShareLink, openShareLink, shareCodeOf } from './share';
@@ -568,6 +571,20 @@ device.onEvent = (e) => {
       if (!as) return;
       editor.rebuild();
       devStatus(`preset "${as}" stored on the FM-1: now in your presets too`);
+    }).catch(() => {});
+    return;
+  }
+  if (e.kind === 'drawerNow') {   // the FM-1 rebuilt a drawer loading a preset (DRAWER_NOW, Q1): the editor's copy the same, not sent back
+    if (!live() || linkBusy()) return;
+    const take = (record?: { structure: string; name: string; values: number[] }): boolean => {
+      if (!live() || linkBusy()) return true;   // (the FM-1 holds another patch by now: nothing to follow)
+      fromDevice = true;
+      try { return editor.drawerPresetFromDevice(e.device, e.key, e.name, record); } finally { fromDevice = false; }
+    };
+    if (take()) return;
+    // (a preset the editor's lists have not got: as the FM-1 holds it, its effects found by structure)
+    void device.getPresetRecord(e.key, e.name).then((r) => {
+      if (!(r && take({ structure: r.structure, name: e.name, values: r.values }))) devStatus(`The FM-1 loaded preset "${e.name}" and rebuilt its FX drawer; the editor could not rebuild its copy the same way`);
     }).catch(() => {});
     return;
   }
@@ -5164,6 +5181,39 @@ if (import.meta.env.DEV) {
       const r = await device.getPresetRecord(pr.structure, as);
       if (!r) return null;
       return { values: r.values.every((v, i) => Math.abs(v - pr.values[i]) < 1e-4) && r.values.length === pr.values.length ? r.values.length : -1, song: r.song?.entries.length ?? 0, drawer: r.drawer?.length ?? 0 };
+    },
+    // 1.34 (#1544 Q1/Q1b, scenario drawerRebuild): factory drawer preset `from` of card `label` ('': its first of two
+    // effects or more) as a variant whose chain is its first `keep` effects, sent as `as` (PRESET_PUT2 with its DRAWER
+    // section; EFFECTS PUT of the effects the FM-1 has not got) and read back (PRESET_GET2); with drop, deleted there
+    // instead. The preset taken, the variant's FXD1 structure and effects' structures, the values the FM-1 holds (-1: not
+    // as sent) and its record's DRAWER length; null: no such preset, or it has no more than `keep` effects
+    drawerPresetOnFm1: async (label: string, from: string, as: string, keep: number, drop = false): Promise<{ from: string; structure: string; effects: string[]; values: number; drawer: number } | null> => {
+      const a = (editor.patch.assemblies ?? []).find((x) => x?.label === label);
+      const scope = a && drawerScope(editor.patch, a);
+      if (!a || !scope) return null;
+      const pr = presetsOf(editor.patch, a).find((p) => p.factory && (from ? p.name === from : (drawerPresetInfo(p)?.count ?? 0) >= 2));
+      const effects = pr && drawerPresetInfo(pr) ? resolveEffects(editor.patch, a, pr, scope) : null;
+      if (!pr || !effects || typeof effects === 'string' || effects.length <= keep) return null;
+      const split = splitDrawerValues(pr.values, pr.values.length - 4 - effects.reduce((n, e) => n + 1 + e.rows, 0), effects.map((e) => e.rows));
+      if (!split) return null;
+      const kept = effects.slice(0, keep), structure = drawerPresetStructure(scope.base, kept.map((e) => e.structure));
+      const out = { from: pr.name, structure, effects: kept.map((e) => e.structure), values: -1, drawer: 0 };
+      if (drop) {
+        await device.listPresets();   // (where the FM-1 keys it: its base structure)
+        await device.deletePreset(structure, as);
+        return out;
+      }
+      const values = drawerPresetValues(scope.base, split.rows, split.effects.slice(0, keep));
+      await device.putPreset(structure, as, values, { fx: kept.map((e) => ({ name: e.name, structure: e.structure, def: e.def })) });
+      const r = await device.getPresetRecord(structure, as);
+      return { ...out, values: r && r.values.length === values.length && r.values.every((v, i) => Math.abs(v - values[i]) < 1e-4) ? r.values.length : -1, drawer: r?.drawer?.length ?? 0 };
+    },
+    // the FXD1 structure of card `label`'s instrument with its drawer as the editor has it now, and its effects' structures
+    // (null: no such card, or it has no drawer)
+    drawerNow: (label: string): { structure: string; effects: string[] } | null => {
+      const a = (editor.patch.assemblies ?? []).find((x) => x?.label === label);
+      const scope = a && drawerScope(editor.patch, a);
+      return scope ? { structure: scope.structure, effects: scope.effectStructures } : null;
     },
     // the FM-1's user preset of this structure and name, as it holds it (null: none; the scenario paletteEditor: Add to
     // palette sends the presets the FM-1 has not got)

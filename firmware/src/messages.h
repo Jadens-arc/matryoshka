@@ -27,6 +27,9 @@
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
 #define MSG_OLD_ROW "OLD PATCH: SET IN EDITOR"         /* a row its format cannot hold (pages_ui.c row_old, D-1041) */
+#define MSG_EFFECT_MISSING "EFFECT MISSING "            /* then its structure (8 hex digits): a drawer preset's effect the
+                                                         * FM-1 has no definition of (drawer.c, fw-contract.md (b)) */
+#define MSG_DRAWER_KEPT "FX DRAWER NOT REBUILT"         /* a drawer preset whose drawer the patch cannot take (drawer.c) */
 
 /* the panel (panel.c) */
 #define MSG_BANK_EMPTY "BANK EMPTY"

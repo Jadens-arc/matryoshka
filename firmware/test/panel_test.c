@@ -836,6 +836,7 @@ static int head_fx_shown(void)
 }
 #include "fx_preset_panel_test.h"
 #include "preset_ptr_panel_test.h"                  /* 1.34: presets' pattern and song pointers through dp_load (D-1677) */
+#include "drawer_panel_test.h"                      /* 1.34: the FX drawer rebuild on the FM-1 (#1544, D-1685, D-1686) */
 
 /* D-947 (the owner, 2026-11-25: "should be SEL, shouldn't it?", "1. yes"): SEL on an FX drawer effect's device page
  * switches that effect as the editor's on/off button does (eng_fx_set's tails, the running binary's bypass bits, PARAM_NOW
@@ -7156,6 +7157,7 @@ int main(void)
     fx_preset_suite();
     fxd_preset_suite();
     preset_ptr_suite();
+    drawer_suite();
     report_suite();
     palette_panel_suite();
     held_load_suite();

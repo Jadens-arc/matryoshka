@@ -315,6 +315,13 @@ static uint32_t m1_font_begin(void);
 static uint32_t m1_font_write(uint32_t s, uint32_t off, const uint8_t *p, uint32_t n);
 static int m1_font_sum(uint32_t s, uint32_t *crc);
 static uint32_t m1_font_commit(const uint8_t *h);
+/* the effect definitions (#1546, main.c / drawer.c): stand-ins after proto.c keep what the frames carried (patstore_test.c
+ * tests the store) */
+static uint32_t m1_fx_count(void);
+static uint32_t m1_fx_entry(uint32_t k, uint8_t *out);
+static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n);
+static uint32_t m1_fx_del(uint32_t structure, uint32_t force);
+static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len);
 #include "../src/proto.c"
 #ifndef PROTO_TEST_FACTORY
 static uint32_t fact_begins, fact_sector, fact_off, fact_n, fact_commits;
@@ -347,6 +354,43 @@ static uint32_t m1_font_write(uint32_t s, uint32_t off, const uint8_t *p, uint32
 }
 static int m1_font_sum(uint32_t s, uint32_t *crc) { *crc = 0xCAFEu ^ s; return s < 10u ? 0 : -1; }
 static uint32_t m1_font_commit(const uint8_t *h) { font_commits++; memcpy(font_hdr, h, 64); return h[0] == 'M' ? S_OK : S_CRC; }
+static uint32_t fx_count = 3u, fx_gone = 0xFFFFu;             /* (fx_gone: the entry that vanished under the list) */
+static uint32_t fx_puts, fx_put_st, fx_put_total, fx_put_off, fx_put_n, fx_put_rc = S_OK, fx_dels, fx_del_st, fx_del_force;
+static uint8_t fx_put_data[256], fx_rec[600];
+static uint32_t m1_fx_count(void) { return fx_count; }
+static uint32_t m1_fx_entry(uint32_t k, uint8_t *out)       /* (entry 0 built in, the rest stored) */
+{
+    uint32_t s = 0x10203040u + k, id = k ? 100u + k : 0u, len = 30u + k, i;
+    if (k >= fx_count || k == fx_gone)
+        return 0;
+    out[0] = (uint8_t)s, out[1] = (uint8_t)(s >> 8), out[2] = (uint8_t)(s >> 16), out[3] = (uint8_t)(s >> 24);
+    out[4] = (uint8_t)id, out[5] = (uint8_t)(id >> 8), out[6] = (uint8_t)len, out[7] = (uint8_t)(len >> 8);
+    out[8] = k ? 2u : 1u;
+    for (i = 0; i < 16u; i++)
+        out[9u + i] = (uint8_t)(i < 5u ? "EFFCT"[i] + k : i == 15u ? 'Z' : 0u);
+    return 25u;
+}
+static uint32_t m1_fx_put(uint32_t structure, uint32_t total, uint32_t off, const uint8_t *p, uint32_t n)
+{
+    fx_puts++;
+    fx_put_st = structure;
+    fx_put_total = total;
+    fx_put_off = off;
+    fx_put_n = n;
+    memcpy(fx_put_data, p, n > 256u ? 256u : n);
+    return n > 256u ? S_RANGE : fx_put_rc;
+}
+static uint32_t m1_fx_del(uint32_t structure, uint32_t force) { fx_dels++; fx_del_st = structure; fx_del_force = force; return force ? S_OK : S_USED; }
+static const uint8_t *m1_fx_get(uint32_t structure, uint32_t *len)   /* (one definition of 600 bytes, structure 0x55AA1234) */
+{
+    uint32_t i;
+    if (structure != 0x55AA1234u)
+        return 0;
+    for (i = 0; i < sizeof fx_rec; i++)
+        fx_rec[i] = (uint8_t)(i * 7u + 3u);
+    *len = sizeof fx_rec;
+    return fx_rec;
+}
 
 /* the offset of the device pages section (its count byte) in the current patch, 0 if the patch has none */
 static uint32_t m1_devices_at(void)
@@ -1483,7 +1527,8 @@ int main(int argc, char **argv)
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4 && replies[0][4] == R_INFO && replies[1][4] == R_TEMPO_NOW);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
-              && p[26] == M1_FEATURES6);                  /* (byte 26, feature bits 40..47, 1.34) */
+              && p[26] == M1_FEATURES6 && (p[26] & 2u) && (p[26] & 8u));   /* (byte 26, feature bits 40..47, 1.34: bit 41
+                                                    * the drawer rebuild, bit 43 EFFECTS) */
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
         CHECK((p[25] & M1_FEATURES5) == M1_FEATURES5 && (p[25] & 1u));   /* (byte 25 bit 0: a card holding its track is its device, #1202 K2) */
         CHECK(p[25] & 64u);                                   /* (byte 25 bit 6, feature bit 38: a user preset takes a same-named factory preset's place, D-1235) */
@@ -1629,6 +1674,99 @@ int main(int argc, char **argv)
         CHECK(send_frame(C_FONT, pl, 1) == 1 && nreplies == 1);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
         CHECK(n == 4u && p[1] == 9u && p[2] == S_RANGE);
+    }
+    /* EFFECTS (#1546, feature bit 43): LIST answers one EFFECT per definition; PUT, DEL and GET reach their hooks with their
+     * fields; DRAWER_NOW's layout */
+    {
+        uint8_t pl[9u + 256u], p[300];
+        uint32_t n, k, i;
+        nreplies = 0;
+        pl[0] = 0;                                              /* LIST */
+        CHECK(send_frame(C_EFFECTS, pl, 1) == 1 && nreplies == 3);
+        for (k = 0; k < 3u; k++) {
+            uint32_t s = 0x10203040u + k, id = k ? 100u + k : 0u;
+            n = m1_unpack7(replies[k] + 5, reply_len[k] - 6u, p, sizeof p);
+            CHECK(replies[k][4] == R_EFFECT && n == 30u && p[0] == 0u && (uint32_t)(p[1] | p[2] << 8) == k && (p[3] | p[4] << 8) == 3);
+            CHECK(((uint32_t)p[5] | (uint32_t)p[6] << 8 | (uint32_t)p[7] << 16 | (uint32_t)p[8] << 24) == s
+                  && (uint32_t)(p[9] | p[10] << 8) == id && (uint32_t)(p[11] | p[12] << 8) == 30u + k && p[13] == (k ? 2u : 1u));
+            CHECK(p[14] == (uint8_t)('E' + k) && p[18] == (uint8_t)('T' + k) && p[19] == 0u && p[29] == 'Z');
+        }
+        fx_count = 0;                                           /* (none: no frames) */
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 1) == 1 && nreplies == 0);
+        fx_count = 4;                                           /* (one vanished under the list: the list ends there) */
+        fx_gone = 2;
+        CHECK(send_frame(C_EFFECTS, pl, 1) == 1 && nreplies == 2);
+        n = m1_unpack7(replies[1] + 5, reply_len[1] - 6u, p, sizeof p);
+        CHECK(n == 30u && (p[1] | p[2] << 8) == 1u && (p[3] | p[4] << 8) == 4u);
+        fx_count = 3;
+        fx_gone = 0xFFFFu;
+        pl[0] = 1;                                              /* PUT 0x0BADCAFE, total 600, offset 256, 256 bytes */
+        pl[1] = 0xFE, pl[2] = 0xCA, pl[3] = 0xAD, pl[4] = 0x0B;
+        pl[5] = 600u & 0xFFu, pl[6] = 600u >> 8;
+        pl[7] = 0x00, pl[8] = 0x01;
+        for (i = 0; i < 256u; i++)
+            pl[9u + i] = (uint8_t)(i ^ 0xC3u);
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 9u + 256u) == 1 && fx_puts == 1u && fx_put_st == 0x0BADCAFEu && fx_put_total == 600u
+              && fx_put_off == 256u && fx_put_n == 256u && fx_put_data[0] == 0xC3u && fx_put_data[255] == (uint8_t)(255u ^ 0xC3u));
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && replies[0][4] == R_ACK && n == 4u && p[0] == C_EFFECTS && p[1] == 1u && p[2] == S_OK);
+        fx_put_rc = S_FULL;                                     /* (the hook's status, as it is) */
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 9u + 88u) == 1 && fx_puts == 2u && fx_put_n == 88u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(n == 4u && p[0] == C_EFFECTS && p[1] == 1u && p[2] == S_FULL);
+        fx_put_rc = S_OK;
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 8u) == 1 && fx_puts == 2u);   /* (short: refused before the hook) */
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[0] == C_EFFECTS && p[1] == 1u && p[2] == S_RANGE);
+        pl[0] = 2;                                              /* DEL 0x0BADCAFE, force 1 */
+        pl[5] = 1;
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 6) == 1 && fx_dels == 1u && fx_del_st == 0x0BADCAFEu && fx_del_force == 1u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[0] == C_EFFECTS && p[1] == 2u && p[2] == S_OK);
+        nreplies = 0;                                           /* (no force byte: force 0) */
+        CHECK(send_frame(C_EFFECTS, pl, 5) == 1 && fx_dels == 2u && fx_del_force == 0u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(n == 4u && p[1] == 2u && p[2] == S_USED);
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 4) == 1 && fx_dels == 2u);   /* (short: refused before the hook) */
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[1] == 2u && p[2] == S_RANGE);
+        pl[0] = 3;                                              /* GET 0x55AA1234 at 0, 256 and 512 (600 bytes) */
+        pl[1] = 0x34, pl[2] = 0x12, pl[3] = 0xAA, pl[4] = 0x55;
+        for (k = 0; k < 3u; k++) {
+            uint32_t off = 256u * k, want = k < 2u ? 256u : 88u;
+            pl[5] = (uint8_t)off, pl[6] = (uint8_t)(off >> 8);
+            nreplies = 0;
+            CHECK(send_frame(C_EFFECTS, pl, 7) == 1 && nreplies == 1 && replies[0][4] == R_EFFECT);
+            n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+            CHECK(n == 9u + want && p[0] == 3u && p[1] == 0x34 && p[2] == 0x12 && p[3] == 0xAA && p[4] == 0x55
+                  && (p[5] | p[6] << 8) == 600 && (uint32_t)(p[7] | p[8] << 8) == off);
+            for (i = 0; i < want; i++)
+                CHECK(p[9u + i] == (uint8_t)((off + i) * 7u + 3u));
+        }
+        pl[1] = 0x35;                                           /* (none: total 0xFFFF, no bytes) */
+        pl[5] = pl[6] = 0;
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 7) == 1 && nreplies == 1 && replies[0][4] == R_EFFECT);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(n == 9u && p[0] == 3u && p[1] == 0x35 && (p[5] | p[6] << 8) == 0xFFFFu && (p[7] | p[8] << 8) == 0u);
+        nreplies = 0;
+        CHECK(send_frame(C_EFFECTS, pl, 6) == 1 && nreplies == 0);   /* (short: no answer) */
+        nreplies = 0;
+        m1_drawer_now(5, 0xA1B2C3D4u, "DRAWER PRESET 16");     /* DRAWER_NOW: op 4, device, key, name (16, no terminator) */
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && replies[0][4] == R_EFFECT && n == 22u && p[0] == 4u && p[1] == 5u && p[2] == 0xD4 && p[3] == 0xC3
+              && p[4] == 0xB2 && p[5] == 0xA1 && !memcmp(p + 6, "DRAWER PRESET 16", 16));
+        nreplies = 0;
+        m1_drawer_now(0, 7u, "WARM");
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 22u && p[0] == 4u && p[1] == 0u && p[2] == 7u && !p[3] && !p[4] && !p[5]
+              && !memcmp(p + 6, "WARM", 4) && !p[10] && !p[21]);
     }
     /* ARMS (#191, feature bit 20): the editor's armed set, u32 LE words, as the FM-1's own; no reply, no ARMS_NOW. Two words
      * from an editor before feature bit 21, ENG_MSET_WORDS from one after (#721: modules 0..127) */

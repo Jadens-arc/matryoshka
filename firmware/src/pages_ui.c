@@ -119,6 +119,11 @@ static void *m1_glide_area(void);                      /* main.c: a preset load'
 static const uint8_t *pages_src(uint32_t *len);         /* the running patch's binary (proto.c m1_cur; the preview's) */
 static uint32_t pages_gen(void);                        /* changes when another patch becomes current */
 static uint32_t pages_capacity(void);                 /* writable native patch bytes, not preset-store capacity */
+static uint8_t *drw_buf(uint32_t *cap);                 /* drawer.c: the buffer a rebuilt patch is made in (main.c bank_buf,
+                                                         * a waiting palette switch called off), 0 none */
+static void drw_switch(uint32_t len);                   /* drawer.c: drw_buf's patch (len bytes) becomes the running one on the
+                                                         * bar with the palette's fades, then drw_commit (main.c) */
+static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name);   /* proto.c: EFFECTS DRAWER_NOW, the editor told */
 
 /* where the device pages section starts in (p, len), 0 if there is none (engine.c eng_section_at, on any binary) */
 static uint32_t pages_at(const uint8_t *p, uint32_t len)
@@ -3006,8 +3011,9 @@ static uint32_t fx_first_page(uint32_t d, uint32_t e)
 static uint16_t pr_list[PR_MAX] UI_POOL;
 static int32_t pr_vals[PS_MAXV] ENG_POOL;              /* existing store/factory decode scratch */
 static uint8_t dp_short;                                /* the entry dp_load loaded last had fewer values than the device's rows */
-static uint8_t dp_kept;                                 /* the entry dp_load loaded last kept a pointer back for an edit
-                                                         * (dp_ptrs_apply: MSG_PATTERN_KEPT is in the bar) */
+static uint8_t dp_kept;                                 /* the entry dp_load loaded last put its own message in the bar: it
+                                                         * kept a pointer back for an edit (dp_ptrs_apply: MSG_PATTERN_KEPT)
+                                                         * or its drawer was not rebuilt (drawer.c drw_preset says why) */
 static const int32_t *pr_at = pr_vals;                  /* decoded entry values; no heap or audio-path decompression */
 static uint32_t pr_structure;                           /* identity of the last dp_entry, including scoped factory entries */
 static uint32_t pr_key;                                 /* the last dp_entry's namespace in its store (a v2 drawer preset's:
@@ -3666,15 +3672,13 @@ static uint32_t dp_drawer_key(uint32_t base)
     return h;
 }
 
-/* user record `slot` of the device's own structure (base) lists for it: a v2 drawer preset only while the device's drawer
- * holds its effects (scoped, its FXD1 namespace now: there is no drawer rebuild yet), any other record always */
-static int dp_user_listed(uint32_t slot, uint32_t scoped, uint32_t base)
+/* user record `slot` of the device's own structure lists for it: every readable one, a v2 drawer preset whatever its
+ * drawer holds (the FM-1 rebuilds the drawer as it loads, drawer.c; D-1217 amended, D-1686) */
+static int dp_user_listed(uint32_t slot)
 {
-    uint32_t st, n, w;
+    uint32_t st, n;
     char nm[PS_NAME + 1u];
-    if (ps_read(slot, &st, nm, &n))
-        return 0;
-    return !ps_section(PS_SEC_DRAWER, &w) || dp_drawer_key(base) == scoped;
+    return !ps_read(slot, &st, nm, &n);
 }
 
 /* Prefer the authored factory bank for this exact rack, falling back to base factory sounds.
@@ -3697,7 +3701,7 @@ static uint32_t dp_list(uint32_t d)
     nf = n;
     m = ps_list(pg_dev[d].structure, slots, PS_SLOTS);
     for (k = 0; k < m && k < PS_SLOTS; k++)
-        if (dp_user_listed(slots[k], scoped, pg_dev[d].structure))
+        if (dp_user_listed(slots[k]))
             pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
     if (scoped != pg_dev[d].structure) {
         m = ps_list(scoped, slots, PS_SLOTS);
@@ -3798,6 +3802,9 @@ static int dp_current(uint32_t d, uint32_t n)
     int c, named = -1, same = -1;
     for (k = 0; k < n; k++) {
         c = dp_entry(pr_list[k], nm);
+        if (c >= 0 && (pr_list[k] & PR_USER) && pr_key != pr_structure && pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])
+            && pg_pstructure[d] == pr_key)
+            return (int)k;                              /* (a v2 drawer preset it is set to, its drawer rebuilt or waiting) */
         if (c < 0 || !dp_validate(d, c)) continue;
         if (pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])) {
             if (pg_pstructure[d] && pg_pstructure[d] == pr_key) return (int)k;
@@ -4452,22 +4459,29 @@ static int dp_rows(dp_at_t *s, int n, int scoped)
     return 0;
 }
 
+#include "drawer.c"                                     /* the FX drawer rebuild (Q1, #1544) and the effect definitions (Q17, #1546) */
+
 /* load list entry k of device d: its rows take the values (the running binary and the editor too); an entry of fewer
  * values than the device has rows (a Cassia 1 preset stored before 1.8.2 kept 88 of its 118, #485, D-858) sets the rows it
  * has, in order, and the rest keep their values (dp_short says so). The engine hides the seam (#1545, Q7: eng_preset_*):
  * the continuous rows glide there, a stepped one switches under a dip of the device's sound before its FX drawer (in
- * main.c's bank_buf: m1_glide_area; while that holds a palette switch, the rows take their values at once) */
+ * main.c's bank_buf: m1_glide_area; while that holds a palette switch, the rows take their values at once). A v2 drawer
+ * preset whose drawer is not the device's rebuilds the drawer instead (drawer.c drw_preset: the palette's fades, no glide) */
 static int dp_load(uint32_t d, uint32_t k)
 {
     char nm[17];
     int n, rc;
-    uint32_t scoped, structure, key, i;
+    uint32_t scoped, structure, key, i, w;
     dp_at_t s;
     dp_kept = 0;
     if (d >= pg_ndev || k >= dp_list(d) || (n = dp_entry(pr_list[k], nm)) < 0)
         return -1;
     if (pr_list[k] & PR_USER)
         dp_ptrs_read(&dp_ptr_new);                       /* (its pattern and song pointers, before anything reads again) */
+    if ((pr_list[k] & PR_USER) && ps_section(PS_SEC_DRAWER, &w) && pr_structure != dp_structure(d)) {
+        dp_short = 0;
+        return drw_preset(d, nm, n);
+    }
     if (!dp_validate(d, n)) return -1;
     structure = pr_structure;
     key = pr_key;
@@ -4891,7 +4905,8 @@ static int dev_preset_step(int32_t st)
     c = c < 0 ? (st > 0 ? 0 : (int)n - 1) : (int)(((int32_t)c + st % (int32_t)n + (int32_t)n) % (int32_t)n);
     if (dp_load(pg_cur_dev, (uint32_t)c))
         return 0;
-    if (dp_kept)                                        /* (a pattern or song kept back for an edit: that message stays, D-1677) */
+    if (dp_kept)                                        /* (a pattern or song kept back for an edit, D-1677, or the drawer not
+                                                         * rebuilt: that message stays) */
         return 1;
     if (dp_short) {                                     /* (some rows kept their values: the editor's status line says what to do) */
         ui_msg(MSG_STORED_SHORT, 1500);                 /* (the bar's 26 characters) */

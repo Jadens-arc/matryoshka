@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { FACT, FACT_SIZE, factCommitFrame, factReadFrame, factWriteFrame, parse, parseFactoryInfo, frame } from './protocol';
 import { pickSet, type FactorySet } from './factory-content';
 import { buildRegion, contentVersion, copyFingerprint, crc32, KIND_REGION, KIND_TIER, LAYOUT, looksLikeRecord, readCopies, readHeader, readPatches, REGION_SIZE, STRUCT_PRESETS, type ReleasedCopy } from '../scripts/factory-region';
-import { presetsHPatches } from '../scripts/factory-lz';
+import { lzUnpack, presetsHPatches } from '../scripts/factory-lz';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from './factory-tiers';
 import { FM1_PRESETS } from './presets';
 import { factoryPresets, factoryRackPresets } from './factory-presets';
@@ -128,13 +128,19 @@ describe('the factory region image and the firmware tier', () => {
       }
     }
   });
-  it('every factory preset and drum pattern is in the region, none in the tier; neither carries preset migrations (D-865, from 1.29)', () => {
+  it('every factory preset and drum pattern is in the region, none in the tier; neither carries preset migrations (D-865, from 1.29); the region\'s bytes 30..31 count its built-in effects (layout 5, D-1687)', () => {
     const t = readHeader(tier)!, r = readHeader(image)!;
     expect(r.presets).toBe(factoryPresets().length + factoryRackPresets().length);
     expect(r.patterns).toBe(patterns.length);
     expect([t.presets, t.patterns]).toEqual([0, 0]);
     expect(new DataView(tier.buffer).getUint16(30, true)).toBe(0);
-    expect(new DataView(image.buffer, image.byteOffset).getUint16(30, true)).toBe(0);
+    const h = new DataView(image.buffer, image.byteOffset), n = h.getUint16(30, true), at = h.getUint32(52, true);
+    expect(n).toBeGreaterThan(0);
+    for (let k = 0; k < n; k++) {   // (12 bytes each: structure, offset, packed length, length; an EFD1 record of it)
+      const e = at + 12 * k, off = h.getUint32(e + 4, true), rec = lzUnpack(image.subarray(off, off + h.getUint16(e + 8, true)), h.getUint16(e + 10, true));
+      const rv = new DataView(rec.buffer, rec.byteOffset);
+      expect([rec.length, rv.getUint32(0, true), rv.getUint32(4, true)]).toEqual([h.getUint16(e + 10, true), 0x31444645, h.getUint32(e, true)]);
+    }
   });
   it('refuses content over the region', () => {
     let x = 0x2545f491;

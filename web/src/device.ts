@@ -29,8 +29,11 @@ import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, 
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
+import { EFFECT, EFFECT_FULL, EFFECT_OFF, EFFECT_OK, EFFECT_RANGE, EFFECT_STATUS, EFFECTS, EFFECTS_PUT, effectsListFrame, effectsPutFrames, FEATURE26_EFFECTS, parseEffect, type EffectReply } from './protocol';
 import { decodePresetV2, encodePresetV2, type PresetPatternPointer, type PresetSongPointer, type PresetV2 } from './preset-v2';
-import { knownDrawerEffects } from './fx-preset';
+import { knownDrawerEffects, knownEffectDef } from './fx-preset';
+import { effectDefinition } from './effect-def';
+import type { AssemblyDef } from './assembly';
 import { drawerPresetStructure } from './structure';
 import { factoryInfo, installFactory } from './factory-content';
 import { installFont } from './font-content';
@@ -254,31 +257,40 @@ export type DeviceEvent =
    *  once the editor sent GET (a switch queued or done, a hold-save, PUT / ORDER, a slot gone MISSING) */
   | { kind: 'palette'; now: PaletteNow }
   /** a PALETTE_ENTRY nobody waited for (the answer to an ENTRY_GET that timed out) */
-  | { kind: 'paletteEntry'; pos: number; entry: PaletteEntry | null };
+  | { kind: 'paletteEntry'; pos: number; entry: PaletteEntry | null }
+  /** the FM-1 rebuilt device `device`'s FX drawer (its index in the device pages section) loading the drawer preset keyed
+   *  `key` (the instrument's base structure) named `name` (EFFECT DRAWER_NOW, FEATURE26_DRAWER_REBUILD): the editor
+   *  rebuilds its copy the same way */
+  | { kind: 'drawerNow'; device: number; key: string; name: string };
 
 /** what the editor says when older firmware cannot store a preset whole (more than 88 values, D-476) */
 export const PRESET_NEEDS_UPDATE = 'Update the FM-1 to store this preset on it';
 
 /** what putPreset sends besides the values to a 1.34 FM-1 (FEATURE26_PRESET_V2, D-1683): an FX drawer preset's effects
  *  (a Preset's own `fx`; without them the factory drawer's or a search's, fx-preset.ts knownDrawerEffects) and pattern /
- *  song pointers. Older firmware gets the values only, as before */
-export interface PresetSend { fx?: readonly { structure: string }[]; pattern?: PresetPatternPointer; song?: PresetSongPointer }
+ *  song pointers. Older firmware gets the values only, as before. An effect's copy (`name`, `def`) is what an FM-1 with
+ *  the effect store (FEATURE26_EFFECTS) gets its definition from when it has not got that effect */
+export interface PresetSend { fx?: readonly { structure: string; name?: string; def?: AssemblyDef }[]; pattern?: PresetPatternPointer; song?: PresetSongPointer }
 /** a preset as the FM-1 holds it, in the editor's terms: an FX drawer preset under its FXD1 structure (structure.ts
  *  drawerPresetStructure) whichever record holds it; a v2 record's `drawer` (its effects' structures), and its pointers */
 export interface DevicePresetRecord extends PresetV2 { structure: string }
+/** what the status line says after a drawer preset went to an FM-1 that could not take the definitions of some of its
+ *  effects (its effect store full or off, or one it refused): it loads the preset without them, saying EFFECT MISSING */
+export const needsEffectsText = (preset: string, effects: readonly string[]): string =>
+  `Preset "${preset}" needs ${effects.length < 2 ? effects.join('') : `${effects.slice(0, -1).join(', ')} and ${effects[effects.length - 1]}`} on the FM-1: it could not store ${effects.length === 1 ? 'that effect' : 'those effects'}, so it loads the preset without ${effects.length === 1 ? 'it' : 'them'}`;
 /** a preset's place in DeviceLink's map of v2 records: its structure as the editor knows it, and its name as the FM-1 keeps it */
 const presetId = (structure: string, name: string): string => `${structure}/${devicePresetName(name)}`;
 
 /** the v2 record a preset goes to a 1.34 FM-1 as (D-1683; fw-contract.md (a) "Writer rule"), null: a v1 record, as
  *  before. An FX drawer preset whose effects are known is keyed by the instrument's base structure with a DRAWER section
- *  naming them (when the record has room for it); one whose effects are not known goes as v1 FXD1 under its structure,
- *  or, with more than 176 values, as a v2 record of the values under it. More than 176 values or a pointer: v2 */
-function presetV2Form(structure: string, values: number[], more: PresetSend): { key: string; words: number[] } | null {
+ *  naming them (when the record has room for it; `drawer` then); one whose effects are not known goes as v1 FXD1 under its
+ *  structure, or, with more than 176 values, as a v2 record of the values under it. More than 176 values or a pointer: v2 */
+function presetV2Form(structure: string, values: number[], more: PresetSend): { key: string; words: number[]; drawer?: string[] } | null {
   const info = drawerPresetInfo({ values });
   const drawer = info ? knownDrawerEffects({ structure, values, fx: more.fx }) : null;
   const pointers = { ...(more.pattern ? { pattern: more.pattern } : {}), ...(more.song ? { song: more.song } : {}) };
   const room = PRESET2_WORDS_MAX - 1 - values.length - (more.pattern ? 4 : 0) - (more.song ? 2 + more.song.entries.length : 0);
-  if (info && drawer && 2 + drawer.length <= room) return { key: info.baseStructure, words: encodePresetV2({ values, drawer, ...pointers }) };
+  if (info && drawer && 2 + drawer.length <= room) return { key: info.baseStructure, words: encodePresetV2({ values, drawer, ...pointers }), drawer };
   if (values.length <= PRESET_VALUES_MAX && !more.pattern && !more.song) return null;
   return { key: structure, words: encodePresetV2({ values, ...pointers }) };
 }
@@ -305,6 +317,11 @@ export class DeviceLink {
   /** the FM-1's v2 preset records (FEATURE26_PRESET_V2) as listPresets and putPreset last saw them: each one's key on the
    *  FM-1 (a drawer instrument's: its base structure) by presetId of the structure the editor knows it by */
   private v2Keys = new Map<string, string>();
+  /** the effect structures (as u32) the FM-1 has a definition of (FEATURE26_EFFECTS: built in or stored), as EFFECTS LIST
+   *  said once since it connected and the link's own puts since; null: not read since */
+  private effectsHeld: Set<number> | null = null;
+  /** EFFECTS LIST's answers, one frame each, while effectsOnFm1 waits for them */
+  private collectingEffects: ((e: Extract<EffectReply, { op: 0 }>) => void) | null = null;
   /** PATS's answers, one frame each, while listPatterns waits for them */
   private collectingPatterns: ((e: PatListItem) => void) | null = null;
   /** what the FM-1's pattern store holds (#901): each user entry's payload hash by id, as listPatterns last read it and the
@@ -448,6 +465,7 @@ export class DeviceLink {
     this.running = false;
     this.stored = null;
     this.storedLen.clear();
+    this.effectsHeld = null;
   }
 
   /** the linked FM-1 was set to ignore the editor (an INFO nobody asked for, #702): let go of it, and say so */
@@ -536,6 +554,9 @@ export class DeviceLink {
         }
         return this.onEvent({ kind: 'link', ...ln });
       }
+      const fx = p?.cmd === EFFECT ? parseEffect(p.payload) : null;
+      if (fx?.op === 4) return this.onEvent({ kind: 'drawerNow', device: fx.device, key: fx.key, name: fx.name });
+      if (fx?.op === 0 && this.collectingEffects) return this.collectingEffects(fx);
       const pat = p && this.collectingPatterns ? parsePatEntry(p) : null;
       if (pat && this.collectingPatterns) return this.collectingPatterns(pat);
       const entry = p && this.collecting ? parsePresetEntry(p) : null;
@@ -585,6 +606,7 @@ export class DeviceLink {
   async hello(tries = TRIES): Promise<Info> {
     this.info = null;
     this.v2Keys.clear();   // (another FM-1, or the same after an update)
+    this.effectsHeld = null;
     const p = await this.request(helloFrame(), (x) => x?.cmd === CMD.info, ACK_TIMEOUT, tries);
     this.info = parseInfo(p);
     if (!this.info) throw new Error('unexpected answer to HELLO');
@@ -1133,7 +1155,9 @@ export class DeviceLink {
   /** store a preset on the FM-1; one older firmware cannot hold whole is refused before anything is sent (D-476). To a
    *  1.34 FM-1 (FEATURE26_PRESET_V2, D-1683) one that needs a v2 record goes as one with PRESET_PUT2: more than 176 values,
    *  an FX drawer preset whose effects are known (keyed by the instrument's base structure, its DRAWER section naming
-   *  them; the v1 FXD1 record of that name is deleted after), or pointers. Anything else goes as PRESET_PUT, as before */
+   *  them; the v1 FXD1 record of that name is deleted after), or pointers. Anything else goes as PRESET_PUT, as before.
+   *  Before a DRAWER section an FM-1 with the effect store (FEATURE26_EFFECTS, Q17) gets the definitions of the effects it
+   *  has not got (sendEffects); one it could not take, the preset goes all the same and the status line says so */
   putPreset(structure: string, name: string, values: number[], more: PresetSend = {}): Promise<void> {
     if (!this.presetFits(values.length, { structure, values })) return Promise.reject(new Error(PRESET_NEEDS_UPDATE));
     return this.serial(async () => {
@@ -1144,10 +1168,76 @@ export class DeviceLink {
         this.v2Keys.delete(id);
         return;
       }
+      const missing = form.drawer && this.hasEffects ? await this.sendEffects(form.drawer, more.fx) : [];
       await this.putPresetV2(form.key, name, form.words);
       this.v2Keys.set(id, form.key);
       if (form.key !== structure) await this.deleteIfThere(structure, name);   // (its v1 FXD1 twin, from a 1.33 editor or FM-1)
+      if (missing.length) this.onStatus(needsEffectsText(devicePresetName(name), missing));
     });
+  }
+
+  /** the firmware has the built-in effects and the effect store (EFFECTS / EFFECT, INFO byte 26 bit 3, Q17) */
+  get hasEffects(): boolean {
+    return !!this.info && (this.info.features26 & FEATURE26_EFFECTS) !== 0;
+  }
+
+  /** the effect structures (as u32) the FM-1 has a definition of, built in or stored: EFFECTS LIST once per connect, then
+   *  what the link stored since (inside the serial queue). An FM-1 with none sends nothing: what came by the time no more
+   *  frames come is the list */
+  private async effectsOnFm1(): Promise<Set<number>> {
+    if (this.effectsHeld) return this.effectsHeld;
+    const got = await new Promise<Extract<EffectReply, { op: 0 }>[]>((resolve) => {
+      const list: Extract<EffectReply, { op: 0 }>[] = [];
+      const done = (): void => { clearTimeout(t); this.collectingEffects = null; resolve(list); };
+      let t = window.setTimeout(done, ACK_TIMEOUT);
+      this.collectingEffects = (e) => {
+        list[e.k] = e;
+        clearTimeout(t);
+        if (list.filter(Boolean).length >= e.count) done();
+        else t = window.setTimeout(done, ACK_TIMEOUT);
+      };
+      this.out!.send(effectsListFrame());
+    });
+    this.effectsHeld = new Set(got.filter((e) => e && (e.builtIn || e.stored)).map((e) => parseInt(e.structure, 16) >>> 0));
+    return this.effectsHeld;
+  }
+
+  /** EFFECTS PUT of every effect of a DRAWER section (`drawer`, structures in chain order) the FM-1 has no definition of,
+   *  each from its copy (`fx`, else the factory's or the Library's: fx-preset.ts knownEffectDef), each chunk's ACK awaited
+   *  (inside the serial queue). The names of the effects it could not take: its store full or off, a definition it refused
+   *  (EFFECT_RANGE) or one the editor cannot make. A flash error or no answer throws */
+  private async sendEffects(drawer: readonly string[], fx: PresetSend['fx']): Promise<string[]> {
+    const held = await this.effectsOnFm1(), missing: string[] = [];
+    for (const structure of new Set(drawer)) {
+      const u32 = parseInt(structure, 16) >>> 0;
+      if (held.has(u32)) continue;
+      const known = knownEffectDef(structure, fx);
+      let bytes: Uint8Array | null = null;
+      try {
+        bytes = known && effectDefinition(known.def, known.name).bytes;
+      } catch { /* (an effect no EFD1 record can carry: the FM-1 goes without it) */ }
+      const status = bytes ? await this.putEffect(structure, bytes) : EFFECT_RANGE;
+      if (status === EFFECT_OK) held.add(u32);
+      else if (status === EFFECT_FULL || status === EFFECT_OFF || status === EFFECT_RANGE) missing.push(known?.name ?? structure);
+      else throw new Error(`FM-1: ${EFFECT_STATUS[status] ?? `error ${status}`}`);
+    }
+    return missing;
+  }
+
+  /** one definition's EFFECTS PUT chunks, each one's ACK awaited (inside the serial queue): the last ACK's status, or the
+   *  first refusal's; without an answer the whole definition again */
+  private async putEffect(structure: string, bytes: Uint8Array): Promise<number> {
+    const frames = effectsPutFrames(structure, bytes);
+    for (let tries = 1; ; tries++) {
+      try {
+        for (let k = 0; k < frames.length; k++)
+          await this.ackFor(frames[k], EFFECTS, EFFECTS_PUT, k === frames.length - 1 ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, EFFECT_STATUS, 1);
+        return EFFECT_OK;
+      } catch (e) {
+        if (e instanceof Error && 'status' in e && typeof e.status === 'number') return e.status;   // (refused: never again)
+        if (tries >= TRIES) throw e;   // (no answer: again)
+      }
+    }
   }
 
   /** PRESET_PUT2's chunks, each one's ACK awaited (inside the serial queue); without an answer the whole record again */
