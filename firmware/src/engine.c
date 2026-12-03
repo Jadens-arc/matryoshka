@@ -13917,7 +13917,9 @@ HOT void apply_cv(const node_t *nd, inst_t *it, uint32_t n, const inst_t *prev, 
             touched = 1;
         }
         if (rg) {
-            int32_t lo = (int32_t)rg->lo * 257, hi = (int32_t)rg->hi * 257;   /* 0..255 -> Q16 0..1 */
+            /* 0..255 -> Q16 0..1: b * 257, and 255 (the top) exactly 1, as engine.ts reads it (#1519: 65535 put an
+             * envelope's top a step short, so it peaked a sample early and Scrounge's voices drifted from engine.ts) */
+            int32_t lo = (int32_t)rg->lo * 257 + (rg->lo == 255u), hi = (int32_t)rg->hi * 257 + (rg->hi == 255u);
             v = morph_value(d, j, lo + mul16(clampi(rv, 0, ENG_ONE), hi - lo));
         }
         if (!touched)
