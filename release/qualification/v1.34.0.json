@@ -1,0 +1,164 @@
+{
+  "schema": 1,
+  "version": "1.34.0",
+  "firmware_product": "FM-1_7013400",
+  "source_commit": "0e8b0e50c4e290c9e9523f13d18093cef9002b42",
+  "source_tree": "6e4ec68a1e6c19759eb1ed26ff906219fdb9c587",
+  "frozen_commit": "0e8b0e50c4e290c9e9523f13d18093cef9002b42",
+  "status": "automated and rig checks passed; the owner's device check (D-139) follows on this candidate before his go",
+  "release_approval": {
+    "status": "pending the owner's device check and go (D-139, D-1194)",
+    "scope": "Publication of v1.34.0 from the tag on release/1.34.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the qualified source (D-105)."
+  },
+  "contents": [
+    "#1592, #1591: re-freeze, test only: emulator scenarios + smoke expectations for 1.34 (package = a92e2242's byte for byte, D-144)",
+    "#1590, #1589: PRESET keeps PATTERN KEPT: EDITED in the bar (D-1677)",
+    "#1555, #1566, #1567, #1568: Speak and the klatt voice (D-1274..D-1276, D-1512); patch format 74 only for a patch with a Speak (D-1700)",
+    "preset records of up to four slots with pattern and song, palette tempo, Cassia 1's Duck (D-1675..D-1683)",
+    "#1579: FM-1 SAVE makes presets, the FM-1's preset names (D-1691..D-1694)",
+    "#1574, #1577: preset smoothing on the FM-1, in the editor and under Live (D-1695..D-1697)",
+    "#1573: row mute and solo (D-1551..D-1553)",
+    "the drawer Drive's DC row (D-1125, D-1127); SIDECHAIN OUT ON / OFF (D-1464)",
+    "#1572: the held chord on the SEQ page (D-1554)",
+    "the same-engine fold onto a factory slot (D-1248)",
+    "#1552: faster patch load; #1584: USB fix for long frames from a Mac",
+    "factory content v29 abb57b (layout 5, format 73), 13 of 21 patches changed; v28 21729e frozen for 1.33.x"
+  ],
+  "plan": "D-1194 (freeze PR #1592 = 0e8b0e50)",
+  "patch_format": 74,
+  "factory_content": {
+    "version": 29,
+    "set": "abb57b",
+    "layout": 5,
+    "format": 73,
+    "frozen": {
+      "version": 28,
+      "set": "21729e",
+      "layout": 4,
+      "format": 73,
+      "for": "firmware 1.33.x"
+    },
+    "note": "decoded v28 (v1.33.0) vs v29 (F): set 21729e->abb57b, layout 4->5, format 73; the 12 region patches named and slotted alike; patterns byte-identical; presets 345 -> 345 (26392 -> 26424 B); migrations 0 -> 0; RELEASED_SETS 27 -> 28, released copies 132 -> 138; 6 older frozen images byte-identical to v1.33.0; frozen v28 21729e factory/matryoshka-factory-v28-21729e.bin = v1.33.0's region byte for byte; changed: MONOLITH D (2792 -> 2822 B), SILVER BOX (1440 -> 1470 B), HERA 6 (2454 -> 2484 B), SALLEN 20 (2489 -> 2519 B), EXPANDER S (2199 -> 2229 B), ALGO FOUR (2158 -> 2188 B), WANDERER (3166 -> 3196 B), IO 4 (2836 -> 2866 B), VERNON 100 (3032 -> 3062 B), 808 KIT (3477 -> 3507 B), 909 KIT (3466 -> 3484 B), CASSIA 1 (3556 -> 3724 B), SHUSH 101 (2249 -> 2279 B); byte-identical: 8 ORACLE V, CANVAS, BRIEFCASE 3, 8 LIRE, ELVIRA 2, SCROUNGE, MERIDIAN 8, VERONA DRUM 1; offer by layout/plays: {'L4/65': 'f81fee', 'L4/66': 'df0852', 'L4/70': 'df0852', 'L4/71': 'b749a2', 'L4/72': 'b749a2', 'L4/73': '21729e', 'L4/74': '21729e', 'L5/74': 'abb57b'} (v29 offered only to firmware that reads layout 5, 1.34; 1.33.x frozen v28; Tests  35 passed (35))"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.34.0.fwsc",
+      "size": 610603,
+      "sha256": "a5171bf0d0c1080277ecfe198b69fde26efb6750980f0ecc1ea721b55de61bb2"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.34.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.34.0-app.bin",
+      "size": 572596,
+      "sha256": "a298511d232d49e302228f141fcca4734a823a0ef53199110efc95449bace25b"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.34.0-app.elf",
+      "size": 657744,
+      "sha256": "5b7c8a9e2cebd3477838898b9c49a26d8e9a4ab7603da9314779b8bc0a23a25a"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.34.0.json",
+      "size": 431,
+      "sha256": "2f44f7bd789077492308eacfbe8fc4b4e6da1cba95dbbdb2f6cf28cc1f2b1660"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 569456,
+      "sha256": "ed10c87ca2bf784eaf3c7c29408cffecebc5bfb1718df83d274bdc1ac54cc88f"
+    }
+  },
+  "build_manifest_sha256": "bc7e3cb7a99b1bb25a88dda315665becc6d02d396625a9d881ea32b662480d26",
+  "build": "release run 47127289892: image 572596 B; RAM .data+.bss 20228 B of 24448 (4220 B free); pool 413516 B of 422016 (8500 B headroom, the floor 8192)",
+  "ci_runs": {
+    "release": 47127289892,
+    "web_rc": 47127301165,
+    "freeze_pr": 1592
+  },
+  "coverage": "release/coverage/v1.34.0: coverage record: current, measured 0e8b0e50, fingerprint matches the frozen commit (web RC run 47127301165, D-147)",
+  "web_rc": "web RC 47127301165 on F 0e8b0e50: success",
+  "full_scenarios": "863 of 863 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 541.5 s emulated in 329.0 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel134/bui"
+  ],
+  "boot": "boot check: PASS (49 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.2 s emulated in 70.9 s; snapshots in /Users",
+  "old_format": [
+    "older format ok: 771 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 345 differ, 426 too big to upgrade, 0 already in today's format; 2358 records grown to all their parameters render the same; 770 raised to format 74 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 103 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 74 render the same; 0 over a slot skipped",
+    "differences against v1.33.0: DIFFERS arm-many-counted; DIFFERS arm-many-slim; DIFFERS arm-many; DIFFERS arm-own-channel; DIFFERS arm-set-counted; DIFFERS arm-set-slim; DIFFERS arm-set; DIFFERS arm-wide-counted; DIFFERS arm-wide-list-counted; DIFFERS arm-wide-list-slim; DIFFERS arm-wide-list; DIFFERS arm-wide-slim; DIFFERS arm-wide; DIFFERS steps-arm-dir-1; DIFFERS steps-arm-dir-2; DIFFERS steps-arm-dir-3; DIFFERS steps-arm"
+  ],
+  "hardware": {
+    "checklist134": {
+      "result": "53 pass, 1 fail, 1 skip",
+      "not_pass": [
+        "fail G1 Hera 6, chord held, PRESET turned 4 times on the FM-1: no gap at the seam (the deepest 5 ms frame under the quieter side no deeper than on 1.33.0 + 1 dB, and un: seams [(1.82, 4.3), (3.69, 10.2), (5.56, 4.8), (7.44, 7.1)]; bars ['PRESET BRASS | - | 3.00 | Hz | 1.0 | DELAY TIME | ms | - | - | BRASS | KEYS WIRED | 137 | = OCT =', 'PRESET STRINGS | 0.80 | RATE | ",
+        "skip K1 built-in effects and the effect store: INFO byte 26 bit 43 not set (the drawer rebuild + effect store is not in this build; may go to 1.35)"
+      ],
+      "firmware": "1.34.0",
+      "factory_info": "factory region: valid; layout 5 (the firmware reads 5), format 73, version 29, set abb57b, 59205 of 73728 bytes, 12 patches; the firmware tier: version 29, 9 patches; 21 factory patches in all",
+      "cores": "2 CORES; barred no; trace 0xc1000002; split on\nself-test passed 446, failed 0; refused jobs 0; jobs done 17798; core 1 stack 1576 B used; longest wait 18 us since the last read",
+      "method": "build/checklist134 (run.mjs, probes.py on lib.py; items.py lists every check): on the test rig (USB 0x01140000, serial 415035443333360f105d4c5c0720da78 only), the 1.33.0 baseline (q/r1), then the release package installed with F's factory region; every check gated on INFO's feature bits (a feature not in the build is SKIP). The drawer rebuild and the effect store moved to 1.35: their checks SKIP by design"
+    },
+    "load_times_vs_1.33.0": {
+      "checks": [
+        "Hera 6: the sound is off for less time on a load than on 1.33.0 (tools/m1_link.py --rig loadtime 20): 1.34 10.59 ms a load (eng_load 9.91 ms), 1.33.0 80.24 ms",
+        "909 Kit: the sound is off for less time on a load than on 1.33.0 (tools/m1_link.py --rig loadtime 20): 1.34 8.71 ms a load (eng_load 8.32 ms), 1.33.0 100.26 ms",
+        "Cassia 1: the sound is off for less time on a load than on 1.33.0 (tools/m1_link.py --rig loadtime 20): 1.34 12.33 ms a load (eng_load 12.5 ms), 1.33.0 90.69 ms (Cassia 1: v29's patch, with Duck, against v28's)",
+        "Oracle V: the sound is off for less time on a load than on 1.33.0 (tools/m1_link.py --rig loadtime 20): 1.34 11.61 ms a load (eng_load 11.77 ms), 1.33.0 121.74 ms"
+      ],
+      "method": "tools/m1_link.py --rig loadtime 20 --patch NAME per factory patch, on 1.33.0 (baseline) and on the package"
+    },
+    "install_changed": [
+      "slot 1: {'name': 'MONOLITH D', 'length': 2792, 'sha256': 'd99d8c3fbba0f1ae79842b4ef7b1344883317aa8814ef7d8059d89be176e6a22'} -> {'name': 'MONOLITH D', 'length': 2822, 'sha256': '9a23428ea01bb5e3ccb1e4b0f62fa479bc3281adcf3b5216ed0fc5f1ef21fb9d'}",
+      "slot 3: {'name': 'SILVER BOX', 'length': 1440, 'sha256': '9a685ff827e56df653d69e60398e6f3fb79a292e52dbe68f44c3f29c48d26a79'} -> {'name': 'SILVER BOX', 'length': 1470, 'sha256': '4d2c1d449fb738f36fc3dd3f9d21f1e33d28c1adff0ce4c35a53beb5b9d07044'}",
+      "slot 4: {'name': 'HERA 6', 'length': 2454, 'sha256': '21f5a8c87627725d6340a1b2afdc1b528e7ec59934f6ca46a6f05a68143b8590'} -> {'name': 'HERA 6', 'length': 2484, 'sha256': '15b89e4fa487bef59b54178775dcc8907feccfa004c9fc446d0b77f0a5dfa581'}",
+      "slot 5: {'name': 'SALLEN 20', 'length': 2489, 'sha256': 'd6db1244817fea17552bb05b4e4869cea40e5f50f847a0029b35fa8145dc128f'} -> {'name': 'SALLEN 20', 'length': 2519, 'sha256': 'f4ed28243092fb1291c6bf2aa13a215ac67690d004157b9a7ce8dce8333d9a23'}",
+      "slot 6: {'name': 'EXPANDER S', 'length': 2199, 'sha256': '3613a0a0e34b17bbed89974b4dbd7a73d3bc42fccc28f05a74ef62361fcc6568'} -> {'name': 'EXPANDER S', 'length': 2229, 'sha256': 'ecc487444d6f70e0913feb81a6b50c1e2e96feeba36964a3b42a6a49fd941b46'}",
+      "slot 7: {'name': 'ALGO FOUR', 'length': 2158, 'sha256': 'a2e355cbf485b3b60ad578e6be32dd2521f9fc2fcffbd285e907d398e285253b'} -> {'name': 'ALGO FOUR', 'length': 2188, 'sha256': 'c6e73dfc15d83efa78dfe5b3c05a8c103f7fd805d8607ce3395045e16a719322'}",
+      "slot 9: {'name': 'WANDERER', 'length': 3166, 'sha256': '7dbc3e9ddcab53bd505ef5f314b009d72c87b56768a83fd42d9a4af17df70d3d'} -> {'name': 'WANDERER', 'length': 3196, 'sha256': '938a0c844b779b952c74165051d9f7c687cc3b9ec5586b67a7d0720041bea941'}",
+      "slot 11: {'name': 'IO 4', 'length': 2836, 'sha256': '62854a70e9a95c5b1275a3e4ec9af90a6dabbe68a09f448aa31ada09a30bf5f1'} -> {'name': 'IO 4', 'length': 2866, 'sha256': 'eead0dd11d2797cc2e87000303b39ea6d86e53d75c9afc102d880d4f40df5b97'}",
+      "slot 12: {'name': 'VERNON 100', 'length': 3032, 'sha256': 'bbd592e17cf66d5ba1b9f746422adc90ded989a6c50fc587c203cb864fc49301'} -> {'name': 'VERNON 100', 'length': 3062, 'sha256': 'a502d57938bb39b59a966f878d7db338ff534d9532741f7e70b21638fb354c79'}",
+      "slot 17: {'name': '808 KIT', 'length': 3477, 'sha256': '9932a4c713a9adcf2f387782044ef37cc8dd6727af743f7eb6be2034ec0b8c7e'} -> {'name': '808 KIT', 'length': 3507, 'sha256': '7aa5b2f56863338ca6d192ebf67a6dfddac5e9c15839f380f3c48bdc7d7f5f90'}",
+      "slot 18: {'name': '909 KIT', 'length': 3466, 'sha256': 'f94bf9d741a06ad367c0b8ea63e260cb61ec3b80ef696e50af265efd00bd997a'} -> {'name': '909 KIT', 'length': 3484, 'sha256': '53e12f6b655f4f7c2ce492da8194f060faebf1631f3fda72db003147285c2016'}",
+      "slot 19: {'name': 'CASSIA 1', 'length': 3556, 'sha256': '820b270a1819d19d2f766060124be0f3209b346b093b129082e8d15f8ec50e64'} -> {'name': 'CASSIA 1', 'length': 3724, 'sha256': 'b95996158211bb16ec73c13e57e2c2d5c2a91040cea526d545984b8009482b90'}",
+      "slot 21: {'name': 'SHUSH 101', 'length': 2249, 'sha256': 'c5bb45a54cdd7600103a2a68c8535e174d6f97882634fe744be3ad326cd73776'} -> {'name': 'SHUSH 101', 'length': 2279, 'sha256': '80926d7c2803cd7fad728c5e168855c1670f73ba53f1ba3c19555ffa540db082'}"
+    ],
+    "master_scaling": {
+      "master_q12": 873,
+      "ref_q12": 1925,
+      "master_db": -6.87,
+      "noise_dbfs": -120,
+      "quietest_check_dbfs": -66.9,
+      "floor_dbfs": -81.1,
+      "floor_q12": 170
+    },
+    "restore": {
+      "result": {
+        "script": 0,
+        "rigsnap": 0,
+        "rigsnap_last": [
+          "snap /Users/mg/projects/music/fm1/modular-1/build/checklist134/q/rel134c/before-pre-restore: 21 slots, 1 presets (MATRYOSHKA RIG), palette ['-', '-', '-', '-', '-', '-', '-', '-']",
+          "snap /Users/mg/projects/music/fm1/modular-1/build/checklist134/q/rel134c/before-restored: 21 slots, 1 presets (MATRYOSHKA RIG), palette ['-', '-', '-', '-', '-', '-', '-', '-']",
+          "restored = before, byte for byte"
+        ],
+        "state": 0,
+        "reads_equal": true
+      },
+      "method": "rigsnap.py restore on 1.34, rig_restore133.sh (1.33.0 c7bd9f0f + v28 21729e, rig_reset, the factory bank), rigsnap.py restore to the snapshot taken first, rig133.py state (TEMPO GLOBAL 137, 2 cores, MPE OFF, TRANSPORT OUT ON); MASTER never set"
+    }
+  },
+  "notes": [
+    "old formats: 17 arm-* kits differ by D-1554 (#1572), intended",
+    "G1 seam dip by design (D-1696), owner O4",
+    "K1 skipped (1.35)",
+    "full scenarios: first run 862/863 (focusTurns timing flake under 4 shards; alone 5/5), rerun 863/863"
+  ],
+  "owner_checks": {
+    "status": "pending on the owner's own FM-1 (build/design/crate/v134-checklist/index.html, crate/v134)"
+  }
+}
