@@ -4152,7 +4152,9 @@ async function main() {
     // 1.34 (#1550 Q13, D-1691..D-1693; #1551 N7, D-1694): SAVE on a factory slot (8 Lire: its engine is on Init). K1 turned
     // on the FM-1: the footer's preset name gains the asterisk; SAVE says SAVED: <PRESET>, the slot's bytes stay as they
     // were and the FM-1's store holds the user preset of that name; SAVE again: NOTHING TO SAVE. The bank round and back
-    // (the slot loaded as at boot: fs_slot_presets) plays the saved preset: its name, no asterisk. The preset is deleted after
+    // (the slot loaded as at boot: fs_slot_presets) plays the saved preset: its name, no asterisk. The editor, following the
+    // FM-1's panel with Live off, writes no preset of its own meanwhile (D-457: its copy's SAVE runs no Save of the editor's,
+    // mirror.ts copySave), so SAVE's record is the one preset added. It is deleted after
     async fm1Save() {
       const live = async (on) => {
         if ((await T()).live === on) return true;
@@ -4193,6 +4195,7 @@ async function main() {
         await check('fm1 save: N7: K1 turned: the asterisk', await emu.waitText('INIT*', 2000), (await emu.texts()).join(' | '));
         await emu.elapse(600);
         const before = await page.evaluate(() => window.__m1test.presets());
+        const t0 = await page.evaluate(() => Math.round(performance.now()));
         await emu.tap(B.save);
         await check('fm1 save: SAVE: SAVED: INIT, no + PATCH', await emu.waitText('SAVED:', 3000) && (await emu.texts()).some((t) => /SAVED: INIT$/i.test(t)), (await emu.texts()).join(' | '));
         await emu.snap('fm1-save');
@@ -4202,8 +4205,10 @@ async function main() {
         await check('fm1 save: the factory slot\'s bytes are as they were', !!was && !!now && now.length === was.length && now.every((b, i) => b === was[i]), `${was?.length} -> ${now?.length} bytes`);
         const after = await page.evaluate(() => window.__m1test.presets());
         added = after.filter((p) => !before.some((q) => q.structure === p.structure && q.name === p.name));
-        // (added may also hold the editor's Init patch preset, which the editor's preset sync sends meanwhile: PRESET_PUT2)
-        await check('fm1 save: the FM-1 holds a user preset INIT', added.some((p) => p.name.toUpperCase() === 'INIT' && !(p.flags & 1)), JSON.stringify(added));
+        // (PRESET_PUT 0x2F, PRESET_DEL 0x30, PRESET_PUT2 0x04: the editor's own preset writes since SAVE)
+        const wrote = await page.evaluate((t) => window.__sent.filter((s) => s[0] >= t && [0x2f, 0x30, 0x04].includes(s[1])).map((s) => s[1].toString(16)), t0);
+        await check('fm1 save: the editor writes no preset of its own (following the FM-1\'s panel)', !wrote.length, `sent ${wrote.join(' ')}`);
+        await check('fm1 save: the FM-1 holds one user preset more, INIT (SAVE\'s v1 record)', added.length === 1 && added[0].name.toUpperCase() === 'INIT' && !(added[0].flags & 1), JSON.stringify(added));
         await emu.tap(B.save);
         await check('fm1 save: SAVE again: NOTHING TO SAVE', await emu.waitText('NOTHING TO SAVE', 3000), (await emu.texts()).join(' | '));
         await emu.elapse(2500);

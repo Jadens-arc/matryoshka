@@ -90,3 +90,11 @@ export class Fm1Mirror {
     this.profile = null;
   }
 }
+
+/** the FM-1 tab's SAVE (fm1-ui.ts save) as the page takes it: the editor's Save (`save`, main.ts saveCurrent) while the tab
+ *  is on its own, nothing while it replays a connected FM-1's panel (`following`, D-457). That SAVE is the FM-1's own: it
+ *  stores the presets it keeps on the FM-1 (D-1692) and names them with PRESET_STORED, which brings them into this browser
+ *  under Live (D-325). The editor's Save would write its own copy of each over them (D-1231): a second record */
+export const copySave = (following: () => boolean, save: () => void) => (): void => {
+  if (!following()) save();
+};

@@ -17,6 +17,7 @@ import { DEFS } from './modules';
 import { devicesOf } from './pages';
 import { buildFm1Wasm } from '../scripts/fm1-wasm.mjs';
 import { panelOffBy } from './protocol';
+import { copySave } from './mirror';
 
 const ROOT = resolve(__dirname, '../..');
 const WASM = resolve(ROOT, 'web/public/fm1-ui.wasm');
@@ -359,6 +360,28 @@ describe('the FM-1 UI as WebAssembly', () => {
     // SELECT from the home device (1, the 808 kit card) to its FX drawer's effects (D-945): Drive, Reverb, ALGO Reverb's next page
     expect(focus).toEqual([[2, 0], [3, 0], [3, 1]]);
     expect(pages).toEqual([0, 0, 0, 0, 8, 8, 0]);           // SEQ opens on its release, HOME goes back
+  }, 30_000);
+
+  it('the FM-1\'s own SAVE, replayed on the copy that follows it, runs no Save of the editor\'s (D-457; mirror.ts copySave)', async () => {
+    // (the editor's Save would write its own copy of each preset the FM-1's SAVE stored: a second record on the FM-1)
+    let following = true, saves = 0;
+    const ui = await Fm1Ui.create(bytes, { save: copySave(() => following, () => saves++) });
+    expect(ui.load(encodePatch(FM1_PRESETS['Silver Box']()), 'SILVER BOX')).toBe(0);
+    let t = 10_000;
+    const tapSave = (): void => {   // (SAVE pressed and let go on the FM-1: CC 88, through the Matryoshka profile)
+      for (const m of [[0xb0, 88, 127], [0xb0, 88, 0]])
+        for (const i of PROFILES.matryoshka.translate(m)) {
+          ui.tick((t += 60));
+          if (i.t === 'button') ui.button(i.id, i.down);
+          ui.tick((t += 60));
+        }
+      ui.tick((t += 600));
+    };
+    tapSave();
+    expect(saves).toBe(0);
+    following = false;   // (the FM-1 tab on its own: its SAVE is the editor's)
+    tapSave();
+    expect(saves).toBe(1);
   }, 30_000);
 
   it('D-942: the copy\'s palette overview names an entry by its first preset, then its patch; with none the patch alone', async () => {

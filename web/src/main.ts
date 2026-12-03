@@ -85,7 +85,7 @@ import { Piano } from './piano';
 import { sliderJack } from './slider-jack';
 import { PANEL_BUTTONS } from './modules';
 import { switches } from './buttons';
-import { Fm1Mirror, identifyFm1, installOffer } from './mirror';
+import { copySave, Fm1Mirror, identifyFm1, installOffer } from './mirror';
 import { BUTTONS, ENCODERS } from './fm1-ui';
 import type { Firmware, PanelInput } from './fm1-profiles';
 import { longName, moduleKeywords, moduleName } from './labels';
@@ -1025,7 +1025,7 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   focus: (d, g) => fm1Event({ kind: 'focus', device: d, page: g }, 'emu'),
   param: (m, p, v) => fm1Event({ kind: 'param', module: m, param: p, value: v / 65536 }, 'emu'),
   preset: (d) => stepOpenList(d),
-  save: () => void saveCurrent(),
+  save: copySave(() => mirror.following, () => void saveCurrent()),
   transport: (run) => {
     if (run === editor.playing) return;      // (the editor's own transport, passed to the copy: nothing new)
     // following a connected FM-1 (#549, D-457): the copy replays its panel and can guess wrong (SEL + a key on the SEQ
