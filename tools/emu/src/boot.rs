@@ -2,10 +2,12 @@
 //! of emulated time, where `smoke` takes minutes. It uses the smoke test's checks (smoke.rs) on fewer steps:
 //!
 //! 1. the plain build (BIN, the bytes that get installed), on a flash holding the factory region (as the editor or
-//!    tools/fm1_install.py leave it, #915): the loading screen draws (a LCD that is not blank, READY),
+//!    tools/fm1_install.py leave it, #915): the loading screen draws (a LCD that is not blank, READY, the logo from the
+//!    factory region and not MATRYOSHKA, D-1465),
 //!    the quick start and then the home page (the device page of factory patch 0); silent without keys, a panel key
 //!    sounds (the audio path runs); no register fm1-emu does not model besides P33
-//! 2. the plain build on a blank flash (no factory region, #915): the firmware tier alone is written into the bank, each
+//! 2. the plain build on a blank flash (no factory region, #915): the loading screen says MATRYOSHKA in the logo's place
+//!    (D-1465); the firmware tier alone is written into the bank, each
 //!    patch into its own slot, no region-only factory slot is written (a region override of a tier patch, #1099, has the
 //!    tier patch's slot: the tier's copy is there), and the bar says FACTORY SOUNDS MISSING:, then CONNECT TO
 //!    MATRYOSHKA.LOL
@@ -134,6 +136,15 @@ fn plain(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     };
     t.check("boot: the LCD is drawn (not one colour)", colours > 2, format!("{colours} colours at {} ms", m.ms()));
     t.screen(&m, "boot: the loading screen", "READY");
+    let logo = {
+        let mut c: Vec<u16> = m.lcd()[4 * 240..144 * 240].to_vec();   // (splash.c: the logo's rows, the factory region's)
+        c.sort_unstable();
+        c.dedup();
+        c.len()
+    };
+    t.check("boot: the loading screen draws the logo from the factory region, not MATRYOSHKA (D-1465)",
+            logo >= 8 && !font::on_screen(m.lcd(), "MATRYOSHKA"), format!("{logo} colours in the logo's rows"));
+    t.snap(&m, "loading-screen");
     let quick = quick_start(&mut m, 8000)?;
     t.check("boot: the quick start over the first page (D-247)", quick, format!("at {} ms", m.ms()));
     let up = wait_text(&mut m, DEVICE_PAGE, 3000)?;
@@ -168,6 +179,9 @@ fn plain(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
 /// slots; the bar says where to get the rest
 fn blank_region(app: &[u8], t: &mut Run, emulated: &mut u64) -> Result<(), String> {
     let mut m = Machine::boot(app, Some(&font_only_flash()));
+    m.run_to(1500)?;
+    t.snap(&m, "blank-region-loading");
+    t.check("blank region: the loading screen says MATRYOSHKA in the logo's place (D-1465)", font::on_screen(m.lcd(), "MATRYOSHKA"), String::new());
     quick_start(&mut m, 9000)?;
     let missing = wait_text(&mut m, "FACTORY SOUNDS MISSING", 4000)?;
     t.snap(&m, "blank-region");

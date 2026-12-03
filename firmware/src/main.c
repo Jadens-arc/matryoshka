@@ -1425,7 +1425,8 @@ static void patch_boot(void)                    /* the slot the settings record 
         pt_scan();                               /* (before anything else uses m1_up and sl_buf, its table) */
     fa_scan();                                   /* (the font area, once the claim says whose its bank-range sectors are, #602) */
     boot_step("FACTORY");
-    fc_scan();                                   /* (the firmware tier, and the factory region when valid, #915) */
+    fc_ready();                                  /* (the firmware tier, and the factory region when valid, #915: the loading
+                                                  * screen scanned them for its logo; FACT_BEGIN / FACT_COMMIT since rescan) */
     if (!bank_mask && sl_sec[SL_SETTINGS] == SL_NONE) {          /* an empty store: the first boot (or after a reset) */
         factory_bank();
         slot = cur_preset;
@@ -2020,7 +2021,8 @@ static void fm1_main(int update)                    /* update: the boot guard sa
     if (flash_ok)
         ota_boot_cleanup();                             /* staging area left by an update */
     lcd_init();
-    splash_draw();                                      /* the loading screen: until the patches are up, and at least SPLASH_MS */
+    splash_draw(update || bootguard.failed);            /* the loading screen: until the patches are up, and at least SPLASH_MS (its
+                                                         * logo from the factory region, not after a failed boot: safe mode) */
     t_splash = fm1_ms;
     boot_step("INPUT");
     fm1_input_init();

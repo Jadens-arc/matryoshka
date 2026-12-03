@@ -197,8 +197,8 @@ int main(int argc, char **argv)
     }
     if (getenv("ENVPAGE"))                                  /* ENVPAGE=1: the environment page (ENV) */
         page = PAGE_ENV;
-    if (page == 9u && !getenv("ENVPAGE")) {                 /* the loading screen, the bar 60 % in */
-        splash_draw();
+    if (page == 9u && !getenv("ENVPAGE")) {                 /* the loading screen, the bar 60 % in (PLAIN=1: without the logo) */
+        splash_draw(getenv("PLAIN") != 0);
         splash_line("LOADING PATCH");
         splash_bar(SPLASH_BAR_W * 3u / 5u);
     } else

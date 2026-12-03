@@ -463,10 +463,12 @@ const tier = buildRegion({
 });
 // the region names at least format 71 (1.30): its device order (the Tidy layout, D-1458) opens the Harmonizer-first
 // patches on their instrument only on firmware 1.30 (pages_ui.c), so 1.26.3..1.29.x keep the frozen v24 df0852 image
-// (D-1020). Its patches with SC OUT or DUCK are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's v27 b749a2
+// (D-1020). Its patches with SC OUT or DUCK are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's v27 b749a2.
+// It ends with the boot logo (tools/gen_splash.py: firmware 1.35's loading screen), outside the set's fingerprint
 const region = buildRegion({
   kind: KIND_REGION, set: setId, version, released: imageReleased(regionIndexes), minFormat: FORMAT_1_30,
   copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns,
+  logo: new Uint8Array(readFileSync(new URL('./splash-logo.bin', import.meta.url))),
 });
 writeFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url), region);
 { // the factory sets the editor can install (factory-content.ts): today's, and the older ones kept for older firmwares

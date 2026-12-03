@@ -76,7 +76,7 @@ static int fc_copy(uint32_t k, uint32_t *len, uint32_t *fnv, uint32_t *crc) {
  *len = sizeof old_patch; *fnv = ${fnv32(saved)}u; *crc = ${crc32(saved)}u;
  return 0;
 }
-static void fc_scan(void) {}
+static void fc_ready(void) {}
 static uint32_t fc_set(void) { return FACTORY_SET_ID; }
 static uint32_t fc_npatches(void) { return N_PRESETS; }
 static int fc_patch_info(uint32_t i, char *name, uint32_t *len, uint32_t *slot) {
