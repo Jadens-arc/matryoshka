@@ -108,6 +108,7 @@ static void m1_arms_now(eng_mset_t s) { (void)s; }
 static char bank_name[64][M1_NAME + 1];
 static uint32_t bank_len[64];
 static int slot_used(uint32_t s) { return s < bank_slots && bank_name[s][0]; }
+static int slot_free(uint32_t s) { return s < bank_slots && !slot_used(s); }   /* (no stored samples here: main.c's also skips their pieces) */
 typedef struct { uint32_t magic, id, seq, len, crc; char name[M1_NAME]; uint32_t rsv[2]; } sl_hdr_t;
 static int sl_head(uint32_t id, sl_hdr_t *h, int check)
 {
