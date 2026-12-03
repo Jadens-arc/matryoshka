@@ -67,7 +67,7 @@ describe('the factory region image and the firmware tier', () => {
       writing: false, tierOnly: false, size: 0, tierVersion: 0, tierPatches: 0, merged: 0 });
     expect(offered(5)?.file).toBe('matryoshka-factory.bin');
     expect(readHeader(image)!.format).toBe(73);
-    // today's Cassia 1 presets hold DUCK, 186 values (D-1682): layout 5, so 1.33.x (layout 4) keeps v28 21729e, v1.33.0's
+    // today's Cassia 1 presets hold DUCK, 187 values (D-1682; the Drive's dc row, #1513): layout 5, so 1.33.x (layout 4) keeps v28 21729e, v1.33.0's
     // image byte for byte (D-1020)
     expect(offered(4)?.file).toBe('factory/matryoshka-factory-v28-21729e.bin');
     const v28 = readFileSync(new URL('../public/firmware/factory/matryoshka-factory-v28-21729e.bin', import.meta.url));

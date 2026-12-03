@@ -754,7 +754,7 @@ describe('the Waveshaper\'s DC filter in a drawer Drive and Overdrive (#1469)', 
       const { p, e } = render(name);
       expect(shapes(p, e).map((m) => m.params.dc), name).toEqual([1]);
       expect(shapes(p, e)[0].stereo).toBe(true);
-      expect(e.params.some((r) => r.param === 'dc'), `${name}: no card row (its structure, and its presets, as before)`).toBe(false);
+      expect(e.params.some((r) => r.param === 'dc'), `${name}: its dc row (#1513)`).toBe(true);
     }
     expect(legacyEffectDef('drive').modules.map((m) => m.params.dc ?? 0)).toEqual([0, 0]);
     expect(addModule(newPatch(DEFS), DEFS.shape, 0, 0).params.dc).toBe(0);
@@ -805,9 +805,12 @@ describe('the Waveshaper\'s DC filter in a drawer Drive and Overdrive (#1469)', 
     }
   });
 
-  it('a patch with it on is written in format 73; with it off, in the format it had; the 909 Kit\'s factory Drive has it off', () => {
+  it('a patch with it on is written in format 73; a canvas Waveshaper off, in the format it had; a drawer Drive (its dc row) in 73; the 909 Kit\'s factory Drive has it off', () => {
     expect(encodePatch(render('Drive', { sym: 1 }).p, true)[1]).toBe(73);
-    expect(encodePatch(render('Drive', { sym: 1, dc: 0 }).p, true)[1]).toBeLessThan(73);
+    expect(encodePatch(render('Drive', { sym: 1, dc: 0 }).p, true)[1]).toBe(73);
+    const plain = newPatch(DEFS);
+    addModule(plain, DEFS.shape, 0, 0);
+    expect(encodePatch(plain, true)[1]).toBeLessThan(73);
     const kit = buildFactoryBank().find((c) => c.name === '909 Kit')!.patch;
     expect(kit.modules.filter((m) => m.type === 'shape').every((m) => (m.params.dc ?? 0) === 0)).toBe(true);
   });

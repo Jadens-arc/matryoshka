@@ -4,22 +4,25 @@
 // instrument's versions, and to the version it was made on: its structure fingerprint (structure.ts, the FX drawer left
 // out). On that version it loads exactly; on another it loads by translation (translate), walking the identity's lineage
 // graph: the factory engines' released structures with their maps (preset-lineage.json, preset-migrations.json, D-865),
-// the archived Community originals ("Monolith D v1.13", D-1247) as versions of their factory instrument, and the user's
-// own structural edits, each recorded with an exact map (recordEdit). Without a path, rows are matched by name
+// the archived Community originals ("Monolith D v1.13", D-1247) as versions of their factory instrument, the drawer Drive's
+// and Overdrive's cards before and with their dc row (D-1127, effectLineages), and the user's own structural edits, each
+// recorded with an exact map (recordEdit). Without a path, rows are matched by name
 // (row-match.ts) and values rescaled where a row's range changed; rows a preset does not know take their init value.
 // Factory versions come with the app; the user's versions, forks and the identities of other structures are kept in
 // localStorage `matryoshka.instruments`. The FM-1 knows none of it: it matches presets by exact structure.
 import LINEAGE from './preset-lineage.json';
-import { descendants, parentOf, rowTargets, toDef, type AssemblyInst } from './assembly';
+import { descendants, insertAssembly, parentOf, rowTargets, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
 import { archivedOriginals } from './community-factory';
 import type { Preset } from './device-presets';
 import { instIsEngine } from './engines';
+import { dcEffectForms } from './fx-drawer';
+import { DC_PARAM, dcValueOf, defWithDcRow } from './fx-dc';
 import { drawerFooter, drawerPresetInfo } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, validInstrumentId, type ParamDef, type Patch } from './patch';
 import { migrateValues, PRESET_MIGRATIONS, type MigrationOp } from './preset-migrate';
 import { matchRows, nameCopy, type LineageRow, type NameRow } from './row-match';
-import { defStructureAndOrder, drawerPresetStructure, rowOrder, structureOf } from './structure';
+import { defStructure, defStructureAndOrder, drawerPresetStructure, rowOrder, structureOf } from './structure';
 
 /** `f:<engine>` a factory instrument (its key in preset-lineage.json); `s:<structure>` one first seen as that structure;
  *  `u:<random>` a fork ("Save as new instrument") */
@@ -258,6 +261,42 @@ const recordOf = (id: InstrumentId): InstrumentRecord | undefined => instrumentR
 const storedSpecs = (rows: StoredRow[]): RowSpec[] => rows.map(([target, label, min, max, init, card]) => ({ target, label, min, max, init, card }));
 const storedRows = (rows: RowSpec[]): StoredRow[] => rows.map((r) => [r.target, r.label, r.min, r.max, r.init, r.card]);
 
+// ---- the factory effects' versions (#1513)
+
+/** an FX drawer effect the factory changed: its identity (`s:` its first version's structure, the identity its presets
+ *  already have, D-1655), its name, its versions (oldest first, each with its rows and the release it last shipped in) and
+ *  the map between them */
+interface EffectLineage { id: InstrumentId; name: string; versions: { structure: VersionId; rows: RowSpec[]; release: string }[]; edge: Edge }
+let fxLineages: { byId: Map<InstrumentId, EffectLineage>; byStructure: Map<VersionId, EffectLineage> } | undefined;
+
+/** a definition's structure and rows (versionRows), in a patch of its own */
+function defRows(def: AssemblyDef): { structure: VersionId; rows: RowSpec[] } {
+  const p: Patch = { version: 2, name: 'scratch', modules: [], cables: [] };
+  return versionRows(p, insertAssembly(p, DEFS, structuredClone(def), 0, 0));
+}
+
+/** The drawer Drive and Overdrive, each form (fx-drawer.ts dcEffectForms): the card as 1.33 and before made it, then with
+ *  the dc row (fx-dc.ts, D-1125 amended). The map copies every row; the dc row takes its init, the switch as the form
+ *  makes it (on in the 1.27 form, off in the 1.26 one), so a preset made before the row loads with it (Q5). */
+function effectLineages(): { byId: Map<InstrumentId, EffectLineage>; byStructure: Map<VersionId, EffectLineage> } {
+  if (!fxLineages) {
+    const byId = new Map<InstrumentId, EffectLineage>(), byStructure = new Map<VersionId, EffectLineage>();
+    for (const f of dcEffectForms()) {
+      const was = defRows(f.before), now = defRows(f.def);
+      const e: EffectLineage = {
+        id: `s:${was.structure}`, name: f.legacy ? `${f.name} (1.26 drawer)` : f.name,
+        versions: [{ ...was, release: '1.33' }, { ...now, release: '1.34' }],
+        edge: { from: was.structure, to: now.structure, ops: now.rows.map((r) => was.rows.findIndex((x) => x.target === r.target)), n: was.rows.length },
+      };
+      byId.set(e.id, e);
+      for (const v of e.versions) byStructure.set(v.structure, e);
+    }
+    fxLineages = { byId, byStructure };
+  }
+  return fxLineages;
+}
+const effectLineageOf = (structure: VersionId): EffectLineage | undefined => effectLineages().byStructure.get(structure);
+
 // ---- identities and versions
 
 /** the identity of a structure (Q9): a factory version's factory instrument, an archived Community original's factory
@@ -266,6 +305,8 @@ const storedRows = (rows: RowSpec[]): StoredRow[] => rows.map((r) => [r.target, 
 export function identityOf(structure: VersionId): InstrumentId {
   const f = factoryEngine(structure) ?? archivedVersions().find((a) => a.structure === structure)?.engine;
   if (f) return `f:${f}`;
+  const fx = effectLineageOf(structure);
+  if (fx) return fx.id;
   let best: { id: InstrumentId; at: number } | undefined;
   for (const r of instrumentRecords()) {
     r.versions.forEach((v, i) => {
@@ -286,7 +327,12 @@ export function versionsOf(id: InstrumentId): Version[] {
   const out: Omit<Version, 'n' | 'tag' | 'current'>[] = [];
   const release = new Map<string, string>();
   let factoryCount = 0;
-  if (id.startsWith('f:')) {
+  const fx = effectLineages().byId.get(id);
+  if (fx) {
+    for (const v of fx.versions) release.set(v.structure, v.release);
+    out.push(...fx.versions.map((v) => ({ structure: v.structure, kind: 'factory' as const, rows: v.rows })));
+    factoryCount = out.length;
+  } else if (id.startsWith('f:')) {
     const engine = id.slice(2);
     const list = ENGINES[engine] ?? [];
     const arch = archivedVersions().filter((a) => a.engine === engine);
@@ -318,10 +364,11 @@ export const versionOf = (id: InstrumentId, structure: VersionId): Version | und
 export const currentVersion = (id: InstrumentId): Version | undefined => versionsOf(id).find((v) => v.current);
 /** a version of `id` that a later one replaced: a factory instrument's earlier factory or Community version, a user
  *  identity's version before its newest. The user's own versions of a factory instrument are branches of it, never older
- *  (their presets are right for the patch that has them) */
+ *  (their presets are right for the patch that has them); nor is a drawer Drive's or Overdrive's card from before its dc
+ *  row (effectLineages, D-1127): the patch that has it keeps it, and its presets carry over where they are listed */
 export const isOlder = (id: InstrumentId, structure: VersionId): boolean => {
   const v = versionOf(id, structure);
-  return !!v && !v.current && !(v.kind === 'user' && id.startsWith('f:'));
+  return !!v && !v.current && !(v.kind === 'user' && id.startsWith('f:')) && !effectLineages().byId.has(id);
 };
 
 /** the version of identity `id` an FM-1 holds for a preset made on version `made` (D-1654, D-1231: "sending it to an FM-1
@@ -338,7 +385,7 @@ export function instrument(id: InstrumentId): Instrument | null {
   const versions = versionsOf(id);
   if (!versions.length) return null;
   const rec = recordOf(id);
-  const name = id.startsWith('f:') ? id.slice(2) : rec?.name || `Instrument ${id.slice(2, 10)}`;
+  const name = id.startsWith('f:') ? id.slice(2) : rec?.name || effectLineages().byId.get(id)?.name || `Instrument ${id.slice(2, 10)}`;
   return { id, name, kind: id.startsWith('f:') ? 'factory' : 'user', versions, ...(rec?.forkOf ? { forkOf: rec.forkOf } : {}) };
 }
 
@@ -357,6 +404,8 @@ function edgesOf(id: InstrumentId): Edge[] {
     }
   }
   for (const v of recordOf(id)?.versions ?? []) if (v.from && v.map && v.n !== undefined) out.push({ from: v.from, to: v.structure, ops: v.map, n: v.n });
+  const fx = effectLineages().byId.get(id);
+  if (fx) out.push(fx.edge);
   return out;
 }
 
@@ -517,26 +566,84 @@ export const presetVersion = (p: Pick<Preset, 'structure' | 'values'>): VersionI
 /** a preset's identity: the one it was saved with, else its version's */
 export const presetInstrument = (p: Pick<Preset, 'structure' | 'values' | 'instrument'>): InstrumentId => (validInstrumentId(p.instrument) ? p.instrument : identityOf(presetVersion(p)));
 
+/** an FX drawer effect made on an older version of its factory effect (effectLineages: a Drive or an Overdrive from
+ *  before the dc row, #1513) */
+function olderEffect(structure: VersionId): EffectLineage | undefined {
+  const e = effectLineageOf(structure);
+  return e && e.versions[e.versions.length - 1].structure !== structure ? e : undefined;
+}
+
+/** FX drawer preset `preset` (FXD1) holds a copy (Preset.fx) of an effect made on an older version of its factory effect
+ *  (olderEffect), other than those of structures `keep` (the drawer it loads into holds them as they are) */
+export const olderEffects = (preset: Preset, keep: ReadonlySet<VersionId> = new Set()): boolean =>
+  !!drawerPresetInfo(preset) && !!preset.fx?.some((f) => !keep.has(f.structure) && !!olderEffect(f.structure));
+
+/** the release a preset's first older effect was made in ("v1.33"), when it has one (olderEffects) */
+export function olderEffectsTag(preset: Preset): string | undefined {
+  for (const f of preset.fx ?? []) {
+    const e = olderEffect(f.structure);
+    if (e) return `v${e.versions.find((v) => v.structure === f.structure)!.release}`;
+  }
+  return undefined;
+}
+
+/** FX drawer preset `preset` with each effect made on an older version of its factory effect (olderEffect, but those of
+ *  structures `keep`) as its current version: the copy given the dc row (fx-dc.ts defWithDcRow) and its values
+ *  translated (translate, along the effect's map), the dc row at the switch the copy has (as a card made before the row
+ *  plays, D-1125); the instrument's rows and footer as they are. Null when it has none, or no copies to tell its effects */
+function currentEffects(preset: Preset, keep: ReadonlySet<VersionId>): { preset: Preset; defaulted: RowNote[] } | null {
+  const info = drawerPresetInfo(preset), fx = preset.fx;
+  if (!info || !fx || fx.length !== info.count || !olderEffects(preset, keep)) return null;
+  const n = preset.values.length;
+  let at = n - 4 - fx.reduce((k, e) => k + 1 + e.def.params.length, 0);
+  if (at < 0) return null;
+  const values = preset.values.slice(0, at), defaulted: RowNote[] = [];
+  const effects = fx.map((f) => {
+    const own = preset.values.slice(at, at + 1 + f.def.params.length), start = at;
+    at += own.length;
+    const e = keep.has(f.structure) ? undefined : olderEffect(f.structure);
+    const to = e?.versions[e.versions.length - 1].structure;
+    const def = e && defWithDcRow(f.def);
+    const t = def && to && defStructure(def) === to ? translate(own.slice(1), f.structure, to, e.id) : null;
+    if (!t || !def || !to) {
+      values.push(...own);
+      return f;
+    }
+    const order = defStructureAndOrder(def).order;
+    for (const d of t.defaulted) {
+      if (def.params[order[d.row]]?.param === DC_PARAM) t.values[d.row] = dcValueOf(f.def);
+      defaulted.push({ row: start + 1 + d.row, label: `${f.name} ${d.label}` });
+    }
+    values.push(own[0], ...t.values);
+    return { ...f, structure: to, def };
+  });
+  values.push(...preset.values.slice(n - 4));
+  return { preset: { ...preset, structure: drawerPresetStructure(info.baseStructure, effects.map((f) => f.structure)), values, fx: effects }, defaulted };
+}
+
 /**
- * Preset `preset` as one of version `to` (translate): an FX drawer preset's instrument rows translated, its effects kept
- * as they are, its footer and structure those of `to` (null when its effects are not known: one from an FM-1). The
+ * Preset `preset` as one of version `to` (translate): an FX drawer preset's instrument rows translated, each of its effects
+ * made on an older version of its factory effect as its current one (currentEffects, but those of structures `keep`), the
+ * others as they are, its footer and structure those of `to` (null when its effects are not known: one from an FM-1). The
  * preset's other fields stay.
  */
-export function translatePreset(preset: Preset, to: VersionId, id: InstrumentId = presetInstrument(preset)): (Translation & { preset: Preset }) | null {
+export function translatePreset(preset: Preset, to: VersionId, id: InstrumentId = presetInstrument(preset), keep: ReadonlySet<VersionId> = new Set()): (Translation & { preset: Preset }) | null {
   const info = drawerPresetInfo(preset);
   if (!info) {
     const t = translate(preset.values, preset.structure, to, id);
     return t && { ...t, preset: { ...preset, structure: to, values: t.values } };
   }
-  if (info.baseStructure === to) return { values: [...preset.values], dropped: [], defaulted: [], rescaled: [], how: 'same', preset };
-  if (!preset.fx || preset.fx.length !== info.count) return null;
-  const n = preset.values.length;
-  const base = n - 4 - preset.fx.reduce((k, e) => k + 1 + e.def.params.length, 0);
+  const fx = currentEffects(preset, keep);
+  const src = fx?.preset ?? preset, defaulted = fx?.defaulted ?? [];
+  if (info.baseStructure === to) return { values: [...src.values], dropped: [], defaulted, rescaled: [], how: fx ? 'map' : 'same', preset: src };
+  if (!src.fx || src.fx.length !== info.count) return null;
+  const n = src.values.length;
+  const base = n - 4 - src.fx.reduce((k, e) => k + 1 + e.def.params.length, 0);
   if (base < 0) return null;
-  const t = translate(preset.values.slice(0, base), info.baseStructure, to, id);
+  const t = translate(src.values.slice(0, base), info.baseStructure, to, id);
   if (!t) return null;
-  const values = [...t.values, ...preset.values.slice(base, n - 4), ...drawerFooter(to, info.count)];
-  return { ...t, preset: { ...preset, structure: drawerPresetStructure(to, preset.fx.map((e) => e.structure)), values } };
+  const values = [...t.values, ...src.values.slice(base, n - 4), ...drawerFooter(to, info.count)];
+  return { ...t, defaulted: [...t.defaulted, ...defaulted], preset: { ...src, structure: drawerPresetStructure(to, src.fx.map((e) => e.structure)), values } };
 }
 
 // ---- recording

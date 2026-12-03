@@ -756,7 +756,7 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
     const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
     for (const part of [all.slice(0, 8), all.slice(8), reordered()]) {
-      // (a 1.34 FM-1: Cassia 1's preset, with its Duck since D-1682, holds 186 values, a v2 record)
+      // (a 1.34 FM-1: Cassia 1's preset, with its Duck since D-1682 and its Drive's dc row, holds 187 values, a v2 record)
       const { fm1, palette, said } = await reset(FEATURE26_PRESET_V2 | FEATURE26_PALETTE_TEMPO);
       expect(await palette.send(part, { id: 'h', name: 'Palette H' })).toBe(true);
       await fm1.quiet();

@@ -1288,7 +1288,9 @@ static void legacy(void)
         if (!i) {                                       /* (#1177) a copy of a pattern linked to a legacy one is a plain one: P04
                                                          * does not fit the 808 Kit's bytes, so without a store nothing
                                                          * changes, and with one the patterns the binary holds go there,
-                                                         * linked (#1199); P21 (16 hits) then fits inline, to P26 */
+                                                         * linked (#1199); so does P21 (16 hits, one of its smallest) to
+                                                         * P26 while the binary holds pattern 1's notes, and with pattern 1
+                                                         * cleared it fits inline, to P27 */
             static uint8_t before[M1_PATCH_MAX];
             const uint32_t *w, *x;
             uint32_t m = (uint32_t)eng_steps_module(0), q = 24u, blen;
@@ -1302,9 +1304,17 @@ static void legacy(void)
             nreplies = 0;
             OK(pl_copy(3, q) == 0 && pl_link(q) >= 1u && pl_link(q) <= PT_ID_MAX && (pl_priv >> q & 1u) && inline_has(q) == 0);
             OK(link_told(q, pl_link(q)) && m1_valid(m1_cur, m1_cur_len));
-            OK(pl_copy(20, q + 1u) == 0 && !pl_link(q + 1u) && pl_link(20) != 0u);
+            OK(pl_copy(20, q + 1u) == 0 && pl_link(q + 1u) >= 1u && pl_link(q + 1u) <= PT_ID_MAX && (pl_priv >> (q + 1u) & 1u)
+               && inline_has(q + 1u) == 0 && pl_link(20) != 0u);
             c = eng_pattern_notes(m, 20, &w);
-            OK(c > 0 && c == eng_pattern_notes(m, q + 1u, &x) && !memcmp(w, x, 4u * (uint32_t)c) && inline_has(q + 1u) == 1);
+            OK(c > 0 && c == eng_pattern_notes(m, q + 1u, &x) && !memcmp(w, x, 4u * (uint32_t)c));
+            blen = m1_cur_len;
+            clear(0);
+            pl_rewrite();
+            OK(m1_cur_len < blen && m1_valid(m1_cur, m1_cur_len));
+            OK(pl_copy(20, q + 2u) == 0 && !pl_link(q + 2u) && pl_link(20) != 0u);
+            OK(c == eng_pattern_notes(m, 20, &w) && c == eng_pattern_notes(m, q + 2u, &x) && !memcmp(w, x, 4u * (uint32_t)c)
+               && inline_has(q + 2u) == 1);
         }
         printf("patlink: %s as 1.25 saved it: %u links to the legacy factory patterns, played, its song over them\n", names[i],
                (unsigned)n);

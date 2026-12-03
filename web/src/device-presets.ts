@@ -12,9 +12,9 @@ import { DEFS } from './modules';
 import { topOf, validInstrumentId, type Patch } from './patch';
 import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
 import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
-import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
+import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, olderEffects, olderEffectsTag, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
-import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withFactoryDuck, type DrawerScope } from './fx-preset';
+import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryDuck, type DrawerScope } from './fx-preset';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
 import { PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 
@@ -278,22 +278,24 @@ export const taggedName = (name: string, tag: string): string => `${name.slice(0
 const olderMemo = new Map<string, ListedPreset[]>();
 let olderMemoAt = '';
 
-/** user preset `p` made on another version of `id`, listed for version `to`: translated, with `older` (none when it
- *  cannot be translated). Kept until the stores change (a user preset is one per identity, structure and name) */
-function listedOlder(p: Preset, id: InstrumentId, to: VersionId): ListedPreset[] {
+/** user preset `p` made on another version of `id`, or holding effects made on older versions of theirs (instrument.ts
+ *  olderEffects, but those of structures `keep`), listed for version `to`: translated, with `older` (none when it cannot
+ *  be translated). Kept until the stores change (a user preset is one per identity, structure and name) */
+function listedOlder(p: Preset, id: InstrumentId, to: VersionId, keep: ReadonlySet<VersionId> = new Set()): ListedPreset[] {
   const at = `${presetsGen}/${instrumentsGeneration()}/${factoryGen}`;
   if (at !== olderMemoAt) {
     olderMemo.clear();
     olderMemoAt = at;
   }
-  const key = `${p.factory ? 'f' : 'u'}\n${presetInstrument(p)}\n${id}\n${to}\n${p.structure}\n${p.name}\n${p.values.length}`;
+  const key = `${p.factory ? 'f' : 'u'}\n${presetInstrument(p)}\n${id}\n${to}\n${p.structure}\n${p.name}\n${p.values.length}\n${[...keep].sort().join(',')}`;
   let out = olderMemo.get(key);
   if (!out) {
     const from = presetVersion(p);
-    const t = translatePreset(p, to, id);
+    const t = translatePreset(p, to, id, keep);
     if (t) {
       const { preset, ...translation } = t;
-      out = [{ ...preset, older: { from, tag: versionOf(id, from)?.tag ?? from, original: p, translation } }];
+      const tag = (from === to ? olderEffectsTag(p) : undefined) ?? versionOf(id, from)?.tag ?? from;
+      out = [{ ...preset, older: { from, tag, original: p, translation } }];
     } else out = [];
     olderMemo.set(key, out);
   }
@@ -390,12 +392,14 @@ const boundedValues = (p: Patch, a: AssemblyInst, rows: { module: number; param:
 
 /** an instrument's FX drawer presets on version `base` of identity `id`: the factory ones (not a fork's; on the user's own
  *  version, today's translated), then the user's by name (any chain: loading rebuilds the drawer), then the identity's
- *  made on other versions, translated (D-1650) */
-function drawerPresetsFor(id: InstrumentId, base: VersionId): ListedPreset[] {
-  const users = userPresets().filter((p) => !!drawerPresetInfo(p) && ofInstrument(p, id));
+ *  made on other versions, or holding effects made on older versions of theirs (a Drive from before its dc row, #1513)
+ *  but those of structures `keep` (the drawer has them as they are), translated (D-1650) */
+function drawerPresetsFor(id: InstrumentId, base: VersionId, keep: ReadonlySet<VersionId> = new Set()): ListedPreset[] {
+  const users = userPresets().filter((p) => !!drawerPresetInfo(p) && ofInstrument(p, id)).map(withChainCopies);
   const factory = identityOf(base) === id ? factoryDrawerPresets(base) : [];
-  const mine = [...factory, ...users.filter((p) => presetVersion(p) === base).sort(byName)];
-  const older = users.filter((p) => presetVersion(p) !== base).flatMap((p) => listedOlder(p, id, base));
+  const current = (p: Preset): boolean => presetVersion(p) === base && !olderEffects(p, keep);
+  const mine = [...factory, ...users.filter(current).sort(byName)];
+  const older = users.filter((p) => !current(p)).flatMap((p) => listedOlder(p, id, base, keep));
   return withOlder(mine, [...carriedFactory(id, base, true), ...older], id);
 }
 
@@ -411,7 +415,7 @@ export function presetChoices(p: Patch, a: AssemblyInst): { list: ListedPreset[]
   const unloadable: UnloadablePreset[] = [];
   let list = presetsFor(id, base);
   if (scope) {
-    const fx = drawerPresetsFor(id, base).filter((preset) => {
+    const fx = drawerPresetsFor(id, base, new Set(scope.effectStructures)).filter((preset) => {
       const r = resolveEffects(p, a, preset, scope);
       if (typeof r === 'string') unloadable.push({ preset, reason: r });
       return typeof r !== 'string';
@@ -914,18 +918,23 @@ export function updatePresets(list: readonly ListedPreset[], o: { clash?: 'repla
 }
 
 /** every user preset made on an older version of its instrument (isOlder; of `id` only, with it), listed for that
- *  instrument's current version as a card lists it (a name tagged where it meets another, D-1656) */
+ *  instrument's current version as a card lists it (a name tagged where it meets another, D-1656), and every FX drawer
+ *  preset holding an effect made on an older version of its own (instrument.ts olderEffects: a Drive from before its dc
+ *  row, #1513), listed for its instrument's version */
 export function olderPresets(id?: InstrumentId): ListedPreset[] {
   const out: ListedPreset[] = [];
   const lists = new Map<string, ListedPreset[]>();
-  for (const p of userPresets()) {
+  for (const stored of userPresets()) {
+    const p = withChainCopies(stored);
     const pid = presetInstrument(p);
     const cur = currentVersion(pid);
-    if ((id && pid !== id) || !cur || !isOlder(pid, presetVersion(p))) continue;
-    let listed = lists.get(pid);
-    if (!listed) lists.set(pid, (listed = [...presetsFor(pid, cur.structure), ...drawerPresetsFor(pid, cur.structure)]));
+    const older = !!cur && isOlder(pid, presetVersion(p));
+    if ((id && pid !== id) || !cur || (!older && !olderEffects(p))) continue;
+    const to = older ? cur.structure : presetVersion(p);
+    let listed = lists.get(`${pid}\n${to}`);
+    if (!listed) lists.set(`${pid}\n${to}`, (listed = [...presetsFor(pid, to), ...drawerPresetsFor(pid, to)]));
     const shown = listed.find((x) => x.older?.original.structure === p.structure && sameName(x.older.original.name, p.name));
-    out.push(...(shown ? [shown] : listedOlder(p, pid, cur.structure)));
+    out.push(...(shown ? [shown] : listedOlder(p, pid, to)));
   }
   return out;
 }
@@ -937,12 +946,17 @@ export function olderPresets(id?: InstrumentId): ListedPreset[] {
 export interface Fm1Copy { stored: Preset; send: Preset | null; why?: string }
 
 /** the FM-1 copy of `p`, a stored preset or one a card lists (its original is meant); `onDevice` as fm1Version's, by
- *  default a listed one's own version (the card's device) */
+ *  default a listed one's own version (the card's device). One a card lists with its older effects carried over to the
+ *  card's drawer (instrument.ts olderEffects, #1513) goes as listed: that drawer is the FM-1's */
 export function fm1Copy(p: Preset | ListedPreset, onDevice?: VersionId): Fm1Copy {
   const listed = (p as ListedPreset).older;
   const stored = listed?.original ?? p;
   const id = presetInstrument(stored), made = presetVersion(stored);
   const to = fm1Version(id, made, onDevice ?? (listed ? presetVersion(p) : undefined));
+  if (to === made && listed && p.structure !== stored.structure && presetVersion(p) === made) {
+    const { older: _, ...send } = p as ListedPreset;
+    return { stored, send };
+  }
   if (to === made) return { stored, send: stored };
   const tag = versionOf(id, to)?.tag ?? to;
   const t = translatePreset(stored, to, id);

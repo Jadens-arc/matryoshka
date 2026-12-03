@@ -188,7 +188,7 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
     }
   });
 
-  it('every factory drawer preset holds DUCK off as made (Cassia 1\'s too, 186 values: a factory preset holds up to 351, D-1682) and matches its factory patch\'s drawer, so it lists and loads there', () => {
+  it('every factory drawer preset holds DUCK off as made (Cassia 1\'s too, 187 values with its Drive\'s dc row: a factory preset holds up to 351, D-1682, #1513) and matches its factory patch\'s drawer, so it lists and loads there', () => {
     const shipped = buildSelectedFactoryBank();
     let n = 0;
     for (const c of shipped) {
@@ -199,7 +199,7 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
         expect(x.structure, `${c.name} ${x.name}`).toBe(scope.structure);
         expect(x.fx?.at(-1)?.name, `${c.name} ${x.name}`).toBe(DUCK_NAME);
         expect(x.values.length).toBeLessThanOrEqual(PRESET_VALUES);
-        if (c.name === 'Cassia 1') expect(x.values.length, x.name).toBe(186);
+        if (c.name === 'Cassia 1') expect(x.values.length, x.name).toBe(187);
         const p = structuredClone(c.patch), inst = assembliesOf(p).find((y) => y.id === a.id)!;
         expect(applyPreset(p, inst, x), `${c.name} ${x.name}`).toBe(true);
         expect(duckOf(p)).toMatchObject({ label: DUCK_NAME, bypass: true });

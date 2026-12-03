@@ -4978,6 +4978,17 @@
        "param": "sym"
       }
      ]
+    },
+    {
+     "module": 64,
+     "param": "dc",
+     "label": "dc",
+     "also": [
+      {
+       "module": 65,
+       "param": "dc"
+      }
+     ]
     }
    ],
    "chain": {

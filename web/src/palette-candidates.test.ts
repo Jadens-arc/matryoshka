@@ -310,7 +310,7 @@ describe('the owner\'s palette of 2026-11-24 (his v1.26.3 test editor\'s storage
     for (let slot = 0; slot < 22; slot++) fm1.slots[slot] = { slot, used: true, length: 100, name: `P${slot}` };
     fm1.bins[22] = link.encodeFor(hera);
     fm1.slots[22] = { slot: 22, used: true, length: fm1.bins[22].length, name: 'HERA 6' };   // (the factory slot, untouched)
-    expect(fm1.bins[22].length).toBe(2454);   // (with DUCK in its drawer, format 73, D-1241)
+    expect(fm1.bins[22].length).toBe(2484);   // (with DUCK in its drawer, format 73, D-1241; its Drive's dc row, #1513)
     await grip(0);
     await fm1.quiet();
     expect(fm1.entries[0]).toMatchObject({ slot: 22 });

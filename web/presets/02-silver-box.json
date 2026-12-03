@@ -1656,6 +1656,17 @@
        "param": "sym"
       }
      ]
+    },
+    {
+     "module": 25,
+     "param": "dc",
+     "label": "dc",
+     "also": [
+      {
+       "module": 26,
+       "param": "dc"
+      }
+     ]
     }
    ],
    "chain": {

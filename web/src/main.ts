@@ -97,7 +97,7 @@ import { addModule, newPatch, NOTE_NAMES, trackLabel, validatePatch, type Patch,
 import { diffCount, diffLines, diffPatches } from './diff';
 import { loadLibrary, summary } from './assemblies';
 import { assembliesOf, assemblyById, drawerOf, parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
-import { addToDrawer, buildEffectsDialog, buildEffectsSection, currentInstrument, drawerName, effectCatalog, entryOf, modeOf, ownerTarget, type EffectActions, type EffectSource } from './library-effects';
+import { addToDrawer, buildEffectsDialog, buildEffectsSection, currentInstrument, drawerName, effectCatalog, entryOf, modeOf, ownerTarget, renamedModuleEffects, type EffectActions, type EffectSource } from './library-effects';
 import { CHAIN_MODE_LABELS, effectModes } from './fx-drawer';
 import { defIsEngine, feedsOutput } from './engines';
 import { EngineStart } from './engine-start';
@@ -2908,6 +2908,11 @@ const commands = (): Command[] => {
     ...editor.patch.modules.filter((m) => m.name && m.type !== 'steps' && DEFS[m.type]).map((m) => ({ kind: 'module in patch', tags: ['module'], label: m.name!, detail: moduleName(m.type, DEFS[m.type].label), keywords: 'select find named', run: inPatch(() => editor.reveal(m.id)) })),
     // the same lists as + Add module, the assembly browser and the Open picker (catalog.ts)
     ...addableModules(DEFS).map((m) => effect({ type: m.type }, { kind: 'add module', tags: ['module'], label: m.name, keywords: moduleKeywords(m.type, m.def.label), run: () => editor.add(m.type) })),
+    // a module type the Library offers as an effect under another name (the Waveshaper as Drive, #1513) has a row of that
+    // name too, so typing "drive" finds it beside Overdrive
+    ...renamedModuleEffects(catalog).map(({ entry, type, module }) => effect(entry.source, {
+      kind: 'add module', tags: ['module'], label: entry.name, detail: module, keywords: `${entry.blurb} ${moduleKeywords(type, DEFS[type].label)}`, run: () => editor.add(type),
+    })),
     // a splitter is a question, not a module (#1004): last in the module list, the answer shows in the list, and it opens
     // the help card at it
     { kind: 'how to', tags: ['module'], label: 'Splitter / mult: cable an output again', detail: 'an output feeds any number of inputs; in an assembly, card · N › merge… makes one jack feed several', keywords: 'split splitter mult multiple multiply fan out fanout y cable copy duplicate one to many distribute stackable buffered', run: () => { help.showModal(); $('help-mult').scrollIntoView({ block: 'center' }); } },

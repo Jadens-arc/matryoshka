@@ -9,9 +9,11 @@ import { loadLibrary } from './assemblies';
 import { applyPreset, presetsOfStructure, userPresets, type Preset } from './device-presets';
 import { cardCosts, cpuEstimate } from './cpu';
 import { keyOf, type CommandKey } from './commands';
-import { addDrawer, catalogEffectDef, CHAIN_MODE_LABELS, drawerOf, drawerOfEffect, EFFECT_CATALOG, effectKind, insertEffect, outputDrawer, ownerOf, type ChainMode, type EffectEntry } from './fx-drawer';
+import { addDrawer, catalogEffectDef, CHAIN_MODE_LABELS, dcEffectForms, drawerOf, drawerOfEffect, EFFECT_CATALOG, effectKind, insertEffect, outputDrawer, ownerOf, type ChainMode, type EffectEntry } from './fx-drawer';
+import { translatePreset } from './instrument';
 import { score } from './fuzzy';
 import { popMenu } from './menu';
+import { moduleName } from './labels';
 import { DEFS } from './modules';
 import { newPatch, type Patch } from './patch';
 import { defStructure } from './structure';
@@ -44,15 +46,28 @@ export function entryOf(source: EffectSource, catalog: readonly EffectEntry[] = 
   return catalog.find((e) => ('type' in source ? 'type' in e.source && e.source.type === source.type : 'def' in e.source && e.source.def.name === source.def.name));
 }
 
-const structures = new WeakMap<EffectEntry, { drawer: string; legacy: string; all: string[] }>();
+/** the catalog's module types it names otherwise than + Add module does, beyond a shortening a search for its name finds
+ *  anyway (the Waveshaper is the Library's Drive; "Freq shifter" finds the Frequency shifter): each with its type and its
+ *  module name, so the + list has a row by the Library's name too (#1513: "drive" found only Overdrive) */
+export const renamedModuleEffects = (catalog: readonly EffectEntry[] = effectCatalog()): { entry: EffectEntry; type: string; module: string }[] =>
+  catalog.flatMap((entry) => {
+    if (!('type' in entry.source)) return [];
+    const type = entry.source.type, module = moduleName(type, DEFS[type].label);
+    return score(entry.name.toLowerCase(), module) >= 0 ? [] : [{ entry, type, module }];
+  });
+
+interface Forms { drawer: string; legacy: string; before: { structure: string; legacy: boolean }[]; all: string[] }
+const structures = new WeakMap<EffectEntry, Forms>();
 /** the structures an entry's presets belong to: its drawer form's (the wrapper), its 1.26 drawer form's (an L/R pair, a
- *  Reverb with helpers: fx-drawer.ts WrapForm) and its canvas card's when that is an assembly of its own */
-function formsOf(entry: EffectEntry): { drawer: string; legacy: string; all: string[] } {
+ *  Reverb with helpers: fx-drawer.ts WrapForm), each also as 1.33 made it when it has gained the dc row since (`before`,
+ *  #1513), and its canvas card's when that is an assembly of its own */
+function formsOf(entry: EffectEntry): Forms {
   let s = structures.get(entry);
   if (!s) {
     const drawer = defStructure(catalogEffectDef(entry)), legacy = defStructure(catalogEffectDef(entry, { legacy: true }));
-    const all = [drawer, legacy, ...('def' in entry.source ? [defStructure(entry.source.def)] : [])];
-    structures.set(entry, (s = { drawer, legacy, all: [...new Set(all)] }));
+    const before = dcEffectForms().filter((f) => f.name === entry.name).map((f) => ({ structure: defStructure(f.before), legacy: f.legacy }));
+    const all = [drawer, legacy, ...before.map((b) => b.structure), ...('def' in entry.source ? [defStructure(entry.source.def)] : [])];
+    structures.set(entry, (s = { drawer, legacy, before, all: [...new Set(all)] }));
   }
   return s;
 }
@@ -87,20 +102,24 @@ export function effectPresets(list: Preset[] = userPresets(), catalog: readonly 
     for (const entry of catalog) {
       const s = formsOf(entry);
       if (!s.all.includes(preset.structure)) continue;
-      const legacy = preset.structure === s.legacy && preset.structure !== s.drawer;
-      out.push({ preset, entry, wrapped: preset.structure === s.drawer || legacy, ...(legacy ? { legacy: true as const } : {}) });
+      const before = s.before.find((b) => b.structure === preset.structure);
+      const legacy = before ? before.legacy : preset.structure === s.legacy && preset.structure !== s.drawer;
+      out.push({ preset, entry, wrapped: preset.structure === s.drawer || legacy || !!before, ...(legacy ? { legacy: true as const } : {}) });
       break;
     }
   }
   return out.sort((a, b) => a.entry.name.localeCompare(b.entry.name) || a.preset.name.localeCompare(b.preset.name, undefined, { numeric: true }));
 }
 
-/** an effect preset as a definition to add: the form it was stored from, set to its values */
+/** an effect preset as a definition to add: the form it was stored from, set to its values (one stored before the form
+ *  gained the dc row translated onto it, instrument.ts translatePreset, #1513) */
 export function presetSource(ep: EffectPreset): { def: AssemblyDef } {
   const base = ep.wrapped || !('def' in ep.entry.source) ? catalogEffectDef(ep.entry, { legacy: ep.legacy }) : ep.entry.source.def;
   const p = newPatch(DEFS);
   const a = insertAssembly(p, DEFS, base, 0, 0);
-  if (!applyPreset(p, a, ep.preset)) throw new Error(`The preset "${ep.preset.name}" does not fit this ${ep.entry.name}.`);
+  const to = defStructure(base);
+  const preset = ep.preset.structure === to ? ep.preset : translatePreset(ep.preset, to)?.preset;
+  if (!preset || !applyPreset(p, a, preset)) throw new Error(`The preset "${ep.preset.name}" does not fit this ${ep.entry.name}.`);
   return { def: toDef(p, a) };
 }
 

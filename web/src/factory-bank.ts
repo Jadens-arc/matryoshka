@@ -3,7 +3,7 @@
 import SOURCE from '../factory/bank.json';
 import AUDIT from '../factory/fx-audit.json';
 import { setKind, kindOf, setSwitches, setTarget, switches } from './buttons';
-import { addDrawer, convertLegacyBus, insertEffect, legacyStageName, promoteLegacyRows } from './fx-drawer';
+import { addDcRows, addDrawer, convertLegacyBus, insertEffect, legacyStageName, promoteLegacyRows } from './fx-drawer';
 import { fxBusOf, LEGACY_STAGE_ROWS, type FxStageKind } from './fx-legacy';
 import { allModules, assembliesOf, bypassAssembly, exposePort, makeAssembly, parentOf, type AssemblyInst, type RowTarget } from './assembly';
 import { sharedFilterFactory } from './factory-paraphony';
@@ -292,11 +292,14 @@ export function buildFactoryBank(profile: FactoryMeasurementProfile = {}): Facto
 }
 
 /** The factory FX (D-888): the master FX bus without the omitted stages, every stage bypassed, made into an FX drawer
- * (fx-drawer.ts convertLegacyBus), so the patch plays sample for sample as the bus did; the FM-1's FX button opens it. */
+ * (fx-drawer.ts convertLegacyBus), so the patch plays sample for sample as the bus did; the FM-1's FX button opens it.
+ * Its Drive gets the dc row, off as the bus played (fx-drawer.ts addDcRows, #1513). */
 function withFxDrawer(source: Patch, omit: readonly FxStageKind[]): Patch {
   const main = source.modules.find(m => m.type === 'fm1')!;
   if (source.cables.some(c => c.from.module === main.id && c.from.port === 'fx')) throw new Error(`${source.name}: FX is cabled`);
-  return convertLegacyBus(withFxBus(source, { omit }));
+  const p = convertLegacyBus(withFxBus(source, { omit }));
+  addDcRows(p);
+  return p;
 }
 
 /** DUCK (D-1241, factory-duck.ts): a melodic instrument's FX drawer gains the Library's Compressor, last, at SIDE = MIDI
@@ -393,8 +396,8 @@ export function withSlotScOut(sound: Patch, slot: Patch): Patch | null {
 
 /** A kit's FX drawer of the 1.27 forms on its one card: `types`' Library effects in chain order, each off (its switch's
  * own form, bypassAssembly: none of its members was off, so all come back with it), a Waveshaper's DC filter off as the
- * kit was released (#1469). Off, the kit plays sample for sample as without it (kit-drawer.test.ts); the FM-1's FX button
- * opens the rack. */
+ * kit was released (#1469; its Drive's dc row shows it off, #1513). Off, the kit plays sample for sample as without it
+ * (kit-drawer.test.ts); the FM-1's FX button opens the rack. */
 function withKitDrawer(p: Patch, types: readonly string[]): Patch {
   const cards = assembliesOf(p).filter((a) => !parentOf(p, a.id) && !a.drawer && !a.chain);
   if (cards.length !== 1) throw new Error(`${p.name}: a kit's FX drawer is for its one card`);

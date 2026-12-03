@@ -2610,6 +2610,17 @@
        "param": "sym"
       }
      ]
+    },
+    {
+     "module": 40,
+     "param": "dc",
+     "label": "dc",
+     "also": [
+      {
+       "module": 41,
+       "param": "dc"
+      }
+     ]
     }
    ],
    "chain": {

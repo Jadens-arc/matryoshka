@@ -5310,7 +5310,8 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
   const drawer = addDrawer(p, synth.id);
   const stereo = key === 'fx-drawers-stereo';
   const drive = stereo ? insertEffect(p, drawer, fx('shape')) : undefined;
-  // (its Drive as 1.27 made it, its DC filter off, #1469: the kit stays format 67)
+  // (its Drive as 1.27 made it, its DC filter off, #1469, and no dc row, #1513: the kit stays format 67)
+  if (drive) drive.params = drive.params.filter((r) => r.param !== 'dc');
   for (const id of drive ? allModules(p, drive) : []) p.modules.find((m) => m.id === id)!.params.dc = 0;
   insertEffect(p, drawer, fx('phaser'));
   const chorus = insertEffect(p, drawer, fx('chorus'));

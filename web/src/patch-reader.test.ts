@@ -122,10 +122,11 @@ describe('the FM-1 reader (D-1354)', () => {
       wire(p, m, 'out', sh, 'pm');
       wire(p, sh, 'up', ids.out, 'r');
     })],
-    // (no factory patch is format 66 since Cassia 1 got DUCK, D-1682: one without it)
+    // (no factory patch is format 66 since Cassia 1 got DUCK, D-1682, and its Drive the dc row, #1513: one without them)
     ['66: an FX drawer (the rack section)', () => {
       const p = FM1_PRESETS['Cassia 1']();
       removeEffect(p, assembliesOf(p).find((a) => a.label === DUCK_NAME)!.id);
+      for (const a of assembliesOf(p)) a.params = a.params.filter((r) => r.param !== 'dc');
       return p;
     }]);
   // every other format that appends a parameter or a type: that one off its default

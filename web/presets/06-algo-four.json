@@ -2905,6 +2905,17 @@
        "param": "sym"
       }
      ]
+    },
+    {
+     "module": 38,
+     "param": "dc",
+     "label": "dc",
+     "also": [
+      {
+       "module": 39,
+       "param": "dc"
+      }
+     ]
     }
    ],
    "chain": {
