@@ -16,7 +16,7 @@ import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withFactoryDuck, type DrawerScope } from './fx-preset';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
-import { PRESET_VALUES_MAX } from './protocol';
+import { PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 
 /** an effect of an FX drawer preset, kept with it in the editor so loading can add a copy back */
 export interface PresetEffect {
@@ -554,7 +554,7 @@ export function applyPreset(p: Patch, a: AssemblyInst, preset: Preset, rebuild =
 
 function applyDrawerPreset(p: Patch, a: AssemblyInst, preset: Preset, base: string, rows: { module: number; param: string }[], rebuild: boolean): boolean {
   const scope = drawerScope(p, a);
-  if (!scope || preset.values.length > PRESET_VALUES_MAX || (!rebuild && preset.structure !== scope.structure)) return false;
+  if (!scope || preset.values.length > PRESET_VALUES_V2_MAX || (!rebuild && preset.structure !== scope.structure)) return false;
   const effects = resolveEffects(p, a, preset, scope);
   if (typeof effects === 'string') return false;
   const split = checkDrawerPreset(p, a, preset, effects);

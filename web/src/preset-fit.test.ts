@@ -11,6 +11,7 @@ import { DEFS } from './modules';
 import { encodePatch } from './patchbin';
 import { bringToSlot, patchStructure, presetFit } from './preset-fit';
 import { FM1_PRESETS } from './presets';
+import { PRESET_VALUES_V2_MAX } from './protocol';
 
 const mem = new Map<string, string>();
 beforeEach(() => {
@@ -40,7 +41,8 @@ describe('a sound of today\'s engines on its factory patch with devices added ar
       if (m.type === 'steps') expect([m.notes?.length ?? 0, m.patterns?.length ?? 0]).toEqual([0, 0]);
     }
     for (const d of drawers(r.patch)) for (const e of effectsOf(r.patch, d)) expect([e.name, !!e.bypass]).toEqual([e.name, true]);
-    const fit = presetFit(r.patch, slot, title, encode);
+    // (a 1.34 FM-1's 351 values: Cassia 1's drawer preset, with its Duck since D-1682, holds 186)
+    const fit = presetFit(r.patch, slot, title, encode, [], [], { maxValues: PRESET_VALUES_V2_MAX });
     expect('why' in fit ? fit.why : '').toBe('');
   });
 

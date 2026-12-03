@@ -542,8 +542,9 @@ device.onEvent = (e) => {
   }
   if (e.kind === 'presetStored') {   // a preset stored on the FM-1 (#195): under Live it comes into the editor's library
     if (!live()) return;
-    void device.getPreset(e.structure, e.name).then((v) => {
-      const as = v && addUserPreset(e.structure, e.name, v);
+    // (a 1.34 FM-1's v2 record of a drawer instrument is keyed by its base structure: the record says its FXD1 one)
+    void device.getPresetRecord(e.structure, e.name).then((r) => {
+      const as = r && addUserPreset(r.structure, e.name, r.values);
       if (!as) return;
       editor.rebuild();
       devStatus(`preset "${as}" stored on the FM-1: now in your presets too`);
@@ -5101,9 +5102,22 @@ if (import.meta.env.DEV) {
       const pr = a && presetsOf(editor.patch, a).find((p) => p.name === from);
       if (!pr) return -1;
       if (drop) return device.deletePreset(pr.structure, as).then(() => 0);
-      await device.putPreset(pr.structure, as, pr.values);
+      await device.putPreset(pr.structure, as, pr.values, pr);
       const back = await device.getPreset(pr.structure, as);
       return back && back.every((v, i) => Math.abs(v - pr.values[i]) < 1e-4) ? back.length : -1;
+    },
+    // 1.34 (D-1683, scenario presetV2): that factory preset sent as a v2 record (PRESET_PUT2) with a SONG pointer of
+    // `songLen` entries (song 8, patterns 1.., none carried: the record grows to 4 store slots), read back whole
+    // (PRESET_GET2): its values held (-1: not as sent), its song's entries, its drawer's effects
+    presetV2OnFm1: async (label: string, from: string, as: string, songLen: number): Promise<{ values: number; song: number; drawer: number } | null> => {
+      const a = (editor.patch.assemblies ?? []).find((x) => x?.label === label);
+      const pr = a && presetsOf(editor.patch, a).find((p) => p.name === from);
+      if (!pr) return null;
+      const song = { index: 7, entries: Array.from({ length: songLen }, (_, k) => ({ pattern: k % 64, shift: 0, id: 0 })) };
+      await device.putPreset(pr.structure, as, pr.values, { ...pr, song });
+      const r = await device.getPresetRecord(pr.structure, as);
+      if (!r) return null;
+      return { values: r.values.every((v, i) => Math.abs(v - pr.values[i]) < 1e-4) && r.values.length === pr.values.length ? r.values.length : -1, song: r.song?.entries.length ?? 0, drawer: r.drawer?.length ?? 0 };
     },
     // the FM-1's user preset of this structure and name, as it holds it (null: none; the scenario paletteEditor: Add to
     // palette sends the presets the FM-1 has not got)

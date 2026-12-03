@@ -8,7 +8,7 @@
 import { bypassAssembly, parentOf, rowTargets, tiedTo, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
 import { FACTORY } from './assemblies';
 import type { Preset, PresetEffect } from './device-presets';
-import { DUCK_LEFT_OUT, duckPresetEffect } from './factory-duck';
+import { duckPresetEffect } from './factory-duck';
 import { FACTORY_FX_MASKS } from './factory-fx-recipes';
 import { catalogEffectDef, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
 import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS, fxPresetInfo, splitDrawerValues, type DrawerValues, type FxPresetKind } from './fx-preset-format';
@@ -253,7 +253,7 @@ export function fxp1ToFxd1(preset: Preset): Preset {
 
 let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } | undefined;
 /** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
- *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last but on DUCK_LEFT_OUT (D-1241); each structure from
+ *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last (D-1241; Cassia 1's from 1.34, D-1682); each structure from
  *  before DUCK to today's; and how many effects each of today's held before DUCK */
 function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } {
   if (!factoryDrawers) {
@@ -266,7 +266,6 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
       const was = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
       const then = drawerPresetStructure(base, was.map(f => f.structure));
       chains.set(then, was);
-      if (DUCK_LEFT_OUT.includes(def.name)) continue;
       const now = [...was, duck];
       const today = drawerPresetStructure(base, now.map(f => f.structure));
       chains.set(today, now);
@@ -283,6 +282,16 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
  *  the factory added since (D-1241). Null when they are not */
 export function factoryDrawerBefore(owner: string, effects: string[]): number | null {
   return factoryDrawerChains().before.get(drawerPresetStructure(owner, effects)) ?? null;
+}
+
+/** The effects' structures of an FXD1 preset, in chain order, when they are known without a patch: its own copies
+ *  (Preset.fx), the factory drawer of that structure, or a search resolveEffects already made for it; null otherwise.
+ *  What a 1.34 FM-1's v2 record names in its DRAWER section (device.ts putPreset, D-1683). */
+export function knownDrawerEffects(preset: Pick<Preset, 'structure' | 'values'> & { fx?: readonly { structure: string }[] }): string[] | null {
+  const info = drawerPresetInfo(preset);
+  if (!info) return null;
+  const lists = [preset.fx?.map(f => f.structure), factoryDrawerChains().chains.get(preset.structure)?.map(f => f.structure), found.get(`${preset.structure}/${preset.values.length}`)];
+  return lists.find(l => l?.length === info.count && drawerPresetStructure(info.baseStructure, l) === preset.structure) ?? null;
 }
 
 /** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,

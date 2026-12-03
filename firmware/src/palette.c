@@ -3,12 +3,13 @@
 /* The palette on the device (#1196): switching to an entry at the next bar line, saving the running sound to a
  * position, and the link's PALETTE command. Included by main.c after preset_load and m1_store; the record is
  * pal_store.h's, the fade at the bar audio.c's (pal_fade.h), the presets written into the slot's bytes pages_ui.c's
- * (pal_presets_into), the overview and the gestures pal_ui.c's and panel.c's.
+ * (pal_presets_into; the tempo: pal_tempo_of, pal_tempo_into), the overview and the gestures pal_ui.c's and panel.c's.
  *
  * A switch is prepared in bank_buf before the bar line, while the old sound plays: the slot, the entry's presets
- * written into its bytes and its pattern selected (the song off). The audio interrupt fades the old sound out so that
- * it ends on the bar's sample and stops the engine there; pal_switch_poll then loads the prepared patch (the gap is
- * eng_load's time) and the new sound fades in over one half. Stopped, it switches at once after a 5 ms fade. */
+ * written into its bytes, its tempo (v2) into Main's TEMPO row and its pattern selected (the song off). The audio
+ * interrupt fades the old sound out so that it ends on the bar's sample and stops the engine there; pal_switch_poll then
+ * loads the prepared patch (the gap is eng_load's time) and the new sound fades in over one half. Stopped, it switches
+ * at once after a 5 ms fade. */
 #include "pal_store.h"
 
 #define PAL_LEAD_SAMPLES (20u * ENG_SR / 1000u)  /* a bar line at least this far ahead (the fade plus margin) */
@@ -145,16 +146,21 @@ static void pal_pattern_into(uint8_t *p, uint32_t len, uint32_t pattern)
     p[at + 1u] = 0;
 }
 
-/* position pos into bank_buf, ready to load: 0, else -1 (empty, or the slot no longer holds the entry's name) */
+/* position pos into bank_buf, ready to load: its presets, its pattern and its tempo (v2, Q11a: Main's TEMPO row, the
+ * patch's own; under TEMPO GLOBAL the global one still plays, D-907). 0, else -1 (empty, or the slot no longer holds the
+ * entry's name) */
 static int pal_prepare(uint32_t pos)
 {
     uint8_t e[PAL_ENTRY_MAX];
-    uint32_t n = pal_entry(pos, e), len = 0;
+    uint32_t n = pal_entry(pos, e), len = 0, end = pal_devs_end(e, n);
+    int32_t tempo = pal_entry_tempo(e, n);
     char name[M1_NAME + 1];
-    if (n < PAL_FIXED || sl_read(e[0], bank_buf, &len, name) || !pal_name_eq(name, (const char *)e + 2))
+    if (!end || sl_read(e[0], bank_buf, &len, name) || !pal_name_eq(name, (const char *)e + 2))
         return -1;
-    (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, n - (PAL_FIXED - 1u));
+    (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, end - (PAL_FIXED - 1u));
     pal_pattern_into(bank_buf, len, e[1]);
+    if (tempo)
+        pal_tempo_into(bank_buf, &len, M1_PATCH_MAX, tempo);
     pal_buf_len = len;
     pal_buf_slot = e[0];
     put(pal_buf_name, name)[0] = 0;
@@ -272,6 +278,7 @@ static __attribute__((noinline)) void pal_save(uint32_t pos)   /* (not inlined: 
 {
     uint8_t e[PAL_ENTRY_MAX], from[PAL_N];
     uint32_t i, slot = PAL_NONE, n;
+    int32_t t;
     char m[27], num[4], *p;
     if (pos >= PAL_N)
         return;
@@ -314,7 +321,10 @@ static __attribute__((noinline)) void pal_save(uint32_t pos)   /* (not inlined: 
     for (i = 0; i < PAL_NAME && label_buf[i]; i++)
         e[2u + i] = (uint8_t)label_buf[i];
     pages_ensure();
-    n = PAL_FIXED - 1u + pal_capture(e + PAL_FIXED - 1u, PAL_ENTRY_MAX - (PAL_FIXED - 1u));
+    n = PAL_FIXED - 1u + pal_capture(e + PAL_FIXED - 1u, PAL_ENTRY_MAX - PAL_TEMPO - (PAL_FIXED - 1u));
+    t = pal_tempo_of(m1_cur, m1_cur_len);        /* (the patch's own tempo, never the global one: Q11a) */
+    for (i = 0; t && i < PAL_TEMPO; i++)
+        e[n++] = (uint8_t)((uint32_t)t >> (8u * i));
     for (i = 0; i < PAL_N; i++)
         from[i] = (uint8_t)i;
     if (pal_write(from, pos, e, n)) {

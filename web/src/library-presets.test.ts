@@ -40,7 +40,7 @@ it('explicitly transfers a saved Supersaw Stack preset after reopening the patch
   const send = [...root.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'send "My Stack" to the FM-1')!;
   send.click();
   await flush();
-  expect(putPreset).toHaveBeenCalledWith(preset.structure, preset.name, preset.values);
+  expect(putPreset).toHaveBeenCalledWith(preset.structure, preset.name, preset.values, expect.objectContaining({ name: preset.name }));
 });
 
 it.each([
@@ -88,13 +88,13 @@ it.each([
   send.click();
   await flush();
   expect(confirm).not.toHaveBeenCalled();
-  expect(putPreset).toHaveBeenCalledWith(expect.any(String), 'My Stack', expect.any(Array));
+  expect(putPreset).toHaveBeenCalledWith(expect.any(String), 'My Stack', expect.any(Array), expect.objectContaining({ name: 'My Stack' }));
   expect(root.querySelector('.lib-status')!.textContent).toContain('replaced its My Stack');
   // Undo puts the FM-1's own back
   putPreset.mockClear();
   document.querySelector<HTMLButtonElement>('.toast button')!.click();
   await flush();
-  expect(putPreset).toHaveBeenCalledWith(expect.any(String), 'My Stack', [0.5]);
+  expect(putPreset).toHaveBeenCalledWith(expect.any(String), 'My Stack', [0.5], expect.objectContaining({ name: 'My Stack' }));
 });
 
 /** a factory patch as the editor opens it and its one instrument (the drawer's effects are devices, not instruments) */

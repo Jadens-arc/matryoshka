@@ -12,7 +12,7 @@ import { sharedAlgoContours } from './factory-algo-sharing';
 import { sharedArticulationFactory } from './factory-shared-articulation';
 import { fitCanvasFactory } from './factory-canvas-fit';
 import { FACTORY_KITS, withKitPatterns } from './factory-kit-patterns';
-import { duckDef, DUCK_LEFT_OUT, DUCK_NAME } from './factory-duck';
+import { duckDef, DUCK_NAME } from './factory-duck';
 import { applyFactoryLayout } from './factory-layout';
 import { clearAllPatterns } from './pattern-ops';
 import { DEFS } from './modules';
@@ -99,8 +99,8 @@ export const selectedFactoryNames = SOURCE.map(({ name }) => selectedFactoryProf
  *  patch's top-level cards sit as Tidy lays them out (factory-layout.ts), which sets its FM-1 page order too */
 export function buildSelectedFactoryBank(opts: { full?: boolean } = {}): FactoryCandidate[] {
   const measurements: Record<string, FactoryMeasurementOptions> = Object.fromEntries(Object.entries(selectedFactoryProfile).map(([name, { configurationId: _id, outputLevel: _level, ...options }]) => [name, options]));
-  // every melodic instrument's drawer gains DUCK (but those of DUCK_LEFT_OUT), every kit of SC_OUT_KITS its SC OUT (D-1241)
-  for (const { name } of AUDIT) if (!DUCK_LEFT_OUT.includes(name)) measurements[name] = { ...measurements[name], duck: true };
+  // every melodic instrument's drawer gains DUCK (D-1241; Cassia 1's too since 1.34, D-1682), every kit of SC_OUT_KITS its SC OUT
+  for (const { name } of AUDIT) measurements[name] = { ...measurements[name], duck: true };
   for (const [name, label] of Object.entries(SC_OUT_KITS)) measurements[name] = { ...measurements[name], scOut: label };
   const bank = buildFactoryBank(measurements);
   for (const [sourceName, options] of Object.entries(selectedFactoryProfile)) {

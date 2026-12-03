@@ -24,6 +24,13 @@
  *   static int  m1_preset_get(uint32_t structure, const char *name, int32_t *vals, uint32_t *n);   0 = found
  *   static int  m1_preset_put(uint32_t structure, const char *name, const int32_t *vals, uint32_t n);   0 = ok, -2 full, else flash
  *   static int  m1_preset_del(uint32_t structure, const char *name);   0 = ok, -1 none
+ *   static int  m1_preset_get2(uint32_t structure, const char *name, const int32_t **body, uint32_t *nw);   the record as a v2
+ *                                                               payload (M1_P2_WORDS at most; a v1 record without sections);
+ *                                                               0 = found
+ *   static int  m1_preset_put2(uint32_t structure, const char *name, const int32_t *body, uint32_t nw);   a v2 payload: 0 = ok,
+ *                                                               -2 full, -3 malformed, else flash
+ *   static uint32_t m1_preset_flags(void);                      the record m1_presets read last: bit 0 v2, bit 1 DRAWER,
+ *                                                               bit 2 PATTERN, bit 3 SONG
  *   static void m1_sandbox(const sb_page_t *s);                 SANDBOX: the editor's page while its patch is a sandbox patch
  *   static int  m1_midi_out(void);                              MENU > MIDI OUT is on (INFO says so, with feature bit 8)
  *   static int  m1_editor_ignore(void);                         GLO > SYSTEM > EDITOR is at IGNORE (INFO says so, with feature
@@ -110,6 +117,17 @@ enum { C_VOICE = 0x03, R_VOICE_NOW = 0x6A };               /* a DX7's voice (#13
                                                              * DX7_NDATA packed bytes, from the editor, into the running patch
                                                              * live, no answer; unasked VOICE_NOW the same after a voice row
                                                              * turned on the FM-1 (pages_ui.c dx7_turn, m1_voice_edited) */
+enum { C_PRESET_PUT2 = 0x04, C_PRESET_GET2 = 0x05, R_PRESET_DATA2 = 0x6B };   /* the preset records v2 (1.34, feature bit 40,
+                                                             * D-1679, build/design/v134/fw-contract.md (d)): PRESET_PUT2
+                                                             * structure u32, name[16], chunk k u8, chunks K u8 (1..3), total
+                                                             * bytes u16 LE (4 x the payload's words), then up to M1_P2_CHUNK
+                                                             * bytes from 700 k of the v2 payload (presetstore.c: descriptor,
+                                                             * values, sections) -> ACK k (every chunk; the last stores it: S_OK,
+                                                             * S_FULL, S_RANGE a malformed payload or a chunk out of order,
+                                                             * S_FLASH). PRESET_GET2 structure u32, name[16], k u8 -> PRESET_DATA2
+                                                             * structure, name, k, K, total u16, the chunk's bytes (a v1 record
+                                                             * as a v2 payload without sections; none: K 0, total 0xFFFF) */
+#define M1_P2_CHUNK 700u                                     /* a PRESET_PUT2 / PRESET_DATA2 chunk's bytes at most (M1_RX_B's room) */
 enum { C_SLOT_GET = 0x02, R_SLOT_DATA = 0x69 };            /* #1202 P2: slot u8, offset u16 LE, mode u8 (absent: 0) -> SLOT_DATA
                                                              * slot u8, total u16 LE, offset u16 LE, up to 256 bytes from there.
                                                              * Mode 0: the slot's patch binary as stored (SLOT_INFO's length:
@@ -142,11 +160,13 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES3 255u                                      /* INFO byte 12, feature bits 16..23: bit 16 = TEMPO / TEMPO_NOW, the global tempo (D-907), bit 17 = a preset carries up to 176 values (PRESET_PUT / PRESET_DATA; two store slots, #485), bit 18 = KEYS_NOW and GUIDE_NOW (the panel's keys and state, #549), bit 19 = INFO's flags bit 3 says GLO > SYSTEM > EDITOR (#702), bit 20 = ARMS, the editor's armed set (#191), bit 21 = ARMS and ARMS_NOW carry four words at least, modules 0..127 (#721; all ENG_MSET_WORDS with feature bit 36, #1286), bit 22 = device settings, bit 23 = explicit factory pattern origins / snapshots */
 #define M1_FEATURES4 253u                                     /* INFO byte 14, feature bits 24..31: bit 24 = complete FX-scoped preset recall; bit 25 = the pattern store is on (#901: PATS, PAT_GET, PAT_PUT, PAT_DEL, PAT_LINK_NOW, format 59's links; m1_pat_info sets it); bit 26 = the factory region (#915, D-490: FACT_INFO, FACT_BEGIN, FACT_WRITE, FACT_SUM, FACT_READ, FACT_COMMIT); bit 27 = MASTER_EQ (#1107); bit 28 = MIDI learn (#1067: MAP, MAP_NOW, the mapping section after the macro ranges); bit 29 = the global pad map (#1067: PADS, PADS_NOW); bit 30 = PATTERN_OP (#1177, #1178: the SEQ page's copy and clear all); bit 31 = the palette (#1196: PALETTE, PALETTE_NOW, PALETTE_ENTRY; the last free bit: later features go in M1_FEATURES5) */
 #define M1_FEATURES5 125u                                     /* INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): bit 0 = a top-level card with a Steps track inside is that track's device (the device extras name the card itself: SEQ, the environment, P-locks and SEL treat it as the track, pages_ui.c pg_track_mod; #1202 K2, D-1062); bit 1 = every saved patch keeps its patterns 2..64 in the store (m1_pat_info sets it, #1202); bit 2 = SLOT_GET and PAT's kept flag (flags bit 1; #1202 P2); bit 3 = format 66's FX rack and the FX drawer presets (FXD1, #1214); bit 4 (feature bit 36) = format 67 (up to ENG_MAX_MODULES 254 modules, #1286; patterns of up to TRACK_NOTES_MAX 256 words, ENG_COUNT_ESC, and a store payload of version 2; pattern 1 linked to the store when the patch cannot hold it, #1292), TRACK / TRACK_NOW in frames of M1_TRACK_WORDS, and ARMS / ARMS_NOW carry all ENG_MSET_WORDS (8) words; bit 5 (feature bit 37) = VOICE / VOICE_NOW (#1338); bit 6 (feature bit 38) = a user preset takes the place of the factory preset of its name and structure (PRESET_PUT and ENV + SAVE store under a factory name; the panel's list and the palette recall the user one, pages_ui.c dp_list, pb_preset, dp_store; D-1235, web protocol.ts FEATURE25_PRESET_OVER_FACTORY) */
+#define M1_FEATURES6 5u                                       /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 = loading a v2 drawer preset rebuilds the drawer; bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 = EFFECTS / EFFECT, the built-in effects and the effect store; bit 44 = preset loads glide; bit 45 = SAVE on the FM-1 keeps changed devices as presets; bit 46 = the FM-1 names sounds as the editor does (N1-N7) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: MENU > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > SYSTEM > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
 #define M1_PNAME 16u                                         /* a preset's name (presetstore.c PS_NAME) */
-#define M1_PVALS 176u                                        /* a preset's values at most (presetstore.c PS_MAXV; 88 before feature bit 17) */
+#define M1_PVALS 176u                                        /* a preset's values at most in a v1 frame (PRESET_PUT, PRESET_DATA; 88 before feature bit 17) */
+#define M1_P2_WORDS 352u                                     /* a v2 payload's words at most (presetstore.c PS_MAXW, main.c checks) */
 #define M1_SLOTS 64u                                         /* the bank's ids (slotstore.c) */
 static uint32_t bank_slots = M1_SLOTS;                       /* the slots there are (slotstore.c pt_claim: 60 once the pattern store is on) */
 #define M1_NAME 20u
@@ -243,11 +263,11 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * it (a bank of more than 48 patches keeps its sectors); bytes 21..24: the id of the font it needs (u32 LE, the image's
  * CRC-32). Byte 25: feature bits 32..39 (M1_FEATURES5; bit 33: every saved patch keeps its patterns 2..64 in the store,
  * #1202; bit 34: SLOT_GET and PAT's kept flag; bit 35: the FX rack and FX drawer presets, #1214; bit 36: format 67 and
- * 8-word ARMS, #1286; bit 38: a user preset takes a same-named factory preset's place, D-1235). Older firmware ends at
- * byte 19 and has its type compiled in. */
+ * 8-word ARMS, #1286; bit 38: a user preset takes a same-named factory preset's place, D-1235). Byte 26: feature bits
+ * 40..47 (M1_FEATURES6, 1.34). Older firmware ends at byte 19 and has its type compiled in. */
 static void m1_info(void)
 {
-    uint8_t p[26] = { 0 };
+    uint8_t p[27] = { 0 };
     p[0] = M1_VERSION;
     p[1] = ENG_MAX_MODULES;
     p[2] = ENG_MAX_CABLES;
@@ -265,6 +285,7 @@ static void m1_info(void)
     p[13] = ENG_BUFFER_ALLOCATION;
     p[14] = M1_FEATURES4;
     p[25] = M1_FEATURES5;                                    /* (feature bits 32..39: m1_pat_info sets bit 33) */
+    p[26] = M1_FEATURES6;
     m1_pat_info(p + 14);
     m1_font_info(p + 20);
     m1_reply(R_INFO, p, sizeof p);
@@ -667,6 +688,9 @@ static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t
 static int m1_preset_get(uint32_t structure, const char *name, int32_t *vals, uint32_t *n);
 static int m1_preset_put(uint32_t structure, const char *name, const int32_t *vals, uint32_t n);
 static int m1_preset_del(uint32_t structure, const char *name);
+static int m1_preset_get2(uint32_t structure, const char *name, const int32_t **body, uint32_t *nw);
+static int m1_preset_put2(uint32_t structure, const char *name, const int32_t *body, uint32_t nw);
+static uint32_t m1_preset_flags(void);
 
 /* a preset's key in a frame: u32 LE structure, M1_PNAME name bytes (zero padded) */
 static void m1_pkey(uint8_t *p, uint32_t structure, const char *name)
@@ -1287,7 +1311,9 @@ static __attribute__((noinline)) void m1_cmd_fact_read(const uint8_t *d, uint32_
 static int m1_handle(const uint8_t *f, uint32_t n)
 {
     static uint8_t d[M1_RX_MAX] ENG_POOL;              /* (the largest frame: TRACK or PRESET_PUT; static, in the pool) */
-    static int32_t vals[M1_PVALS] ENG_POOL;            /* a preset's values: PRESET_GET's and PRESET_PUT's */
+    static int32_t vals[M1_P2_WORDS] ENG_POOL;         /* a preset's values: PRESET_GET's and PRESET_PUT's; PRESET_PUT2's
+                                                         * chunks gather here */
+    static uint32_t p2_got;                             /* PRESET_PUT2: the bytes gathered (another command drops them) */
     uint32_t len;
     if (n < 4u || f[0] != 0x7D || f[1] != 0x4D || f[2] != 0x31)
         return 0;
@@ -1296,6 +1322,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         return 1;                                            /* more than any of our frames carries */
     if (f[3] != C_SLOT_GET)
         m1_slot_back();                                      /* (a mode 1 SLOT_GET cut off: the running patch back first) */
+    if (f[3] != C_PRESET_PUT2)
+        p2_got = 0;
     switch (f[3]) {
     case C_DEVICE_SETTINGS: {
         uint8_t out[35];                                     /* (35: the one-byte read's, D-1460) */
@@ -1542,7 +1570,7 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_focus(d[0], d[1]);
         break;
     case C_PRESETS: {                                        /* #195: one PRESET frame per user preset (one with count 0: none) */
-        uint8_t p[2u + 4u + M1_PNAME + 1u];
+        uint8_t p[2u + 4u + M1_PNAME + 3u];                  /* (+2 with feature bit 40: the count's high bits, the flags) */
         char name[M1_PNAME + 1u];
         uint32_t cnt = m1_presets(0xFFFFFFFFu, 0, 0, 0), k, st, nv;
         for (k = 0; k == 0u || k < cnt; k++) {
@@ -1551,6 +1579,8 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             if (cnt && m1_presets(k, &st, name, &nv) > k) {
                 m1_pkey(p + 2, st, name);
                 p[2u + 4u + M1_PNAME] = (uint8_t)nv;
+                p[3u + 4u + M1_PNAME] = (uint8_t)(nv >> 8);
+                p[4u + 4u + M1_PNAME] = (uint8_t)m1_preset_flags();
             } else {
                 uint32_t i;
                 for (i = 2; i < sizeof p; i++)
@@ -1599,6 +1629,77 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             v[i] = (int32_t)((uint32_t)d[5u + M1_PNAME + 4u * i] | (uint32_t)d[6u + M1_PNAME + 4u * i] << 8 | (uint32_t)d[7u + M1_PNAME + 4u * i] << 16 | (uint32_t)d[8u + M1_PNAME + 4u * i] << 24);
         rc = name[0] ? m1_preset_put(st, name, v, nv) : -3;
         m1_ack(C_PRESET_PUT, 0, rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH, 0);
+        break;
+    }
+    case C_PRESET_PUT2: {                                    /* feature bit 40: one chunk of a v2 payload -> ACK k */
+        int32_t *body = vals;
+        static uint32_t want_st, next;                      /* the preset the chunks so far are of, the next k */
+        static char want_name[M1_PNAME + 1u] ENG_POOL;
+        char name[M1_PNAME + 1u];
+        uint32_t st, k, kk, total, n, i, same = 1;
+        int rc;
+        if (len < 24u) {
+            m1_ack(C_PRESET_PUT2, 0, S_RANGE, 0);
+            break;
+        }
+        st = m1_pkey_get(d, name);
+        k = d[20];
+        kk = d[21];
+        total = (uint32_t)d[22] | (uint32_t)d[23] << 8;
+        n = len - 24u;
+        if (k == 0u) {
+            p2_got = 0;
+            want_st = st;
+            for (i = 0; i <= M1_PNAME; i++)
+                want_name[i] = name[i];
+        }
+        for (i = 0; i < M1_PNAME; i++)
+            same &= name[i] == want_name[i];
+        if (k != (p2_got ? next : 0u) || st != want_st || !same || !kk || k >= kk || total % 4u || total > 4u * M1_P2_WORDS
+            || n > M1_P2_CHUNK || p2_got + n > total || (k + 1u < kk && n != M1_P2_CHUNK) || (k + 1u == kk && p2_got + n != total)) {
+            p2_got = 0;                                      /* (out of order or malformed: the gathered chunks go) */
+            m1_ack(C_PRESET_PUT2, k, S_RANGE, 0);
+            break;
+        }
+        for (i = 0; i < n; i++)
+            ((uint8_t *)body)[p2_got + i] = d[24u + i];       /* (little-endian words, as the target is) */
+        p2_got += n;
+        next = k + 1u;
+        if (k + 1u < kk) {
+            m1_ack(C_PRESET_PUT2, k, S_OK, 0);
+            break;
+        }
+        p2_got = 0;
+        rc = name[0] ? m1_preset_put2(st, name, body, total / 4u) : -3;
+        m1_ack(C_PRESET_PUT2, k, rc == 0 ? S_OK : rc == -2 ? S_FULL : rc == -3 ? S_RANGE : S_FLASH, 0);
+        break;
+    }
+    case C_PRESET_GET2: {                                    /* feature bit 40: structure, name, k -> PRESET_DATA2 */
+        const int32_t *body;
+        char name[M1_PNAME + 1u];
+        uint32_t st, k, nw = 0, at, n, kk, i;
+        if (len < 21u)
+            break;
+        st = m1_pkey_get(d, name);
+        k = d[20];
+        m1_pkey(d, st, name);                                /* (the reply, over the request) */
+        if (m1_preset_get2(st, name, &body, &nw) || nw > M1_P2_WORDS) {
+            d[20] = (uint8_t)k;
+            d[21] = 0;
+            d[22] = d[23] = 0xFF;
+            m1_reply_long(R_PRESET_DATA2, d, 24u);
+            break;
+        }
+        kk = (4u * nw + M1_P2_CHUNK - 1u) / M1_P2_CHUNK;
+        at = k * M1_P2_CHUNK;
+        n = k < kk ? (4u * nw - at > M1_P2_CHUNK ? M1_P2_CHUNK : 4u * nw - at) : 0u;
+        d[20] = (uint8_t)k;
+        d[21] = (uint8_t)kk;
+        d[22] = (uint8_t)(4u * nw);
+        d[23] = (uint8_t)((4u * nw) >> 8);
+        for (i = 0; i < n; i++)
+            d[24u + i] = ((const uint8_t *)body)[at + i];
+        m1_reply_long(R_PRESET_DATA2, d, 24u + n);
         break;
     }
     case C_PRESET_DEL: {                                     /* #195: structure, name -> ACK */

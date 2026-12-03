@@ -22,6 +22,7 @@
 #define MSG_PRESET "PRESET "                            /* then the preset's name */
 #define MSG_STORED_SHORT "STORED SHORT: SEE EDITOR"
 #define MSG_PRESET_DELETED "PRESET DELETED: SOUND KEPT"
+#define MSG_PATTERN_KEPT "PATTERN KEPT: EDITED"        /* a preset's pattern or song not put over an edited one (D-1677) */
 #define MSG_NONE_PATCHES "NONE. HOME+PRESET: PATCHES"
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"

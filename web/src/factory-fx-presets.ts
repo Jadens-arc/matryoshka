@@ -7,18 +7,18 @@ import { drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS } from './fx-pr
 import { DEFS } from './modules';
 import { LOFI_PRESET_DESIGNS } from './factory-lofi-presets';
 import { drawerPresetStructure } from './structure';
-import { DUCK_LEFT_OUT, duckPresetEffect } from './factory-duck';
+import { duckPresetEffect } from './factory-duck';
 
 /** The factory instrument's sounds with its FX drawer (FXD1): the drawer the factory patch has, its master FX bus
  *  converted (convertLegacyBus: one effect per stage, in the bus's order), each effect on and set as the recipe says, or
- *  off at its defaults, then DUCK off as made (factory-duck.ts, D-1241; but on DUCK_LEFT_OUT). Distinct from the
+ *  off at its defaults, then DUCK off as made (factory-duck.ts, D-1241). Distinct from the
  *  instrument-only factory presets. */
 export function factoryFxPresets(def: AssemblyDef, presets: Preset[]): Preset[] {
   const mask = FACTORY_FX_MASKS[def.name];
   if (mask === undefined) return [];
   const kinds = FX_PRESET_KINDS.filter((_, i) => mask & (1 << i));
-  const duck = DUCK_LEFT_OUT.includes(def.name) ? null : duckPresetEffect();
-  const fx = [...legacyEffects(kinds), ...(duck ? [duck.effect] : [])];
+  const duck = duckPresetEffect();
+  const fx = [...legacyEffects(kinds), duck.effect];
   return presets.map(preset => {
     const recipe: FxRecipe | undefined = preset.name === 'Init' ? { reason: 'Dry starting point.' }
       : FACTORY_FX_RECIPES[def.name]?.[preset.name] ?? LOFI_PRESET_DESIGNS[def.name]?.find(design => design.name === preset.name)?.fx;
@@ -37,7 +37,7 @@ export function factoryFxPresets(def: AssemblyDef, presets: Preset[]): Preset[] 
       });
       return { on: !!settings, values: legacyRows(kind, controls) };
     });
-    if (duck) effects.push({ on: false, values: duck.values });
+    effects.push({ on: false, values: duck.values });
     return { ...preset, structure: drawerPresetStructure(preset.structure, fx.map(f => f.structure)), values: drawerPresetValues(preset.structure, preset.values, effects), fx };
   });
 }

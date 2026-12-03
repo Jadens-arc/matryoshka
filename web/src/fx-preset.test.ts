@@ -17,7 +17,7 @@ import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KIN
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { patchPresets } from './patch-presets';
-import { CMD, FEATURE5_FX_DRAWERS, parse, parseInfo, parsePresetData, presetPutFrame, PRESET_VALUES_MAX } from './protocol';
+import { CMD, FEATURE5_FX_DRAWERS, parse, parseInfo, parsePresetData, presetPutFrame, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 import { drawerPresetStructure, rowOrder, structureOf } from './structure';
 import { DUCK_NAME, duckPresetEffect } from './factory-duck';
 
@@ -103,7 +103,7 @@ describe('an instrument with its FX drawer, as one sound (FXD1)', () => {
     }
   });
 
-  it('refuses to store a sound above 176 values, saying so, and never loads one', () => {
+  it('refuses to store a sound above 176 values, saying so; loads one up to 351 (D-1682), never above', () => {
     const { patch, a } = instrument('Cassia 1');
     insertEffect(patch, drawerScope(patch, a)!.drawer, { type: 'reverb' });
     const snapshot = capturePreset(patch, a, 'Too Big');
@@ -111,8 +111,10 @@ describe('an instrument with its FX drawer, as one sound (FXD1)', () => {
     const before = copy(patch);
     expect(() => storePreset(patch, a, 'Too Big')).toThrow(/176/);
     expect(userPresets()).toEqual([]);
-    expect(applyPreset(patch, a, snapshot, true)).toBe(false);
+    const over = { ...snapshot, values: [...snapshot.values, ...new Array(PRESET_VALUES_V2_MAX + 1 - snapshot.values.length).fill(0)] };
+    expect(applyPreset(patch, a, over, true)).toBe(false);
     expect(patch).toEqual(before);
+    expect(applyPreset(patch, a, snapshot, true)).toBe(true);
   });
 
   it('keeps unsigned structure words through the signed Q16 wire form', () => {
@@ -299,10 +301,11 @@ describe('old "+ FX" presets (FXP1) become FX drawer presets wherever they are r
 });
 
 describe('factory presets of the converted factory drawers', () => {
-  it('are 130 FX drawer presets of at most 176 values, each loading on its factory patch as it is', () => {
+  it('are 130 FX drawer presets of at most 351 values (Cassia 1\'s 186, D-1682), each loading on its factory patch as it is', () => {
     const fx = factoryRackPresets().filter(p => drawerPresetInfo(p));
     expect(fx).toHaveLength(130);
-    expect(Math.max(...fx.map(p => p.values.length))).toBeLessThanOrEqual(PRESET_VALUES_MAX);
+    expect(Math.max(...fx.map(p => p.values.length))).toBe(186);
+    expect(Math.max(...fx.map(p => p.values.length))).toBeLessThanOrEqual(PRESET_VALUES_V2_MAX);
     const scopes = bank.flatMap(entry => {
       const patch = validatePatch(copy(entry.patch), DEFS);
       return (patch.assemblies ?? []).flatMap(a => { const s = drawerScope(patch, a); return s ? [{ patch, a, s }] : []; });

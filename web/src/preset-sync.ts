@@ -47,8 +47,8 @@ async function putAll(list: readonly Preset[], d: PresetLink, since: number, und
       const there = has(p.structure, p.name);
       const old = there ? await d.getPreset(p.structure, p.name) : null;
       if (!sameOnFm1(old, p)) {
-        await d.putPreset(p.structure, p.name, p.values);
-        undo.push(old ? () => d.putPreset(p.structure, p.name, old) : () => d.deletePreset(p.structure, p.name));
+        await d.putPreset(p.structure, p.name, p.values, p);
+        undo.push(old ? () => d.putPreset(p.structure, p.name, old, p) : () => d.deletePreset(p.structure, p.name));
         if (old) rememberFm1Replaced(p.structure, p.name, old, since);
         (old ? out.updated : out.sent).push(p.name);
         out.went.push(p);

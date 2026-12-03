@@ -9,13 +9,16 @@
 // built-in copy when its revision is newer). Layout 4 is for firmware whose kit cards hold their DRUMS track (#1202 K2,
 // D-1062) and that has no demo sets (#1202 G8): header bytes 60..61 are spare (0). A firmware that reads only layout 2
 // (1.25) or 1 (1.24.x) keeps its image in web/public/firmware/factory/ (D-1020); layouts 2 and 3 end the body with the
-// demo sets (header bytes 60..61: their length), which layout 4's firmware ignores.
+// demo sets (header bytes 60..61: their length), which layout 4's firmware ignores. Layout 5 (1.34, D-1682) is layout 4
+// whose preset entries keep the high bits of their values' count in byte 14 (spare, 0, before): a factory preset holds up
+// to PRESET_VALUES; 1.30 .. 1.33 read layout 4 alone and keep v1.33.0's v28 image.
 import { lzPack, lzUnpack } from './factory-lz';
 
 export const REGION_SIZE = 18 * 0x1000;
 export const HEADER = 64;
 export const MAGIC = 0x3143464d;            // "MFC1"
-export const LAYOUT = 4;
+export const LAYOUT = 5;
+export const PRESET_VALUES = 351;           // a factory preset's values at most (factory.c FC_VALUES, presetstore.c PS_MAXV)
 export const TIER_SET = 0xffffff;           // the factory set of a bank written from the firmware tier alone (factory.c FC_TIER_SET)
 export const UNPACK_CAP = 3840;             // the buffer the FM-1 unpacks a patch into in place (proto.c M1_PATCH_MAX)
 export const PATCH_REC = 36;                // a patch record's bytes
@@ -171,14 +174,14 @@ function presetSection(presets: RegionPreset[]): { bytes: number[]; dict: number
   for (const [s, n] of perStructure) if (n > STRUCT_PRESETS) throw new Error(`structure ${s} has ${n} factory presets, over ${STRUCT_PRESETS}`);
   const bases = new Map<string, number>();
   const recs = presets.map((p, i) => {
-    if (p.values.length > 176) throw new Error(`${p.name}: ${p.values.length} values, a preset holds 176`);
+    if (p.values.length > PRESET_VALUES) throw new Error(`${p.name}: ${p.values.length} values, a factory preset holds ${PRESET_VALUES}`);
     const key = `${p.structure}/${p.values.length}`;
     const base = bases.get(key);
     if (base === undefined || p.name.toUpperCase() === 'INIT') bases.set(key, i);
     const rows = base === undefined ? [] : p.values.flatMap((v, r) => v === presets[base].values[r] ? [] : [r]);
-    const sparse = base !== undefined && p.name.toUpperCase() !== 'INIT' && rows.length * (bits + 8) + 64 < p.values.length * bits;
+    // (changed rows are one byte each, so a preset of more than 256 values is kept complete)
+    const sparse = base !== undefined && p.name.toUpperCase() !== 'INIT' && p.values.length <= 256 && rows.length * (bits + 8) + 64 < p.values.length * bits;
     const v = pack(sparse ? rows.map((r) => p.values[r]) : p.values);
-    if (v.length > 256) throw new Error(`${p.name}: ${v.length} bytes of packed values, factory.c reads 256`);
     return { base: sparse ? base : 0xffff, rows: sparse ? rows : [], v };
   });
   const w = new Writer();
@@ -198,7 +201,8 @@ function presetSection(presets: RegionPreset[]): { bytes: number[]; dict: number
     w.set16(e + 4, r.base);
     w.set16(e + 6, rows);
     w.set16(e + 8, name);
-    w.bytes[e + 10] = presets[i].values.length;
+    w.bytes[e + 10] = presets[i].values.length & 0xff;
+    w.bytes[e + 14] = presets[i].values.length >> 8;   // (layout 5)
     w.bytes[e + 11] = r.rows.length;
     w.set16(e + 12, crc16(r.rows, crc16(r.v)));
   });

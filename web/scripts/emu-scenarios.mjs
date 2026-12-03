@@ -4006,6 +4006,44 @@ async function main() {
       await emu.elapse(1200);
       await page.evaluate((nm) => window.__m1test.presetOnFm1('Cassia 1', 'Glass Bell', nm, true), NAME);
     },
+    // 1.34 (#1578, D-1675..D-1683): a v2 preset record. Cassia 1's Glass Bell (with its Duck since D-1682: 186 values,
+    // more than a v1 record's 176) goes to the FM-1 as PRESET_PUT2 with its DRAWER section and a SONG pointer of 80
+    // entries, so the record takes all 4 store slots (1 + 186 + 3 + 82 = 272 words); PRESET_GET2 reads it back whole;
+    // PRESET left from Init loads its 186 values on the FM-1 (a song of more than 64 entries is no song there: the values
+    // only, D-1677). Then a palette entry's tempo (feature bit 42, D-1680) is stored and read back
+    async presetV2() {
+      const NAME = 'ZZ V2 TEST';   // (sorts after any user preset: PRESET left from Init loads it)
+      await check('v2 preset: Cassia 1 opens, synced', await openSynced('Cassia 1'));
+      await emu.elapse(300);
+      const rows = (await factoryPresets('Cassia 1')).find((x) => x.name === 'Glass Bell')?.rows;
+      await check(`v2 preset: Glass Bell holds more than 176 values (${rows}), its Duck included`, !!rows && rows > 176);
+      await page.evaluate(() => window.__sent.splice(0));
+      const r = await page.evaluate((nm) => window.__m1test.presetV2OnFm1('Cassia 1', 'Glass Bell', nm, 80), NAME);
+      const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+      await check('v2 preset: sent as PRESET_PUT2 in 2 chunks (1088 bytes), read with PRESET_GET2', sent.filter((c) => c === 0x04).length === 2 && sent.includes(0x05),
+        `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
+      await check(`v2 preset: read back whole: ${rows} values, its drawer's effects, the song's 80 entries`, !!r && r.values === rows && r.drawer >= 1 && r.song === 80, JSON.stringify(r));
+      await check('v2 preset: Cassia 1 opens again, on Init', await openSynced('Cassia 1'));
+      await emu.turn(ENC.preset, -1);
+      await check('v2 preset: PRESET left loads it on the FM-1', await emu.waitText(`PRESET ${NAME}`, 2000));
+      const now = await until(async () => { const x = await page.evaluate(() => window.__m1test.presetNow('Cassia 1')); return x && x.name === 'Glass Bell' && x.off === 0 ? x : null; }, 4000);
+      await check(`v2 preset: all ${rows} rows reach the editor as Glass Bell's`, !!now, JSON.stringify(await page.evaluate(() => window.__m1test.presetNow('Cassia 1'))));
+      await emu.snap('preset-v2');
+      await emu.elapse(1200);
+      await page.evaluate((nm) => window.__m1test.presetOnFm1('Cassia 1', 'Glass Bell', nm, true), NAME);
+      // (the palette's tempo: palette 8 holds Cassia 1's slot at 97 bpm, read back so; then palette 8 as it was)
+      const pos = 7;
+      const was = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+      const slot = (await page.evaluate(() => window.__m1test.slots())).findIndex((s) => s.used && s.name === 'CASSIA 1');
+      await check('v2 preset: Cassia 1 has a slot', slot >= 0);
+      try {
+        await page.evaluate(([p, s, json]) => window.__m1test.putPaletteEntry(p, { ...window.__m1test.entryFor(s, 'CASSIA 1', json), tempo: 97 }), [pos, slot, await patchJson()]);
+        const e = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        await check('v2 preset: palette 8 keeps its tempo, 97 bpm', e?.slot === slot && e?.tempo === 97, JSON.stringify(e));
+      } finally {
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
+      }
+    },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
     // down on the FM-1 edit B. Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B
     // keeps its edits across the switch

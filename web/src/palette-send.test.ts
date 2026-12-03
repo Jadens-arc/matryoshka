@@ -16,7 +16,7 @@ import { Palette, PALETTE_FROM, type PalettePorts } from './palette';
 import { applyEntry, entryOf, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchPattern, takeTempoAndPatterns, unheldChanges, upgradeToSlot, withSlotEffects } from './preset-fit';
 import { PRESET_MIGRATIONS } from './preset-migrate';
 import { FM1_PRESETS } from './presets';
-import { CMD, FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS, type PaletteEntry } from './protocol';
+import { CMD, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FX_DRAWERS, type PaletteEntry } from './protocol';
 import { readPaletteFile, type PaletteSound } from './saved-palettes';
 import { savePatch } from './saved';
 import { rowOrder, structureOf } from './structure';
@@ -79,8 +79,8 @@ const sentCmds = (fm1: PaletteFm1): number[] => fm1.o.sent.map((f) => f[4]);
 const q16 = (values: number[]): number[] => values.map((v) => Math.round(v * 65536));
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports (as palette.test.ts) */
-async function linked(o: { features25?: number; candidates?: Candidate[] } = {}) {
-  const fm1 = new PaletteFm1({ features25: o.features25 });
+async function linked(o: { features25?: number; features26?: number; candidates?: Candidate[] } = {}) {
+  const fm1 = new PaletteFm1({ features25: o.features25, features26: o.features26 });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -364,9 +364,10 @@ describe('the name an add is given names what it makes (owner 2026-11-24)', () =
 const savedPalette = (stem: string): PaletteSound[] =>
   readPaletteFile(JSON.parse(readFileSync(new URL(`./test-fixtures/${stem}.palette.json`, import.meta.url), 'utf8')), (p) => validatePatch(p, DEFS)).sounds.filter((s) => !!s);
 const NAMES = Object.keys(FM1_PRESETS);
-/** the FM-1 after a factory reset: each factory patch in its slot, as the 1.30 editor encodes it, which it knows */
-async function reset() {
-  const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS, candidates: NAMES.map((name) => ({ name, patch: FM1_PRESETS[name], factory: true })) });
+/** the FM-1 after a factory reset: each factory patch in its slot, as the 1.30 editor encodes it, which it knows
+ *  (`features26`: its INFO byte 26, a 1.34 FM-1's v2 presets) */
+async function reset(features26?: number) {
+  const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS, features26, candidates: NAMES.map((name) => ({ name, patch: FM1_PRESETS[name], factory: true })) });
   NAMES.forEach((name, slot) => {
     const bin = r.link.encodeFor(FM1_PRESETS[name]());
     r.fm1.slots[slot] = { slot, used: true, length: bin.length, name: deviceName(name) };
@@ -755,7 +756,8 @@ describe('1.31: the keys run Main → Harmonizer → Steps → Arp, and the page
     const also: Record<string, string> = { 'Algo Four': 'Algo Four\'s new velocity row, ' };
     const after: Record<string, string> = { 'Silver Box': ', Silver Box\'s new accent threshold: from velocity 101' };
     for (const part of [all.slice(0, 8), all.slice(8), reordered()]) {
-      const { fm1, palette, said } = await reset();
+      // (a 1.34 FM-1: Cassia 1's preset, with its Duck since D-1682, holds 186 values, a v2 record)
+      const { fm1, palette, said } = await reset(FEATURE26_PRESET_V2 | FEATURE26_PALETTE_TEMPO);
       expect(await palette.send(part, { id: 'h', name: 'Palette H' })).toBe(true);
       await fm1.quiet();
       expect(sentCmds(fm1)).not.toContain(CMD.slot);

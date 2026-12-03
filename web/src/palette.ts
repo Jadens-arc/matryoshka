@@ -26,7 +26,7 @@ import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
-import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
+import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { withSlotScOut } from './factory-bank';
@@ -34,6 +34,9 @@ import { archivedBase, relocatedPatches } from './community-factory';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import { stepRow, type ConsolidateStep, type UpdateRow } from './update-palette-view';
 import { structureAndRows, structureOf } from './structure';
+
+/** the values a preset holds at most on this FM-1: a 1.34 one's v2 record takes PRESET_VALUES_V2_MAX (D-1683) */
+const presetValuesMax = (d: { presetFits(n: number): boolean }): number => d.presetFits(PRESET_VALUES_V2_MAX) ? PRESET_VALUES_V2_MAX : PRESET_VALUES_MAX;
 
 /** where this browser keeps the last palette read (the chips show it, greyed, with no FM-1) */
 export const PALETTE_STORE = 'matryoshka.palette';
@@ -199,6 +202,8 @@ export interface PalettePorts {
     readPalette(): Promise<PaletteNow>;
     readPaletteEntry(pos: number): Promise<PaletteEntry | null>;
     putPaletteEntry(pos: number, e: PaletteEntry | null): Promise<void>;
+    /** the FM-1 keeps an entry's tempo (FEATURE26_PALETTE_TEMPO, Q11a); absent: it does not */
+    readonly paletteTempo?: boolean;
     orderPalette(from: readonly (number | null)[]): Promise<void>;
     goPalette(pos: number | null): Promise<Ack>;
     readBank(): Promise<SlotInfo[]>;
@@ -218,7 +223,8 @@ export interface PalettePorts {
     presetFits(n: number, preset?: { structure: string; values: number[] }): boolean;
     listPresets(): Promise<DevicePresetEntry[]>;
     getPreset(structure: string, name: string): Promise<number[] | null>;
-    putPreset(structure: string, name: string, values: number[]): Promise<void>;
+    /** `more`: an FX drawer preset's effects (a Preset's `fx`), what a 1.34 FM-1's v2 record names (device.ts PresetSend) */
+    putPreset(structure: string, name: string, values: number[], more?: { fx?: readonly { structure: string }[] }): Promise<void>;
     deletePreset(structure: string, name: string): Promise<void>;
     /** a user preset of a factory preset's name wins over the factory one there (D-1235, INFO byte 25 bit 6) */
     readonly presetsOverFactory: boolean;
@@ -555,7 +561,7 @@ export class Palette {
         undo.push(() => d.eraseSlot(where.slot).then(() => { erased = true; }));
         this.ports.banked?.();
       }
-      const entry: PaletteEntry = told ? entryOf(told, where.slot, where.label) : { slot: where.slot, pattern: 0, name: where.label, devices: [] };
+      const entry: PaletteEntry = told ? this.held(entryOf(told, where.slot, where.label)) : { slot: where.slot, pattern: 0, name: where.label, devices: [] };
       entry.devices = entry.devices.filter((x) => !lost.has(x.name));
       const uses = entry.devices.map((x) => x.name);
       this.byHash.set(paletteHash(entry), entry);
@@ -724,7 +730,7 @@ export class Palette {
       }
       const theirs = onFm1.get(taken) ?? (await fm1Presets(taken, d));
       onFm1.set(taken, theirs);
-      const fit = presetFit(taken, held, name, encode, theirs, extra, { overFactory: d.presetsOverFactory });
+      const fit = presetFit(taken, held, name, encode, theirs, extra, { overFactory: d.presetsOverFactory, maxValues: presetValuesMax(d) });
       if (!('why' in fit)) {
         // (Community's archived original of today's engine, #1532: said first)
         const community = relocatedPatches[base], title = sound.name.trim();
@@ -886,7 +892,7 @@ export class Palette {
         continue;
       }
       try {
-        await d.putPreset(preset.structure, preset.name, preset.values);
+        await d.putPreset(preset.structure, preset.name, preset.values, preset);
       } catch (e) {
         if (!(e instanceof Error && 'status' in e && e.status === STATUS_PRESETS_FULL)) throw e;
         out.lost.push({ name, why: 'its preset store is full' });
@@ -894,7 +900,7 @@ export class Palette {
       }
       markSent(stored.structure, stored.name, stored.instrument);
       if (old) rememberFm1Replaced(preset.structure, preset.name, old, since);
-      const restore = old ? () => d.putPreset(preset.structure, preset.name, old) : () => d.deletePreset(preset.structure, preset.name);
+      const restore = old ? () => d.putPreset(preset.structure, preset.name, old, preset) : () => d.deletePreset(preset.structure, preset.name);
       undo.push(restore);
       if (old) back.push(restore);
       (old ? out.updated : out.sent).push(name);
@@ -1126,7 +1132,13 @@ export class Palette {
   /** the entry `fit` gives: its slot, its pattern, and each device's preset while it plays it (D-1226: a device that keeps
    *  the slot's values keeps the slot's preset name only while it plays that preset) */
   private fitEntry(fit: PresetFit & { slot: number; label: string; known: Preset[] }): PaletteEntry {
-    return entryOf(truePresetNames(fit.named, [...fit.known, ...fit.picks.map((p) => p.preset)]), fit.slot, fit.label);
+    return this.held(entryOf(truePresetNames(fit.named, [...fit.known, ...fit.picks.map((p) => p.preset)]), fit.slot, fit.label));
+  }
+  /** the entry as the FM-1 linked keeps it: its tempo only on one with FEATURE26_PALETTE_TEMPO (so its hash is the FM-1's) */
+  private held(e: PaletteEntry): PaletteEntry {
+    if (this.ports.device.paletteTempo || e.tempo === undefined) return e;
+    const { tempo: _, ...rest } = e;
+    return rest;
   }
 
   /**
@@ -1283,7 +1295,7 @@ export class Palette {
     const budget = deviceBudget(w.patch);
     if (!budget.fits) return { why: `with ${effectsSaid(adds)} it would not fit the FM-1 (${Math.round(budget.use * 100)} % of what it can hold)` };
     const onFm1 = await fm1Presets(kit, d);
-    const fit = presetFit(kit, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory });
+    const fit = presetFit(kit, w.patch, name, encode, onFm1, extra, { overFactory: d.presetsOverFactory, maxValues: presetValuesMax(d) });
     if ('why' in fit) return fit;
     return { fit: { ...fit, slot: base.slot, label: base.name, held: w.patch, known: [...onFm1, ...extra] }, bin, was, adds };
   }
@@ -1522,7 +1534,7 @@ export class Palette {
           const factory = presetsOf(sound, a).some((f) => f.factory && f.structure === fresh.structure && sameName(f.name, name) && f.values.length === fresh.values.length && f.values.every((v, i) => q16(v) === q16(fresh.values[i])));
           return factory ? [] : [fresh];
         });
-        const entry = entryOf(truePresetNames(sound, presets), x.slot, x.name);
+        const entry = this.held(entryOf(truePresetNames(sound, presets), x.slot, x.name));
         const says = `updated ${lines.join('; ')}; slot ${x.slot + 1} rewritten with today's version${lines.length > 1 ? 's' : ''}${presets.length ? `; ${presetWord(presets.map((q) => q.name))} sent for ${lines.length > 1 ? 'them' : 'it'}` : ''}`;
         const notes = [...lines.map((l) => `updated ${l}`), `slot ${x.slot + 1} · ${x.name} rewritten with today's version${lines.length > 1 ? 's' : ''}`, ...(presets.length ? [`${presetWord(presets.map((q) => q.name))} sent to the FM-1`] : []), ...(why ? [`not folded: ${why}`] : [])];
         updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes }, says, rewrite: { slot: x.slot, label: x.name, patch: slotUp.patch, was: bin }, presets, entry });

@@ -97,8 +97,8 @@ describe('re-pointing after Send bank (#1196)', () => {
 });
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports */
-async function linked(o: { features?: number; features25?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
-  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, presetRoom: o.presetRoom });
+async function linked(o: { features?: number; features25?: number; features26?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
+  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, features26: o.features26, presetRoom: o.presetRoom });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -145,6 +145,21 @@ describe('the palette over the link (#1196)', () => {
     expect(palette.chips()[0]).toMatchObject({ state: 'ok', name: 'MY PAD', presets: ['Warm1'] });
     expect(said.at(-1)).toBe(`"My Pad" is palette 1 (uses preset Warm1; stored as a new patch in slot 2, as ${NO_SAME_STRUCTURE}; preset Warm1 sent to the FM-1)`);
     expect(fm1.ops.filter((op) => op === PALETTE.entryGet)).toEqual([]);   // (its hash was known: no ENTRY_GET)
+  });
+  it('sends the sound\'s own tempo with the entry to an FM-1 that keeps it (Q11a, D-1680), and none to one that does not', async () => {
+    const { p } = padPatch();
+    p.modules.find((m) => m.type === 'fm1')!.params.tempo = 97;
+    const now = await linked();
+    expect(await now.palette.add('My Pad', p)).toBe(true);
+    await now.fm1.quiet();
+    expect(now.fm1.entries[0]).toMatchObject({ name: 'MY PAD', tempo: 97 });
+    expect(now.palette.entries[0]?.tempo).toBe(97);
+    const old = await linked({ features26: 0 });
+    expect(await old.palette.add('My Pad', p)).toBe(true);
+    await old.fm1.quiet();
+    expect(old.fm1.entries[0]).toMatchObject({ name: 'MY PAD' });
+    expect(old.fm1.entries[0]!.tempo).toBeUndefined();
+    expect(old.fm1.ops.filter((op) => op === PALETTE.entryGet)).toEqual([]);   // (the hash the editor kept is the FM-1's)
   });
   it('points at a slot that holds the same patch, byte for byte, under the slot\'s own name, and at a dragged FM-1 slot', async () => {
     const { fm1, palette, link } = await linked();

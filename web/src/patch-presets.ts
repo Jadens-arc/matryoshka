@@ -61,7 +61,7 @@ export async function sendPatchPresets(patch: Patch, device: PresetPeer, confirm
   let sent = 0;
   try {
     for (const { send: p, stored } of presets) {
-      await device.putPreset(p.structure, p.name, p.values);
+      await device.putPreset(p.structure, p.name, p.values, p);
       markSent(stored.structure, stored.name, stored.instrument);
       sent++;
     }

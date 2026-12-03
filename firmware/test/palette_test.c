@@ -162,6 +162,17 @@ static uint32_t pal_capture(uint8_t *out, uint32_t cap)
     return capture_n;
 }
 static void pages_ensure(void) {}
+static int32_t tempo_of, tempo_put;               /* (pages_ui.c pal_tempo_of / pal_tempo_into: Main's TEMPO row) */
+static const uint8_t *tempo_src;
+static int tempo_puts;
+static int32_t pal_tempo_of(const uint8_t *p, uint32_t len) { (void)len; tempo_src = p; return tempo_of; }
+static void pal_tempo_into(uint8_t *buf, uint32_t *len, uint32_t cap, int32_t v)
+{
+    (void)len; (void)cap;
+    tempo_puts++;
+    tempo_put = v;
+    memcpy(buf + 50, &v, 4);                       /* (where the stand-in binary keeps it: the load can be told apart) */
+}
 
 /* the engine and the fade (pal_fade.h) */
 static volatile uint8_t eng_run = 1, pal_fade_st;
@@ -326,13 +337,73 @@ int main(void)
     {
         uint8_t save[16];
         memcpy(save, flash, 16);
-        flash[4] = 2;
+        CHECK(flash[4] == 2u && PAL_VERSION == 2u); /* (every write is version 2) */
+        flash[4] = 3;
         CHECK(pal_head(0, &i, &n) != 0);
         memcpy(flash, save, 16);
         CHECK(pal_head(0, &i, &n) == 0);
         flash[16 + 3] ^= 1;                         /* (a body bit: the CRC refuses) */
         CHECK(pal_head(0, &i, &n) != 0);
         flash[16 + 3] ^= 1;
+    }
+
+    /* v2 (Q11a): a version 1 record (1.33's) still reads, its entries keep no tempo; the next write is version 2, the v1
+     * entries copied as they are */
+    {
+        flash[4] = 1;                               /* (the CRC covers the body alone) */
+        pal_scan();
+        CHECK(pal_side == 0u && pal_seq == 1u && pal_entry(2, e) == sizeof V1 && !memcmp(e, V1, sizeof V1) &&
+              pal_entry_tempo(e, sizeof V1) == 0 && pal_entry(5, e) == sizeof V2 && !memcmp(e, V2, sizeof V2));
+        CHECK(pal_write(from, PAL_NONE, 0, 0) == 0 && pal_side == 1u && flash[0x1000 + 4] == 2u && flash[4] == 1u);
+        pal_scan();
+        CHECK(pal_side == 1u && pal_entry(2, e) == sizeof V1 && !memcmp(e, V1, sizeof V1) && pal_entry(5, e) == sizeof V2 &&
+              !memcmp(e, V2, sizeof V2) && pal_check() == 0u);
+    }
+    /* an ENTRY with a tempo (i32 LE after the devices) and without; PUT takes either, ENTRY_GET gives the bytes back */
+    {
+        uint8_t vt[sizeof V1 + 4], wt[sizeof V2 + 4], g[2] = { 1, 7 };
+        int32_t t120 = 120 << 16, t90 = 90 << 16;
+        uint32_t k;
+        int rc;
+        memcpy(vt, V1, sizeof V1);
+        memcpy(vt + sizeof V1, &t120, 4);
+        memcpy(wt, V2, sizeof V2);
+        memcpy(wt + sizeof V2, &t90, 4);
+        CHECK(pal_entry_ok(vt, sizeof vt) && !pal_entry_ok(vt, sizeof vt - 1u) && !pal_entry_ok(vt, sizeof V1 + 2u));
+        CHECK(pal_entry_ok(wt, sizeof wt) && !pal_entry_ok(wt, sizeof V2 + 3u) && pal_entry_ok(V2, sizeof V2));
+        CHECK(pal_entry_tempo(vt, sizeof vt) == t120 && pal_entry_tempo(wt, sizeof wt) == t90 && pal_entry_tempo(V1, sizeof V1) == 0);
+        put_entry(7, vt, sizeof vt);
+        CHECK(acked(0, 7, S_OK, 0) && pal_ix[7].state == PAL_OK && pal_ix[7].slot == 0u);
+        link(g, 2);
+        CHECK(ntx == 1u && tx_cmd[0] == R_PALETTE_ENTRY && tx_len[0] == 1u + sizeof vt && !memcmp(tx[0] + 1, vt, sizeof vt));
+        {
+            char pn[PAL_PNAME + 1];
+            CHECK(pal_preset(7, pn) == 5u && !strcmp(pn, "WARM1"));
+        }
+        /* a power cut at every step of a write leaves the old record or the new one */
+        n = pal_seq;
+        for (k = 0; k < 4000u; k++) {
+            cut_after = (long)k;
+            rc = pal_write(from, 7, wt, sizeof wt);
+            cut_after = -1;
+            pal_scan();
+            if (rc) {
+                CHECK(pal_seq == n && pal_entry(7, e) == sizeof vt && !memcmp(e, vt, sizeof vt) && pal_entry(2, e) == sizeof V1);
+                continue;
+            }
+            CHECK(pal_seq == (uint16_t)(n + 1u) && pal_entry(7, e) == sizeof wt && !memcmp(e, wt, sizeof wt) &&
+                  pal_entry(2, e) == sizeof V1 && pal_entry(5, e) == sizeof V2 && flash[pal_side * 0x1000u + 4u] == 2u);
+            break;
+        }
+        CHECK(k > 100u && k < 4000u);
+        (void)pal_check();
+        /* the switch writes the entry's tempo into the binary before the load; an entry without one leaves it */
+        tempo_puts = 0;
+        CHECK(pal_prepare(7) == 0 && tempo_puts == 1 && tempo_put == t90 && bank_buf[0] == 16u && !memcmp(bank_buf + 50, &t90, 4));
+        CHECK(pal_prepare(5) == 0 && tempo_puts == 1 && bank_buf[0] == 16u);
+        CHECK(pal_prepare(2) == 0 && tempo_puts == 1 && bank_buf[0] == 0u);
+        put_entry(7, 0, 0);
+        CHECK(acked(0, 7, S_OK, 0) && pal_ix[7].state == PAL_EMPTY);
     }
 
     /* ORDER: reorder and remove in one write; the playing entry follows */
@@ -436,6 +507,18 @@ int main(void)
     memcpy(capture_bytes, V1 + 22, capture_n);
     pal_save(4);
     CHECK(stores == 1 && pal_entry(4, e) == sizeof V1 && !memcmp(e + 2, V1 + 2, sizeof V1 - 2u) && e[1] == 3u);
+    /* save keeps the running patch's own tempo (Main's TEMPO row in m1_cur, never the global one: Q11a); none: no tempo */
+    tempo_of = 133 << 16;
+    m1_edited = 0;
+    tempo_src = 0;
+    pal_save(4);
+    {
+        int32_t t;
+        CHECK(stores == 1 && tempo_src == m1_cur && pal_entry(4, e) == sizeof V1 + 4u && !memcmp(e + 2, V1 + 2, sizeof V1 - 2u));
+        memcpy(&t, e + sizeof V1, 4);
+        CHECK(t == 133 << 16 && pal_entry_tempo(e, sizeof V1 + 4u) == 133 << 16 && pal_entry_ok(e, sizeof V1 + 4u));
+    }
+    tempo_of = 0;
     /* a patch from the editor: the first empty slot, named by PALETTE NAME, else PATCH nn */
     {
         uint8_t nm[21] = { 5, 'M', 'Y', ' ', 'P', 'A', 'D' };
@@ -479,13 +562,15 @@ int main(void)
             d[9] = PAL_PNAME;
             memset(d + 10, 'A' + (int)i, PAL_PNAME);
         }
-        CHECK(pal_entry_ok(big, PAL_ENTRY_MAX) && PAL_ENTRY_MAX == 335u);
+        big[PAL_ENTRY_MAX - 4u] = 0x78;             /* (and the tempo) */
+        big[PAL_ENTRY_MAX - 2u] = 0x78;
+        CHECK(pal_entry_ok(big, PAL_ENTRY_MAX) && PAL_ENTRY_MAX == 339u && pal_entry_tempo(big, PAL_ENTRY_MAX) == 0x780078);
         for (i = 0; i < PAL_N; i++)
             from[i] = (uint8_t)i;
         for (i = 0; i < PAL_N; i++)
             CHECK(pal_write(from, i, big, sizeof big) == 0);
         pal_scan();
-        CHECK(pal_head(pal_side, &i, &n) == 0 && PAL_HDR + n == 2712u && PAL_HDR + n <= PAL_END);
+        CHECK(pal_head(pal_side, &i, &n) == 0 && PAL_HDR + n == 2744u && PAL_HDR + n <= PAL_END);
         for (i = 0; i < 2; i++) {
             memcpy(r, flash + i * 0x1000u + 0xF00u, LDR_REC_LEN);
             CHECK(!ldr_is_record(r) && r[0] == 0xFFu && r[79] == 0xFFu);
@@ -504,8 +589,9 @@ int main(void)
         printf("palette: %d failed\n", fails);
         return 1;
     }
-    printf("palette ok: record A/B (seq wrap, cut write, newer version, CRC), the 335-byte entry and 2712-byte record clear "
-           "of the loader's 0xF00, the link vectors (0x9B74, 0x3659, 0x29B1), PUT/ENTRY_GET/ORDER/GO/NAME, MISSING, the "
-           "switch's load, save (C3, a free slot, BANK FULL), FACTORY RESET\n");
+    printf("palette ok: record A/B (seq wrap, cut write, newer version, CRC), v1 read and v2 written, an entry with and "
+           "without a tempo, a cut at every write step, the 339-byte entry and 2744-byte record clear of the loader's "
+           "0xF00, the link vectors (0x9B74, 0x3659, 0x29B1), PUT/ENTRY_GET/ORDER/GO/NAME, MISSING, the switch's load "
+           "and tempo, save (C3, a free slot, BANK FULL, the patch's tempo), FACTORY RESET\n");
     return 0;
 }

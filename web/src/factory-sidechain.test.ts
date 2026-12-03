@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildFm1EngineWasm } from '../scripts/fm1-wasm.mjs';
+import { PRESET_VALUES } from '../scripts/factory-region';
 import FX_AUDIT from '../factory/fx-audit.json';
 import { assembliesOf, bypassAssembly, drawerOf, effectsOf, parentOf, type AssemblyInst } from './assembly';
 import { litWhileEnabled, toggleEngaged, toggleTargets } from './buttons';
@@ -17,8 +18,7 @@ import { cpuEstimate, CPU_VOICE_TOP } from './cpu';
 import { applyPreset, fixPreset } from './device-presets';
 import { Engine } from './engine';
 import { buildFactoryBank, buildSelectedFactoryBank, SC_OUT_KITS, selectedFactoryProfile, type FactoryMeasurementOptions } from './factory-bank';
-import { DUCK_LEFT_OUT, DUCK_NAME, DUCK_PARAMS, duckPresetEffect } from './factory-duck';
-import { PRESET_VALUES_MAX } from './protocol';
+import { DUCK_NAME, DUCK_PARAMS, duckPresetEffect } from './factory-duck';
 import { factoryRackPresets } from './factory-presets';
 import { Fm1Engine } from './fm1-engine';
 import { Fm1Bridge } from './fm1-engine-host';
@@ -31,7 +31,7 @@ import { drawerPresetStructure } from './structure';
 const SR = 48000;
 const BLOCK = 128;
 const SLOW_MS = 600_000;
-const MELODIC = FX_AUDIT.map((e) => e.name).filter((name) => !DUCK_LEFT_OUT.includes(name));
+const MELODIC = FX_AUDIT.map((e) => e.name);
 const KITS = Object.keys(SC_OUT_KITS);
 
 let wasm: WebAssembly.Module;
@@ -188,7 +188,7 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
     }
   });
 
-  it('every factory drawer preset holds DUCK off as made (Cassia 1: none, at the preset store\'s 176 values) and matches its factory patch\'s drawer, so it lists and loads there', () => {
+  it('every factory drawer preset holds DUCK off as made (Cassia 1\'s too, 186 values: a factory preset holds up to 351, D-1682) and matches its factory patch\'s drawer, so it lists and loads there', () => {
     const shipped = buildSelectedFactoryBank();
     let n = 0;
     for (const c of shipped) {
@@ -197,12 +197,12 @@ describe('DUCK in the melodic factory instruments\' FX drawers (D-1241)', () => 
       if (!a || !scope) continue;
       for (const x of factoryRackPresets().filter((y) => drawerPresetInfo(y)?.baseStructure === scope.base)) {
         expect(x.structure, `${c.name} ${x.name}`).toBe(scope.structure);
-        const left = c.name === 'Cassia 1';
-        expect(x.fx?.at(-1)?.name === DUCK_NAME, `${c.name} ${x.name}`).toBe(!left);
-        expect(x.values.length).toBeLessThanOrEqual(PRESET_VALUES_MAX);
+        expect(x.fx?.at(-1)?.name, `${c.name} ${x.name}`).toBe(DUCK_NAME);
+        expect(x.values.length).toBeLessThanOrEqual(PRESET_VALUES);
+        if (c.name === 'Cassia 1') expect(x.values.length, x.name).toBe(186);
         const p = structuredClone(c.patch), inst = assembliesOf(p).find((y) => y.id === a.id)!;
         expect(applyPreset(p, inst, x), `${c.name} ${x.name}`).toBe(true);
-        if (!left) expect(duckOf(p)).toMatchObject({ label: DUCK_NAME, bypass: true });
+        expect(duckOf(p)).toMatchObject({ label: DUCK_NAME, bypass: true });
         n++;
       }
     }

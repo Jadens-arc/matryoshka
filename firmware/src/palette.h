@@ -13,7 +13,8 @@
 #define PAL_PNAME 16u                            /* a preset's name at most (presetstore.c PS_NAME) */
 #define PAL_FIXED 23u                            /* an entry's fixed part: slot, pattern, name, ndev */
 #define PAL_DEV_MAX (10u + PAL_PNAME)            /* one device: dev, structure, pstructure, nl, name */
-#define PAL_ENTRY_MAX (PAL_FIXED + PAL_DEVS * PAL_DEV_MAX)   /* 335 */
+#define PAL_TEMPO 4u                             /* an entry's tempo after its devices (v2, Q11a): i32 LE, Q16 BPM */
+#define PAL_ENTRY_MAX (PAL_FIXED + PAL_DEVS * PAL_DEV_MAX + PAL_TEMPO)   /* 339 */
 #define PAL_HOLD_MS 1000u                        /* HOME + a black key held this long: save to that position */
 #define PAL_VIEW_MS 300u                         /* HOME held alone this long: the overview shows */
 #define PAL_FIT_MIN 8u                           /* a name shortened to fit keeps at least this many characters */

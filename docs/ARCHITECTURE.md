@@ -1020,17 +1020,22 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
   by its patch's name, else `MISSING`), every device's preset by name and the selected pattern.
   - **ENTRY** (the same bytes in flash and on the link): `u8 slot, u8 pattern (0-based), u8 name[20] (the slot's name,
     zero padded), u8 ndev (0..12), ndev × {u8 dev (the device's index in the extras), u32 structure, u32 pstructure (the
-    preset's namespace, 0 = look up by name), u8 nl (1..16), name[nl]}`, little-endian; 23 B fixed, 335 B at most.
-  - **Record** (`firmware/src/pal_store.h`): sectors 0xE5000 (A) and 0xE6000 (B). Header `u32 'M1PL', u8 version 1, u8
+    preset's namespace, 0 = look up by name), u8 nl (1..16), name[nl]}`, then optionally `i32 tempo` (1.34, record
+    version 2, [D-1680](ledger/patches-and-presets.md#D-1680), [D-1681](ledger/patches-and-presets.md#D-1681): the
+    patch's own tempo, Main's TEMPO row, Q16 BPM; 0 or absent: none), little-endian; 23 B fixed, 339 B at most.
+  - **Record** (`firmware/src/pal_store.h`): sectors 0xE5000 (A) and 0xE6000 (B). Header `u32 'M1PL', u8 version 2
+    (version 1 records, 1.33's, still read; every write is version 2, v1 entries copied as they are; 1.33 reads a version
+    2 record as empty and erases nothing), u8
     entries 8, u16 seq, u16 body length, u16 CRC-16/CCITT-FALSE of the body, u32 0xFFFFFFFF`, then the body, 8 ×
-    `{u16 n (0 = empty), n bytes}` (2,712 B at most, before 0xF00, where the update loader looks for its records). A
+    `{u16 n (0 = empty), n bytes}` (2,744 B at most, before 0xF00, where the update loader looks for its records). A
     write erases the other sector, streams the body through one 256-byte page (unchanged entries copied from the old
     sector), then the header with its magic last; the valid sector with the higher seq (mod 2^16) wins, a newer version
     reads as empty. FACTORY RESET erases both. The RAM index `pal_ix` (8 × 28 B) holds each entry's state, slot,
     pattern, hash and the slot's length now, again after every bank change (`pal_check`).
   - **Switch** (`firmware/src/palette.c`): `pal_request` prepares the entry in `bank_buf` while the old sound plays
     (`sl_read`, `pal_presets_into` writes each named preset's values and name into the bytes, `pal_pattern_into` sets the
-    pattern and song 0), then arms the audio interrupt's fade (`pal_fade.h`): stopped, at once with a 5 ms fade; running,
+    pattern and song 0, `pal_tempo_into` sets Main's TEMPO row to the entry's tempo, when it has one; under TEMPO GLOBAL
+    the global tempo still plays, [D-907](ledger/device-ui.md#D-907)), then arms the audio interrupt's fade (`pal_fade.h`): stopped, at once with a 5 ms fade; running,
     at the first bar line at least 20 ms ahead (`eng_next_bar`). The interrupt fades the old sound over 441 samples so
     it ends on the bar's sample (`eng_samples_to`), zeroes from where the bar's tick fell (`eng_tick_fell`) and stops
     the engine; `pal_switch_poll`, right after `panel_status` in the main loop, loads (`m1_engine_load`, the silent gap), fades
@@ -1041,7 +1046,8 @@ of the page in focus. Assemblies hide the inside: what the card shows is what th
     switches since power-on.
   - **Save** (`pal_save`, HOME + black key held 1 s): the slot first when edited (`m1_store`), or, for a patch in no slot
     (`cur_from_editor`, set by `m1_apply`), the first empty slot named by PALETTE NAME (else `PATCH nn`); then the entry
-    (`pal_capture`: the devices with a preset name) into its position.
+    (`pal_capture`: the devices with a preset name; `pal_tempo_of`: the running patch's own tempo, Main's TEMPO row in
+    `m1_cur`, never the global tempo) into its position.
   - **Names** ([D-942](ledger/device-ui.md#D-942), [D-1457](ledger/device-ui.md#D-1457)): the overview (`pal_ui.c` `pal_draw`) and the bar's
     `NEXT:` (`ui.c` `header_draw_now`) name an entry by `pal_label` (`ui.c`): its first device preset's name, ` | `, the
     patch's name, fitted into the pixels given (the patch's name shortens first, then the preset's, neither below

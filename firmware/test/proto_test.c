@@ -165,6 +165,38 @@ static int m1_preset_del(uint32_t structure, const char *name)
     pst[i].used = 0;
     return 0;
 }
+/* the v2 records (1.34, feature bit 40): one in RAM; a v1 one reads as a v2 payload without sections */
+static struct { uint32_t st, nw; char name[17]; int32_t b[352]; uint8_t used; } p2s;
+static int32_t p2_out[353];
+static uint32_t m1_preset_flags(void) { return 0; }
+static int m1_preset_get2(uint32_t structure, const char *name, const int32_t **body, uint32_t *nw)
+{
+    int i;
+    if (p2s.used && p2s.st == structure && !strncmp(p2s.name, name, 16)) {
+        *body = p2s.b;
+        *nw = p2s.nw;
+        return 0;
+    }
+    if ((i = pst_find(structure, name)) < 0)
+        return -1;
+    p2_out[0] = (int32_t)(pst[i].n | 2u << 24);
+    memcpy(p2_out + 1, pst[i].v, 4u * pst[i].n);
+    *body = p2_out;
+    *nw = pst[i].n + 1u;
+    return 0;
+}
+static int m1_preset_put2(uint32_t structure, const char *name, const int32_t *body, uint32_t nw)
+{
+    if (!nw || nw > 352u || ((uint32_t)body[0] >> 24) != 2u)
+        return -3;
+    p2s.used = 1;
+    p2s.st = structure;
+    p2s.nw = nw;
+    strncpy(p2s.name, name, 16);
+    p2s.name[16] = 0;
+    memcpy(p2s.b, body, 4u * nw);
+    return 0;
+}
 static void m1_send(const uint8_t *f, uint32_t n)
 {
     if (nreplies >= sizeof reply_len / sizeof reply_len[0])
@@ -1216,7 +1248,7 @@ int main(int argc, char **argv)
         uint32_t n;
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 26u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION);
+        CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION);
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
         {                                                    /* #1196: feature bit 31 (INFO byte 14 bit 7) and PALETTE (0x1E) goes
@@ -1410,7 +1442,8 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4 && replies[0][4] == R_INFO && replies[1][4] == R_TEMPO_NOW);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 26u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4);
+        CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
+              && p[26] == M1_FEATURES6);                  /* (byte 26, feature bits 40..47, 1.34) */
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
         CHECK((p[25] & M1_FEATURES5) == M1_FEATURES5 && (p[25] & 1u));   /* (byte 25 bit 0: a card holding its track is its device, #1202 K2) */
         CHECK(p[25] & 64u);                                   /* (byte 25 bit 6, feature bit 38: a user preset takes a same-named factory preset's place, D-1235) */
@@ -1427,7 +1460,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 26u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
+        CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
         CHECK(!(p[3] & M1_INFO_MIDI_OUT));
         midi_out_on = 1;
         /* #702: EDITOR at IGNORE is flag bit 3; at ALLOW the bit is clear (as in older firmware) */
@@ -1436,7 +1469,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 26u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
+        CHECK(n == 27u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
         editor_ignore_on = 0;
         CHECK(p[14] & 4u);                                    /* #915: feature bit 26, the factory region's commands */
         CHECK(p[14] & 8u);                                    /* #1107: feature bit 27, MASTER_EQ */
@@ -1925,6 +1958,73 @@ int main(int argc, char **argv)
         n0 = nreplies;
         m1_preset_stored(0x12345678u, "DUSK");
         CHECK(nreplies == n0 + 1 && replies[n0][4] == R_PRESET_STORED);
+        {   /* feature bit 40: PRESET_PUT2 in chunks of 700 bytes (352 words: 700, 700, 8), PRESET_GET2 back whole, a chunk out
+             * of order refused and the gathered ones dropped, PRESET's two more bytes, INFO byte 26 */
+            static uint8_t c2[24 + 700], f2[8 + (8 * sizeof c2 + 6) / 7], g2[sizeof c2 + 8], whole[1408];
+            uint32_t kk, total = 1408, at;
+            for (k = 0; k < total; k++)
+                whole[k] = (uint8_t)(k * 13u + 5u);
+            whole[0] = 95; whole[1] = 1; whole[2] = 0; whole[3] = 2;   /* (descriptor: 351 values, layout 2) */
+            memset(c2, 0, 24);
+            c2[0] = 0x21; c2[1] = 0x43; c2[2] = 0x65; c2[3] = 0x87;
+            memcpy(c2 + 4, "BIG", 3);
+            f2[0] = 0x7D; f2[1] = 0x4D; f2[2] = 0x31; f2[3] = C_PRESET_PUT2;
+            nreplies = 0;
+            for (kk = 0, at = 0; kk < 3u; kk++) {
+                uint32_t n = total - at > 700u ? 700u : total - at;
+                c2[20] = (uint8_t)kk; c2[21] = 3; c2[22] = (uint8_t)total; c2[23] = (uint8_t)(total >> 8);
+                memcpy(c2 + 24, whole + at, n);
+                at += n;
+                w = 4 + m1_pack7(c2, 24 + n, f2 + 4);
+                n0 = nreplies;
+                CHECK(w <= 848u && m1_handle(f2, w) == 1 && nreplies == n0 + 1 && replies[n0][4] == R_ACK   /* (usb.c sx_frame) */
+                      && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) >= 3 && got[0] == C_PRESET_PUT2 && got[1] == kk && got[2] == S_OK);
+            }
+            CHECK(p2s.used && p2s.st == 0x87654321u && p2s.nw == 352u && !memcmp(p2s.b, whole, total));
+            f2[3] = C_PRESET_GET2;
+            for (kk = 0, at = 0; kk < 3u; kk++) {
+                uint32_t n = total - at > 700u ? 700u : total - at, m;
+                c2[20] = (uint8_t)kk;
+                w = 4 + m1_pack7(c2, 21, f2 + 4);
+                n0 = nreplies;
+                CHECK(m1_handle(f2, w) == 1 && replies[n0][4] == R_PRESET_DATA2);
+                m = m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, g2, sizeof g2);
+                CHECK(m == 24u + n && g2[20] == kk && g2[21] == 3 && g2[22] == (uint8_t)total && g2[23] == (uint8_t)(total >> 8)
+                      && !memcmp(g2 + 24, whole + at, n));
+                at += n;
+            }
+            memcpy(c2 + 4, "GONE", 4);                           /* (none of that name: K 0, total 0xFFFF) */
+            c2[20] = 0;
+            w = 4 + m1_pack7(c2, 21, f2 + 4);
+            n0 = nreplies;
+            CHECK(m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, g2, sizeof g2) == 24u && g2[21] == 0 && g2[22] == 0xFF && g2[23] == 0xFF);
+            f2[3] = C_PRESET_PUT2;                               /* chunk 1 first: refused; then chunk 0, another command, chunk 1: refused */
+            p2s.used = 0;
+            c2[20] = 1;
+            memcpy(c2 + 24, whole + 700, 700);
+            w = 4 + m1_pack7(c2, 24 + 700, f2 + 4);
+            n0 = nreplies;
+            CHECK(m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) >= 3 && got[2] == S_RANGE);
+            c2[20] = 0;
+            memcpy(c2 + 24, whole, 700);
+            w = 4 + m1_pack7(c2, 24 + 700, f2 + 4);
+            CHECK(m1_handle(f2, w) == 1);
+            fr[3] = C_PRESETS;
+            n0 = nreplies;
+            CHECK(m1_handle(fr, 4) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) == 25u);
+            c2[20] = 1;
+            memcpy(c2 + 24, whole + 700, 700);
+            w = 4 + m1_pack7(c2, 24 + 700, f2 + 4);
+            n0 = nreplies;
+            CHECK(m1_handle(f2, w) == 1 && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, got, sizeof got) >= 3 && got[2] == S_RANGE && !p2s.used);
+            {
+                uint8_t h[4] = {0x7D, 0x4D, 0x31, C_HELLO}, inf[40];
+                n0 = nreplies;
+                CHECK(m1_handle(h, 4) == 1 && replies[n0][4] == R_INFO
+                      && m1_unpack7(replies[n0] + 5, reply_len[n0] - 6, inf, sizeof inf) >= 27u && (inf[26] & 1u));
+            }
+            printf("presets v2 ok\n");
+        }
         printf("presets ok\n");
     }
     {   /* the device test mode (#291): TEST_KEY / TEST_TURN answer ACK, SCREEN a head and one frame per text, PEAK */

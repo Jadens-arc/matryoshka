@@ -1066,15 +1066,46 @@ static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t
         (void)ps_read(list[k], structure, name, n);
     return cnt;
 }
+_Static_assert(M1_P2_WORDS == PS_MAXW, "PRESET_PUT2 carries a whole v2 record");
+/* the record m1_presets read last: bit 0 v2, bit 1 its DRAWER section, bit 2 PATTERN, bit 3 SONG (PRESET's flags byte) */
+static uint32_t m1_preset_flags(void)
+{
+    const int32_t *b;
+    uint32_t w;
+    if (!ps_body(&b))
+        return 0;
+    return 1u | (ps_section(PS_SEC_DRAWER, &w) ? 2u : 0u) | (ps_section(PS_SEC_PATTERN, &w) ? 4u : 0u)
+         | (ps_section(PS_SEC_SONG, &w) ? 8u : 0u);
+}
+/* PRESET_GET (v1): a v2 record is none (a v1 frame cannot carry its sections, fw-contract.md (d)) */
 static int m1_preset_get(uint32_t structure, const char *name, int32_t *vals, uint32_t *n)
 {
     char nm[PS_NAME + 1u];
+    const int32_t *b;
     uint32_t st, i;
     int s = ps_find(structure, name);
-    if (s < 0 || ps_read((uint32_t)s, &st, nm, n))
+    if (s < 0 || ps_read((uint32_t)s, &st, nm, n) || ps_body(&b))
         return -1;
     for (i = 0; i < *n; i++)
-        vals[i] = ps_vbuf[i];
+        vals[i] = ps_vals()[i];
+    return 0;
+}
+/* PRESET_GET2: the record as a v2 payload (*body in ps_vbuf): a v1 record's values behind a descriptor of no sections */
+static int m1_preset_get2(uint32_t structure, const char *name, const int32_t **body, uint32_t *nw)
+{
+    char nm[PS_NAME + 1u];
+    uint32_t st, n, i;
+    int s = ps_find(structure, name);
+    if (s < 0 || ps_read((uint32_t)s, &st, nm, &n))
+        return -1;
+    if (!(*nw = ps_body(body))) {                   /* (v1: at most PS_V1_MAXV values, room behind them) */
+        for (i = n; i > 0u; i--)
+            ps_vbuf[i] = ps_vbuf[i - 1u];
+        ps_vbuf[0] = (int32_t)(n | PS_LAYOUT2 << 24);
+        *body = ps_vbuf;
+        *nw = n + 1u;
+        ps_rv = 0;                                  /* (ps_vbuf no longer holds the record as read) */
+    }
     return 0;
 }
 static int m1_preset_put(uint32_t structure, const char *name, const int32_t *vals, uint32_t n)
@@ -1084,6 +1115,12 @@ static int m1_preset_put(uint32_t structure, const char *name, const int32_t *va
         return -1;
     rc = ps_put(structure, name, vals, n);
     return rc;
+}
+static int m1_preset_put2(uint32_t structure, const char *name, const int32_t *body, uint32_t nw)
+{
+    if (!flash_ok)
+        return -1;
+    return ps_put2(structure, name, body, nw);
 }
 static int m1_preset_del(uint32_t structure, const char *name)
 {

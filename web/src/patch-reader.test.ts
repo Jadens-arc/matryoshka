@@ -13,6 +13,9 @@ import { browserLibrary, patchDefs, shippedLibrary } from './assembly-match';
 import { encodePayload, payloadHash } from './pattern-store';
 import { setKind, setSwitches, toggleTargets } from './buttons';
 import { Engine } from './engine';
+import { assembliesOf } from './assembly';
+import { DUCK_NAME } from './factory-duck';
+import { removeEffect } from './fx-drawer';
 
 const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => a.length === b.length && Array.prototype.every.call(a, (x: number, i: number) => x === b[i]);
 /** encode, read back, encode again: the second binary is the first */
@@ -118,7 +121,13 @@ describe('the FM-1 reader (D-1354)', () => {
       wire(p, ids.osc, 'out', sh, 'in');
       wire(p, m, 'out', sh, 'pm');
       wire(p, sh, 'up', ids.out, 'r');
-    })]);
+    })],
+    // (no factory patch is format 66 since Cassia 1 got DUCK, D-1682: one without it)
+    ['66: an FX drawer (the rack section)', () => {
+      const p = FM1_PRESETS['Cassia 1']();
+      removeEffect(p, assembliesOf(p).find((a) => a.label === DUCK_NAME)!.id);
+      return p;
+    }]);
   // every other format that appends a parameter or a type: that one off its default
   for (let v = WRITE_FLOOR + 1; v <= VERSION; v++) {
     if (v === 52 || v === 68) continue;

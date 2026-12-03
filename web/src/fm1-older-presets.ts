@@ -82,14 +82,14 @@ export async function updateOlderOnFm1(list: readonly OlderOnFm1[], d: PresetLin
         continue;
       }
       if (!same && !sameValues(there, put.values)) {
-        await d.putPreset(put.structure, put.name, put.values);
+        await d.putPreset(put.structure, put.name, put.values, put);
         const old = there, at = put;
-        undo.push(old ? () => d.putPreset(at.structure, at.name, old) : () => d.deletePreset(at.structure, at.name));
+        undo.push(old ? () => d.putPreset(at.structure, at.name, old, at) : () => d.deletePreset(at.structure, at.name));
         on.push({ index: 0, count: 0, structure: put.structure, name: put.name, n: put.values.length });
       }
       await d.deletePreset(o.original.structure, o.original.name);
       const orig = o.original;
-      undo.push(() => d.putPreset(orig.structure, orig.name, orig.values));
+      undo.push(() => d.putPreset(orig.structure, orig.name, orig.values, orig));
       rememberFm1Replaced(orig.structure, orig.name, orig.values, since);
       (same ? merged : put.name !== o.update.name ? both : done).push(same ? o.original.name : put.name);
       if (o.dropped.length) dropped.push(`${put.name}: ${o.dropped.join(', ')}`);

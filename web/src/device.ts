@@ -23,10 +23,14 @@ import { FEATURE_PATTERN_STORE, FEATURE25_PATTERNS_STORED, FEATURE25_TRACK_CARD,
 import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
-import { FEATURE25_VOICE, parseVoiceNow, VOICE, voiceFrame } from './protocol';
+import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFrame } from './protocol';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
+import { bytesToWords, FEATURE26_PRESET_V2, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
+import { decodePresetV2, encodePresetV2, type PresetPatternPointer, type PresetSongPointer, type PresetV2 } from './preset-v2';
+import { knownDrawerEffects } from './fx-preset';
+import { drawerPresetStructure } from './structure';
 import { factoryInfo, installFactory } from './factory-content';
 import { installFont } from './font-content';
 import { drawerPresetInfo, fxPresetInfo } from './fx-preset-format';
@@ -252,6 +256,30 @@ export type DeviceEvent =
 /** what the editor says when older firmware cannot store a preset whole (more than 88 values, D-476) */
 export const PRESET_NEEDS_UPDATE = 'Update the FM-1 to store this preset on it';
 
+/** what putPreset sends besides the values to a 1.34 FM-1 (FEATURE26_PRESET_V2, D-1683): an FX drawer preset's effects
+ *  (a Preset's own `fx`; without them the factory drawer's or a search's, fx-preset.ts knownDrawerEffects) and pattern /
+ *  song pointers. Older firmware gets the values only, as before */
+export interface PresetSend { fx?: readonly { structure: string }[]; pattern?: PresetPatternPointer; song?: PresetSongPointer }
+/** a preset as the FM-1 holds it, in the editor's terms: an FX drawer preset under its FXD1 structure (structure.ts
+ *  drawerPresetStructure) whichever record holds it; a v2 record's `drawer` (its effects' structures), and its pointers */
+export interface DevicePresetRecord extends PresetV2 { structure: string }
+/** a preset's place in DeviceLink's map of v2 records: its structure as the editor knows it, and its name as the FM-1 keeps it */
+const presetId = (structure: string, name: string): string => `${structure}/${devicePresetName(name)}`;
+
+/** the v2 record a preset goes to a 1.34 FM-1 as (D-1683; fw-contract.md (a) "Writer rule"), null: a v1 record, as
+ *  before. An FX drawer preset whose effects are known is keyed by the instrument's base structure with a DRAWER section
+ *  naming them (when the record has room for it); one whose effects are not known goes as v1 FXD1 under its structure,
+ *  or, with more than 176 values, as a v2 record of the values under it. More than 176 values or a pointer: v2 */
+function presetV2Form(structure: string, values: number[], more: PresetSend): { key: string; words: number[] } | null {
+  const info = drawerPresetInfo({ values });
+  const drawer = info ? knownDrawerEffects({ structure, values, fx: more.fx }) : null;
+  const pointers = { ...(more.pattern ? { pattern: more.pattern } : {}), ...(more.song ? { song: more.song } : {}) };
+  const room = PRESET2_WORDS_MAX - 1 - values.length - (more.pattern ? 4 : 0) - (more.song ? 2 + more.song.entries.length : 0);
+  if (info && drawer && 2 + drawer.length <= room) return { key: info.baseStructure, words: encodePresetV2({ values, drawer, ...pointers }) };
+  if (values.length <= PRESET_VALUES_MAX && !more.pattern && !more.song) return null;
+  return { key: structure, words: encodePresetV2({ values, ...pointers }) };
+}
+
 export class DeviceLink {
   private origins = new PatternOrigins();
   invalidateOrigins(): void { this.origins.suspend(); }
@@ -271,6 +299,9 @@ export class DeviceLink {
   running = false;
   /** PRESETS's answers, one frame each, while listPresets waits for them */
   private collecting: ((e: DevicePresetEntry) => void) | null = null;
+  /** the FM-1's v2 preset records (FEATURE26_PRESET_V2) as listPresets and putPreset last saw them: each one's key on the
+   *  FM-1 (a drawer instrument's: its base structure) by presetId of the structure the editor knows it by */
+  private v2Keys = new Map<string, string>();
   /** PATS's answers, one frame each, while listPatterns waits for them */
   private collectingPatterns: ((e: PatListItem) => void) | null = null;
   /** what the FM-1's pattern store holds (#901): each user entry's payload hash by id, as listPatterns last read it and the
@@ -550,6 +581,7 @@ export class DeviceLink {
   /** HELLO, asked up to `tries` times */
   async hello(tries = TRIES): Promise<Info> {
     this.info = null;
+    this.v2Keys.clear();   // (another FM-1, or the same after an update)
     const p = await this.request(helloFrame(), (x) => x?.cmd === CMD.info, ACK_TIMEOUT, tries);
     this.info = parseInfo(p);
     if (!this.info) throw new Error('unexpected answer to HELLO');
@@ -997,48 +1029,151 @@ export class DeviceLink {
     return !!(this.info && this.info.features & FEATURE_LONG_PRESETS);
   }
 
+  /** the firmware keeps preset records v2 (1.34, INFO byte 26 bit 0, D-1683): up to 351 values, sections naming a drawer
+   *  instrument's effects and pattern / song pointers, sent with PRESET_PUT2 and read with PRESET_GET2 */
+  get hasPresetsV2(): boolean {
+    return !!((this.info?.features26 ?? 0) & FEATURE26_PRESET_V2);
+  }
+
   /** whether a preset of n values can be stored on this FM-1 (false: older firmware and more than 88: it must be updated;
-   *  more than 176 never; an FX drawer preset needs firmware that reads FX drawers, INFO byte 25 bit 3) */
+   *  more than 176 before 1.34, more than 351 never; an FX drawer preset needs firmware that reads FX drawers, INFO byte 25
+   *  bit 3) */
   presetFits(n: number, preset?: { structure: string; values: number[] }): boolean {
     if (preset && fxPresetInfo(preset) && !(this.info && this.info.features & FEATURE_FX_PRESETS)) return false;
     if (preset && drawerPresetInfo(preset) && !((this.info?.features25 ?? 0) & FEATURE5_FX_DRAWERS)) return false;
+    if (this.hasPresetsV2) return n <= PRESET_VALUES_V2_MAX;
     return n <= PRESET_VALUES_OLD || (this.hasLongPresets && n <= PRESET_VALUES_MAX);
   }
 
-  /** the FM-1's user presets (name, structure, how many values) */
+  /** the FM-1's user presets (name, structure, how many values). From a 1.34 FM-1 a v2 record of a drawer instrument (keyed
+   *  by its base structure) is listed under its FXD1 structure, as the editor knows the preset, its DRAWER read for that */
   listPresets(): Promise<DevicePresetEntry[]> {
-    return this.serial(() => new Promise<DevicePresetEntry[]>((resolve, reject) => {
-      const got: DevicePresetEntry[] = [];
-      const t = window.setTimeout(() => { this.collecting = null; reject(new Error('no answer from the FM-1')); }, ACK_TIMEOUT * TRIES);
-      this.collecting = (e) => {
-        if (e.count) got[e.index] = e;
-        if (!e.count || got.filter(Boolean).length >= e.count) {
-          clearTimeout(t);
-          this.collecting = null;
-          resolve(got.filter((e) => e && e.structure !== RIG_STRUCTURE));   // (the test rig's mark, #291: not a preset)
-        }
-      };
-      this.out!.send(presetsFrame());
-    }));
+    return this.serial(async () => {
+      const list = await new Promise<DevicePresetEntry[]>((resolve, reject) => {
+        const got: DevicePresetEntry[] = [];
+        const t = window.setTimeout(() => { this.collecting = null; reject(new Error('no answer from the FM-1')); }, ACK_TIMEOUT * TRIES);
+        this.collecting = (e) => {
+          if (e.count) got[e.index] = e;
+          if (!e.count || got.filter(Boolean).length >= e.count) {
+            clearTimeout(t);
+            this.collecting = null;
+            resolve(got.filter((e) => e && e.structure !== RIG_STRUCTURE));   // (the test rig's mark, #291: not a preset)
+          }
+        };
+        this.out!.send(presetsFrame());
+      });
+      if (!this.hasPresetsV2) return list;
+      this.v2Keys.clear();
+      const out: DevicePresetEntry[] = [];
+      for (const e of list) {
+        if (!((e.flags ?? 0) & PRESET_FLAG_V2)) { out.push(e); continue; }
+        const structure = (e.flags! & PRESET_FLAG_DRAWER ? this.editorStructure(e.structure, await this.readPresetV2(e.structure, e.name)) : null) ?? e.structure;
+        this.v2Keys.set(presetId(structure, e.name), e.structure);
+        out.push({ ...e, structure });
+      }
+      return out;
+    });
   }
 
   /** one of the FM-1's presets' values (real numbers, canonical row order); null: it has none of that name */
   getPreset(structure: string, name: string): Promise<number[] | null> {
+    return this.getPresetRecord(structure, name).then((r) => r?.values ?? null);
+  }
+
+  /** one of the FM-1's presets as the editor knows it (null: none of that name): a 1.34 FM-1's v2 record of a drawer
+   *  instrument comes back under its FXD1 structure, asked by that (after listPresets) or by the base structure it is keyed
+   *  by (PRESET_STORED), with its effects and pointers */
+  getPresetRecord(structure: string, name: string): Promise<DevicePresetRecord | null> {
     return this.serial(async () => {
-      const key = devicePresetName(name);
-      const p = await this.request(presetGetFrame(structure, name), (x) => !!x && x.cmd === CMD.presetData && parsePresetData(x)?.name === key);
-      return parsePresetData(p)?.values ?? null;
+      const key = this.v2Keys.get(presetId(structure, name));
+      if (key === undefined) {
+        const want = devicePresetName(name);
+        const p = await this.request(presetGetFrame(structure, name), (x) => !!x && x.cmd === CMD.presetData && parsePresetData(x)?.name === want);
+        const values = parsePresetData(p)?.values;
+        if (values) return { structure, values };
+        if (!this.hasPresetsV2) return null;   // (a v1 PRESET_GET of a v2 record answers none: it may be one)
+      }
+      const r = await this.readPresetV2(key ?? structure, name);
+      return r && { ...r, structure: this.editorStructure(key ?? structure, r) ?? key ?? structure };
     });
   }
 
-  /** store a preset on the FM-1; one older firmware cannot hold whole is refused before anything is sent (D-476) */
-  putPreset(structure: string, name: string, values: number[]): Promise<void> {
-    if (!this.presetFits(values.length, { structure, values })) return Promise.reject(new Error(PRESET_NEEDS_UPDATE));
-    return this.serial(async () => { await this.ackFor(presetPutFrame(structure, name, values), CMD.presetPut, undefined, FLASH_TIMEOUT); });
+  /** a v2 record's FXD1 structure when it is a drawer instrument's keyed by its base structure `key` (its DRAWER section
+   *  and its values' footer name that base); null otherwise */
+  private editorStructure(key: string, r: PresetV2 | null): string | null {
+    const base = r?.drawer && drawerPresetInfo(r)?.baseStructure;
+    return base && parseInt(base, 16) === parseInt(key, 16) ? drawerPresetStructure(base, r!.drawer!) : null;
   }
 
+  /** a v2 record read with PRESET_GET2, chunk after chunk (inside the serial queue); null: none of that name */
+  private async readPresetV2(key: string, name: string): Promise<PresetV2 | null> {
+    const want = devicePresetName(name), bytes: number[] = [];
+    let total = 0;
+    for (let k = 0, count = 1; k < count; k++) {
+      const d = parsePresetData2(await this.request(presetGet2Frame(key, name, k), (x) => {
+        const r = x && parsePresetData2(x);
+        return !!r && r.name === want && (r.total === null || r.k === k);
+      }))!;
+      if (d.total === null) return null;
+      ({ count, total } = d);
+      bytes.push(...d.bytes);
+    }
+    const r = bytes.length === total ? decodePresetV2(bytesToWords(bytes)) : null;
+    if (!r) throw new Error(`the FM-1 sent preset "${want}" in a form this editor cannot read`);
+    return r;
+  }
+
+  /** store a preset on the FM-1; one older firmware cannot hold whole is refused before anything is sent (D-476). To a
+   *  1.34 FM-1 (FEATURE26_PRESET_V2, D-1683) one that needs a v2 record goes as one with PRESET_PUT2: more than 176 values,
+   *  an FX drawer preset whose effects are known (keyed by the instrument's base structure, its DRAWER section naming
+   *  them; the v1 FXD1 record of that name is deleted after), or pointers. Anything else goes as PRESET_PUT, as before */
+  putPreset(structure: string, name: string, values: number[], more: PresetSend = {}): Promise<void> {
+    if (!this.presetFits(values.length, { structure, values })) return Promise.reject(new Error(PRESET_NEEDS_UPDATE));
+    return this.serial(async () => {
+      const id = presetId(structure, name);
+      const form = this.hasPresetsV2 ? presetV2Form(structure, values, more) : null;
+      if (!form) {
+        await this.ackFor(presetPutFrame(structure, name, values), CMD.presetPut, undefined, FLASH_TIMEOUT);
+        this.v2Keys.delete(id);
+        return;
+      }
+      await this.putPresetV2(form.key, name, form.words);
+      this.v2Keys.set(id, form.key);
+      if (form.key !== structure) await this.deleteIfThere(structure, name);   // (its v1 FXD1 twin, from a 1.33 editor or FM-1)
+    });
+  }
+
+  /** PRESET_PUT2's chunks, each one's ACK awaited (inside the serial queue); without an answer the whole record again */
+  private async putPresetV2(key: string, name: string, words: number[]): Promise<void> {
+    const frames = presetPut2Frames(key, name, words);
+    for (let tries = 1; ; tries++) {
+      try {
+        for (let k = 0; k < frames.length; k++)
+          await this.ackFor(frames[k], PRESET_PUT2, k, k === frames.length - 1 ? 2 * FLASH_TIMEOUT : ACK_TIMEOUT, STATUS_TEXT, 1);
+        return;
+      } catch (e) {
+        if ((e instanceof Error && 'status' in e) || tries >= TRIES) throw e;   // (refused: never again; no answer: again)
+      }
+    }
+  }
+
+  /** PRESET_DEL of a preset that may not be there (inside the serial queue) */
+  private async deleteIfThere(structure: string, name: string): Promise<void> {
+    try {
+      await this.ackFor(presetDelFrame(structure, name), CMD.presetDel, undefined, FLASH_TIMEOUT);
+    } catch (e) {
+      if (!(e instanceof Error && 'status' in e && e.status === STATUS_NO_PRESET)) throw e;
+    }
+  }
+
+  /** delete a preset; a 1.34 FM-1's v2 record of it under its key, and then a v1 FXD1 twin of it if there is one */
   deletePreset(structure: string, name: string): Promise<void> {
-    return this.serial(async () => { await this.ackFor(presetDelFrame(structure, name), CMD.presetDel, undefined, FLASH_TIMEOUT); });
+    return this.serial(async () => {
+      const id = presetId(structure, name), key = this.v2Keys.get(id);
+      await this.ackFor(presetDelFrame(key ?? structure, name), CMD.presetDel, undefined, FLASH_TIMEOUT);
+      this.v2Keys.delete(id);
+      if (key !== undefined && key !== structure) await this.deleteIfThere(structure, name);
+    });
   }
 
   /** the firmware takes MUTE (INFO feature bit 2) */
@@ -1109,6 +1244,11 @@ export class DeviceLink {
     this.out!.send(liveFrame(paused));
   }
 
+  /** the FM-1 keeps a palette entry's tempo (1.34, Q11a, INFO byte 26 bit 2, feature bit 42) */
+  get paletteTempo(): boolean {
+    return !!((this.info?.features26 ?? 0) & FEATURE26_PALETTE_TEMPO);
+  }
+
   /** the FM-1 keeps a palette (#1196, INFO feature bit 31: PALETTE, PALETTE_NOW, PALETTE_ENTRY) */
   get hasPalette(): boolean {
     return !!this.info && hasPaletteFeature(this.info.features);
@@ -1132,7 +1272,7 @@ export class DeviceLink {
   /** position `pos` takes `entry`, or empties (null): one flash write. The FM-1 refuses an entry whose slot does not hold
    *  its name now (PAL_MISSING) */
   putPaletteEntry(pos: number, entry: PaletteEntry | null): Promise<void> {
-    return this.serial(async () => { await this.ackFor(palettePutFrame(pos, entry), PALETTE.cmd, pos, FLASH_TIMEOUT, PAL_STATUS); });
+    return this.serial(async () => { await this.ackFor(palettePutFrame(pos, entry, this.paletteTempo), PALETTE.cmd, pos, FLASH_TIMEOUT, PAL_STATUS); });
   }
 
   /** reorder and remove in one write: new position i takes old position from[i] (null empty). Sent once, never again on

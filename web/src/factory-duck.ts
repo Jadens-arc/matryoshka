@@ -11,10 +11,6 @@ import { defStructureAndOrder } from './structure';
 /** its card's name in the drawer */
 export const DUCK_NAME = 'Duck';
 
-/** the melodic factory instruments whose drawer has no DUCK: Cassia 1's drawer presets already hold the most values a
- *  preset can (176, two preset-store slots: presetstore.c PS_MAXV), and DUCK would add ten */
-export const DUCK_LEFT_OUT: readonly string[] = ['Cassia 1'];
-
 /** its settings as made: the depth the crate's sidechain patch measured (−17.5 dB on a held pad). Channel 16, CC 119 and a
  *  0.1 s hold are the Compressor's own defaults for those rows (D-1273) */
 export const DUCK_PARAMS: Readonly<Record<string, number>> = { thresh: -20, ratio: 8, attack: 0.003, release: 0.25, sidesrc: 1 };

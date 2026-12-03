@@ -73,7 +73,7 @@ static int get(uint32_t structure, const char *name, int32_t *v0, uint32_t *n)
     char nm[PS_NAME + 1];
     if (i < 0 || ps_read((uint32_t)i, &st, nm, n))
         return -1;
-    *v0 = *n ? ps_vbuf[0] : 0;
+    *v0 = *n ? ps_vals()[0] : 0;
     return 0;
 }
 
@@ -91,32 +91,34 @@ static void mvals(int32_t *v, uint32_t n, uint32_t seed)
     for (k = 0; k < n; k++)
         v[k] = (int32_t)(seed * 4099u + k * 65537u);
 }
-static uint32_t mslots(uint32_t n) { return n ? (n > PS_SLOTV ? 2u : 1u) : 0u; }
+static uint32_t mslots(uint32_t n) { return n ? (n > PS_V1_MAXV ? ps_slots_for(n + 1u) : n > PS_SLOTV ? 2u : 1u) : 0u; }
 static uint32_t mused(void)
 {
     uint32_t k, u = 0;
     for (k = 0; k < MNAMES; k++)
-        u += mslots(model[k].n);
+        u += ps_cost(mslots(model[k].n));
     return u;
 }
 
-/* the store's bookkeeping holds together: every live record reads whole, a pair's second slot is claimed once and shares
- * its sector, no name twice, the live slots counted right */
+/* the store's bookkeeping holds together: every live record reads whole, each further slot is claimed once by one record
+ * and shares its sector, a record has as many slots as its words need, no name twice, the live slots counted right */
 static int store_ok(void)
 {
     uint32_t i, j, claims[PS_SLOTS] = {0}, used = 0;
     ps_hdr_t h, o;
     for (i = 0; i < PS_SLOTS; i++) {
+        uint32_t t, len = 1;
         if (ps_state[i] != PS_LIVE)
             continue;
         if (ps_check(i, &h, 1))
             return 0;
         used += ps_size(i);
-        if (h.nvals > PS_SLOTV) {
-            if (ps_link[i] >= PS_SLOTS || ps_state[ps_link[i]] != PS_TAIL || ps_link[i] / PS_PER_SEC != i / PS_PER_SEC)
+        for (t = ps_link[i]; t != PS_NONE; t = ps_link[t], len++) {
+            if (t >= PS_SLOTS || ps_state[t] != PS_TAIL || t / PS_PER_SEC != i / PS_PER_SEC || len >= PS_MAXS)
                 return 0;
-            claims[ps_link[i]]++;
-        } else if (ps_link[i] != PS_NONE)
+            claims[t]++;
+        }
+        if (len != ps_slots_for(h.nvals))
             return 0;
         for (j = i + 1u; j < PS_SLOTS; j++)
             if (ps_state[j] == PS_LIVE && !ps_check(j, &o, 0) && o.structure == h.structure && ps_name_eq(o.name, h.name))
@@ -142,7 +144,7 @@ static int holds(uint32_t k, uint32_t n, uint32_t seed)
         return 2;
     mvals(want, n, seed);
     for (i = 0; i < n; i++)
-        if (ps_vbuf[i] != want[i])
+        if (ps_vals()[i] != want[i])
             return 2;
     return 1;
 }
@@ -268,9 +270,14 @@ static void pair_tests(void)
     CHECK(store_is() && ps_list(MST, 0, 0) == 1u, "after a power cycle: all 118 values, one preset");
     CHECK(mput(0, 118, 2) == 0 && store_is() && ps_count(PS_LIVE) == 2u, "stored over: the new values, still two slots");
     CHECK(mput(0, 60, 3) == 0 && store_is() && ps_count(PS_LIVE) == 1u, "over it with 60 values: one slot");
-    CHECK(mput(0, PS_MAXV, 4) == 0 && store_is() && ps_count(PS_LIVE) == 2u, "and with 176, the most: two slots");
+    CHECK(mput(0, PS_V1_MAXV, 4) == 0 && store_is() && ps_count(PS_LIVE) == 2u, "and with 176, a v1 record's most: two slots");
+    CHECK(mput(0, PS_V1_MAXV + 1u, 41) == 0 && store_is() && ps_count(PS_LIVE) == 3u, "177 values: a v2 record of three slots (Q18)");
+    CHECK(mput(0, PS_MAXV, 42) == 0 && store_is() && ps_count(PS_LIVE) == 4u, "351 values, the most: four slots");
+    ps_scan();
+    CHECK(store_is() && ps_list(MST, 0, 0) == 1u, "after a power cycle: all 351 values, one preset");
+    CHECK(mput(0, PS_V1_MAXV, 4) == 0 && store_is() && ps_count(PS_LIVE) == 2u, "back to 176 values: v1, two slots");
     mvals(v, PS_MAXV + 1u, 5);
-    CHECK(ps_put(MST, "M0", v, PS_MAXV + 1u) == -3 && store_is(), "177 values: refused, the old one stays");
+    CHECK(ps_put(MST, "M0", v, PS_MAXV + 1u) == -3 && store_is(), "352 values: refused, the old one stays");
     CHECK(mput(1, 88, 6) == 0 && ps_count(PS_LIVE) == 3u && store_is(), "88 values still take one slot");
     {
         int at = ps_find(MST, "M0");
@@ -309,7 +316,7 @@ static void pair_tests(void)
         mvals(v, 118, 9);
         CHECK(!ps_alloc(2, PS_NSEC, s), "(two clean slots)");
         cut_after = 32 + 30 * 4 + 88 * 4;               /* the second slot whole, the first's values, no header */
-        CHECK(ps_prog(s[0], s[1], MST, "M3", v, 118) != 0, "(a pair cut before its commit)");
+        CHECK(ps_prog(s, MST, "M3", v, 118, 0) != 0, "(a pair cut before its commit)");
         cut_after = -1;
         ps_scan();
         CHECK(ps_state[s[1]] == PS_DEAD && ps_list(0, 0, 0) == 0u && store_is(), "its second slot: killed at the next scan, no preset");
@@ -383,7 +390,7 @@ static void pair_tests(void)
 
     /* a mixed workload against the model: refused as full exactly when the live slots would pass 58, never otherwise */
     {
-        static const uint32_t sizes[] = { 1, 30, 88, 89, 118, 176 };
+        static const uint32_t sizes[] = { 1, 30, 88, 89, 118, 176, 177, 264, 265, 351 };
         uint32_t seed = 12345, refused = 0;
         mreset();
         for (i = 0, ok = 1; i < 6000u && ok; i++) {
@@ -399,8 +406,8 @@ static void pair_tests(void)
                 ok = (rc == 0) == (model[nk].n != 0);
                 model[nk].n = 0;
             } else {
-                want = sizes[(r >> 12) % 6u];
-                over = mused() - mslots(model[nk].n) + mslots(want) > PS_MAX;
+                want = sizes[(r >> 12) % 10u];
+                over = mused() - ps_cost(mslots(model[nk].n)) + ps_cost(mslots(want)) > PS_MAX;
                 rc = mput(nk, want, i + 1u);
                 refused += rc == -2;
                 ok = over ? rc == -2 : rc == 0;
@@ -412,7 +419,7 @@ static void pair_tests(void)
             if (!ok)
                 printf("      (step %u went wrong)\n", i);
         }
-        CHECK(ok && store_is(), "6000 mixed stores and deletes (1 to 176 values): full only past 58 slots, every preset whole");
+        CHECK(ok && store_is(), "6000 mixed stores and deletes (1 to 351 values, v1 and v2): full only past 58 slots, every preset whole");
         printf("      (%u refused as full)\n", refused);
     }
 
@@ -423,6 +430,182 @@ static void pair_tests(void)
         memcpy(flash + 5u * PS_SLOT, &m, 4);
         ps_scan();
         CHECK(ps_state[5] == PS_DEAD && ps_list(0, 0, 0) == 0u && store_is(), "a lone second slot: dead, no preset");
+    }
+}
+
+/* ---- v2 records (1.34, Q18, D-1675): up to four slots, sections ---- */
+
+/* a v2 payload: nv values of seed, a DRAWER of two effects, a PATTERN pointer and a section of an unknown type; its words */
+static uint32_t body_of(int32_t *b, uint32_t nv, uint32_t seed)
+{
+    uint32_t at = 1u + nv;
+    mvals(b + 1, nv, seed);
+    b[0] = (int32_t)(nv | 3u << 16 | PS_LAYOUT2 << 24);
+    b[at++] = (int32_t)(PS_SEC_DRAWER | 3u << 16);
+    b[at++] = 2;
+    b[at++] = (int32_t)0x9B7858ACu;
+    b[at++] = (int32_t)0x402119AEu;
+    b[at++] = (int32_t)(77u | 2u << 16);              /* (a type this firmware does not know: skipped) */
+    b[at++] = 1;
+    b[at++] = 2;
+    b[at++] = (int32_t)(PS_SEC_PATTERN | 3u << 16);
+    b[at++] = 0x1234;
+    b[at++] = (int32_t)0xDEADBEEFu;
+    b[at++] = 5;
+    return at;
+}
+
+static void v2_tests(void)
+{
+    static int32_t b[PS_MAXW + 8u], v[PS_MAXV];
+    const int32_t *sec, *body;
+    uint32_t nw, w, n, st;
+    char nm[PS_NAME + 1];
+    int at, sawold, sawnew, comp, ok;
+    uint32_t i, k;
+
+    mreset();
+    nw = body_of(b, 150, 21);
+    CHECK(ps_put2(0xBA5E0001u, "DRAWER", b, nw) == 0 && store_ok() && ps_count(PS_LIVE) == 2u, "a v2 payload of 150 values and sections: two slots");
+    ps_scan();
+    at = ps_find(0xBA5E0001u, "drawer");
+    mvals(v, 150, 21);
+    ok = at >= 0 && !ps_read((uint32_t)at, &st, nm, &n) && n == 150u && st == 0xBA5E0001u && !memcmp(ps_vals(), v, 600);
+    CHECK(ok, "after a power cycle: its 150 values (ps_vals)");
+    sec = ps_section(PS_SEC_DRAWER, &w);
+    CHECK(sec && w == 3u && sec[0] == 2 && (uint32_t)sec[1] == 0x9B7858ACu && (uint32_t)sec[2] == 0x402119AEu, "its DRAWER: two effects in order");
+    sec = ps_section(PS_SEC_PATTERN, &w);
+    CHECK(sec && w == 3u && sec[0] == 0x1234 && (uint32_t)sec[1] == 0xDEADBEEFu && sec[2] == 5, "its PATTERN pointer, past a section of an unknown type");
+    CHECK(!ps_section(PS_SEC_SONG, &w) && ps_body(&body) == nw && !memcmp(body, b, 4u * nw), "no SONG; the whole payload as sent");
+    CHECK(ps_put(0xBA5E0001u, "PLAIN", v, 20) == 0 && (at = ps_find(0xBA5E0001u, "PLAIN")) >= 0 && !ps_read((uint32_t)at, &st, nm, &n)
+          && n == 20u && ps_vals()[0] == v[0] && !ps_section(PS_SEC_DRAWER, &w) && ps_body(&body) == 0u, "a v1 record read after it: values, no sections");
+
+    /* malformed payloads are refused, the store untouched */
+    nw = body_of(b, 40, 22);
+    b[0] = (int32_t)(40u | 3u << 16 | 1u << 24);
+    CHECK(ps_put2(1, "BAD", b, nw) == -3, "a payload of another layout: refused");
+    nw = body_of(b, 40, 22);
+    CHECK(ps_put2(1, "BAD", b, nw - 1u) == -3 && ps_put2(1, "BAD", b, nw + 1u) == -3, "sections that do not fill it exactly: refused");
+    b[0] = (int32_t)(40u | 4u << 16 | PS_LAYOUT2 << 24);
+    CHECK(ps_put2(1, "BAD", b, nw) == -3, "more sections than it holds: refused");
+    CHECK(ps_put2(1, "BAD", b, PS_MAXW + 1u) == -3 && ps_find(1, "BAD") < 0 && store_ok(), "more than 352 words: refused; nothing stored");
+    for (i = 0; i < PS_MAXW - 1u; i++)
+        b[i + 1u] = (int32_t)i;
+    b[0] = (int32_t)(PS_MAXV | PS_LAYOUT2 << 24);
+    CHECK(ps_put2(2, "FULL", b, PS_MAXW) == 0 && store_ok(), "352 words, 351 values: four slots");
+
+    /* a lone v2 further slot (foreign, or a write cut before its first slot's commit): killed by the scan */
+    mreset();
+    {
+        ps_hdr_t h;
+        memset(&h, 0, sizeof h);
+        h.magic = PS_TAIL2;
+        h.seq = 3;
+        h.nvals = 10;
+        h.name[0] = 1;
+        h.name[1] = 2;
+        memcpy(flash + 7u * PS_SLOT, &h, sizeof h);
+        ps_scan();
+        CHECK(ps_state[7] == PS_DEAD && ps_list(0, 0, 0) == 0u && store_ok(), "a lone PRS4 slot: dead, no preset");
+    }
+
+    /* a v2 record missing one of its slots (slot 2 of 3 killed): dead, its other slots killed */
+    mreset();
+    CHECK(mput(0, 250, 23) == 0 && ps_count(PS_LIVE) == 3u, "(a three-slot record)");
+    at = ps_find(MST, "M0");
+    {
+        uint32_t t2 = ps_link[ps_link[at]];
+        static const uint32_t zero = 0;
+        memcpy(flash + (ps_addr(t2) - PS_BASE), &zero, 4);
+        ps_scan();
+        model[0].n = 0;
+        CHECK(ps_list(0, 0, 0) == 0u && ps_count(PS_LIVE) == 0u && store_is(), "its last slot gone: no preset, no orphans");
+    }
+
+    /* cut at every byte: four slots new, over four, over one, one over four, three beside others */
+    mreset();
+    (void)mput(10, 30, 31);
+    (void)mput(11, 118, 32);
+    k = cut_sweep(0, PS_MAXV, 33, &sawold, &sawnew, &comp);
+    CHECK(k > 0u && !sawold && !sawnew, "a new 351-value preset cut at each of its bytes: none of it or all, the others kept");
+    printf("      (%u cuts)\n", k);
+    k = cut_sweep(0, PS_MAXV, 34, &sawold, &sawnew, &comp);
+    CHECK(k > 0u && sawold && sawnew, "four slots over four, cut at each byte: the old values or the new");
+    k = cut_sweep(10, 300, 35, &sawold, &sawnew, &comp);
+    CHECK(k > 0u && sawold && sawnew, "one slot replaced by four, cut at each byte: the old or the new");
+    k = cut_sweep(0, 40, 36, &sawold, &sawnew, &comp);
+    CHECK(k > 0u && sawold && sawnew, "four slots replaced by one, cut at each byte: the old or the new");
+    k = cut_sweep(11, 200, 37, &sawold, &sawnew, &comp);
+    CHECK(k > 0u && sawold && sawnew, "two slots (v1) replaced by three (v2), cut at each byte");
+
+    /* a full store of four-slot records; storing over goes on, compaction moves them whole, cut at every byte */
+    mreset();
+    for (k = 0, ok = 1; k < PS_MAX / 5u; k++)
+        ok &= mput(k, 300 + k, 200u + k) == 0;
+    CHECK(ok && ps_count(PS_LIVE) == 4u * (PS_MAX / 5u) && store_is(), "11 presets of four slots (each counts five): full");
+    mvals(v, 300, 1);
+    CHECK(ps_put(MST, "M40", v, 300) == -2, "full: another four-slot preset refused");
+    {
+        static uint8_t trial[FLASH_N];
+        static struct { uint32_t n, seed; } mtrial[MNAMES];
+        uint32_t sweeps = 0, total = 0;
+        for (i = 0, ok = 1; i < 300u && ok && sweeps < 3u; i++) {
+            uint32_t name = (i * 5u + 1u) % (PS_MAX / 5u);
+            int e0 = erases, moves;
+            memcpy(trial, flash, sizeof flash);         /* (would this put compact? tried on a copy, then undone) */
+            memcpy(mtrial, model, sizeof model);
+            ok = mput(name, 300 + name, 7000u + i) == 0;
+            moves = erases != e0;
+            memcpy(flash, trial, sizeof flash);
+            memcpy(model, mtrial, sizeof model);
+            ps_scan();
+            if (ok && moves) {
+                k = cut_sweep(name, 300 + name, 7000u + i, &sawold, &sawnew, &comp);
+                ok = k && comp && sawold && sawnew;
+                total += k;
+                sweeps++;
+            } else if (ok)
+                ok = mput(name, 300 + name, 6000u + i) == 0;
+        }
+        CHECK(ok && sweeps == 3u && store_is(), "three compactions moving four-slot records, each cut at every byte: every preset whole");
+        printf("      (%u cuts in all)\n", total);
+    }
+
+    /* mixed workloads heavy in records of three and four slots: refused as full exactly when the cost would pass 58 */
+    {
+        static const uint32_t big[] = { 177, 264, 265, 300, 351, 351, 200, 30, 118, 1 };
+        uint32_t seed, refused = 0, steps = 0;
+        for (seed = 1, ok = 1; seed <= 8u && ok; seed++) {
+            uint32_t r = seed * 2654435761u;
+            mreset();
+            for (i = 0; i < 3000u && ok; i++, steps++) {
+                uint32_t nk, want, over;
+                int rc;
+                char nm2[PS_NAME];
+                r = r * 1103515245u + 12345u;
+                nk = (r >> 8) % 24u;
+                mname(nm2, nk);
+                if ((r >> 16) % 9u == 0u) {
+                    rc = ps_del(MST, nm2);
+                    ok = (rc == 0) == (model[nk].n != 0);
+                    model[nk].n = 0;
+                } else {
+                    want = big[(r >> 20) % 10u];
+                    over = mused() - ps_cost(mslots(model[nk].n)) + ps_cost(mslots(want)) > PS_MAX;
+                    rc = mput(nk, want, i + 7u);
+                    refused += rc == -2;
+                    ok = over ? rc == -2 : rc == 0;
+                }
+                if (ok && i % 101u == 0u) {
+                    ps_scan();
+                    ok = store_is();
+                }
+                if (!ok)
+                    printf("      (seed %u step %u went wrong)\n", seed, i);
+            }
+        }
+        CHECK(ok && store_is(), "24000 stores and deletes mostly of three and four slots: full only past the cost of 58, every preset whole");
+        printf("      (%u steps, %u refused as full)\n", steps, refused);
     }
 }
 
@@ -443,7 +626,7 @@ int main(void)
     CHECK(ps_put(0xABCD1234u, "DUSK", v, 24) == 0, "and another of the same structure");
     CHECK(ps_put(0x11111111u, "KIT", v, 8) == 0, "and one of another structure");
     CHECK(ps_list(0xABCD1234u, list, PS_SLOTS) == 2u, "two of the first structure");
-    CHECK(!ps_read(list[0], &k, name, &n) && !strcmp(name, "DUSK") && n == 24u && ps_vbuf[0] == 7, "in name order: DUSK first, its values");
+    CHECK(!ps_read(list[0], &k, name, &n) && !strcmp(name, "DUSK") && n == 24u && ps_vals()[0] == 7, "in name order: DUSK first, its values");
     v[0] = 99;
     CHECK(ps_put(0xABCD1234u, "GLASS", v, 24) == 0 && !get(0xABCD1234u, "GLASS", &got, &n) && got == 99, "overwrite: the new values");
     CHECK(ps_list(0xABCD1234u, 0, 0) == 2u, "still two");
@@ -475,7 +658,7 @@ int main(void)
         uint32_t s[2];
         int old = ps_find(0xABCD1234u, "GLASS");
         v[0] = 123;
-        CHECK(!ps_alloc(1, PS_NSEC, s) && ps_prog(s[0], 0, 0xABCD1234u, "GLASS", v, 24) == 0 && old >= 0, "(a new copy written, the old not killed)");
+        CHECK(!ps_alloc(1, PS_NSEC, s) && ps_prog(s, 0xABCD1234u, "GLASS", v, 24, 0) == 0 && old >= 0, "(a new copy written, the old not killed)");
         ps_scan();
         CHECK(!get(0xABCD1234u, "GLASS", &got, &n) && got == 123 && ps_list(0xABCD1234u, 0, 0) == 2u, "the next scan: the newer copy, one GLASS");
     }
@@ -515,6 +698,7 @@ int main(void)
     CHECK(ps_list(0, 0, 0) == 0u, "foreign bytes: no presets read");
     CHECK(ps_put(0xABCD1234u, "NEW", v, 10) == 0 && ps_list(0, 0, 0) == 1u, "and storing works (dead slots compacted)");
     pair_tests();
+    v2_tests();
     printf(fails ? "preset store test FAILED\n" : "preset store test passed\n");
     return fails != 0;
 }

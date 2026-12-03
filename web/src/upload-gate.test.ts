@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import { assembliesOf } from './assembly';
+import { DUCK_NAME } from './factory-duck';
+import { removeEffect } from './fx-drawer';
 import { encodePatch } from './patchbin';
 import { FM1_PRESETS } from './presets';
 import { UploadGate } from './upload-gate';
 
 describe('Live uploads only what changes the FM-1\'s patch', () => {
-  // (a factory patch with a Harmonizer written below format 68: Cassia 1, the one with no DUCK, format 66, D-1241)
-  const patch = () => FM1_PRESETS['Cassia 1']();
+  // (a patch with a Harmonizer written below format 68: Cassia 1 without its DUCK, format 66, D-1241, D-1682)
+  const patch = () => {
+    const p = FM1_PRESETS['Cassia 1']();
+    removeEffect(p, assembliesOf(p).find((a) => a.label === DUCK_NAME)!.id);
+    return p;
+  };
 
   it('a comment or a move leaves the encoded patch as it is: no upload', () => {
     const p = patch();
