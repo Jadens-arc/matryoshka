@@ -1,19 +1,34 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 morgulbrut
-"""The boot splash art (firmware/src/splash.c) -> firmware/src/splash_art.h.
+"""The boot splash art (firmware/src/splash.c) -> the factory region's LOGO section and the host test's reference.
 
-  tools/gen_splash.py [OUT]
+  tools/gen_splash.py
 
 LOGO  web/public/brand/matryoshka.png, cropped to its ink, box-filtered to LOGO_H px high over the LCD background
 WORD  web/public/brand/wordmark.svg (only M / L / Q / Z, absolute), rasterised 4 x 4 supersampled to WORD_W px,
       in the wordmark's dark-scheme colours
 
 Both are composited over BG = the restyle's C_BG (ui.c, night), so their edges blend into the screen around them.
-Each image is reduced to at most 16 colours (median cut in RGB565; entry 0 is the background exactly) and run-length
-coded: one byte per run, colour index in the high nibble, run - 1 in the low nibble; a byte with run nibble 15 is
-followed by one more byte that adds 0..255 to the run (runs of 16..271). Runs carry across rows.
-Standard library only; rerun after changing the art.
+Each image is reduced to at most 16 colours (median cut in RGB565; entry 0 is the background exactly).
+
+web/scripts/splash-logo.bin, the LOGO section (export-defs puts it at the factory region image's end, header bytes
+60..61 its length; firmware/src/factory.c fc_logo, splash.c splash_logo), all little endian:
+  u8 LOGO_VERSION (1: the coder below), u8 the images' count; then each image: u8 y (its top row on the LCD; centred
+  across), u8 w (<= 240), u8 h, u8 spare (0), u16 its coded bytes' length, 16 colours as the LCD takes them (RGB565, big
+  endian), the coded bytes.
+The coder, lossless, a pixel's colour index at a time, rows top down: an adaptive binary range coder (LZMA's: 32-bit
+range and code, the first byte, always 0, left out) with 12-bit probabilities; each probability keeps its rate in the
+low 4 bits of a u16 (p << 4 | shift: shift 1 at first, one more each use up to 4). Neighbours outside the image are 0:
+L left, LL left of it, A above, AL above left, AR above right, AA two above. Context c = (L == A) | (L == AL) << 1 |
+(A == AR) << 2 | (A == AL) << 3 | (L == LL) << 4 | (A == AA) << 5; bit 1 (probability c): the pixel is not L; then,
+when A != L, bit 2 (probability 64 + c): not A; then the index, 4 bits high first down a binary tree (probabilities
+128 + 16 * A + node, node 1..15). 384 probabilities in all, each 0x8001 at an image's start.
+
+firmware/test/splash_ref.h: the same pixels run-length coded (the art as 1.34 compiled it in: one byte per run, colour
+index in the high nibble, run - 1 in the low nibble; run nibble 15 is followed by one more byte that adds 0..255; runs
+carry across rows), which tools/splash_test.sh checks splash.c's decoder against, pixel for pixel.
+Standard library only; rerun after changing the art, then npm run export-defs.
 """
 import re
 import struct
@@ -22,10 +37,14 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "firmware" / "src" / "splash_art.h"
+OUT_BIN = ROOT / "web" / "scripts" / "splash-logo.bin"
+OUT_REF = ROOT / "firmware" / "test" / "splash_ref.h"
 BRAND = ROOT / "web" / "public" / "brand"
 LOGO_H = 140
 WORD_W = 216
+LOGO_Y = 4                            # the images' top rows on the LCD (splash.c draws the loading line from row 204)
+WORD_Y = 151
+LOGO_VERSION = 1
 INK = (0xFF, 0xF7, 0xE8)              # wordmark.svg, prefers-color-scheme: dark
 ACCENT = (0x79, 0xC7, 0xC1)
 NCOL = 16
@@ -246,30 +265,139 @@ def rle(idx):
     return out
 
 
-def emit(name, w, h, px):
-    assert w <= 240, "splash.c decodes a row into lcd_line (240 px)"
+NPROB = 64 + 64 + 256
+
+
+def prob_update(m, i, b):
+    v = m[i]
+    p, n = v >> 4, v & 15
+    p = p + ((4096 - p) >> n) if b == 0 else p - (p >> n)
+    m[i] = p << 4 | min(n + 1, 4)
+
+
+class RangeEncoder:
+    """LZMA's range encoder (carry through the cached byte), 12-bit probabilities"""
+    def __init__(self):
+        self.low, self.range, self.cache, self.pending, self.out = 0, 0xFFFFFFFF, 0, 1, bytearray()
+
+    def shift(self):
+        if self.low < 0xFF000000 or self.low >= 1 << 32:
+            carry, b = self.low >> 32, self.cache
+            while self.pending:
+                self.out.append((b + carry) & 0xFF)
+                b, self.pending = 0xFF, self.pending - 1
+            self.cache = (self.low >> 24) & 0xFF
+        self.pending += 1
+        self.low = (self.low & 0x00FFFFFF) << 8
+
+    def bit(self, m, i, b):
+        bound = (self.range >> 12) * (m[i] >> 4)
+        if b:
+            self.low += bound
+            self.range -= bound
+        else:
+            self.range = bound
+        prob_update(m, i, b)
+        while self.range < 1 << 24:
+            self.range <<= 8
+            self.shift()
+        return b
+
+    def finish(self):
+        for _ in range(5):
+            self.shift()
+        assert self.out[0] == 0
+        return bytes(self.out[1:])         # (the first byte is always 0: the decoder starts without it)
+
+
+class RangeDecoder:
+    """splash.c's decoder, for the round trip"""
+    def __init__(self, data):
+        self.data, self.at, self.range, self.code = data, 0, 0xFFFFFFFF, 0
+        for _ in range(4):
+            self.code = self.code << 8 | self.byte()
+
+    def byte(self):
+        b = self.data[self.at] if self.at < len(self.data) else 0
+        self.at += 1
+        return b
+
+    def bit(self, m, i, _=None):
+        bound = (self.range >> 12) * (m[i] >> 4)
+        b = int(self.code >= bound)
+        if b:
+            self.code -= bound
+            self.range -= bound
+        else:
+            self.range = bound
+        prob_update(m, i, b)
+        while self.range < 1 << 24:
+            self.range = (self.range << 8) & 0xFFFFFFFF
+            self.code = (self.code << 8 | self.byte()) & 0xFFFFFFFF
+        return b
+
+
+def code_pixels(w, h, rc, idx=None):
+    """the pixels through the context model (see the top): rc a RangeEncoder with idx, or a RangeDecoder -> the indices"""
+    m = [2048 << 4 | 1] * NPROB
+    rows = [bytearray(w + 3), bytearray(w + 3)]   # pixel x at x + 2: two zeros left, one right (splash.c's rows)
+    out = []
+    for y in range(h):
+        cur, prev = rows[y & 1], rows[~y & 1]     # cur still holds row y - 2 (AA) right of x
+        for x in range(w):
+            l, a = cur[x + 1], prev[x + 2]
+            c = (l == a) | (l == prev[x + 1]) << 1 | (a == prev[x + 3]) << 2 | (a == prev[x + 1]) << 3 | \
+                (l == cur[x]) << 4 | (a == cur[x + 2]) << 5
+            v = idx[y * w + x] if idx is not None else None
+            if not rc.bit(m, c, None if v is None else int(v != l)):
+                v = l
+            elif a != l and not rc.bit(m, 64 + c, None if v is None else int(v != a)):
+                v = a
+            else:
+                node = 1
+                while node < 16:
+                    node = node * 2 + rc.bit(m, 128 + 16 * a + node, None if v is None else v >> (4 - node.bit_length()) & 1)
+                v = node - 16
+            cur[x + 2] = v
+            out.append(v)
+    return out
+
+
+def encode(w, h, idx):
+    enc = RangeEncoder()
+    code_pixels(w, h, enc, idx)
+    data = enc.finish()
+    assert code_pixels(w, h, RangeDecoder(data)) == idx, "the coder does not round-trip"
+    return data
+
+
+def image(name, y, w, h, px):
+    """-> (the section's bytes for it, the reference's C lines)"""
+    assert w <= 240 and y + h <= 240, "splash.c decodes a row into a 240-px line"
     pal, idx = quantize(px)
-    data = rle(idx)
+    data, runs = encode(w, h, idx), rle(idx)
+    sec = bytes((y, w, h, 0)) + struct.pack("<H", len(data)) + b"".join(struct.pack(">H", v) for v in pal + [0] * (16 - len(pal))) + data
     lines = [f"static const uint16_t {name}_PAL[{len(pal)}] = {{"]
     lines.append("    " + ", ".join(f"0x{v:04X}u" for v in pal) + ",")
     lines.append("};")
-    lines.append(f"static const uint8_t {name}_RLE[{len(data)}] = {{")
-    for i in range(0, len(data), 16):
-        lines.append("    " + ", ".join(f"0x{b:02X}" for b in data[i:i + 16]) + ",")
+    lines.append(f"static const uint8_t {name}_RLE[{len(runs)}] = {{")
+    for i in range(0, len(runs), 16):
+        lines.append("    " + ", ".join(f"0x{b:02X}" for b in runs[i:i + 16]) + ",")
     lines.append("};")
-    lines.append(f"static const splash_art_t {name} = {{ {w}, {h}, {name}_PAL, {name}_RLE, sizeof {name}_RLE }};")
-    print(f"{name}: {w} x {h}, {len(pal)} colours, {len(data)} B RLE + {2 * len(pal)} B palette "
-          f"(4 bpp packed would be {(w * h + 1) // 2} B)", file=sys.stderr)
-    return "\n".join(lines)
+    lines.append(f"static const splash_art_t {name} = {{ {y}, {w}, {h}, {name}_PAL, {name}_RLE, sizeof {name}_RLE }};")
+    print(f"{name}: {w} x {h}, {len(pal)} colours, {len(data)} B coded ({len(runs)} B run-length)", file=sys.stderr)
+    return sec, "\n".join(lines)
 
 
-text = "\n".join([
+parts = [image("SPLASH_LOGO", LOGO_Y, *logo_image()), image("SPLASH_WORD", WORD_Y, *word_image())]
+section = bytes((LOGO_VERSION, len(parts))) + b"".join(s for s, _ in parts)
+OUT_BIN.write_bytes(section)
+OUT_REF.write_text("\n".join([
     "/* SPDX-License-Identifier: GPL-3.0-only */",
-    "/* Generated by tools/gen_splash.py from web/public/brand. Do not edit. */",
-    "typedef struct { uint16_t w, h; const uint16_t *pal; const uint8_t *rle; uint32_t len; } splash_art_t;",
-    emit("SPLASH_LOGO", *logo_image()),
-    emit("SPLASH_WORD", *word_image()),
+    "/* Generated by tools/gen_splash.py from web/public/brand. Do not edit. The boot art run-length coded (as 1.34 compiled it",
+    "   in): tools/splash_test.sh checks splash.c's decoder of the factory region's LOGO section against it. */",
+    "typedef struct { uint16_t y, w, h; const uint16_t *pal; const uint8_t *rle; uint32_t len; } splash_art_t;",
+    *(c for _, c in parts),
     "",
-])
-OUT.write_text(text)
-print(f"wrote {OUT}", file=sys.stderr)
+]))
+print(f"wrote {OUT_BIN} ({len(section)} B) and {OUT_REF}", file=sys.stderr)

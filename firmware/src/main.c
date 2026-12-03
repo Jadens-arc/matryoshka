@@ -1378,12 +1378,12 @@ static void fallback_boot(void)
     screen_idle();
 }
 
-/* boot, with the bank as it is (#1202): each slot whose binary holds patterns 2..64, or links a legacy factory pattern,
+/* boot, with the bank as it is (#1202): each slot whose binary holds patterns 2..64
  * gets them into the pattern store as user entries, as SAVE does (patlink.c pl_commit: loaded, its patterns stored and
  * linked, the slot written again), so the patterns two patches linked or held alike stay shared. Then the entries no slot
  * links go (pl_gc: a cut after a SAVE, or edits never saved). An entry is written before its slot: a cut between them
  * leaves the slot as it was, and the next boot does it again, finding that entry by its bytes. The store full: what it
- * cannot take stays in its binary (a legacy link stays), and every boot tries again. What the bar says, 0 nothing (*then:
+ * cannot take stays in its binary, and every boot tries again. What the bar says, 0 nothing (*then:
  * what it says next) */
 static const char *bank_patterns(const char **then)
 {
@@ -1434,7 +1434,8 @@ static void patch_boot(void)                    /* the slot the settings record 
     smp_to_engine();                             /* (and to the Sampler, D-1612) */
     fa_scan();                                   /* (the font area, once the claim says whose its bank-range sectors are, #602) */
     boot_step("FACTORY");
-    fc_scan();                                   /* (the firmware tier, and the factory region when valid, #915) */
+    fc_ready();                                  /* (the firmware tier, and the factory region when valid, #915: the loading
+                                                  * screen scanned them for its logo; FACT_BEGIN / FACT_COMMIT since rescan) */
     if (!bank_mask && sl_sec[SL_SETTINGS] == SL_NONE) {          /* an empty store: the first boot (or after a reset) */
         factory_bank();
         slot = cur_preset;
@@ -2030,7 +2031,8 @@ static void fm1_main(int update)                    /* update: the boot guard sa
     if (flash_ok)
         ota_boot_cleanup();                             /* staging area left by an update */
     lcd_init();
-    splash_draw();                                      /* the loading screen: until the patches are up, and at least SPLASH_MS */
+    splash_draw(update || bootguard.failed);            /* the loading screen: until the patches are up, and at least SPLASH_MS (its
+                                                         * logo from the factory region, not after a failed boot: safe mode) */
     t_splash = fm1_ms;
     boot_step("INPUT");
     fm1_input_init();

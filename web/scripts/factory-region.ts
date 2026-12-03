@@ -11,7 +11,9 @@
 // (1.25) or 1 (1.24.x) keeps its image in web/public/firmware/factory/ (D-1020); layouts 2 and 3 end the body with the
 // demo sets (header bytes 60..61: their length), which layout 4's firmware ignores. Layout 5 (1.34, D-1682) is layout 4
 // whose preset entries keep the high bits of their values' count in byte 14 (spare, 0, before): a factory preset holds up
-// to PRESET_VALUES; 1.30 .. 1.33 read layout 4 alone and keep v1.33.0's v28 image.
+// to PRESET_VALUES; 1.30 .. 1.33 read layout 4 alone and keep v1.33.0's v28 image. A layout 5 image may end with the
+// boot logo (1.35: tools/gen_splash.py's web/scripts/splash-logo.bin, after the 16 zero bytes; header bytes 60..61 its
+// length, 0 none), which firmware before 1.35 never reads (firmware/src/factory.c fc_logo, splash.c).
 import { lzPack, lzUnpack } from './factory-lz';
 
 export const REGION_SIZE = 18 * 0x1000;
@@ -50,6 +52,8 @@ export interface RegionInput {
   /** the least format the header names (default: none), so firmware older than it refuses the image (factory.c FC_NEWER)
    *  and the editor offers that firmware its frozen set instead (D-1020) */
   minFormat?: number;
+  /** the boot logo's section (tools/gen_splash.py), the image's last bytes (header bytes 60..61: its length) */
+  logo?: Uint8Array;
 }
 
 /** CRC-16/CCITT-FALSE, from `c` (proto.c m1_crc16 starts at 0xFFFF) */
@@ -280,6 +284,9 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   }
   const mig = w.at;                         // (the migrations' section, empty)
   w.raw(new Array(PNAME).fill(0));          // (so a name read whole, 16 bytes, never runs past the image)
+  const logo = input.logo ?? new Uint8Array(0);
+  if (logo.length > 0xffff) throw new Error(`the boot logo takes ${logo.length} bytes, its length 16 bits`);
+  w.raw(logo);
   const out = Uint8Array.from(w.bytes);
   const len = out.length - HEADER;
   const h = new DataView(out.buffer);
@@ -296,7 +303,7 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   out[56] = ps.bits;
   out[57] = input.kind;
   h.setUint16(58, input.copies.length, true);
-  h.setUint16(60, 0, true);
+  h.setUint16(60, logo.length, true);
   h.setUint16(62, crc16(out.subarray(4, 62)), true);
   return out;
 }

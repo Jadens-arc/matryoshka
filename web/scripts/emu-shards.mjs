@@ -44,6 +44,16 @@ export function planShards(names, n, wallMs = {}) {
   return shards.filter((s) => s.names.length).map((s) => ({ ms: s.total, names: s.names.sort((a, b) => order.get(a) - order.get(b)) }));
 }
 
+/** Part K of N of a full run (`--part K/N`: the firmware CI's emulator jobs, D-1195): shard K of planShards' deal of
+ *  `names` over N, so N machines that each take their part, given the same `wallMs`, run every name once. A part past
+ *  the deal's last shard (more parts than names) is empty. `spec` is "K/N" */
+export function partOf(names, spec, wallMs = {}) {
+  const m = /^(\d+)\/(\d+)$/.exec(spec ?? '');
+  const k = m ? Number(m[1]) : 0, n = m ? Number(m[2]) : 0;
+  if (!m || k < 1 || k > n) throw new Error(`--part ${spec}: K/N, a whole K from 1 to N`);
+  return planShards(names, n, wallMs)[k - 1]?.names ?? [];
+}
+
 /** The shards' checks as one list in run order: by scenario (as `names` orders them; `connect` first, a check of no
  *  scenario last), then by shard. Each check gets its shard's number (1..). A shard that ended with an error and no
  *  failed check gets one failed check saying so */

@@ -25,18 +25,15 @@
  * cannot hold pattern 1 either, pattern 1 too (#1292); SAVE brings pattern 1 back inline when the binary can hold it. The
  * store holds user entries only (ids 1..PT_ID_MAX, kept copies
  * among them). The legacy factory patterns (the 808 Kit's and 909 Kit's patterns that were read-only store entries up to
- * 1.25: factory_tier.h KIT_GROUPS from PL_KIT, a kit's block in one or more groups of consecutive ids packed by
- * lz_unpack.h, each unpacking into m1_up) stay compiled in only so a patch that still links one plays it (pl_read): SAVE
- * stores such a pattern as a user entry and links that (pl_commit, which main.c's boot runs on every slot that links one,
- * #1202 G8). They are never listed, browsed or loaded on their own.
+ * 1.25, ids from PL_KIT) are not in the firmware since 1.35 (D-1701): a link to one is a link this FM-1 cannot resolve,
+ * so that pattern stays empty and the link stays.
  *
  * The payloads go through m1_up (proto.c's upload buffer: the store works in sl_buf, and the editor sends no patch upload
  * while it talks to the store); an edit the binary may still refuse after m1_pat_spill ran keeps its undo at m1_up's
  * start, and the spill's payloads go after it (pl_mark). Needs, after proto.c and patstore.c: m1_cur, m1_cur_len,
  * m1_edited, m1_up, m1_patch_patterns, m1_patch_locks, m1_patch_links, m1_steps_write, m1_steps_cost, m1_pat_link_now,
- * m1_track_pattern_now, m1_locks_now, m1_patch_name, bank_slots, bank_mask, sl_head / sl_buf (slotstore.c), KIT_GROUPS
- * (factory_tier.h). */
-#define PL_KIT (PT_ID_MAX + 1u)            /* the first legacy factory pattern's id: 0xE000 */
+ * m1_track_pattern_now, m1_locks_now, m1_patch_name, bank_slots, bank_mask, sl_head / sl_buf (slotstore.c). */
+#define PL_KIT (PT_ID_MAX + 1u)            /* one above the user ids: 0xE000 (the legacy factory patterns' first, up to 1.25) */
 
 static uint32_t pl_hash[ENG_PATTERNS];     /* each link's payload hash as the store gave it to this patch */
 static uint64_t pl_priv;                   /* bit p: pattern p links an entry m1_pat_spill made since the load or SAVE, which
@@ -217,60 +214,18 @@ static uint32_t pl_hash_of(uint32_t p)
     return s.h;
 }
 
-/* the legacy factory pattern group (factory_tier.h KIT_GROUPS) that holds id, N_KIT_GROUPS none */
-static uint32_t pl_kit(uint32_t id)
-{
-    uint32_t g;
-    for (g = 0; g < N_KIT_GROUPS && id - KIT_GROUPS[g].first >= KIT_GROUPS[g].n; g++)
-        ;
-    return g;
-}
-/* id is a legacy factory pattern this firmware holds */
-static int pl_legacy(uint32_t id) { return id > PT_ID_MAX && pl_kit(id) < N_KIT_GROUPS; }
 /* a slot's patch binary that boot moves into the store (main.c bank_patterns, #1202): it holds patterns 2..64 of its own
- * (format 48's patterns section names a track: a binary of 1.25 or before, or one an older editor wrote), or it links a
- * legacy factory pattern this firmware holds (a factory patch's link of 1.25 or before, G8) */
+ * (format 48's patterns section names a track: a binary of 1.25 or before, or one an older editor wrote) */
 static int pl_slot_due(const uint8_t *b, uint32_t len)
 {
-    uint32_t at = len >= 8u && b[1] >= 48u && (b[7] & ENG_FLAG_PATTERNS) ? eng_section_at(b, len, ENG_SEC_PATTERNS) : 0u, k;
-    if (at && at + 2u < len && b[at + 2u] != 0u)
-        return 1;
-    at = len >= 8u && (b[7] & ENG_FLAG_LINKS) ? eng_links_at(b, len) : 0u;
-    for (k = 0; at && k < b[at]; k++)
-        if (pl_legacy((uint32_t)b[at + 2u + 3u * k] | (uint32_t)b[at + 3u + 3u * k] << 8))
-            return 1;
-    return 0;
+    uint32_t at = len >= 8u && b[1] >= 48u && (b[7] & ENG_FLAG_PATTERNS) ? eng_section_at(b, len, ENG_SEC_PATTERNS) : 0u;
+    return at && at + 2u < len && b[at + 2u] != 0u;
 }
 
-/* stored pattern id (a user entry, or a legacy factory pattern) into buf (cap bytes), its record in *in: 0, -1 none. A
- * legacy pattern's group is unpacked into buf, each entry there its name (NUL ended), u16 payload length, payload; the
- * entry's payload then moves to buf's start */
+/* stored pattern id (a user entry) into buf (cap bytes), its record in *in: 0, -1 none */
 static int pl_read(uint32_t id, uint8_t *buf, uint32_t cap, pt_info_t *in)
 {
-    pl_out_t s = { buf, cap, 0, PT_FNV0 };
-    const uint8_t *src;
-    uint32_t i, n = 0, k, g = pl_kit(id);
-    if (id <= PT_ID_MAX)
-        return pt_read(id, buf, cap, in) ? -1 : 0;
-    if (g >= N_KIT_GROUPS || lz_unpack(KIT_GROUPS[g].lz, KIT_GROUPS[g].lz_len, buf, cap) != (int32_t)KIT_GROUPS[g].len)
-        return -1;
-    for (src = buf, k = id - KIT_GROUPS[g].first;; k--, src += i + 3u + n) {
-        for (i = 0; src[i]; i++)
-            ;
-        n = (uint32_t)src[i + 1u] | (uint32_t)src[i + 2u] << 8;
-        if (!k)
-            break;
-    }
-    for (k = 0; k < PT_NAME && src[k]; k++)           /* (the name first: the payload moves over it) */
-        in->name[k] = (char)src[k];
-    in->name[k] = 0;
-    for (src += i + 3u, i = 0; i < n; i++)
-        pl_b(&s, src[i]);
-    in->id = (uint16_t)id;
-    in->len = (uint16_t)s.n;
-    in->hash = s.h;
-    in->kept = 0;
-    return s.n <= cap ? 0 : -1;
+    return id <= PT_ID_MAX && !pt_read(id, buf, cap, in) ? 0 : -1;
 }
 
 /* a payload's framing: its tracks' entries and locks in range, its bytes used exactly: 0 ok. Version 1 holds at most
@@ -453,9 +408,9 @@ static int pl_has(uint32_t p)
 }
 
 /* proto.c m1_set_current: the links of the patch just loaded (m1_cur, the engine has it). A linked pattern no track has
- * comes from the store or the legacy factory patterns (none there, or no store for a user entry: it stays absent, the link
- * stays); one with inline content is an edited copy, dirty unless it equals the stored one. The user entries are found in
- * one walk over the store (pt_find_many) */
+ * comes from the store (none there, no store, or not a user entry's id: it stays absent, the link stays); one with inline
+ * content is an edited copy, dirty unless it equals the stored one. The user entries are found in one walk over the
+ * store (pt_find_many) */
 static void m1_pat_load(void)
 {
     uint16_t ids[ENG_PATTERNS];
@@ -475,11 +430,10 @@ static void m1_pat_load(void)
         p = e[0];
         id = (uint32_t)e[1] | (uint32_t)e[2] << 8;
         if (pl_has(p)) {
-            pl_hash[p] = id > PT_ID_MAX ? (pl_read(id, m1_up, sizeof m1_up, &in) ? 0u : in.hash) : at[k] < 0 ? 0u : hash[k];
+            pl_hash[p] = id > PT_ID_MAX || at[k] < 0 ? 0u : hash[k];
             continue;
         }
-        rc = id > PT_ID_MAX ? pl_read(id, m1_up, sizeof m1_up, &in) : at[k] < 0 ? -1
-            : pt_read_at((uint32_t)at[k], m1_up, sizeof m1_up, &in);
+        rc = id > PT_ID_MAX || at[k] < 0 ? -1 : pt_read_at((uint32_t)at[k], m1_up, sizeof m1_up, &in);
         if (!rc)
             (void)pl_apply(p, m1_up, in.len);
         pl_hash[p] = pl_hash_of(p);                   /* (as this patch has it: clean until it is edited) */
@@ -634,9 +588,9 @@ static int pl_put(uint32_t p, uint32_t *id, const char *patch, uint32_t *h)
     return rc;
 }
 /* SAVE (main.c m1_store, before the running patch goes into slot self; main.c's boot for each slot that holds patterns
- * 2..64 in its binary or links a legacy factory pattern, #1202): every pattern 2..64 the running patch has goes to the
+ * 2..64 in its binary, #1202): every pattern 2..64 the running patch has goes to the
  * store and the patch links it, so the slot keeps pattern 1, the songs and the links. A pattern whose link to a user
- * entry is clean keeps it. Any other (a legacy factory pattern's too) takes an entry whose bytes are the same (by hash
+ * entry is clean keeps it. Any other takes an entry whose bytes are the same (by hash
  * and length: shared), else is written over the user entry it links when no other slot and no other pattern of this
  * patch links that one, else into a new entry named after the patch (`patch`, pl_name): an edited shared pattern splits
  * off its own copy. A link to a pattern no track has goes (one this FM-1 cannot resolve stays). The store full (or a
@@ -663,14 +617,14 @@ static int pl_commit(const char *patch, uint32_t self)
     pt_find_many(uids, ENG_PATTERNS, at, hash);
     for (p = 1; p < ENG_PATTERNS; p++) {
         if (!pl_has(p)) {                             /* (a link this FM-1 cannot resolve stays, as at load) */
-            if (!ids[p] || (ids[p] <= PT_ID_MAX ? at[p] >= 0 : pl_legacy(ids[p])))
+            if (!ids[p] || (ids[p] <= PT_ID_MAX && at[p] >= 0))
                 ids[p] = 0;
             continue;
         }
         s = (pl_out_t){ 0, 0, 0, PT_FNV0 };
         pl_encode(p, &s);
         if (ids[p] && ids[p] <= PT_ID_MAX && at[p] >= 0 && (s.h == pl_hash[p] || s.h == hash[p])) {
-            pl_hash[p] = s.h;                         /* (clean: the link stays; a legacy factory link never does) */
+            pl_hash[p] = s.h;                         /* (clean: the link stays) */
             continue;
         }
         if (s.n > PT_MAX) {
@@ -944,7 +898,7 @@ static int pl_keep(uint32_t p, char *got)
     return !rc ? 1 : rc == -1 ? -1 : -2;
 }
 
-/* stored entry id (a user entry: a legacy factory pattern is never loaded on its own) loaded into pattern p: p >= 1 links
+/* stored entry id (a user entry: an id past PT_ID_MAX is never loaded) loaded into pattern p: p >= 1 links
  * it, p 0 is a copy (an older link of p goes). got: its name. 0 done, 1 done with the locks left out (another layout),
  * -1 none, -2 no room */
 static int pl_load_entry(uint32_t p, uint32_t id, char *got)

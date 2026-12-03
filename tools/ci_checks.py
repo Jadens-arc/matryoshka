@@ -129,7 +129,10 @@ def select(paths, config, area, root=ROOT):
     missing_tests = sorted(p for p in web if not (root / p).is_file())
     if missing_tests:
         raise ValueError('test-plan rule names missing tests: ' + ', '.join(missing_tests))
-    return {'firmware': firmware, 'host': sorted(host), 'web': sorted(web), 'reasons': explanations}
+    # D-1195: the firmware CI runs the full emulator suite on its own bytes for a firmware change, and for a change to
+    # the emulator's harness and scripts (`emu_paths`), which runs no host check of its own
+    emu = firmware or any(matches(p, config['emu_paths']) for p in paths)
+    return {'firmware': firmware, 'emu': emu, 'host': sorted(host), 'web': sorted(web), 'reasons': explanations}
 
 
 def event_scope(event_name, event, head, root=ROOT, area=None):
@@ -163,7 +166,8 @@ def event_scope(event_name, event, head, root=ROOT, area=None):
     raise ValueError('unsupported event: ' + event_name)
 
 
-def plan(area, allow_package=False, root=ROOT):
+def plan(area, allow_package=False, root=ROOT, emu_full=False):
+    """`emu_full`: the emulator suite whatever changed (the pull request's `emu-full` label, a dispatch's `emu`, D-1195)."""
     config = json.loads((root / 'tools/ci_checks.json').read_text())
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
     head = git('rev-parse', 'HEAD', root=root)
@@ -173,8 +177,10 @@ def plan(area, allow_package=False, root=ROOT):
     if mode == 'main' and area != 'web':
         raise ValueError('Main mode is the web job\'s full suite after a merge (D-1183).')
     selected = select(paths, config, area, root=root) if mode in ('targeted', 'main') else {
-        'firmware': True, 'host': sorted(applicable_host(config['full_host'], config, root)) if mode == 'rc' else [],
+        'firmware': True, 'emu': mode == 'rc',
+        'host': sorted(applicable_host(config['full_host'], config, root)) if mode == 'rc' else [],
         'web': [], 'reasons': {}}
+    selected['emu'] = (selected['emu'] or emu_full) and mode != 'package'
     return dict(selected, mode=mode, commit=head, changed=paths, area=area)
 
 
@@ -240,6 +246,8 @@ def main():
     parser.add_argument('--allow-package', action='store_true')
     parser.add_argument('--group', choices=['coverage', 'slow'], help="a release candidate's web group (D-147)")
     parser.add_argument('--part', help='K/N: part K of N of the slow renders (with --group slow)')
+    parser.add_argument('--emu-full', action='store_true',
+                        help="plan the full emulator suite whatever changed (the emu-full label, D-1195)")
     args = parser.parse_args()
     try:
         if args.action == 'run':
@@ -248,13 +256,14 @@ def main():
                 raise ValueError(f'--part {args.part}: K/N')
             execute(args.file, args.area, args.group, (int(m[1]), int(m[2])) if m else None)
             return
-        chosen = plan(args.area, args.allow_package)
+        chosen = plan(args.area, args.allow_package, emu_full=args.emu_full)
         args.file.parent.mkdir(parents=True, exist_ok=True)
         args.file.write_text(json.dumps(chosen, indent=2) + '\n')
         print(args.file.read_text())
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
                 out.write('firmware=' + str(chosen['firmware']).lower() + '\n')
+                out.write('emu=' + str(chosen['emu']).lower() + '\n')
                 out.write('coverage_record=' + str('coverage-record' in chosen['host']).lower() + '\n')
                 out.write('mode=' + chosen['mode'] + '\n')
         if os.environ.get('GITHUB_STEP_SUMMARY'):

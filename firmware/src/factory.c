@@ -25,7 +25,8 @@
  *   1.10 to 1.28 moved user presets with its tier's, D-865), u32 the offsets (from the image's start) of the patch
  *   directory, the presets, the dictionary, the patterns, the released sets and the (empty) migrations, u8 the bits of a
  *   dictionary index, u8 kind (FC_KIND_REGION, FC_KIND_TIER), u16 the count of released
- *   copies, u16 spare (layouts 2 and 3: the length of the demo sets at the body's end, which this firmware ignores), u16
+ *   copies, u16 (layouts 2 and 3: the length of the demo sets at the body's end, which this firmware ignores; layout 5
+ *   on: the boot logo's, below; else spare), u16
  *   CRC-16 (m1_crc16) of bytes 4..61;
  *   patches: 36 bytes each: name[20], u32 offset of the packed bytes (lz_unpack.h), u16 packed length, u16 length,
  *     u16 CRC-16 of the packed bytes, u16 the slot FACTORY RESET puts it in, u16 revision, u16 spare;
@@ -43,6 +44,8 @@
  *     12 bytes each: u32 FNV-1a and u32 CRC-32 of the bytes, u16 their length, u8 this image's patch, u8 spare. Each is
  *     a copy of that patch's name a release wrote whose bytes differ from today's (web/scripts/released-factory.json):
  *     a slot that still holds one gets today's patch (bank_upgrade.h, D-887);
+ *   the boot logo (layout 5 on, 1.35: header bytes 60..61 its length N, 0 none; spare in layouts 4 and 5 before, which
+ *     no firmware reads): the image's last N bytes, after the body's 16 zero bytes (tools/gen_splash.py, splash.c);
  * This firmware reads layouts FC_LAYOUT_MIN..FC_LAYOUT. Layout 4 is for firmware whose kit cards hold their DRUMS track
  * (#1202 K2, D-1062: the kits' presets and preset patterns are made for those cards) and that has no demo sets (#1202
  * G8); layouts 2 and 3 end the body with the demo sets (#1179), skipped here. Layout 5 (1.34, D-1682) is layout 4 whose
@@ -387,6 +390,19 @@ static int fc_copy(uint32_t k, uint32_t *len, uint32_t *fnv, uint32_t *crc)
     *len = fc_u16(e + 8);
     at = region ? fc_ridx[e[10]] : e[10];
     return at == FC_NOIDX ? -1 : (int)at;
+}
+
+/* ---- the boot logo (splash.c): its length (0 none: no valid region, an older one or none in it) and *off its offset in
+ * the region */
+static uint32_t fc_logo(uint32_t *off)
+{
+    uint8_t b[2];
+    uint32_t n;
+    fc_ready();
+    if (!fc_region || fr.layout < 5u || fc_rd(1, 60u, b, 2u) || (n = fc_u16(b)) > fr.len)
+        return 0;
+    *off = FC_HDR + fr.len - n;
+    return n;
 }
 
 /* ---- the factory engines' presets (the region's alone) */

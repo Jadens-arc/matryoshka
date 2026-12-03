@@ -6,13 +6,10 @@
  *   - a format 59 patch: the clean linked pattern left out of the binary, its content from the store at load, the link
  *     kept when the entry is gone, SAVE's write-back of an edited linked pattern (and the link dropped when its entry is
  *     gone), a patch without links rewritten byte for byte as it was;
- *   - the legacy factory patterns (factory_tier.h KIT_GROUPS, kept only to migrate slots that link them, #1202 G8): every
- *     entry read back and well formed, never listed, stepped to or loaded on its own; the 808 and 909 Kits as 1.25 saved
- *     them (pattern_cases.h PATTERNED_CASES, linking them) playing all their patterns and their song, with the store off
- *     too; boot's migration (main.c bank_patterns: patlink.c pl_slot_due, pl_commit) making them user entries with the
- *     same payloads, a second boot changing nothing, a power cut at every byte it programs migrating again with no
- *     duplicate; SAVE of a patch that links them storing them as user entries;
- *   - SAVE with a power cut at every byte it programs (a user link's write-back, then the slot; a legacy link's slot):
+ *   - the legacy factory patterns gone (D-1701): the 808 and 909 Kits as 1.25 saved them (pattern_cases.h
+ *     PATTERNED_CASES, linking ids past PT_ID_MAX) loading with those patterns empty and the links kept, boot's migration
+ *     (main.c bank_patterns: patlink.c pl_slot_due) leaving their slots as they are, SAVE keeping the links;
+ *   - SAVE with a power cut at every byte it programs (a user link's write-back, then the slot):
  *     after the next boot the slot plays the pattern as it was or as edited, never neither;
  *   - the SEQ page's kept copy and load (only user entries, another layout's locks left out);
  *   - INFO, PATS (the user entries, the kept flag), PAT_GET, PAT_PUT (in chunks), PAT_DEL (S_USED with a slot that links
@@ -577,7 +574,7 @@ static void seq_page(void)
     pl_gc();
     OK(!pt_stat(id, &in) && in.kept);
     link = pl_link(p);
-    OK(pl_load_entry(p, PL_KIT, got) == -1 && pl_link(p) == link);   /* (a legacy factory pattern never loads on its own) */
+    OK(pl_load_entry(p, PL_KIT, got) == -1 && pl_link(p) == link);   /* (an id past PT_ID_MAX never loads) */
     OK(pl_load_entry(p, id, got) == 0 && pl_link(p) == id && link_told(p, id));
     {
         pt_info_t first, last;
@@ -675,7 +672,7 @@ static void link_frames(void)
         }
         OK(seen == 3u && !pt_del(kid));
     }
-    /* a legacy factory pattern is not served, nor written */
+    /* an id past PT_ID_MAX (a legacy factory pattern's) is not served, nor written */
     b[0] = (uint8_t)PL_KIT;
     b[1] = (uint8_t)(PL_KIT >> 8);
     b[2] = b[3] = 0;
@@ -871,8 +868,7 @@ static void cut_save(const char *what, uint32_t p)
 }
 static void cuts(void)
 {
-    static uint8_t bin[M1_PATCH_MAX];
-    uint32_t c, p, id = 0, wn, len;
+    uint32_t c, p, id = 0, wn;
     /* a user link: SAVE writes the edited pattern over its stored entry, then the slot */
     memset(nor, 0xFF, sizeof nor);
     boot();
@@ -887,11 +883,6 @@ static void cuts(void)
     pl_rewrite();
     OK(!sl_write(5, "LINKED", m1_cur, m1_cur_len));
     cut_save("a user link", p);
-    /* a legacy factory link: SAVE stores the patterns as user entries, then writes the slot */
-    memset(nor, 0xFF, sizeof nor);
-    boot();
-    OK((len = patterned_bin("808 Kit", bin)) != 0 && !sl_write(5, "808 KIT", bin, len));
-    cut_save("a legacy factory link", 2u);
 }
 
 /* pattern p of the first track: these n notes, each at its own step */
@@ -1004,9 +995,10 @@ static void store(void)
     OK(!load_patch(bin, len));
     OK(grow_one(m, &cnt) && eng_pattern_notes(m, 0, &w) == (int)cnt && !pl_link(0) && m1_valid(m1_cur, m1_cur_len));
     pt_on = 1;
-    /* a pattern 2..64 past it (P04, as in kits) goes to the store (an entry only this patch links), and SAVE keeps that
-     * entry */
-    OK(!load_patch(bin, len) && pl_copy(3, 24) == 0 && (idc = pl_link(24)) && (pl_priv >> 24 & 1u));
+    /* a pattern 2..64 past it (a copy of the full pattern 1) goes to the store (an entry only this patch links), and SAVE
+     * keeps that entry */
+    OK(!load_patch(bin, len) && !grow_one(m, &cnt) && pl_link(0));
+    OK(pl_copy(0, 24) == 0 && (idc = pl_link(24)) && (pl_priv >> 24 & 1u));
     OK(pl_commit("808 Kit", 0) == 0 && pl_link(24) == idc && !pl_priv);
     pl_name(name, "a very long patch name", 63);
     OK(!strcmp(name, "A VERY LONG P64"));
@@ -1232,147 +1224,49 @@ static uint32_t migrate(void)
     pl_gc();
     return n;
 }
-/* the running patch links only user entries (not kept copies) named `prefix` Pnn, each clean */
-static int user_links(const char *prefix)
-{
-    uint32_t n, k, id;
-    const uint8_t *e = pl_links(&n);
-    uint64_t clean = m1_pat_clean();
-    pt_info_t in;
-    if (!n)
-        return 0;
-    for (k = 0; k < n; k++, e += 3) {
-        id = (uint32_t)e[1] | (uint32_t)e[2] << 8;
-        if (id < 1u || id > PT_ID_MAX || pt_stat(id, &in) || in.kept || strncmp(in.name, prefix, strlen(prefix)) || !(clean >> e[0] & 1u))
-            return 0;
-    }
-    return 1;
-}
 
-/* the legacy factory patterns (#1202 G8): kept only so a slot 1.25 saved with links to them plays them, until boot makes
- * them user entries */
+/* the legacy factory patterns (#1202 G8) are gone (D-1701): a slot 1.25 saved with links to them loads, those patterns
+ * empty and their links kept; boot's migration leaves the slot as it is, and SAVE keeps the links */
 static void legacy(void)
 {
-    static uint8_t bin[M1_PATCH_MAX], was[ENG_PATTERNS * 400u], now[ENG_PATTERNS * 400u];
-    static const char *const names[] = { "808 Kit", "909 Kit" }, *const prefix[] = { "808 KIT P", "909 KIT P" };
+    static uint8_t bin[M1_PATCH_MAX], before[M1_PATCH_MAX];
+    static const char *const names[] = { "808 Kit", "909 Kit" };
+    char name[M1_NAME + 1u];
     pt_info_t in;
-    uint64_t clean;
-    uint32_t g, k, i, id, len = 0, n = 0, total = 0, nw, nn, cnt, cut;
+    const uint8_t *e;
+    uint32_t i, k, n, len, blen, old, got;
     memset(nor, 0xFF, sizeof nor);
     boot();
-    for (g = 0; g < N_KIT_GROUPS; g++)
-        for (k = 0; k < KIT_GROUPS[g].n; k++, total++) {
-            id = KIT_GROUPS[g].first + k;
-            OK(pl_legacy(id) && !pl_read(id, m1_up, sizeof m1_up, &in) && in.id == id && in.name[0] && !pl_check(m1_up, in.len)
-               && in.hash == pt_fnv(PT_FNV0, m1_up, in.len));
-        }
-    /* (a kit may take several groups, #852: the id before the last group's first is a hole between the kits' blocks) */
-    OK(total == N_KIT_PATTERNS && pl_read(KIT_GROUPS[N_KIT_GROUPS - 1].first - 1u, m1_up, sizeof m1_up, &in) == -1);
-    OK(!pl_legacy(PT_ID_MAX) && pl_step(0, 1) == 0u && m1_pat_list(0, 0) == 0u);   /* (none listed: the store is empty) */
+    OK(pl_read(PL_KIT, m1_up, sizeof m1_up, &in) == -1 && pl_step(0, 1) == 0u && m1_pat_list(0, 0) == 0u);
     for (i = 0; i < 2u; i++) {
         OK((len = patterned_bin(names[i], bin)) != 0);
         if (!len || load_patch(bin, len)) {
             OK(!"the kit loads");
             continue;
         }
-        (void)pl_links(&n);
-        OK(n >= 11u && links_ok(&clean) == n && m1_pat_clean() == clean && pl_slot_due(bin, len));
-        OK(eng_song_len(0) >= 8);                       /* (its song, over the linked patterns) */
-        for (k = 0; k < (uint32_t)eng_song_len(0); k++)
-            OK(has((uint32_t)eng_song_get(0, k) & 0xFFu));
-        m1_patch_patterns();                            /* (rewritten as it came: the clean links stay out) */
+        e = pl_links(&n);
+        for (k = old = 0; k < n; k++, e += 3)
+            if (((uint32_t)e[1] | (uint32_t)e[2] << 8) > PT_ID_MAX) {
+                old++;
+                OK(!has(e[0]));                         /* (empty: its tracks play pattern 1) */
+            }
+        OK(old >= 11u && !pl_slot_due(bin, len));
+        m1_patch_patterns();                            /* (rewritten as it came: the links stay) */
         OK(m1_patch_locks() && m1_cur_len == len && !memcmp(m1_cur, bin, len));
-        pt_on = 0;                                      /* (a legacy link needs no store) */
-        OK(!load_patch(bin, len) && links_ok(&clean) == n);
-        pt_on = 1;
-        if (!i) {                                       /* (#1177) a copy of a pattern linked to a legacy one is a plain one: P04
-                                                         * does not fit the 808 Kit's bytes, so without a store nothing
-                                                         * changes, and with one the patterns the binary holds go there,
-                                                         * linked (#1199); so does P21 (16 hits, one of its smallest) to
-                                                         * P26 while the binary holds pattern 1's notes, and with pattern 1
-                                                         * cleared it fits inline, to P27 */
-            static uint8_t before[M1_PATCH_MAX];
-            const uint32_t *w, *x;
-            uint32_t m = (uint32_t)eng_steps_module(0), q = 24u, blen;
-            int c;
-            OK(!load_patch(bin, len) && pl_free(q) && pl_link(3) != 0u && pl_link(20) != 0u);
-            blen = m1_cur_len;
-            memcpy(before, m1_cur, blen);
-            pt_on = 0;
-            OK(pl_copy(3, q) == -2 && pl_free(q) && m1_cur_len == blen && !memcmp(before, m1_cur, blen));
-            pt_on = 1;
-            nreplies = 0;
-            OK(pl_copy(3, q) == 0 && pl_link(q) >= 1u && pl_link(q) <= PT_ID_MAX && (pl_priv >> q & 1u) && inline_has(q) == 0);
-            OK(link_told(q, pl_link(q)) && m1_valid(m1_cur, m1_cur_len));
-            OK(pl_copy(20, q + 1u) == 0 && pl_link(q + 1u) >= 1u && pl_link(q + 1u) <= PT_ID_MAX && (pl_priv >> (q + 1u) & 1u)
-               && inline_has(q + 1u) == 0 && pl_link(20) != 0u);
-            c = eng_pattern_notes(m, 20, &w);
-            OK(c > 0 && c == eng_pattern_notes(m, q + 1u, &x) && !memcmp(w, x, 4u * (uint32_t)c));
-            blen = m1_cur_len;
-            clear(0);
-            pl_rewrite();
-            OK(m1_cur_len < blen && m1_valid(m1_cur, m1_cur_len));
-            OK(pl_copy(20, q + 2u) == 0 && !pl_link(q + 2u) && pl_link(20) != 0u);
-            OK(c == eng_pattern_notes(m, 20, &w) && c == eng_pattern_notes(m, q + 2u, &x) && !memcmp(w, x, 4u * (uint32_t)c)
-               && inline_has(q + 2u) == 1);
-        }
-        printf("patlink: %s as 1.25 saved it: %u links to the legacy factory patterns, played, its song over them\n", names[i],
-               (unsigned)n);
+        OK(pl_commit(names[i], 7) == 0 && pt_count() == 0u);   /* (SAVE keeps them: links this FM-1 cannot resolve) */
+        (void)pl_links(&got);
+        OK(got == n);
+        printf("patlink: %s as 1.25 saved it: its %u links to the legacy factory patterns kept, those patterns empty\n",
+               names[i], (unsigned)old);
     }
-    /* boot's migration: both kits' slots, their patterns user entries with the same payloads, linked; again: nothing */
+    /* boot's migration: nothing to do, the slots as they were */
     memset(nor, 0xFF, sizeof nor);
     boot();
     for (i = 0; i < 2u; i++)
         OK((len = patterned_bin(names[i], bin)) != 0 && !sl_write(5u + i, i ? "909 Kit" : "808 Kit", bin, len));
-    pl_gc();
-    OK(pt_count() == 0u && migrate() == 2u);
-    cnt = pt_count();
-    for (i = 0; i < 2u; i++) {
-        OK((len = patterned_bin(names[i], bin)) != 0 && !load_patch(bin, len));
-        nw = all_payloads(was, sizeof was);
-        OK(!load_slot(5u + i) && user_links(prefix[i]));
-        nn = all_payloads(now, sizeof now);
-        OK(nn == nw && !memcmp(was, now, nn) && eng_song_len(0) >= 8);
-    }
-    OK(cnt >= 11u && migrate() == 0u && pt_count() == cnt);
-    boot();
-    OK(migrate() == 0u && pt_count() == cnt);
-    printf("patlink: boot makes the legacy factory patterns user entries (%u), the payloads as they were; again: nothing\n",
-           (unsigned)cnt);
-    /* SAVE of a patch that links them (not edited) stores them too: the same entries, by their bytes */
-    OK((len = patterned_bin("909 Kit", bin)) != 0 && !load_patch(bin, len));
-    OK(pl_commit("909 Kit", 7) == 0 && user_links("909 KIT P") && pt_count() == cnt);
-    /* an edited one gets an entry of its own */
-    edit(2);
-    OK(pl_commit("909 Kit", 7) == 0 && user_links("909 KIT P") && pt_count() == cnt + 1u);
-    printf("patlink: SAVE never keeps a legacy link: the patterns go to user entries\n");
-    /* a power cut at every byte the migration programs: the next boot migrates again, no entry twice */
-    memset(nor, 0xFF, sizeof nor);
-    boot();
-    OK((len = patterned_bin("808 Kit", bin)) != 0 && !sl_write(5, "808 Kit", bin, len));
-    memcpy(nor_saved, nor, sizeof nor);
-    OK(!load_patch(bin, len));
-    nw = all_payloads(was, sizeof was);
-    OK(migrate() == 1u);
-    cnt = pt_count();
-    for (cut = 0;; cut += cut < 64u ? 1u : 13u) {
-        memcpy(nor, nor_saved, sizeof nor);
-        boot();
-        cut_hit = 0;
-        cut_after = (long)cut;
-        (void)migrate();
-        boot();
-        (void)migrate();
-        nn = 0;
-        if (load_slot(5) || !user_links("808 KIT P") || (nn = all_payloads(now, sizeof now)) != nw || memcmp(was, now, nn) || pt_count() != cnt) {
-            fprintf(stderr, "legacy migration cut after %u bytes: %u entries (want %u)\n", (unsigned)cut, (unsigned)pt_count(), (unsigned)cnt);
-            OK(!"the slot migrated once, its patterns as they were");
-            break;
-        }
-        if (!cut_hit)
-            break;
-    }
-    printf("patlink: the migration cut at %u points: migrated again at the next boot, no entry twice\n", (unsigned)cut);
+    OK(migrate() == 0u && pt_count() == 0u);
+    OK((len = patterned_bin("808 Kit", bin)) != 0 && !sl_read(5, before, &blen, name) && blen == len && !memcmp(before, bin, len));
+    printf("patlink: boot leaves a slot that links the legacy factory patterns as it is\n");
 }
 
 /* SLOT_GET (slot_get.h) with main.c's surroundings stood in */

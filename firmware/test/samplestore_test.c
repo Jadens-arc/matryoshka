@@ -70,6 +70,15 @@ static uint16_t m1_crc16(const uint8_t *p, uint32_t n)
     return c;
 }
 
+/* (the store alone: no engine and no read window here; smp_reset's and smp_xip_piece's, declared so strict compilers
+ * take them) */
+static int eng_sample_set(uint32_t num, const uint8_t *const *pieces, const uint32_t *lens, uint32_t count)
+{
+    (void)num; (void)pieces; (void)lens; (void)count;
+    return 0;
+}
+static uint8_t xip_none[1];
+#define SMP_XIP(off) ((void)(off), (const uint8_t *)xip_none)
 #include "../src/slotstore.c"
 #include "../src/patstore.c"
 #include "../src/samplestore.c"

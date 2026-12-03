@@ -3,6 +3,8 @@
 // against our firmware on the emulated FM-1, whose USB MIDI is a virtual MIDI port (`m1emu serve`, docs/EMULATOR.md).
 //   npm run emu:scenarios [-- FIRMWARE] [--only NAME,..] [--shards N] [--headed] [--keep]
 //   (--shards N: the scenarios dealt over N emulators at once, inside the one emulator slot: runShards, D-1157)
+//   npm run emu:scenarios -- FIRMWARE --part K/N [--timings FILE]   part K of the full run dealt over N machines (the
+//                                       firmware CI's emulator jobs, D-1195): an --only run of that part's scenarios
 //   npm run emu:scenarios -- --list     the scenarios' names, for --only (`-- --only tieLire` reruns one; connect always
 //                                       runs first: it opens the editor and syncs, which the others need)
 // FIRMWARE: an M1_EMU_MIDI=1 build (matryoshka-emu.bin). Without one: the `matryoshka-emu-midi` artifact of the firmware
@@ -46,24 +48,25 @@ import { CHECK_SCENARIOS, checkScenarios } from './device-check.mjs';
 import { EmuChannel } from './emu-channel.mjs';
 import { acquireEmulatorSlot, withDeadline } from './emu-slot.mjs';
 import { runEmulatorProcess } from './emu-process.mjs';
-import { mergeShards, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
+import { mergeShards, partOf, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = 'glvno/matryoshka';
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const given = args.find((a, i) => !a.startsWith('--') && !['--only', '--install', '--url', '--port', '--gate', '--shards', '--shard', '--smoke'].includes(args[i - 1]));
+const given = args.find((a, i) => !a.startsWith('--') && !['--only', '--install', '--url', '--port', '--gate', '--shards', '--shard', '--smoke', '--part', '--timings'].includes(args[i - 1]));
 const DEVICE = flag('--device') || flag('--via-emu');   // the device test mode's path (a rig, or the emulator through it)
 const REAL = flag('--device') && !flag('--via-emu');    // a real FM-1: the registered rig
 /** --shards N: a run split over N emulators, each with its own browser, all in the one emulator slot (runShards); --shard K:
  *  one of them, started by that run, its results in shard-K/. A full run on the emulator takes four (D-1157); a run of
- *  --only, a shard and the rig take one */
-const SHARDS = opt('--shards') !== undefined ? Number(opt('--shards')) : DEVICE || flag('--only') || opt('--shard') ? 1 : 4;
+ *  --only, a part, a shard and the rig take one */
+const SHARDS = opt('--shards') !== undefined ? Number(opt('--shards')) : DEVICE || flag('--only') || opt('--part') || opt('--shard') ? 1 : 4;
 const SHARD = opt('--shard');
+/** --part K/N: one of N machines' parts of a full run (D-1195), as a shard is one of a run's emulators */
+const PART = opt('--part');
 const RUN_OUT = join(ROOT, DEVICE ? 'build/device/scenarios' : 'build/emu/scenarios');
 const OUT = SHARD ? join(RUN_OUT, `shard-${SHARD}`) : RUN_OUT;
-const only = opt('--only')?.split(',');
 const GATE = opt('--gate') ?? 'boot';   // --install's gate: boot (the boot check, the rig only: D-123, D-141) or full (D-144)
 /** the scenarios' names, read from this file (so --list and a wrong --only answer before anything starts) */
 const SCENARIOS = (() => {
@@ -90,6 +93,26 @@ for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`P
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar) */
 const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'fm1Save'];
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+/** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
+ *  dealt by the times in --timings FILE (else the last run's timings.json), so N machines given the same file run each
+ *  scenario once (partOf) */
+const only = (() => {
+  if (!PART) return opt('--only')?.split(',');
+  if (flag('--only') || DEVICE || SHARD) {
+    console.error('--part K/N is a share of the full run on the emulator: not with --only, --device, --via-emu or --shard');
+    process.exit(2);
+  }
+  const times = readJson(opt('--timings') ?? join(RUN_OUT, 'timings.json')) ?? [];
+  const full = SCENARIOS.filter((n) => n !== 'connect' && !PER_PR_SCENARIOS.includes(n));
+  try {
+    return partOf(full, PART, Object.fromEntries(times.map((t) => [t.scenario, t.wallMs])));
+  } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
+})();
+if (PART) console.log(`part ${PART} of the full run: ${only.join(' ') || '(none: more parts than scenarios)'}`);
 if (flag('--list')) {
   console.log(SCENARIOS.join('\n'));
   process.exit(0);
@@ -221,6 +244,19 @@ class Target {
   async notePeak(id = C4, ms = 400) {
     const m = await this.mark();
     await this.key(id, true);
+    await this.elapse(ms);
+    const p = await this.peak(m);
+    await this.key(id, false);
+    await this.elapse(150);
+    return p;
+  }
+  /** the loudest output of `id` (a note key) held, from `skip` ms after the press for `ms` more: the level the note holds
+   *  once its attack and decay are past, the same at every press (#1485: a note's first few ms peak wherever the free
+   *  oscillator's phase happens to be, so the peak of a short attack scattered by a factor of six between presses) */
+  async heldPeak(id = C4, skip = 300, ms = 100) {
+    await this.key(id, true);
+    await this.elapse(skip);
+    const m = await this.mark();
     await this.elapse(ms);
     const p = await this.peak(m);
     await this.key(id, false);
@@ -570,8 +606,6 @@ async function devServer() {
   return { url: `http://[::1]:${port}/`, vite };
 }
 
-const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
-
 /** --shards N: the scenarios dealt over N runners of this script (`--shard K`), each with its own emulator and browser
  *  on one dev server, all inside the one emulator slot. Each runner opens the editor and syncs first (`connect`). The
  *  deal evens out the scenarios' times in the last run's timings.json (planShards). The runners' checks come together
@@ -705,9 +739,9 @@ async function main() {
   } else {
     await context.addInitScript(FILTER_MIDI, { name: PORT_NAME });
     // the device check's scenarios read the screen's texts and DIAG pages: through the rig's page on the emulator's port,
-    // made before the editor's page (its HELLO goes out before the editor connects, as with --via-emu); a shard always,
-    // for the main stack's canary at its end
-    if (!only || SHARD || only.some((n) => CHECK_SCENARIOS.includes(n) || RP_SCENARIOS.includes(n))) {
+    // made before the editor's page (its HELLO goes out before the editor connects, as with --via-emu); a shard or a part
+    // always, for the main stack's canary at its end
+    if (!only || SHARD || PART || only.some((n) => CHECK_SCENARIOS.includes(n) || RP_SCENARIOS.includes(n))) {
       const rp = await rigPage(context, url);
       const [pair] = await rp.evaluate(() => window.__rig.pairs());
       if (!pair) throw new Error('the emulated FM-1 did not answer on its port');
@@ -4395,8 +4429,10 @@ async function main() {
       await openSynced('Init');
     },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
-    // down on the FM-1 edit B. Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B
-    // keeps its edits across the switch
+    // down on the FM-1 edit B (Init's ADSR: attack, decay and release to their shortest, the sustain to about a third).
+    // Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B keeps its edits across
+    // the switch. "Sounds as it did" is the level the held note settles to (heldPeak), which tells A from B (0.7 against
+    // 0.24 of the oscillator); the peak of B's 2 ms attack depended on the free oscillator's phase at the press (#1485)
     async abFlip() {
       // (Tempo: Patch for this one, D-907: with the global tempo, Main's tempo row on the FM-1 moves no patch value, and the
       // flip is about the patch's own values; the setting as it was at the end, whatever failed)
@@ -4419,14 +4455,15 @@ async function main() {
       try {
         await check('a/b: Init opens, synced', await openSynced('Init'));
         const a = await values();
-        const pA = await emu.notePeak();
+        const pA = await emu.heldPeak();
         await commands('Duplicate this candidate');
         await check('a/b: Duplicate makes B, a copy of A, heard', (await until(async () => (await heard()) === 'A B*', 3000)) && (await values()) === a, await heard());
-        for (const k of [ENC.k1, ENC.k1 + 1, ENC.k1 + 2, ENC.k4]) await emu.turn(k, -40);
+        for (const [k, n] of [[ENC.k1, -40], [ENC.k1 + 1, -40], [ENC.k1 + 2, -10], [ENC.k4, -40]]) await emu.turn(k, n);
         await check('a/b: K1..K4 on the FM-1 change the editor\'s patch (B)', !!(await until(async () => (await values()) !== a, 3000)));
         await emu.elapse(800);
-        const pB = await emu.notePeak();
+        const pB = await emu.heldPeak();
         const b = await values();   // (B as edited)
+        await loudCheck('a/b: B as edited holds a level of its own, apart from A\'s', pB, pB > QUIET && Math.abs(pA - pB) > 0.15 * (pA + pB), `A ${pA}, B ${pB}`);
         const flip = async (to, want, peak) => {
           await page.evaluate(() => window.__sent.splice(0));
           await page.keyboard.press('Alt+KeyB');
@@ -4438,7 +4475,7 @@ async function main() {
           await check(`a/b: Alt+B to ${to}: the editor plays ${to}`, (await values()) === want);
           await check(`a/b: Alt+B to ${to}: PARAM frames and no upload`, sent.includes(0x20) && !sent.includes(0x10) && !sent.includes(0x11), `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
           await check(`a/b: Alt+B to ${to}: still synced`, !!s, `chip ${(await T()).chip}`);
-          const p = await emu.notePeak();
+          const p = await emu.heldPeak();
           await loudCheck(`a/b: Alt+B to ${to}: the FM-1 sounds as ${to} did`, p, Math.abs(p - peak) <= Math.max(QUIET, 0.15 * peak), `peak ${p}, ${to} was ${peak} (A ${pA}, B ${pB})`);
         };
         await flip('A', a, pA);
@@ -5775,10 +5812,10 @@ async function main() {
         console.log(`   (${name}: ${(t.wallMs / 1000).toFixed(1)} s${t.emuMs === null ? '' : `, ${(t.emuMs / 1000).toFixed(1)} s emulated`})`);
       }
     }
-    // the main stack's canary (D-373): after a full run or a shard of one, the most it held since boot (its paint, DIAG page
-    // 124) stays at most half its size; the build's gate counts only calls by name (D-1124), this load also reaches the ones
-    // through pointers
-    if ((!only || SHARD) && emu.rp) {
+    // the main stack's canary (D-373): after a full run, a shard or a part of one, the most it held since boot (its paint,
+    // DIAG page 124) stays at most half its size; the build's gate counts only calls by name (D-1124), this load also
+    // reaches the ones through pointers
+    if ((!only || SHARD || PART) && emu.rp) {
       const d = await withDeadline(() => emu.diagWords(124), 10000, 'DIAG 124').catch((e) => e);
       if (d instanceof Error) await check('main stack: held at most half its size since boot (DIAG 124)', false, d.message);
       else await check('main stack: held at most half its size since boot (DIAG 124)', d[4] * 2 <= d[3], `${d[4]} of ${d[3]} B; supervisor ${d[6]} of ${d[5]} B`);

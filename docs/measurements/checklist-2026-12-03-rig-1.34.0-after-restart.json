@@ -1,0 +1,18 @@
+{
+ "checks": [
+  {
+   "id": "H2",
+   "name": "after a restart (the same package installed again: core reset, the flash read anew): the saved presets are listed, their records unchanged, Hera 6 loads as before and the user's preset plays in the factory one's place",
+   "status": "pass",
+   "ok": true,
+   "info": "kept [('0x24fe2e10', 'INIT 2'), ('0x24fe2e10', 'BRASS')], records equal True; page ['HERA 6', 'LFO', '3.00', 'RATE', 'Hz', '1.0', 'DELAY TIME', 'ms', '-', '-', 'INIT', 'KEYS WIRED', '137', '= OCT ='] (K1 3.00 vs 3.00); BRASS: ['HERA 6', 'LFO', '4.39', 'RATE', 'Hz', '1.0', 'DELAY TIME', 'ms', '-', '-', 'BRASS', 'KEYS WIRED', '137', '= OCT ='] (K1 4.39 vs 4.39)"
+  }
+ ],
+ "firmware": "1.34.0",
+ "features25": 255,
+ "features26": 117,
+ "master_q12": 873,
+ "master_db": -6.87,
+ "tree": "/Users/mg/projects/music/fm1/wt/rel134",
+ "time": "Thu Dec  3 06:56:55 2026"
+}
