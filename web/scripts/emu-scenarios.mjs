@@ -227,6 +227,19 @@ class Target {
     await this.elapse(150);
     return p;
   }
+  /** the loudest output of `id` (a note key) held, from `skip` ms after the press for `ms` more: the level the note holds
+   *  once its attack and decay are past, the same at every press (#1485: a note's first few ms peak wherever the free
+   *  oscillator's phase happens to be, so the peak of a short attack scattered by a factor of six between presses) */
+  async heldPeak(id = C4, skip = 300, ms = 100) {
+    await this.key(id, true);
+    await this.elapse(skip);
+    const m = await this.mark();
+    await this.elapse(ms);
+    const p = await this.peak(m);
+    await this.key(id, false);
+    await this.elapse(150);
+    return p;
+  }
   /** let `ms` pass on the FM-1 (a real one: the wall clock; the emulator overrides it with its own time) */
   elapse(ms) { return sleep(ms); }
   /** the FM-1's time in ms (a real one: the wall clock; the emulator: its own) */
@@ -4332,8 +4345,10 @@ async function main() {
       await openSynced('Init');
     },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
-    // down on the FM-1 edit B. Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B
-    // keeps its edits across the switch
+    // down on the FM-1 edit B (Init's ADSR: attack, decay and release to their shortest, the sustain to about a third).
+    // Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B keeps its edits across
+    // the switch. "Sounds as it did" is the level the held note settles to (heldPeak), which tells A from B (0.7 against
+    // 0.24 of the oscillator); the peak of B's 2 ms attack depended on the free oscillator's phase at the press (#1485)
     async abFlip() {
       // (Tempo: Patch for this one, D-907: with the global tempo, Main's tempo row on the FM-1 moves no patch value, and the
       // flip is about the patch's own values; the setting as it was at the end, whatever failed)
@@ -4356,14 +4371,15 @@ async function main() {
       try {
         await check('a/b: Init opens, synced', await openSynced('Init'));
         const a = await values();
-        const pA = await emu.notePeak();
+        const pA = await emu.heldPeak();
         await commands('Duplicate this candidate');
         await check('a/b: Duplicate makes B, a copy of A, heard', (await until(async () => (await heard()) === 'A B*', 3000)) && (await values()) === a, await heard());
-        for (const k of [ENC.k1, ENC.k1 + 1, ENC.k1 + 2, ENC.k4]) await emu.turn(k, -40);
+        for (const [k, n] of [[ENC.k1, -40], [ENC.k1 + 1, -40], [ENC.k1 + 2, -10], [ENC.k4, -40]]) await emu.turn(k, n);
         await check('a/b: K1..K4 on the FM-1 change the editor\'s patch (B)', !!(await until(async () => (await values()) !== a, 3000)));
         await emu.elapse(800);
-        const pB = await emu.notePeak();
+        const pB = await emu.heldPeak();
         const b = await values();   // (B as edited)
+        await loudCheck('a/b: B as edited holds a level of its own, apart from A\'s', pB, pB > QUIET && Math.abs(pA - pB) > 0.15 * (pA + pB), `A ${pA}, B ${pB}`);
         const flip = async (to, want, peak) => {
           await page.evaluate(() => window.__sent.splice(0));
           await page.keyboard.press('Alt+KeyB');
@@ -4375,7 +4391,7 @@ async function main() {
           await check(`a/b: Alt+B to ${to}: the editor plays ${to}`, (await values()) === want);
           await check(`a/b: Alt+B to ${to}: PARAM frames and no upload`, sent.includes(0x20) && !sent.includes(0x10) && !sent.includes(0x11), `sent ${sent.map((c) => c.toString(16)).join(' ')}`);
           await check(`a/b: Alt+B to ${to}: still synced`, !!s, `chip ${(await T()).chip}`);
-          const p = await emu.notePeak();
+          const p = await emu.heldPeak();
           await loudCheck(`a/b: Alt+B to ${to}: the FM-1 sounds as ${to} did`, p, Math.abs(p - peak) <= Math.max(QUIET, 0.15 * peak), `peak ${p}, ${to} was ${peak} (A ${pA}, B ${pB})`);
         };
         await flip('A', a, pA);
