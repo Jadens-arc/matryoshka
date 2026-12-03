@@ -2114,6 +2114,9 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .speak-box { display: grid; gap: 3px; pointer-events: auto; }
 .speak-phrase { width: 100%; box-sizing: border-box; padding: 3px 5px; resize: vertical; font: 500 11px/1.35 ui-monospace, Menlo, monospace;
   color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.speak-words { width: 100%; box-sizing: border-box; height: 22px; padding: 0 5px; font: 500 11px/1 'Barlow', system-ui, sans-serif;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.speak-words::placeholder { color: var(--muted); }
 .speak-why { font: var(--cap); font-size: 10px; color: var(--danger); }
 .speak-why:empty { display: none; }
 .steps-mute, .steps-solo, .steps-fill, .steps-shift { padding: 2px 7px; font: var(--cap); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
