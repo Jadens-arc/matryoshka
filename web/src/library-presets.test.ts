@@ -4,7 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { FACTORY } from './assemblies';
 import { insertAssembly, type AssemblyInst } from './assembly';
 import type { DeviceLink } from './device';
-import { applyPreset, capturePreset, currentValues, presetsOf, setFactoryPresets, storePreset, userPresets } from './device-presets';
+import { addUserPreset, applyPreset, capturePreset, currentValues, presetsOf, setFactoryPresets, storePreset, userPresets } from './device-presets';
+import { instrument, instrumentOf, translatePreset, versionsOf } from './instrument';
 import { defIsEngine } from './engines';
 import { drawerScope } from './fx-preset';
 import { drawerPresetInfo } from './fx-preset-format';
@@ -147,4 +148,56 @@ it('loads a Hera 6 preset with its drawer only where a drawer is; its instrument
   expect(drawerPresetInfo(plain)).toBeNull();
   expect(applyPreset(other.patch, other.instrument, plain)).toBe(true);
   expect(currentValues(other.patch, other.instrument)).toEqual(plain.values);
+});
+
+it('an older-version preset\'s row: "<tag> older version · Update", a clash\'s Replace / Keep both, and Update all older presets of Hera 4 (D-1658, D-1659)', async () => {
+  const patch = newPatch(DEFS);
+  const hera = insertAssembly(patch, DEFS, FACTORY.find((d) => d.name === 'Hera 4')!, 0, 0);
+  const s = structureOf(patch, hera), id = instrumentOf(patch, hera);
+  const old = versionsOf(id).find((v) => !v.current && v.kind === 'factory')!;
+  const add = (name: string, k: number): void => {
+    const values = currentValues(patch, hera).map((v, i) => (i === 0 ? v + k * 0.01 : v));
+    const t = translatePreset({ structure: s, name, values }, old.structure, id)!;
+    addUserPreset(t.preset.structure, name, t.preset.values);
+  };
+  storePreset(patch, hera, 'Velour Bass');   // (today's, other values: a name clash; saved first, as a save replaces its older namesake)
+  add('Pad', 0);
+  add('Lead', 2);
+  add('Velour Bass', 4);
+  const putPreset = vi.fn(async () => {});
+  const device = { connected: false, hasPresets: false, presetsOverFactory: false, presetFits: () => true, listPresets: async () => [], putPreset } as unknown as DeviceLink;
+  const root = document.createElement('div');
+  const changed = vi.fn();
+  buildPresetsSection(root, device, { changed });
+  const buttons = (): HTMLButtonElement[] => [...root.querySelectorAll('button')];
+  // (the row of that name with an older-version mark, else the only one)
+  const row = (name: string): HTMLElement => {
+    const rows = [...root.querySelectorAll<HTMLElement>('.bank-row')].filter((r) => r.querySelector('.grow')?.textContent === name);
+    return rows.find((r) => r.querySelector('.lib-older')) ?? rows[0];
+  };
+  expect([...root.querySelectorAll('.lib-older')].map((b) => b.textContent)).toEqual(Array(3).fill(`${old.tag} older version · Update`));
+  expect(row('Pad').textContent).toContain(`${old.tag} older version · Update`);
+  const all = buttons().find((b) => b.textContent?.startsWith('Update all older presets of '))!;
+  expect(all.textContent).toBe(`Update all older presets of ${instrument(id)!.name}`);
+
+  // one: at once, no dialog; the clash leaves its row offering the choice
+  row('Pad').querySelector<HTMLButtonElement>('.lib-older')!.click();
+  await flush();
+  expect(userPresets().find((p) => p.name === 'Pad')!.structure).toBe(s);
+  expect(changed).toHaveBeenCalled();
+  expect(root.querySelector('.lib-status')!.textContent).toMatch(/^Updated preset Pad from /);
+  row('Velour Bass').querySelector<HTMLButtonElement>('.lib-older')!.click();
+  expect([...row('Velour Bass').querySelectorAll('.lib-older')].map((b) => b.textContent)).toEqual(['Replace "Velour Bass"', 'Keep both']);
+
+  // all: the one left updated, the clash still waiting for its choice
+  buttons().find((b) => b.textContent?.startsWith('Update all older presets of '))!.click();
+  await flush();
+  expect(root.querySelector('.lib-status')!.textContent).toMatch(/^Updated 1 older preset of .*1 shares a name with a preset of the current version \(Velour Bass/);
+  expect(userPresets().find((p) => p.name === 'Lead')!.structure).toBe(s);
+  buttons().find((b) => b.textContent === 'Keep both')!.click();
+  await flush();
+  expect(userPresets().filter((p) => p.structure === s).map((p) => p.name).sort()).toEqual(['Lead', 'Pad', 'Velour Bass', `Velour Bass (${old.tag})`]);
+  expect(root.querySelector('.lib-older')).toBeNull();
+  expect(buttons().some((b) => b.textContent?.startsWith('Update all older presets of '))).toBe(false);
+  expect(putPreset).not.toHaveBeenCalled();
 });

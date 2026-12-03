@@ -4,11 +4,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FACTORY } from './assemblies';
 import { insertAssembly } from './assembly';
-import { currentValues, replacedPresets, setFactoryPresets, storePresetOf, userPresets, type Preset } from './device-presets';
+import { addUserPreset, currentValues, olderPresets, replacedPresets, setFactoryPresets, storePresetOf, userPresets, type ListedPreset, type Preset } from './device-presets';
+import { instrumentOf, translatePreset, versionsOf } from './instrument';
 import { DEFS } from './modules';
 import { newPatch } from './patch';
 import { devicePresetName } from './protocol';
-import { presetsSaved, restoreFromHistory, sendToFm1, type PresetLink } from './preset-sync';
+import { notCarried, presetsSaved, restoreFromHistory, sendToFm1, updateAllOlder, updateOlder, type PresetLink } from './preset-sync';
 import { structureOf } from './structure';
 
 const mem = new Map<string, string>();
@@ -153,5 +154,91 @@ describe('restoreFromHistory', () => {
     const preset: Preset = userPresets()[0];
     expect(preset.name).toBe('Pad');
     expect(await restoreFromHistory(0, { ...fakeFm1(), connected: false })).toBe('Preset Pad restored in this browser; not on the FM-1: no FM-1 linked');
+  });
+});
+
+/** Hera 4 with a preset `name` of it made on one of its older factory versions (today's values translated there), as the
+ *  older-version preset its list shows; and that version's tag */
+function olderHera(name: string, k = 0) {
+  const h = hera();
+  const id = instrumentOf(h.p, h.a);
+  const old = versionsOf(id).find((v) => !v.current && v.kind === 'factory')!;
+  const t = translatePreset({ structure: h.s, name, values: nudged(currentValues(h.p, h.a), k) }, old.structure, id)!;
+  addUserPreset(t.preset.structure, name, t.preset.values);
+  const listed = (n = name): ListedPreset => olderPresets(id).find((l) => l.older!.original.name === n)!;
+  return { ...h, id, old, listed };
+}
+
+describe('updateOlder (an older-version preset\'s Update, D-1658)', () => {
+  it('rewrites it for today\'s version at once and sends it to a linked FM-1; Undo puts both back', async () => {
+    const { s, old, listed } = olderHera('Pad');
+    const d = fakeFm1();
+    const r = updateOlder(listed(), d)!;
+    expect(r.put).toMatchObject({ name: 'Pad', structure: s });
+    const change = await r.sent;
+    expect(change.line).toMatch(new RegExp(`^Updated preset Pad from ${old.tag.replace('.', '\\.')} to v[0-9.]+`));
+    expect(change.line).toContain('; on the FM-1 too');
+    expect(d.store.get('PAD')).toEqual({ structure: s, values: r.put.values });
+    expect(userPresets().map((x) => [x.name, x.structure])).toEqual([['Pad', s]]);
+    expect(userPresets()[0].unsent).toBeUndefined();
+    expect(olderPresets()).toHaveLength(0);
+    expect(await change.undo()).toBe('Pad back as before, on the FM-1 too');
+    expect(userPresets().map((x) => [x.name, x.structure])).toEqual([['Pad', old.structure]]);
+    expect(d.store.has('PAD')).toBe(false);
+  });
+
+  it('offline: kept in this browser, marked not on the FM-1', async () => {
+    const { listed } = olderHera('Pad');
+    const change = await updateOlder(listed(), { ...fakeFm1(), connected: false })!.sent;
+    expect(change.line).toContain('not on the FM-1: no FM-1 linked');
+    expect(userPresets()[0].unsent).toBe(true);
+  });
+
+  it('a name clash on today\'s version (other values): null until the user chooses; Replace replaces it with Undo, Keep both keeps the version tag as its name (Q20, never "2")', async () => {
+    const h = hera();
+    storePresetOf(h.p, h.a, 'Velour Bass');   // (today's, with other values; saved first: a save replaces its older namesake)
+    const { s, old, listed } = olderHera('Velour Bass', 4);
+    const d = fakeFm1();
+    const clash = listed();
+    expect(updateOlder(clash, d)).toBeNull();
+    expect(d.puts).toEqual([]);
+    const replace = await updateOlder(clash, d, 'replace')!.sent;
+    expect(replace.line).toContain(', replaced Velour Bass');
+    expect(userPresets().filter((x) => x.structure === s).map((x) => x.name)).toEqual(['Velour Bass']);
+    await replace.undo();
+    expect(userPresets()).toHaveLength(2);
+    const keep = updateOlder(listed(), d, 'keep')!;
+    expect(keep.put.name).toBe(`Velour Bass (${old.tag})`);
+    await keep.sent;
+    expect(userPresets().filter((x) => x.structure === s).map((x) => x.name).sort()).toEqual(['Velour Bass', `Velour Bass (${old.tag})`]);
+  });
+});
+
+describe('updateAllOlder (Update all older presets of <instrument>, D-1659)', () => {
+  it('updates every one with one Undo, lists the rows not carried, and leaves the clashes to choose for', async () => {
+    const h = hera();
+    storePresetOf(h.p, h.a, 'Velour Bass');   // (today's: saved first, as a save replaces its older namesake)
+    const { s, listed } = olderHera('Pad');
+    olderHera('Lead', 2);
+    olderHera('Velour Bass', 4);
+    const d = fakeFm1();
+    const list = ['Pad', 'Lead', 'Velour Bass'].map((n) => listed(n));
+    const r = await updateAllOlder(list, 'Hera 4', d);
+    expect(r.line).toMatch(/^Updated 2 older presets of Hera 4/);
+    expect(r.line).toContain('1 shares a name with a preset of the current version (Velour Bass');
+    expect(r.line).toContain('on the FM-1 too');
+    expect(r.clashes.map((c) => c.older!.original.name)).toEqual(['Velour Bass']);
+    expect([...d.store.keys()].sort()).toEqual(['LEAD', 'PAD']);
+    expect(userPresets().filter((x) => x.structure === s).map((x) => x.name).sort()).toEqual(['Lead', 'Pad', 'Velour Bass']);
+    expect(await r.undo()).toBe('The 2 presets back as before, on the FM-1 too');
+    expect(userPresets().filter((x) => x.structure === s).map((x) => x.name)).toEqual(['Velour Bass']);
+    expect(d.store.size).toBe(0);
+  });
+
+  it('says the rows a translation could not carry as they were, by kind', () => {
+    expect(notCarried({ dropped: [{ row: 3, label: 'Drive' }, { row: 4, label: 'Body' }], defaulted: [{ row: 5, label: 'Tone' }], rescaled: [{ row: 1, label: 'Cutoff' }] }))
+      .toBe('not carried: Drive, Body · at the default: Tone · rescaled: Cutoff');
+    expect(notCarried({ dropped: [], defaulted: [{ row: 5, label: 'Tone' }], rescaled: [] })).toBe('at the default: Tone');
+    expect(notCarried({ dropped: [], defaulted: [], rescaled: [] })).toBe('');
   });
 });

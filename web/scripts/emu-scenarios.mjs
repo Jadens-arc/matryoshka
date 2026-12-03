@@ -4751,6 +4751,47 @@ async function main() {
       for (const pos of [6, 7]) await page.evaluate((p) => document.querySelector(`#snap-column .pal-chip[data-pos="${p}"] .pal-x`)?.click(), pos);
       await openSynced('Init');
     },
+    async olderPresetUpdate() {   // owner 2026-12-02 (Q8, D-1658): an older-version preset's "older version · Update" on the card's preset menu rewrites it for today's version in one click; the result reaches the linked FM-1 as a saved preset does (D-1231), and Undo puts both back
+      const NAME = `Old Pad ${Date.now() % 10000}`;   // (a name no earlier run left on the FM-1)
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const onFm1 = (structure, name) => page.evaluate(([s, n]) => window.__m1test.fm1Preset(s, n), [structure, name]);
+      const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+      /** this browser's preset `n`, and whether it is listed as an older-version one */
+      const mine = (n) => page.evaluate(async (x) => {
+        const dp = await import('/src/device-presets.ts');
+        const p = dp.userPresets().find((q) => q.name === x) ?? null;
+        return p && { ...p, older: dp.olderPresets().some((l) => l.older.original.name === x) };
+      }, n);
+      await check('older preset update: Hera 6 opens, synced', await openSynced('Hera 6'));
+      // (an instrument-only preset of today's Hera 4 translated onto one of its older versions and kept in this browser only,
+      // as one made there)
+      const seed = await page.evaluate(async (n) => {
+        const ins = await import('/src/instrument.ts');
+        const dp = await import('/src/device-presets.ts');
+        const { structureOf } = await import('/src/structure.ts');
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => x.name === 'Hera 4');
+        const id = ins.instrumentOf(p, a);
+        const old = ins.versionsOf(id).find((v) => !v.current && v.kind === 'factory');
+        const t = old && ins.translatePreset({ structure: structureOf(p, a), name: n, values: dp.currentValues(p, a) }, old.structure, id);
+        if (!t) return null;
+        dp.addUserPreset(t.preset.structure, n, t.preset.values);
+        return { tag: old.tag, structure: t.preset.structure };
+      }, NAME);
+      await check(`older preset update: ${NAME} stored on an older Hera 4 version`, !!seed && !!(await mine(NAME))?.older, JSON.stringify(seed));
+      // (the chip and the badge clicked in the page: at the canvas's zoom the chip may be scaled out of reach)
+      await page.evaluate(() => document.querySelector('.preset-chip .preset-name')?.click());
+      const badgeText = await page.waitForFunction((n) => [...document.querySelectorAll('.ctx .ctx-row')].find((r) => r.textContent.startsWith(n))?.querySelector('.ctx-badge')?.textContent, NAME, { timeout: 3000 }).then((h) => h.jsonValue()).catch(() => '');
+      await check(`older preset update: the card's menu shows ${NAME} with "${seed?.tag} older version · Update"`, (badgeText ?? '').includes(`${seed?.tag} older version · Update`), badgeText);
+      await page.evaluate((n) => [...document.querySelectorAll('.ctx .ctx-row')].find((r) => r.textContent.startsWith(n))?.querySelector('.ctx-badge')?.click(), NAME);
+      const put = await until(async () => { const p = await mine(NAME); return p && !p.older ? p : null; }, 3000);
+      await check(`older preset update: one click rewrites ${NAME} for today's version, on the FM-1 too`, !!put && put.structure !== seed?.structure && !!(await until(async () => same(await onFm1(put.structure, NAME), put.values), 6000)) && (await statusText()).startsWith(`Updated preset ${NAME}`) && (await statusText()).includes('on the FM-1 too'), await statusText());
+      await shot('older-preset-update');
+      await page.locator('.toast button', { hasText: /^Undo$/i }).click({ timeout: 3000 }).catch(() => {});
+      await check(`older preset update: Undo puts ${NAME} back on its older version and takes the FM-1's copy out`, !!(await until(async () => (await mine(NAME))?.structure === seed?.structure, 3000)) && !!put && !!(await until(async () => (await onFm1(put.structure, NAME)) === null, 6000)), await statusText());
+      await page.evaluate(async (n) => { const dp = await import('/src/device-presets.ts'); for (const p of dp.userPresets().filter((q) => q.name === n)) dp.deletePreset(p.structure, p.name); }, NAME);
+      await openSynced('Init');
+    },
     async paletteFactoryPreset() {   // owner 2026-12-01 ("velour bass on the monolith d", FM-1 on factory v28): a custom preset of a factory patch goes into the palette as a preset on its factory slot; Community's Monolith D and a slot from older factory sounds say why they take a patch
       const SUF = Date.now() % 1000, BASS = `Velour Bass ${SUF}`;   // (a name no earlier run left on the FM-1)
       const pal = async () => (await T()).palette;

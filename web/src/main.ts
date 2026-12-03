@@ -11,7 +11,7 @@ import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
 import { addUserPreset, capturePreset, exportPresets, forgetReplaced, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, replaceUserPresets, userPresets } from './device-presets';
 import { presetEngines, presetsSaved, soundName } from './snapshot-presets';
 import { chipStar, soundLabel } from './sound-names';
-import { fm1Takes, presetsSaved as syncSaved, sendToFm1, type SavedPreset } from './preset-sync';
+import { fm1Takes, presetsSaved as syncSaved, sendToFm1, updateOlder, type PresetChange } from './preset-sync';
 import { CandidateStore, idbBackend, legacySet, LEGACY_STORE, memoryBackend, SET_STORE } from './candidate-store';
 import { armedFromMask, armMask } from './arm';
 import './factory-presets'; // the factory engines' presets (#193)
@@ -1320,7 +1320,13 @@ const editor = new Editor($('canvas'), firstPatch, {
     status.textContent = msg;
   },
   onPresetsSaved(saved, since) {
-    void showPresetsSaved(saved, since);
+    void showPresetChange(syncSaved(saved, device, since));
+  },
+  onUpdatePreset(pr, clash) {   // (an older-version preset's Update in a card's menu, D-1658)
+    const r = updateOlder(pr, device, clash);
+    if (!r) return null;
+    void showPresetChange(r.sent);
+    return r.put;
   },
   onFactoryRestored(was, factory, since) {
     status.textContent = `Preset ${factory.name} is the factory one again (your ${was.name} is under Replaced in Library › Presets)`;
@@ -1858,7 +1864,7 @@ async function nameSound(patch: Patch, fallback: string, anchor: HTMLElement | n
   const name = await askPaletteName(n.initial, anchor);
   if (!name || !o.heard) return name ? { name, patch } : null;
   const r = editor.savePresetsNamed(presetEngines(editor.patch).map((a) => a.id), name);
-  if (r) await showPresetsSaved(r.saved, r.since);
+  if (r) await showPresetChange(syncSaved(r.saved, device, r.since));
   return { name, patch: structuredClone(editor.patch) };
 }
 /** a patch dropped on a chip of the FM-1's palette: named as Add to palette names it (nameSound; a slot from the FM-1
@@ -2411,9 +2417,10 @@ const savePresetAs = (anchor: HTMLElement): void => {
   if (!engines.length) return void (status.textContent = 'Save preset: this patch has no engine with presets');
   popMenu(engines.map((a) => ({ text: `Save ${a.label} as…`, run: () => editor.savePresetAs(a.id) })), anchor);
 };
-/** a save's presets sent on to a linked FM-1 (preset-sync.ts), its line in the status line with Undo */
-async function showPresetsSaved(saved: SavedPreset[], since: number): Promise<void> {
-  const r = await syncSaved(saved, device, since);
+/** a change to the presets that reached a linked FM-1 (a save, preset-sync.ts presetsSaved; an Update, updateOlder), its
+ *  line in the status line with Undo */
+async function showPresetChange(change: Promise<PresetChange>): Promise<void> {
+  const r = await change;
   status.textContent = r.line;
   showUndo(r.line, () => void r.undo().then((t) => {
     status.textContent = t;

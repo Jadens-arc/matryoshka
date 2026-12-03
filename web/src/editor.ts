@@ -286,6 +286,10 @@ export interface EditorEvents {
   /** presets were saved (Save, Save as…, a card's preset menu) from `since` (Date.now() before): main.ts sends them to a
    *  linked FM-1 and offers Undo (preset-sync.ts presetsSaved) */
   onPresetsSaved?(saved: SavedPreset[], since: number): void;
+  /** an older-version preset's "older version · Update" in a card's preset menu (D-1658): main.ts rewrites it for the
+   *  version it was listed for and sends it on (preset-sync.ts updateOlder), with its line and Undo. The preset stored, or
+   *  null on a name clash without `clash` (the menu then offers Replace "<name>" or Keep both, D-1659) */
+  onUpdatePreset?(pr: ListedPreset, clash?: 'replace' | 'keep'): Preset | null;
   /** Restore factory took user preset `was` out at `since` (it is on the replaced presets' list): main.ts offers Undo */
   onFactoryRestored?(was: Preset, factory: Preset, since: number): void;
   /** "save" on an assembly: put this definition into the library */
@@ -6355,10 +6359,26 @@ export class Editor {
     }
   }
 
+  /** "older version · Update" on preset `pr` in `a`'s menu (D-1658): main.ts updates it (onUpdatePreset); the card keeps
+   *  naming it when the update renamed it. On a name clash, the choice that takes the badge's row (D-1659) */
+  private updateOlder(a: AssemblyInst, pr: ListedPreset, clash?: 'replace' | 'keep'): MenuItem[] | void {
+    const put = this.ev.onUpdatePreset?.(pr, clash);
+    if (put === null) {
+      const name = pr.older?.original.name ?? pr.name;
+      return [
+        { text: `Replace "${name}"`, run: () => this.updateOlder(a, pr, 'replace') },
+        { text: 'Keep both', run: () => this.updateOlder(a, pr, 'keep') },
+      ];
+    }
+    if (put && a.preset && sameName(a.preset, pr.name) && !sameName(put.name, a.preset)) this.change(() => (a.preset = put.name));
+    this.chipsSoon();
+  }
+
   /** the presets menu of an assembly device: load one, Save over the one it remembers, Save as…, rename, delete (or
    *  Restore factory for a user preset in a factory one's place, D-1229). An instrument with an FX drawer lists its
    *  presets with the chain each holds and what loading it adds to or removes from the drawer; instrument-only ones are
-   *  tagged "no FX"; one whose effects cannot be found says why and is not loaded. */
+   *  tagged "no FX"; one whose effects cannot be found says why and is not loaded. One made on an older version of the
+   *  instrument carries its tag and "older version · Update" (D-1658). */
   private presetItems(a: AssemblyInst): MenuItem[] {
     const { list, unloadable } = presetChoices(this.patch, a);
     const cur = rememberedPreset(this.patch, a, list);
@@ -6370,10 +6390,13 @@ export class Editor {
       const tail = !view ? '' : view.noFx ? ' · no FX · instrument only, your drawer stays'
         : ` · ${!view.chain.length ? 'empty drawer' : lit.length ? lit.join(', ') : 'all effects off'}${change ? ` · ${change}` : ''}`;
       // ("(factory)" only for a current factory set's: an archived Community instrument's are an earlier engine's, owner
-      // 2026-12-02; one made on another version of the instrument loads translated, D-1650)
-      const older = pr.older ? ` · made on ${pr.older.tag}, may sound different` : '';
-      return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory && !pr.community ? ' (factory)' : ''}${older}${tail}`, run: () => this.loadPreset(a, pr),
-        ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}) };
+      // 2026-12-02; one made on another version of the instrument loads translated, D-1650, and its marker is the button
+      // that updates it, Q8, D-1658)
+      const older = pr.older;
+      return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory && !pr.community ? ' (factory)' : ''}${tail}`, run: () => this.loadPreset(a, pr),
+        ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}),
+        ...(older ? { badge: { tag: older.tag, text: 'older version · Update', run: () => this.updateOlder(a, pr),
+          title: `Made on ${a.label} ${older.tag}: it loads translated and may sound different. Update rewrites it for this version at once (you can undo it)` } } : {}) };
     });
     for (const u of unloadable) items.push({ text: `${u.preset.name} · cannot be loaded`, run: () => this.ev.onError(`${a.label}: preset "${u.preset.name}" cannot be loaded. ${u.reason}.`) });
     const edited = !heldPreset(this.patch, a);

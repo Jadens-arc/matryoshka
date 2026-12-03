@@ -1474,6 +1474,12 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 /* the patch menu (menu.ts, #152): the same menu, fixed to the window under its button */
 .ctx.ctx-fixed { position: fixed; z-index: 70; }
 .ctx button:focus-visible { outline-offset: -2px; }
+/* an item with a badge (menu.ts MenuBadge: an older-version preset's "older version · Update", D-1658) */
+.ctx .ctx-row { display: flex; align-items: center; gap: 4px; }
+.ctx .ctx-row.rule { margin-top: 3px; border-top: 1px solid var(--line); }
+.ctx .ctx-row > button:first-child { flex: 1; }
+.ctx button.ctx-badge { flex: none; gap: 6px; padding: 2px 8px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; white-space: nowrap; }
+.ctx .ctx-badge-tag { font-weight: 600; }
 /* a card is as wide as its labels need: input labels + a bar of at least 120 px + output labels, from 236 to 300 px; the
    title, the bars and the poly settings take the width they are given, they do not set it. The header's buttons and tags
    always fit (D-1500): a card whose header needs more than 300 px widens to it (min-content: the header's fixed parts and
@@ -1754,6 +1760,11 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 #tab-library .lib-count, #tab-library .lib-status, #tab-library .lib-note { margin: 8px 0 0; font-size: 12px; }
 /* Library › Presets: a preset saved here only (D-1231), and the presets saves replaced (D-1230) */
 #tab-library .lib-away { padding: 1px 6px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; white-space: nowrap; }
+/* an older-version preset's "older version · Update" and the choice a name clash needs (D-1658, D-1659) */
+#tab-library .bank-row button.lib-older { min-height: 18px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+#tab-library .bank-row button.lib-older:hover:not(:disabled) { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#tab-library .bank-row button.lib-older b { font: inherit; font-weight: 600; text-transform: none; }
+#tab-library .toolbar[hidden] { display: none; }
 #tab-library .lib-sub { margin: 14px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 #tab-library .lib-sub[hidden], #tab-library .bank-list[hidden] { display: none; }
 #tab-library .lib-status:empty, #tab-library .lib-count:empty { display: none; }
