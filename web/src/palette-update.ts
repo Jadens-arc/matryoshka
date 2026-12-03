@@ -29,8 +29,9 @@ export function translatedPresets(presets: readonly Preset[], updated: readonly 
 
 /**
  * Update palette for one saved sound: when it is a factory patch plus what presets hold (convertible, a later factory
- * revision of it or an older version of its instruments brought up first, `takes`) and not that factory patch already,
- * it is folded: that factory patch with those presets (new ones named after the sound), keeping the sound's tempo and
+ * revision of it or an older version of its instruments brought up first, `takes`, or devices its factory patch added
+ * around its instruments since, `around`, #1563) and not that factory patch already, it is folded: that factory patch
+ * with those presets (new ones named after the sound), keeping the sound's tempo and
  * patterns (they go with the palette entry). Else its older instruments are updated (olderInstruments,
  * updateInstrumentsIn) and the presets it carries translated for them. Otherwise it is left as it is, `says` saying so.
  */
@@ -41,10 +42,16 @@ export function updateSound(s: PaletteSound): SoundUpdate {
     const base = structuredClone(c.base), named = c.presets.map((x) => x.preset);
     takeTempoAndPatterns(base, s.patch);
     const names = named.map((p) => p.name);
-    const notes = [...(c.takes.length ? [`takes ${c.takes.join(', ')}`] : []), ...(c.off.length ? [`${c.off.join(', ')} switched off`] : [])];
+    const notes = [
+      ...(c.takes.length ? [`takes ${c.takes.join(', ')}`] : []),
+      ...(c.off.length ? [`${c.off.join(', ')} switched off`] : []),
+      ...(c.around.length ? [c.around.join(', ')] : []),
+      ...(c.differs.length ? [`unlike this sound: ${c.differs.join(', ')}`] : []),
+    ];
+    const presetsSaid = names.length ? ` with preset${names.length > 1 ? 's' : ''} ${names.join(', ')}` : '';
     return {
       sound: soundOf(s.name, base, named), older,
-      says: `folded: the factory ${c.factory} with preset${names.length > 1 ? 's' : ''} ${names.join(', ')}${notes.length ? ` (${notes.join('; ')})` : ''}`,
+      says: `folded: the factory ${c.factory}${presetsSaid}${notes.length ? ` (${notes.join('; ')})` : ''}`,
     };
   }
   const up = older ? updateInstrumentsIn(s.patch) : null;

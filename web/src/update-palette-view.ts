@@ -38,6 +38,10 @@ export interface ConsolidateStep {
   /** a later factory revision of the sound's engine on `to` (D-1227): what the sound takes from it at `to`'s values, as
    *  "Algo Four's new velocity row"; the row stays ticked */
   takes?: string[];
+  /** the devices `to` adds around the sound's engine as the sound plays them there ("Harmonizer off", aroundEngines,
+   *  #1563), and what `to` plays otherwise outside every card ("PULSER on EDIT (was FX)"); the row stays ticked */
+  around?: string[];
+  differs?: string[];
   /** the instruments of the sound updated to today's versions first (Q14), as "Algo Four v1.13 → v1.33" */
   updates?: string[];
 }
@@ -62,8 +66,10 @@ export function stepRow(s: ConsolidateStep): UpdateRow {
   const off = s.off?.length ? `${list(s.off)} switched off (not in this sound)` : null;
   const widen = s.widen ? `Widen: ${s.widen}` : null;
   const takes = s.takes?.length ? `takes ${list(s.takes)} (a later factory revision of its engine)` : null;
+  const around = s.around?.length ? `${list(s.around)} (not in this sound)` : null;
+  const differs = s.differs?.length ? `unlike this sound: ${s.differs.join(', ')}` : null;
   const updates = s.updates?.length ? `updated ${list(s.updates)}` : null;
-  const notes = [anyway, widen, updates, takes, off, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null].filter((n): n is string => !!n);
+  const notes = [anyway, widen, updates, takes, off, around, differs, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null].filter((n): n is string => !!n);
   return { line: stepLine(s), notes, ...(s.adopts ? { opt: 'anyway' as const } : s.widen ? { opt: 'widen' as const } : {}) };
 }
 

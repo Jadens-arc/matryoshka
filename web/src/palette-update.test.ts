@@ -18,7 +18,9 @@ import { binStructure, entryOf, patchStructure } from './preset-fit';
 import { FM1_PRESETS } from './presets';
 import { FEATURE25_SLOT_GET, FEATURE5_FX_DRAWERS } from './protocol';
 import { readPaletteFile, type PaletteSound } from './saved-palettes';
-import { structureOf } from './structure';
+import { rowOrder, structureOf } from './structure';
+import { setRows } from './fx-preset';
+import { archivedOriginals } from './community-factory';
 import { PaletteFm1 } from './test-palette-fm1';
 import { parseBinary } from './bin-parse';
 
@@ -186,5 +188,51 @@ describe('Update palette on the FM-1 (Q15: "Replaces the Consolidate / Fold anyw
     const plan = await palette.planUpdate();
     if (typeof plan === 'string') throw new Error(plan);
     expect([plan.items, plan.kept, plan.current]).toEqual([[], [], 1]);
+  });
+});
+
+/** Community's archived Monolith D v1.13 (today's Monolith D engine, in its patch from before the FX drawer) as `name`,
+ *  its engine's first card value moved when `edit` */
+function communityMono(name: string, edit = true): Patch {
+  const p = archivedOriginals().find((o) => o.title === 'Monolith D v1.13')!.patch();
+  p.name = name;
+  if (edit) {
+    const a = p.assemblies!.find((x) => x.name === 'Monolith D')!, values = currentValues(p, a);
+    values[0] = values[0] === 0 ? 0.25 : values[0] / 2;
+    setRows(p, rowOrder(p, a), values);
+  }
+  return p;
+}
+const MONO = NAMES.indexOf('Monolith D');
+
+describe('Update palette folds a stored patch of today\'s engines whose factory patch added devices around them (#1563, D-1248)', () => {
+  it('a saved palette: Community\'s Monolith D becomes the factory Monolith D with a preset of its name, the drawer off and the Harmonizer off; unedited, with no preset of its own', () => {
+    const u = updateSound({ name: 'Mono T', patch: communityMono('Mono T'), presets: [] });
+    expect([u.older, u.says]).toEqual([false, 'folded: the factory Monolith D with preset Mono T (Drive, Chorus, Delay, Reverb switched off; Harmonizer off)']);
+    expect(patchStructure(u.sound!.patch)).toBe(patchStructure(FM1_PRESETS['Monolith D']()));
+    expect(u.sound!.presets.map((p) => p.name)).toEqual(['Mono T']);
+    const plain = updateSound({ name: 'Monolith D v1.13', patch: communityMono('Monolith D v1.13', false), presets: [] });
+    expect(plain.says).toBe('folded: the factory Monolith D (Drive, Chorus, Delay, Reverb switched off; Harmonizer off)');
+    expect(plain.sound!.presets).toEqual([]);
+  });
+
+  it('a saved palette: Community\'s Oracle V v1.13, an earlier engine, is not folded', () => {
+    const p = archivedOriginals().find((o) => o.title === 'Oracle V v1.13')!.patch();
+    expect(updateSound({ name: 'Oracle V v1.13', patch: p, presets: [] }).says).not.toMatch(/^folded/);
+  });
+
+  it('the FM-1: an entry stored whole as Community\'s Monolith D folds onto the factory Monolith D slot as a preset, its extra slot freed', async () => {
+    const { fm1, palette, store } = await reset();
+    const at = store(0, communityMono('Mono T'), 'MONO T');
+    const plan = await palette.planUpdate();
+    if (typeof plan === 'string') throw new Error(plan);
+    expect(plan.items.map((i) => [i.pos, i.fold?.step.to.slot, i.fold?.step.free])).toEqual([[0, MONO, true]]);
+    expect(plan.items[0].row.line).toBe(`1 · MONO T → slot ${MONO + 1} · MONOLITH D with preset MONO T; slot ${at + 1} freed`);
+    expect(plan.items[0].row.notes).toEqual(expect.arrayContaining(['Drive, Chorus, Delay and Reverb switched off (not in this sound)', 'Harmonizer off (not in this sound)']));
+    const r = await palette.update(plan.items);
+    await fm1.quiet();
+    expect([fm1.entries[0]?.slot, fm1.slots[at].used]).toEqual([MONO, false]);
+    expect(fm1.presets.map((p) => p.name)).toEqual(['MONO T']);
+    expect(r.undo).toBeTruthy();
   });
 });

@@ -5003,14 +5003,15 @@ async function main() {
       // (the factory Velour Lead back in this browser, for the runs after)
       await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); const u = m.userPresets().find((p) => p.name === 'Velour Lead'); if (u) m.restoreFactory(u); });
       // Community's Monolith D v1.13 (a preserved former factory instrument: today's Monolith D engine in its patch from
-      // before the FX drawer, opened by its Community title since #1532, D-1247): a patch of its own, and the line says
-      // which Monolith D it is. (Folding it onto slot 1 as a preset: #1563; Main 2026-12-02.) Edited from every
-      // preset, it is asked a name, the patch's, never a candidate's letter (N4)
+      // before the FX drawer, opened by its Community title since #1532, D-1247): it goes on the factory Monolith D's slot
+      // as a preset (#1563, D-1248), the slot's FX drawer every effect off and its Harmonizer off, and the line says which
+      // Monolith D it is. Edited from every preset, it is asked a name, the patch's, never a candidate's letter (N4)
       await check('palette factory preset: Community\'s Monolith D v1.13 opens, synced', await openSynced('Monolith D v1.13', open));
       const c = await add();
-      await check('palette factory preset: Community\'s Monolith D v1.13 is stored as a patch, and the line says it is Community\'s, the factory engine in its patch from before the FX drawer, not the factory patch in slot 1',
-        c.chip?.name !== 'MONOLITH D' && c.stored.length === 1 && c.line.startsWith('"Monolith D v1.13" is palette')
-          && c.line.includes('this Monolith D v1.13 is Community\'s: the factory Monolith D\'s engine, in its patch from before the FX drawer, and no preset turns that patch into the one in slot 1'), JSON.stringify(c));
+      await check('palette factory preset: Community\'s Monolith D v1.13 goes on slot MONOLITH D, no patch stored (no SLOT), and the line says it is Community\'s, the factory engine in its patch from before the FX drawer, its Harmonizer off',
+        c.chip?.name === 'MONOLITH D' && !c.sent.includes(0x13) && !c.stored.length && c.line.startsWith('"Monolith D v1.13" is palette')
+          && /this Monolith D v1\.13 is Community's: the factory Monolith D's engine, in its patch from before the FX drawer, so it goes on slot \d+/.test(c.line)
+          && c.line.includes('Harmonizer off, not in this sound'), JSON.stringify(c));
       await shot('palette-factory-preset-community');
       await erase(c.stored);
       await clear();

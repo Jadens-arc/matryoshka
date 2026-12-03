@@ -18,7 +18,7 @@ import { currentVersion, instrument, instrumentOf, isOlder, translate, versionOf
 import { DEFS } from './modules';
 import { removeModule, type Patch } from './patch';
 import { encodePatch } from './patchbin';
-import { bringToSlot, patchPattern, presetFit, slotPlays, type PresetFit } from './preset-fit';
+import { bringToSlot, patchPattern, presetFit, slotPlays, type Brought, type PresetFit } from './preset-fit';
 import { FM1_PRESETS } from './presets';
 import { defStructure, structureOf, withoutDrawers } from './structure';
 import { replaceSaved, rewriteSaved, savedPatches, unreplaceSaved, type SavedPatch } from './saved';
@@ -199,8 +199,10 @@ export interface ConvertPreset { asm: number; preset: Preset; fresh: boolean }
 
 /** a patch Convert (Q19) makes into factory patch `factory` with `presets`: `base` is that factory patch with the
  *  presets loaded, which plays as the patch did; `off`: its drawer effects the patch lacked, switched off; `takes`: with
- *  `revisions`, what the factory revisions it was brought up to gave it (preset-fit.ts upgradeToSlot) */
-export interface Convertible { factory: string; base: Patch; presets: ConvertPreset[]; off: string[]; takes: string[] }
+ *  `revisions`, what the factory revisions it was brought up to gave it (preset-fit.ts upgradeToSlot); `around` and
+ *  `differs`: with `revisions`, the devices the factory patch added around its instruments as it plays them and what
+ *  the factory patch plays otherwise (preset-fit.ts aroundEngines, #1563) */
+export interface Convertible { factory: string; base: Patch; presets: ConvertPreset[]; off: string[]; takes: string[]; around: string[]; differs: string[] }
 
 /** `p`'s instruments as Convert compares them first: its top-level cards' structures (FX drawers aside: a drawer's
  *  effects differ between a patch and its factory patch Convert may still take), in no order; `revisions`: an older
@@ -225,21 +227,23 @@ function factoryKey(name: string, make: () => Patch): string {
  * Null when it is none, when presets would change nothing (it is that factory patch), or when it differs in tempo,
  * patterns or songs (presets hold those from firmware 1.34). `encode`: the binary the comparison uses. `o.revisions`
  * (Update palette, D-1669): a patch that needs a later factory revision of an instrument first counts too, brought up to
- * it (`takes` says what it gained); per patch Convert leaves that to Update instrument.
+ * it (`takes` says what it gained), and so does one whose factory patch added devices around its instruments since
+ * (`around`, `differs`: Community's "Monolith D v1.13", #1563; then with no preset of its own when the factory patch's
+ * presets hold it); per patch Convert leaves both to Update instrument and Update palette.
  */
 export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8Array = (q) => encodePatch(q, true), o: { revisions?: boolean } = {}): Convertible | null {
   const key = instrumentsKey(p, o.revisions);
   for (const [factory, make] of Object.entries(FM1_PRESETS)) {
     if (factoryKey(factory, make) !== key) continue;
     const slot = make();
-    let brought: { patch: Patch; off?: string[]; takes?: string[] } | null;
+    let brought: Brought | null;
     try {
       brought = bringToSlot(p, slot, encode);
     } catch {
       continue;
     }
-    // (a later factory revision is Update instrument's to bring, unless o.revisions)
-    const sound = brought && (o.revisions || !brought.takes?.length) ? brought.patch : p;
+    // (a later factory revision or devices added around its instruments are Update palette's to bring, unless o.revisions)
+    const sound = brought && (o.revisions || (!brought.takes?.length && !brought.around)) ? brought.patch : p;
     let fit: PresetFit | { why: string };
     try {
       fit = presetFit(sound, slot, name.trim() || factory, encode, [], [], { overFactory: true });
@@ -248,13 +252,14 @@ export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8
     }
     if ('why' in fit || slotPlays(sound, slot) || patchPattern(sound) !== patchPattern(slot)) continue;
     const presets = fit.picks.filter((x) => x.from === 'browser' || x.from === 'factory' || x.from === 'new').map((x) => ({ asm: x.asm, preset: x.preset, fresh: x.from === 'new' }));
-    if (!presets.length) continue;
+    const kept = sound === p ? null : brought;
+    if (!presets.length && !kept?.around) continue;
     const base = structuredClone(slot);
     for (const x of presets) {
       const a = assemblyById(base, x.asm);
       if (!a || !applyPreset(base, a, x.preset, true)) return null;
     }
-    return { factory, base, presets, off: brought?.off ?? [], takes: sound === p ? [] : brought?.takes ?? [] };
+    return { factory, base, presets, off: brought?.off ?? [], takes: kept?.takes ?? [], around: kept?.around ?? [], differs: kept?.differs ?? [] };
   }
   return null;
 }

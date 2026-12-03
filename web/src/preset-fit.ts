@@ -7,14 +7,14 @@ import { assemblyById, bypassAssembly, deleteAssembly, descendants, deviceModule
 import { parseBinary, type BinPatch } from './bin-parse';
 import { removeEffect } from './fx-drawer';
 import { deviceName } from './bank';
-import { KIND_LABEL, type ButtonKind } from './buttons';
+import { KIND_LABEL, kindOf, type ButtonKind } from './buttons';
 import type { DeviceLink } from './device';
 import { applyPreset, capturePreset, currentValues, factoryShadowed, matchesPreset, presetsOf, rememberedPreset, sameName, type Preset } from './device-presets';
 import { identityOf, translate, versionOf } from './instrument';
 import { withSlotScOut } from './factory-bank';
 import { drawerScope, factoryDrawerBefore, setEffectEnabled } from './fx-preset';
-import { DEFS } from './modules';
-import { cableScaleText, EDITOR_ONLY, type Patch } from './patch';
+import { DEFS, PANEL_BUTTONS } from './modules';
+import { cableScaleText, connect, EDITOR_ONLY, removeModule, type Patch } from './patch';
 import { placeOf, type Device } from './pages';
 import { layout } from './patchbin';
 import { PRESET_MIGRATIONS } from './preset-migrate';
@@ -678,12 +678,188 @@ export function binLineage(bin: ArrayLike<number>, slot: ArrayLike<number>): boo
   return rest(a, false) === rest(b, false) && (rest(a, true) !== rest(b, true) || b !== full);
 }
 
+/** the top-level cards' structures of `p`, its FX drawers and their effects aside, in no order: the instruments a factory
+ *  patch adds devices around (aroundEngines) */
+export const cardsKey = (p: Patch): string =>
+  (p.assemblies ?? []).filter((a) => !a.drawer && !a.chain && !parentOf(p, a.id)).map((a) => structureOf(p, a)).sort().join(' ');
+
+/** a patch binary's cards as cardsKey has them: the structures of its devices that are assemblies, its FX rack's effects
+ *  aside, in no order. Null when this editor does not read the binary */
+export function binCards(bin: ArrayLike<number>): string | null {
+  const b = parseBinary(bin);
+  if (!b) return null;
+  const fx = new Set((b.rack?.effects ?? []).map((e) => e.device));
+  return JSON.stringify(b.extras.filter((e, i) => !fx.has(i) && e.structure).map((e) => e.structure).sort((x, y) => x - y));
+}
+
+/** the module types a factory patch adds around its instrument besides an FX drawer (factory-bank.ts buildFactoryBank):
+ *  a Harmonizer, then a track, each in the keys path */
+const AROUND_TYPES = ['harm', 'steps'] as const;
+
+/** module `id` of `p` taken out of the keys path it sits in: its one keys input's source cabled to where its keys went,
+ *  and every panel button aimed at it unassigned (factory-bank.ts removeHarmony). False when it has other cables or
+ *  sits in a card */
+function outOfKeys(p: Patch, id: number): boolean {
+  const ins = p.cables.filter((c) => c.to.module === id), outs = p.cables.filter((c) => c.from.module === id);
+  if (ins.length !== 1 || ins[0].to.port !== 'keys' || outs.some((c) => c.from.port !== 'keys' || c.to.port !== 'keys')) return false;
+  if ((p.assemblies ?? []).some((a) => a.modules.includes(id))) return false;
+  for (const m of p.modules) {
+    const panel = m.panel;
+    for (const [b, t] of Object.entries(panel?.targets ?? {})) {
+      if (!('module' in t) || t.module !== id) continue;
+      panel!.toggle = panel!.toggle?.filter((k) => k !== b);
+      panel!.on = panel!.on?.filter((k) => k !== b);
+      delete panel!.targets![b];
+      delete panel!.labels?.[b];
+      delete panel!.pages?.[b];
+      panel!.kinds = { ...panel!.kinds, [b]: 'nothing' };
+    }
+  }
+  removeModule(p, id);
+  return outs.every((o) => connect(p, DEFS, ins[0].from, o.to));
+}
+
+/** `p` with each Output's r cables left out when they are its l cables: an Output whose r is not cabled plays its l on
+ *  both sides (engine.ts, engine.c), so the two play alike. A drawer taken out (narrowTo) leaves only the l cable */
+function monoOutputs(p: Patch): Patch {
+  const key = (c: Patch['cables'][number]): string => `${c.from.module}.${c.from.port}${c.side ?? ''}×${c.gain ?? 1}+${c.offset ?? 0}`;
+  const drop = new Set<Patch['cables'][number]>();
+  for (const o of p.modules.filter((m) => m.type === 'output')) {
+    const into = (port: string): Patch['cables'] => p.cables.filter((c) => c.to.module === o.id && c.to.port === port);
+    const l = into('l').map(key).sort(), r = into('r');
+    if (r.length && JSON.stringify(l) === JSON.stringify(r.map(key).sort())) r.forEach((c) => drop.add(c));
+  }
+  return drop.size ? { ...p, cables: p.cables.filter((c) => !drop.has(c)) } : p;
+}
+
+/** what panel button `b` of `p`'s Main does, as one string, or null when it does nothing (a Gate or Nothing with no
+ *  cable from it, no target, no pages, not switching): its kind, press, state, target, pages and where its cables go
+ *  (its label only shows) */
+function buttonDoes(p: Patch, b: string): string | null {
+  const main = p.modules.find((m) => m.type === 'fm1'), panel = main?.panel;
+  const to = p.cables.filter((c) => c.from.module === main?.id && c.from.port === b).map((c) => `${c.to.module}.${c.to.port}${c.side ?? ''}×${c.gain ?? 1}+${c.offset ?? 0}`).sort();
+  const kind = kindOf(panel, b);
+  if ((kind === 'gate' || kind === 'nothing') && !to.length && !panel?.targets?.[b] && !panel?.pages?.[b]?.length && !panel?.toggle?.includes(b)) return null;
+  return JSON.stringify(canonical([kind, !!panel?.toggle?.includes(b), !!panel?.on?.includes(b), panel?.targets?.[b] ?? null, panel?.pages?.[b] ?? [], to]));
+}
+
+/** what aroundEngines gives: `slot`'s patch as the sound, the effects it switches off that the sound lacks (DUCK as made
+ *  aside), the devices the slot adds around its engine as the sound plays them ("Harmonizer off", "track PATTERN empty"),
+ *  and what the slot plays otherwise than the sound outside every card ("Canvas › Env L/R curve 0.00 → 1.00", a button
+ *  the slot has elsewhere: "SWITCH on EDIT (was FX)") */
+export interface AroundFit { patch: Patch; off: string[]; around: string[]; differs: string[] }
+
+/**
+ * `sound` as `slot`'s patch when the slot holds the sound's instruments (cardsKey) with the devices a factory patch added
+ * around them since (owner 2026-12-02, #1563: "the goal is to create new patches as rarely as possible"; Community's
+ * "Monolith D v1.13" is today's Monolith D engine in its patch from before the FX drawer): an FX drawer the sound has
+ * none of or fewer effects in (narrowTo), a Harmonizer and a track in the keys path (AROUND_TYPES, the ones past the
+ * sound's of their type: the factory appends them). The slot with the sound's card values, tempo and patterns (asSlot),
+ * each effect the sound lacks switched off (as withSlotEffects), each Harmonizer it adds off and each track it adds empty:
+ * a switched-off effect passes its input through, a Harmonizer off passes its keys, an empty track its keys. Proven, not
+ * assumed: the slot with those taken out (a Harmonizer's or a track's keys cabled past it, a button aimed at it
+ * unassigned) and the sound's values must encode to the sound's bytes, with the sound's modules (each the same id, its
+ * settings outside its cards) and cards (their pages' captions: Canvas's short ones), the cables' order aside
+ * (cablesInOrder), an Output's r cabled as its l counted as uncabled (monoOutputs), and a button the slot has elsewhere
+ * (the factory moved Sallen 20's SWITCH from FX to EDIT) counted where the sound has it. What the slot then plays
+ * otherwise than the sound (a setting outside every card, a moved button) is `differs`, which the line says. Null
+ * otherwise, or when the slot adds nothing.
+ */
+export function aroundEngines(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array): AroundFit | null {
+  const cards = cardsKey(sound);
+  if (!cards || cards !== cardsKey(slot)) return null;
+  const narrow = narrowTo(sound, slot);
+  const stripped = structuredClone(narrow?.patch ?? slot);
+  const added: Patch['modules'] = [];
+  for (const type of AROUND_TYPES) {
+    const n = sound.modules.filter((m) => m.type === type).length, theirs = stripped.modules.filter((m) => m.type === type);
+    if (theirs.length < n) return null;
+    added.push(...theirs.slice(n));
+  }
+  if (!added.length && !narrow) return null;
+  for (const m of added) if (!outOfKeys(stripped, m.id)) return null;
+  const as = asSlot(stripped, sound);
+  if (!as || as.modules.length !== sound.modules.length || as.modules.some((m, i) => m.id !== sound.modules[i].id || m.type !== sound.modules[i].type)) return null;
+  // (the panel's buttons by what each does: one the slot has elsewhere is counted where the sound has it)
+  const main = sound.modules.find((m) => m.type === 'fm1');
+  const moved = new Map<string, string>(), differs: string[] = [];
+  if (main) {
+    const theirs = new Map(PANEL_BUTTONS.flatMap((b) => { const d = buttonDoes(sound, b); return d ? [[d, b] as const] : []; }));
+    for (const b of PANEL_BUTTONS) {
+      const d = buttonDoes(as, b), at = d && theirs.get(d);
+      if (!at || at === b) continue;
+      moved.set(b, at);
+      const label = main.panel?.labels?.[at] || as.modules.find((m) => m.type === 'fm1')?.panel?.labels?.[b];
+      differs.push(`${label || `the ${at.toUpperCase()} button`} on ${b.toUpperCase()} (was ${at.toUpperCase()})`);
+    }
+  }
+  const cmp = structuredClone(as);
+  cmp.modules = sound.modules.map((m) => structuredClone(m));
+  if (sound.assemblies) cmp.assemblies = structuredClone(sound.assemblies);
+  for (const c of cmp.cables) if (main && c.from.module === main.id && moved.has(c.from.port)) c.from = { ...c.from, port: moved.get(c.from.port)! };
+  try {
+    if (!sameBytes(encode(cablesInOrder(monoOutputs(cmp))), encode(cablesInOrder(monoOutputs(sound))))) return null;
+  } catch {
+    return null;
+  }
+  // (the settings outside every card the slot plays otherwise: its own, the sound's panel aside, said above)
+  const unpaneled = structuredClone(as);
+  const own = unpaneled.modules.find((m) => m.type === 'fm1');
+  if (own && main) {
+    if (main.panel) own.panel = structuredClone(main.panel);
+    else delete own.panel;
+  }
+  differs.unshift(...settingChanges(sound, unpaneled).map((c) => c.change));
+  // (the slot's modules with the values, switches, places and preset names they have there: the same ids; its Main's
+  // panel as the slot has it)
+  const out = structuredClone(slot);
+  out.modules = out.modules.map((m) => {
+    const f = as.modules.find((x) => x.id === m.id);
+    if (!f) return m;
+    const copy = structuredClone(f);
+    if (m.type === 'fm1') {
+      if (m.panel) copy.panel = structuredClone(m.panel);
+      else delete copy.panel;
+    }
+    return copy;
+  });
+  for (const a of out.assemblies ?? []) {
+    const f = assemblyById(as, a.id);
+    if (!f) continue;
+    for (const k of ['x', 'y', 'open', 'preset', 'bypass', 'kept'] as const) {
+      if (f[k] === undefined) delete a[k];
+      else Object.assign(a, { [k]: structuredClone(f[k]) });
+    }
+  }
+  const off = narrow?.off ?? [];
+  for (const e of off) {
+    const a = assemblyById(out, e.id);
+    if (a) setEffectEnabled(out, a, false);
+  }
+  const around: string[] = [];
+  for (const { id } of added) {
+    const m = out.modules.find((x) => x.id === id)!;
+    if (m.type === 'harm') {
+      m.bypass = true;
+      around.push(`${m.name || 'Harmonizer'} off`);
+    } else {
+      for (const k of TRACK_FIELDS) delete m[k];
+      around.push(`${m.name ? `track ${m.name}` : 'a track'} empty`);
+    }
+  }
+  return { patch: out, off: off.filter((e) => !e.asMade).map((e) => e.name), around, differs };
+}
+
+/** `sound` taken as a slot's patch (bringToSlot): what it gets, said by `off` (withSlotEffects' `off`, when it names
+ *  any), `takes` (upgradeToSlot), `around` and `differs` (aroundEngines) */
+export interface Brought { patch: Patch; off?: string[]; takes?: string[]; around?: string[]; differs?: string[] }
+
 /** `sound` taken as `slot`'s patch, when it is not of its structure: with the slot's effects it lacks switched off
  *  (withSlotEffects), or brought up to a later factory revision (upgradeToSlot), or both: brought up to the slot narrowed
- *  to its effects (narrowTo), then taken with the others off. A kit from before its SC OUT takes the slot's first, off as
- *  made and unnamed, as DUCK (withSlotScOut, D-1241). `off` (withSlotEffects' `off`, when it names any) and `takes` say
- *  what it got; null when neither fits */
-export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): { patch: Patch; off?: string[]; takes?: string[] } | null {
+ *  to its effects (narrowTo), then taken with the others off; or the slot holding its instruments with devices the
+ *  factory added around them (aroundEngines, #1563). A kit from before its SC OUT takes the slot's first, off as made and
+ *  unnamed, as DUCK (withSlotScOut, D-1241). Null when none fits */
+export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uint8Array, bins: { sound?: ArrayLike<number>; slot?: ArrayLike<number> } = {}): Brought | null {
   const sc = withSlotScOut(sound, slot);
   // (its devices no longer the binary's it was read back from)
   if (sc) return patchStructure(sc) === patchStructure(slot) ? { patch: sc } : bringToSlot(sc, slot, encode, { slot: bins.slot });
@@ -693,7 +869,9 @@ export function bringToSlot(sound: Patch, slot: Patch, encode: (p: Patch) => Uin
   if (up) return { patch: up.patch, takes: up.takes };
   const narrow = narrowTo(sound, slot, false, bins.sound), both = narrow && upgradeToSlot(sound, narrow.patch, { sound: bins.sound });
   const off = both && withSlotEffects(both.patch, slot, encode);
-  return off ? { patch: off.patch, ...(off.off.length ? { off: off.off } : {}), takes: both.takes } : null;
+  if (off) return { patch: off.patch, ...(off.off.length ? { off: off.off } : {}), takes: both.takes };
+  const a = aroundEngines(sound, slot, encode);
+  return a ? { patch: a.patch, ...(a.off.length ? { off: a.off } : {}), around: a.around, ...(a.differs.length ? { differs: a.differs } : {}) } : null;
 }
 
 /** two patch binaries hold the same modules and cables (bin-parse.ts): what no device preset changes */
@@ -798,7 +976,8 @@ const kindName = (k: ButtonKind): string => (k === 'nothing' ? 'unassigned' : KI
 
 /** the settings that differ between two patches of one structure (patchStructure), module by module: a switch, each
  *  parameter (Q16, as the FM-1 keeps values), each panel button's kind, label, press, target, pages and state, any other
- *  setting of a module; with no module's, an assembly's card rows and MIDI learn */
+ *  setting of a module (its numbers in Q16 too: a patch read back holds an envelope's curve so); with no module's, an
+ *  assembly's card rows and MIDI learn */
 function settingChanges(a: Patch, b: Patch): SettingChange[] {
   const same = (x: unknown, y: unknown): boolean => JSON.stringify(canonical(x)) === JSON.stringify(canonical(y));
   const named = (m: Patch['modules'][number]): string => m.name || DEFS[m.type]?.label || m.type;
@@ -838,7 +1017,10 @@ function settingChanges(a: Patch, b: Patch): SettingChange[] {
       if (lit(x) !== lit(y)) parts.push(`${lit(x)} → ${lit(y)}`);
       for (const part of parts) out.push({ name: `the ${B} button`, change: `${B} button ${part}` });
     }
-    const rest = (v: Patch['modules'][number]): unknown => ({ ...v, x: 0, y: 0, params: 0, bypass: 0, panel: 0 });
+    // (every number as the FM-1 keeps it)
+    const kept = (v: unknown): unknown => (typeof v === 'number' ? q16(v) : Array.isArray(v) ? v.map(kept)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, kept(x)])) : v);
+    const rest = (v: Patch['modules'][number]): unknown => kept({ ...v, x: 0, y: 0, params: 0, bypass: 0, panel: 0 });
     if (!same(rest(m), rest(o))) out.push({ name, change: `${name}'s other settings` });
   }
   {   // the cables' gains and offsets (#1475): no preset holds them
