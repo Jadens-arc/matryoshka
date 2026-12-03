@@ -1,6 +1,6 @@
 name: firmware
-# Build safeguards: D-100. Event/cancellation rules: D-102. Test scope: D-144. The emulator suite and the budget report on
-# every firmware change: D-1195.
+# Build safeguards: D-100. Event/cancellation rules: D-102. Test scope: D-144. The budget report on every firmware change,
+# the emulator suite for outside contributors' pull requests or on demand: D-1195.
 # The reviewed path/test plan is tools/ci_checks.json; no workflow parses its own YAML.
 on:
   push:
@@ -45,7 +45,10 @@ jobs:
       pull-requests: read
     outputs:
       firmware: ${{ steps.diff.outputs.firmware }}
-      emu: ${{ steps.diff.outputs.emu }}
+      # D-1195: the emulator suite only for an outside contributor's pull request (the plan's own selection), the
+      # `emu-full` label, a dispatch's `emu` or a release candidate; never by itself for the owner's (or agents',
+      # authored as the owner) pull requests or a push to main: the owner's are merged when the suite is green locally
+      emu: ${{ (steps.force.outputs.gate == 'true' || inputs.mode == 'rc') && steps.diff.outputs.emu || 'false' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,30 +62,35 @@ jobs:
       - name: Validate the web test plan too
         run: python3 tools/ci_checks.py plan --area web --file build/ci-web-plan.json
       # D-1195: the pull request's `emu-full` label (read as the run starts: add it, then re-run the workflow or push) or a
-      # dispatch's `emu` runs the emulator suite whatever changed
+      # dispatch's `emu` runs the emulator suite whatever changed; a pull request authored by anyone but the owner runs
+      # it when its changes call for it
       - name: The emu-full label or input
         id: force
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
           INPUT: ${{ inputs.emu }}
         run: |
           full=$INPUT
           if [ -n "$PR" ] && gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx emu-full; then full=true; fi
+          gate=$full
+          if [ -n "$PR" ] && [ "$AUTHOR" != glvno ]; then gate=true; fi
           echo "flag=$([ "$full" = true ] && echo --emu-full)" >> "$GITHUB_OUTPUT"
+          echo "gate=$([ "$gate" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Plan checks from changed domains or a frozen candidate
         id: diff
         run: python3 tools/ci_checks.py plan --area firmware ${{ steps.force.outputs.flag }}
       # the last emulator run's scenario times, one file for every part of the scenarios below, so their deals agree
       - name: The last scenario times, for the emulator jobs' deal
-        if: steps.diff.outputs.emu == 'true'
+        if: (steps.force.outputs.gate == 'true' || inputs.mode == 'rc') && steps.diff.outputs.emu == 'true'
         uses: actions/cache/restore@v5
         with:
           path: build/emu-timings/timings.json
           key: emu-timings-${{ github.run_id }}
           restore-keys: emu-timings-
       - uses: actions/upload-artifact@v4
-        if: steps.diff.outputs.emu == 'true'
+        if: (steps.force.outputs.gate == 'true' || inputs.mode == 'rc') && steps.diff.outputs.emu == 'true'
         with:
           name: emu-timings
           path: build/emu-timings/
@@ -257,8 +265,9 @@ jobs:
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@build/comment.md > /dev/null
           else gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file build/comment.md; fi
 
-  # D-1195: the full emulator suite on this run's own bytes, for every firmware change, a change to the emulator's scripts
-  # or the emu-full label: emu:boot and emu:smoke here, emu:scenarios on macOS (m1emu serve's MIDI port is CoreMIDI's)
+  # D-1195: the full emulator suite on this run's own bytes when `changes` gates it in (an outside contributor's
+  # firmware or emulator-script change, the emu-full label, a dispatch's `emu`): emu:boot and emu:smoke here,
+  # emu:scenarios on macOS (m1emu serve's MIDI port is CoreMIDI's)
   emu-smoke:
     needs: [changes, build]
     if: needs.changes.outputs.emu == 'true'

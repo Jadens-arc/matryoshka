@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Every firmware pull request runs the full emulator suite in CI and reports its space against the 1.35 budget** ([D-1195](docs/ledger/releases.md#D-1195)). The firmware CI runs `emu:boot` and `emu:smoke` on the pull request's own build, and every scenario of a release candidate's run on its emulator bridge build, over four macOS machines (`emu:scenarios -- --part K/4`); a failed check fails the pull request. The image, static RAM, pool, `.lowram`, `.fast_text` and factory region go in a pull-request comment against main's last green run and `tools/budget135.json`. A stale scenario or a full flash now shows on the pull request that causes it, not at the freeze. The label `emu-full` runs the suite on any pull request.
+- **Firmware pull requests report their space against the 1.35 budget; the full emulator suite runs in CI for outside contributors or on demand** ([D-1195](docs/ledger/releases.md#D-1195)). Every firmware pull request's CI puts the image, static RAM, pool, `.lowram`, `.fast_text` and factory region in a pull-request comment against main's last green run and `tools/budget135.json`. A pull request whose author is not the owner, one labelled `emu-full` or a dispatch with `emu` also runs `emu:boot` and `emu:smoke` on its own build and every scenario of a release candidate's run on its emulator bridge build, over four macOS machines (`emu:scenarios -- --part K/4`); a failed check fails the run. The owner's pull requests are merged when the full suite is green locally, and a push to `main` never runs it.
 
 ## 1.34.0 — 2026-12-03
 
