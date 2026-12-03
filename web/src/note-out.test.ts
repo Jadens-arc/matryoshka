@@ -24,7 +24,7 @@ function rig() {
 
 describe('Note Out (D-1271)', () => {
   it('is appended after the Stereo utility: gate and vel in, no outputs, channel 1..16 (16), note 0..127 (C1) by name, send as note / CC (CC) and cc (119, D-1368)', () => {
-    expect(TYPE_ORDER.slice(-2)).toEqual(['stutil', 'nout']);
+    expect(TYPE_ORDER.slice(TYPE_ORDER.indexOf('stutil'), TYPE_ORDER.indexOf('stutil') + 2)).toEqual(['stutil', 'nout']);
     expect(DEFS.nout.label).toBe('Note Out');
     expect(DEFS.nout.inputs.map((i) => [i.name, i.kind])).toEqual([['gate', 'gate'], ['vel', 'control'], ['p1', 'control'], ['p2', 'control']]);
     expect(DEFS.nout.outputs).toEqual([]);
@@ -50,7 +50,6 @@ describe('Note Out (D-1271)', () => {
   });
 
   it('a patch with one is written in format 73, every other patch keeps its lower format; it passes validatePatch', () => {
-    expect(VERSION).toBe(FORMAT_1_33);
     expect(FORMAT_1_33).toBe(73);
     expect(FORMAT_1_33).toBe(FORMAT_1_31 + 1);
     expect(SECTION_FORMATS[FORMAT_1_33]).toBe('the Note Out module, cable gains and flams');

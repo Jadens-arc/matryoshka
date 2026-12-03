@@ -215,6 +215,11 @@ export const OUTPUT_RANGES: Record<string, Record<string, Range>> = {
   },
   lpg: { out: (p) => `${FOLLOWS} × level (${num(get(p, 'level', 1))}), closed at 0; resonance can lift it` },
   euclid: { trig: `${GATE} (on a hit)`, off: `${GATE} (on a rest)`, accent: `${GATE} (on an accented hit)` },
+  speak: {
+    f1: 'octaves from 1 kHz: into a filter at cutoff 1000 Hz, cvamt 1 (F1 about −2.3..−0.5)', f2: 'octaves from 1 kHz (F2 about −0.7..+1.1)', f3: 'octaves from 1 kHz (F3 about +0.5..+1.6)',
+    ff: 'octaves from 1 kHz (the frication band: about +1.1..+2.5)', pitch: 'octaves to add to the played pitch: ± intonation / 12, and a slow drift down',
+    av: UNIT, ah: UNIT, af: UNIT, ab: UNIT, an: UNIT, busy: `${GATE} (1 while a phrase plays)`,
+  },
   eq: {
     out: (p) => {
       const shape = Math.round(get(p, 'shape', 1)), gain = get(p, 'gain', 0);

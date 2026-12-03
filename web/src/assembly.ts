@@ -1613,6 +1613,10 @@ export function insertAssembly(p: Patch, defs: Record<string, ModuleDef>, def: A
       m.names = clone(src.names);
       fixTrack(m);
     }
+    if (src.type === 'speak' && src.phrase !== undefined) {   // a Speak's phrases (#1553)
+      m.phrase = src.phrase;
+      fixTrack(m);
+    }
     fixInputRoutes(m, defs[src.type]);
     fixMatrix(m, defs[src.type]);
     fresh.set(src.id, m.id);

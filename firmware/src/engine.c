@@ -586,6 +586,18 @@ static int32_t value_of(const def_t *d, uint32_t j, int32_t u)
 }
 
 /* ------------------------------------------------------------------ engine state */
+/* a Speak copy's line (#1553, speak.ts SpeakState): its phrases (the record's data), the segment playing (each track's
+ * target a, its glide's end b, the tracks that hold: bit k; its length and transition times, samples), each track's value
+ * where the segment started and the outputs' at the last block's end, the phoneme's data byte and part, samples into the
+ * segment and since the last pause, the mode (0 idle, 1 playing, 2 holding the last phoneme, 3 releasing), the gate */
+typedef struct {
+    uint8_t data[SPEAK_NDATA];
+    float a[10], b[10], from[10], prev[10];
+    uint32_t len, tf, tp, ta, hold, t, td;
+    uint8_t pos, sub, mode, gate;
+} speak_t;
+_Static_assert(sizeof(speak_t) == SPK_LINE, "speak.ts SPEAK_LINE");
+ENG_RARE void speak_init(speak_t *s, const uint8_t *data);
 
 /* one running copy of a module: its buffers, effective parameters and DSP state. A shared module has one, a per-voice
  * module one per voice (engine.ts: Inst) */
@@ -611,6 +623,7 @@ typedef struct {
         struct { int32_t env, lvl; uint32_t hold; } dyn;   /* the peak follower, Q24; SIDE = MIDI (D-1273, dyn_midi): the held level (Q16) and the samples it still holds */
         struct { esig_t *buf; int32_t g, cm, pm, c[LIMIT_AHEAD / LIMIT_CHUNK]; uint8_t w; } lim;   /* Limiter (#1019): its lookahead line, the gain (Q30), the peak of the chunk being filled and of the line's chunks (pm: the largest of c), the line's next place */
         struct { dx7_t *s; } dx7;     /* DX7 (#1338): its voice state, its line (dx7.h dx7_t, LINES.dx7) */
+        struct { speak_t *s; } spk;   /* Speak (#1553): its phrases and state, its line (speak_t, LINES.speak) */
         struct { esig_t *buf; uint32_t w, len; } stu;     /* Stereo utility (#1324): its two delay lines (the left, then the right; len samples each, 0 for none: stu_len), their next place */
         struct { int32_t env, lc, hc, pk, prev, y; uint32_t cnt; int32_t frac, t; uint8_t trig, arm, valid; } esp;   /* Q24: the envelope, the band pass's one-poles, its peak hold, its previous sample, the glided pitch; samples since the last crossing, that crossing's fraction (Q16), the measured pitch (Q16 octaves) */
         struct { float u[6], v[6], r[6], b[6]; int32_t kdec, kdamp, kbr; uint8_t ok; } mod;   /* the modal resonators' state pairs (float in steps of Q16,
@@ -1272,6 +1285,7 @@ static uint32_t line_bytes(uint32_t t, const int32_t *par)
     case T_CHORUS: return LINE_BYTES(2u * CH_LEN);
     case T_LIMIT: return LINE_BYTES(4u * LIMIT_AHEAD);
     case T_DX7: return LINE_BYTES(sizeof(dx7_t));   /* (its voice state, it->s.dx7.s) */
+    case T_SPEAK: return LINE_BYTES(sizeof(speak_t));   /* (its phrases and state, it->s.spk.s) */
     case T_STUTIL: return LINE_BYTES(8u * stu_len(par));   /* (its two delay lines, int32, it->s.stu.buf; none without delays) */
     default: return 0;
     }
@@ -2942,13 +2956,14 @@ static int bufs_place(const uint8_t *p, uint32_t len, uint8_t *pos, uint8_t *seg
     return 0;
 }
 
-/* module i's DX7 voice: the last DX7_NDATA bytes of its record (a DX7 record is always counted: format 71) */
-ENG_RARE const uint8_t *dx7_data(const uint8_t *p, uint32_t len, uint32_t i)
+/* module i's data: the last `ndata` bytes of its record (a DX7's voice, a Speak's phrases; their records are always
+ * counted: formats 71, 74) */
+ENG_RARE const uint8_t *rec_data(const uint8_t *p, uint32_t len, uint32_t i, uint32_t ndata)
 {
     uint32_t at = eng_records_at(p, len), j;
     for (j = 0; j < i; j++)
         at += eng_rec_size(p, at);
-    return p + at + eng_rec_size(p, at) - DX7_NDATA;
+    return p + at + eng_rec_size(p, at) - ndata;
 }
 /* format 73's wavetables section at *at (#1473, eng_wtab_end): copied to the arena's top (patchbin.ts linesOf counts its
  * bytes, wavesBytes), where every copy of every Wavetable reads it (it->s.wt.tab; the copies are taken with the records,
@@ -3818,7 +3833,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
         uint32_t b = line_bytes(nd->type, nd->par);
-        const uint8_t *vd = nd->type == T_DX7 ? dx7_data(p, len, i) : 0;   /* (each copy starts with the module's voice) */
+        const uint8_t *vd = nd->type == T_DX7 ? rec_data(p, len, i, DX7_NDATA) : nd->type == T_SPEAK ? rec_data(p, len, i, SPEAK_NDATA) : 0;   /* (each copy starts with the module's voice / phrases) */
         for (k = 0; b && k < nd->ninst; k++) {
             inst_t *it = &inst_pool[nd->inst0 + k];
             void *ln = line_at(line_reg[nl], line_off[nl], b);
@@ -3840,6 +3855,9 @@ int eng_load(const uint8_t *p, uint32_t len)
             else if (nd->type == T_DX7) {
                 it->s.dx7.s = (dx7_t *)ln;
                 dx7_init(it->s.dx7.s, vd);
+            } else if (nd->type == T_SPEAK) {
+                it->s.spk.s = (speak_t *)ln;
+                speak_init(it->s.spk.s, vd);
             } else if (nd->type == T_STUTIL) {
                 it->s.stu.buf = (esig_t *)ln;
                 it->s.stu.w = 0;
@@ -13682,6 +13700,275 @@ static void m_nout(const node_t *nd, inst_t *it, uint32_t n)
         }
     it->s.nto.hi = (uint8_t)hi;
 }
+
+/* ------------------------------------------------------------------ Speak (#1553, D-1275)
+ * speak.ts in single-precision float (control rate, D-352): a gate's rise plays the phrase the `phrase` row picks, each
+ * phoneme as one to three segments of track targets; the outputs ramp across each block to the tracks' values at its end */
+#define SPK_NT 10
+#define SPK_T_FF 3
+#define SPK_T_PITCH 4
+#define SPK_T_AV 5
+
+ENG_RARE void speak_init(speak_t *s, const uint8_t *data)
+{
+    uint32_t j;
+    for (j = 0; j < SPEAK_NDATA; j++)
+        s->data[j] = data[j];
+    for (j = 0; j < SPK_NT; j++)
+        s->a[j] = s->b[j] = s->from[j] = s->prev[j] = SPK_REST[j];
+    s->len = s->tf = s->tp = s->ta = 1u;
+    s->hold = s->t = s->td = 0;
+    s->pos = s->sub = s->mode = s->gate = 0;
+}
+/* the phoneme index of data byte j, -1 past the phrase's end (speak.ts at) */
+static int spk_at(const speak_t *s, uint32_t j)
+{
+    uint32_t b = j < SPEAK_NDATA ? s->data[j] : 0u;
+    return b && b != SPK_SEP && (b & 63u) <= SPK_NPH ? (int)(b & 63u) - 1 : -1;
+}
+/* `ms` milliseconds as samples at k samples a millisecond, at least 1 (Math.max(1, Math.round)) */
+static uint32_t spk_len(float ms, float k)
+{
+    float v = ms * k + 0.5f;
+    return v < 1.0f ? 1u : (uint32_t)v;
+}
+/* the data byte where phrase k (1-based) starts; phrase 1 when there are fewer */
+static uint32_t spk_phrase(const speak_t *s, int32_t k)
+{
+    uint32_t j;
+    int32_t seen = 1;
+    for (j = 0; j < SPEAK_NDATA && s->data[j]; j++) {
+        if (seen == k)
+            return j;
+        if (s->data[j] == SPK_SEP && ++seen == k)
+            return j + 1u;
+    }
+    return 0;
+}
+static void spk_set(speak_t *s, uint32_t j, float a, float b)
+{
+    s->a[j] = a;
+    s->b[j] = b;
+    s->hold &= ~(1u << j);
+}
+static void spk_formants(speak_t *s, const float *f, const float *g)
+{
+    uint32_t j;
+    for (j = 0; j < 3u; j++)
+        spk_set(s, j, f[j], g[j]);
+}
+static void spk_levels(speak_t *s, float av, float ah, float af, float ab, float an)
+{
+    spk_set(s, SPK_T_AV, av, av);
+    spk_set(s, SPK_T_AV + 1u, ah, ah);
+    spk_set(s, SPK_T_AV + 2u, af, af);
+    spk_set(s, SPK_T_AV + 3u, ab, ab);
+    spk_set(s, SPK_T_AV + 4u, an, an);
+}
+/* the segment of the phoneme at s->pos, part s->sub; 0 when it has no such part (speak.ts plan) */
+static int spk_plan(speak_t *s, float k, float inton)
+{
+    int i = spk_at(s, s->pos), n = spk_at(s, s->pos + 1u);
+    uint32_t sub = s->sub, stressed = (s->data[s->pos] & SPK_STRESS) != 0u;
+    const float *lv;
+    if (i < 0)
+        return 0;
+    lv = SPK_LV[i];
+    s->tf = spk_len(SPK_MS_TF, k);
+    s->tp = spk_len(SPK_MS_TP, k);
+    s->ta = spk_len(SPK_MS_TA, k);
+    s->hold = 1u << SPK_T_FF | 1u << SPK_T_PITCH;   /* (the band pass and the pitch hold unless this segment sets them) */
+    switch (SPK_KIND[i]) {
+    case SPK_K_VOWEL: case SPK_K_DIPHTHONG: {
+        int last = 1;   /* (no vowel after it before a sentence end or the phrase's end) */
+        uint32_t j;
+        float accent = stressed ? inton : 0.0f;
+        if (sub)
+            return 0;
+        for (j = s->pos + 1u; last; j++) {
+            int q = spk_at(s, j);
+            if (q < 0 || q == SPK_STOP)
+                break;
+            if (SPK_KIND[q] <= SPK_K_DIPHTHONG)
+                last = 0;
+        }
+        if (stressed)
+            spk_formants(s, SPK_OCT[i], SPK_GOCT[i]);
+        else
+            spk_formants(s, SPK_OCTU[i], SPK_GOCTU[i]);
+        spk_levels(s, lv[0], 0.0f, 0.0f, 0.0f, 0.0f);
+        spk_set(s, SPK_T_PITCH, accent, last ? -SPK_FALL * inton : accent);
+        s->len = spk_len((float)SPK_MSI[i] * (stressed ? 1.0f : SPK_UNSTRESSED) * (last ? SPK_FINAL : 1.0f), k);
+        return 1;
+    }
+    case SPK_K_GLIDE: case SPK_K_NASAL: case SPK_K_FRICATIVE:
+        if (sub)
+            return 0;
+        spk_formants(s, SPK_OCT[i], SPK_OCT[i]);
+        if (SPK_HASFF[i])
+            spk_set(s, SPK_T_FF, SPK_FFOCT[i], SPK_FFOCT[i]);
+        spk_levels(s, lv[0], 0.0f, lv[2], lv[3], lv[4]);
+        s->len = spk_len((float)SPK_MSI[i], k);
+        return 1;
+    case SPK_K_ASPIRATE:
+        if (sub)
+            return 0;
+        if (n >= 0 && SPK_KIND[n] != SPK_K_PAUSE)
+            spk_formants(s, SPK_OCT[n], SPK_OCT[n]);
+        else
+            s->hold |= 7u;
+        spk_levels(s, 0.0f, lv[1], 0.0f, 0.0f, 0.0f);
+        s->len = spk_len((float)SPK_MSI[i], k);
+        return 1;
+    case SPK_K_PAUSE:
+        if (sub)
+            return 0;
+        s->hold |= 7u;
+        spk_set(s, SPK_T_PITCH, 0.0f, 0.0f);
+        spk_levels(s, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        s->len = spk_len((float)SPK_MSI[i], k);
+        s->td = 0;
+        return 1;
+    case SPK_K_STOP:
+        if (sub == 0) {   /* closure: the formants to the place's locus, only the voice bar of b d g */
+            float c = (float)SPK_MSI[i] - SPK_MS_BURST;
+            spk_formants(s, SPK_OCT[i], SPK_OCT[i]);
+            spk_levels(s, lv[0], 0.0f, 0.0f, 0.0f, 0.0f);
+            s->len = spk_len(c > SPK_MS_CLOSURE ? c : SPK_MS_CLOSURE, k);
+        } else if (sub == 1) {   /* burst */
+            s->hold |= 7u;
+            if (SPK_HASFF[i])
+                spk_set(s, SPK_T_FF, SPK_FFOCT[i], SPK_FFOCT[i]);
+            spk_levels(s, lv[0], 0.0f, lv[2], lv[3], 0.0f);
+            s->ta = spk_len(2.0f, k);
+            s->len = spk_len(SPK_MS_BURST, k);
+        } else if (sub == 2 && lv[0] == 0.0f && n >= 0 && SPK_KIND[n] <= SPK_K_NASAL) {   /* a voiceless stop before a voiced sound: aspiration */
+            spk_formants(s, SPK_OCT[n], SPK_OCT[n]);
+            spk_levels(s, 0.0f, SPK_ASP, 0.0f, 0.0f, 0.0f);
+            s->len = spk_len(SPK_MS_ASP, k);
+        } else
+            return 0;
+        return 1;
+    case SPK_K_AFFRICATE:
+        if (sub == 0) {
+            spk_formants(s, SPK_OCT[i], SPK_OCT[i]);
+            spk_levels(s, lv[0], 0.0f, 0.0f, 0.0f, 0.0f);
+            s->len = spk_len(SPK_MS_ACLOSURE, k);
+        } else if (sub == 1) {
+            spk_formants(s, SPK_OCT[i], SPK_OCT[i]);
+            spk_set(s, SPK_T_FF, SPK_FFOCT[i], SPK_FFOCT[i]);
+            spk_levels(s, lv[0], 0.0f, lv[2], 0.0f, 0.0f);
+            s->len = spk_len((float)SPK_MSI[i], k);
+        } else
+            return 0;
+        return 1;
+    }
+    return 0;
+}
+/* track j's value t samples into the segment */
+static float spk_value(const speak_t *s, uint32_t j, uint32_t t)
+{
+    float from = s->from[j], a = s->a[j], b = s->b[j];
+    uint32_t T = j >= SPK_T_AV ? s->ta : j == SPK_T_PITCH ? s->tp : s->tf;
+    if ((s->hold >> j) & 1u)
+        return from;
+    if (t < T)
+        return from + (a - from) * ((float)t / (float)T);
+    if (b != a && s->len > T)
+        return a + (b - a) * ((float)(t - T) / (float)(s->len - T));
+    return a;
+}
+static void spk_release(speak_t *s)
+{
+    uint32_t j;
+    s->mode = 3;
+    s->hold = (1u << SPK_T_AV) - 1u;
+    for (j = SPK_T_AV; j < SPK_NT; j++)
+        s->a[j] = s->b[j] = 0.0f;
+    s->len = s->ta = spk_len(SPK_MS_REL, (float)ENG_SR / 1000.0f);
+    s->t = 0;
+}
+/* the segment just ended: the next one, the next phoneme, or the phrase's end */
+static void spk_advance(speak_t *s, float k, float inton)
+{
+    uint32_t j;
+    for (j = 0; j < SPK_NT; j++)
+        s->from[j] = spk_value(s, j, s->len);
+    s->t = 0;
+    if (s->mode == 3) {
+        s->mode = 0;
+        return;
+    }
+    s->sub++;
+    while (!spk_plan(s, k, inton)) {
+        int last;
+        s->pos++;
+        s->sub = 0;
+        if (spk_at(s, s->pos) >= 0)
+            continue;
+        last = spk_at(s, s->pos - 1u);
+        if (s->gate && last >= 0 && SPK_KIND[last] <= SPK_K_NASAL)
+            s->mode = 2;
+        else
+            spk_release(s);
+        return;
+    }
+}
+static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
+{
+    speak_t *s = it->s.spk.s;
+    const esig_t *g = it->in[SPEAK_I_GATE];
+    float rate = (float)EF(it, SPEAK_P_RATE) * (1.0f / 65536.0f), inton = (float)EF(it, SPEAK_P_INTON) * (1.0f / (65536.0f * 12.0f));
+    float k = (float)ENG_SR / (1000.0f * (rate > 0.25f ? rate : 0.25f));
+    uint32_t i, j, rise = 0, left = n;
+    (void)nd;
+    for (i = 0; i < n; i++) {
+        uint32_t hi = g[i] >= 32768;   /* (the gate inputs' level, as everywhere: 0.5) */
+        rise |= hi & !s->gate;
+        s->gate = (uint8_t)hi;
+    }
+    if (rise) {
+        if (s->mode == 1 || s->mode == 3)
+            for (j = 0; j < SPK_NT; j++)
+                s->from[j] = spk_value(s, j, s->t);
+        s->pos = (uint8_t)spk_phrase(s, round_q16(EF(it, SPEAK_P_PHRASE)));
+        s->sub = 0;
+        s->t = s->td = 0;
+        s->mode = 1;
+        if (spk_at(s, s->pos) < 0 || !spk_plan(s, k, inton))
+            spk_release(s);
+    }
+    if (s->mode == 2 && !s->gate)
+        spk_release(s);
+    while (left && (s->mode == 1 || s->mode == 3)) {
+        uint32_t rem = s->len - s->t;
+        if (rem > left) {
+            s->t += left;
+            s->td += left;
+            left = 0;
+        } else {
+            left -= rem;
+            s->td += rem;
+            s->t = s->len;
+            spk_advance(s, k, inton);
+        }
+    }
+    for (j = 0; j < SPK_NT; j++) {   /* (an unpatched output, dummy_out, is left alone: its value still moves on) */
+        float v = s->mode == 1 || s->mode == 3 ? spk_value(s, j, s->t) : s->from[j], q, dq;
+        esig_t *o = it->out[j];
+        if (j == SPK_T_PITCH)
+            v -= SPK_DECL * (float)s->td * (1.0f / (float)ENG_SR);
+        q = s->prev[j] * 65536.0f;
+        dq = (v * 65536.0f - q) / (float)n;
+        if (!IS_DUMMY(o))
+            for (i = 0; i < n; i++) {
+                q += dq;
+                o[i] = (esig_t)q;
+            }
+        s->prev[j] = v;
+    }
+    fill(it->out[SPEAK_O_BUSY], s->mode == 1 ? ENG_ONE : 0, n);
+}
 /* the render's start, while a Note Out holds a note: after a patch change every held note goes off; else each one whose
  * module is gone, is no Note Out now or is bypassed, or was lost for room in the render before */
 static __attribute__((noinline)) void nto_sweep(void)
@@ -13800,6 +14087,7 @@ static __attribute__((noinline)) void process(const node_t *nd, inst_t *it, uint
     case T_EUCLID: m_euclid(nd, it, n); break;
     case T_EQ: m_eq(nd, it, n); break;
     case T_NOUT: m_nout(nd, it, n); break;
+    case T_SPEAK: m_speak(nd, it, n); break;
     case T_ESP: m_esp(nd, it, n); break;
     case T_MATH: m_math(nd, it, n); break;
     case T_LOGIC: m_logic(nd, it, n); break;

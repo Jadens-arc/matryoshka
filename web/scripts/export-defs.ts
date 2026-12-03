@@ -23,6 +23,7 @@ import { controlsHeader, readmeWithControls } from './controls-h';
 import { CPU, planCosts } from '../src/cpu';
 import { buildRegion, contentVersion, imageCopies, KIND_REGION, KIND_TIER, readHeader, REGION_SIZE, TIER_SET, type ReleasedCopy } from './factory-region';
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from '../src/factory-tiers';
+import * as SPK from '../src/speak';
 import { aotHeader } from './gen-aot';
 import patternDefaults from '../src/preset-patterns.json';
 import { releasedFactoryHas } from './released-factory-names';
@@ -142,6 +143,31 @@ w(`static const uint8_t EUCLID_RATE_TICKS[${EUCLID_RATE_TICKS.length}] = {${EUCL
 w(`#define STU_DELAY_MAX ${STU_DELAY_MAX}   /* the Stereo utility's longest delay, ms (#1324) */`);
 w(`#define NOUT_VEL_DEFAULT ${NOTE_OUT_VEL}u   /* Note Out's velocity with nothing in vel (D-1271) */`);
 w(`#define NOUT_CC_VALUE_DEFAULT ${NOTE_OUT_CC_VALUE}u   /* the value a Note Out's rise sends as a CC with nothing in vel (D-1368) */`);
+{   // Speak (#1553, speak.ts): its phonemes and timing
+  const f = (x: number): string => { const s = String(Number(x.toPrecision(9))); return `${/[.e]/.test(s) ? s : `${s}.0`}f`; };
+  const rows = (t: number[][]): string => t.map((r) => `{${r.map(f).join(', ')}}`).join(', ');
+  const P = SPK.PHONEMES;
+  w(`#define SPK_NPH ${P.length}   /* Speak's phonemes (speak.ts PHONEMES; a data byte's bits 0..5 are one's index + 1) */`);
+  w(`#define SPK_SEP ${SPK.SPEAK_SEP}u   /* a data byte that ends a phrase and starts the next */`);
+  w(`#define SPK_STRESS ${SPK.SPEAK_STRESS}u   /* a data byte's stressed-vowel bit */`);
+  w(`#define SPK_STOP ${SPK.SPEAK_STOP - 1}   /* the sentence end's phoneme index */`);
+  w(`#define SPK_LINE ${SPK.SPEAK_LINE}u   /* a copy's line: its phrase and its state (speak_t) */`);
+  for (const [name, v] of Object.entries(SPK.K)) w(`#define SPK_K_${name.toUpperCase()} ${v}`);
+  for (const [name, v] of Object.entries(SPK.SPEAK_MS)) w(`#define SPK_MS_${name.toUpperCase()} ${f(v)}   /* ms */`);
+  w(`#define SPK_UNSTRESSED ${f(SPK.SPEAK_UNSTRESSED)}   /* an unstressed vowel's length factor */`);
+  w(`#define SPK_FINAL ${f(SPK.SPEAK_FINAL)}   /* a sentence's last vowel's length factor */`);
+  w(`#define SPK_FALL ${f(SPK.SPEAK_FALL)}   /* that vowel's pitch falls to -this x inton */`);
+  w(`#define SPK_DECL ${f(SPK.SPEAK_DECL)}   /* the pitch's decline, octaves a second since the last pause */`);
+  w(`#define SPK_ASP ${f(SPK.SPEAK_ASP)}   /* an aspirated stop's aspiration level */`);
+  w(`static const uint8_t SPK_KIND[${P.length}] = {${P.map((p) => p.kind).join(', ')}};`);
+  w(`static const uint16_t SPK_MSI[${P.length}] = {${P.map((p) => p.ms).join(', ')}};   /* inherent durations, ms */`);
+  w(`static const float SPK_LV[${P.length}][5] = {${rows(P.map((p) => [p.av, p.ah, p.af, p.ab, p.an]))}};   /* av ah af ab an */`);
+  w(`static const uint8_t SPK_HASFF[${P.length}] = {${P.map((p) => (p.ff ? 1 : 0)).join(', ')}};`);
+  w(`static const float SPK_FFOCT[${P.length}] = {${SPK.SPEAK_FFOCT.map(f).join(', ')}};   /* the band pass, octaves from 1 kHz */`);
+  for (const [name, t] of [['OCT', SPK.SPEAK_OCT], ['GOCT', SPK.SPEAK_GOCT], ['OCTU', SPK.SPEAK_OCTU], ['GOCTU', SPK.SPEAK_GOCTU]] as const)
+    w(`static const float SPK_${name}[${P.length}][3] = {${rows(t)}};   /* speak.ts SPEAK_${name}: F1 F2 F3, octaves from 1 kHz */`);
+  w(`static const float SPK_REST[${SPK.SPEAK_REST.length}] = {${SPK.SPEAK_REST.map(f).join(', ')}};   /* each track before anything plays */`);
+}
 w(`#define EQ_LIM ${EQ_LIM * 65536}.0f   /* the EQ's states and output are held to +-this, in steps of Q16 (#1107) */`);
 w(`#define EQ_SHELF_Q ${EQ_SHELF_Q}.0f   /* a shelf's q is held to this */`);
 w(`#define EQ_SHELF_TOP ${EQ_SHELF_TOP.toPrecision(9)}f   /* a shelf's third matched level is where its zeros are, at most this (radians a sample) */`);

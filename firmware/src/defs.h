@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define N_TYPES 62
+#define N_TYPES 63
 enum {
     T_FM1,
     T_OSC,
@@ -67,6 +67,7 @@ enum {
     T_DX7,
     T_STUTIL,
     T_NOUT,
+    T_SPEAK,
 };
 
 /* fm1: Main */
@@ -1277,6 +1278,30 @@ enum {
 #define NOUT_CVBASE 2
 #define NOUT_NDATA 0
 
+/* speak: Speak */
+#define SPEAK_I_GATE 0
+#define SPEAK_I_P1 1
+#define SPEAK_I_P2 2
+#define SPEAK_O_F1 0
+#define SPEAK_O_F2 1
+#define SPEAK_O_F3 2
+#define SPEAK_O_FF 3
+#define SPEAK_O_PITCH 4
+#define SPEAK_O_AV 5
+#define SPEAK_O_AH 6
+#define SPEAK_O_AF 7
+#define SPEAK_O_AB 8
+#define SPEAK_O_AN 9
+#define SPEAK_O_BUSY 10
+#define SPEAK_P_PHRASE 0
+#define SPEAK_P_RATE 1
+#define SPEAK_P_INTON 2
+#define SPEAK_NIN 3
+#define SPEAK_NOUT 11
+#define SPEAK_NPAR 3
+#define SPEAK_CVBASE 1
+#define SPEAK_NDATA 64
+
 #define DEF_STEREO(t) ((t) == T_VCA || (t) == T_FILTER || (t) == T_MIXER || (t) == T_SHAPE || (t) == T_XFADE || (t) == T_VOWEL || (t) == T_PHASER || (t) == T_CRUSH || (t) == T_LADDER || (t) == T_DYN || (t) == T_COMB || (t) == T_MODAL || (t) == T_SHIFT || (t) == T_LPG || (t) == T_LIMIT || (t) == T_EQ)   /* a type that can run in stereo mode */
 #define DEF_EFFECT(t) ((t) == T_FILTER || (t) == T_DELAY || (t) == T_REVERB || (t) == T_SHAPE || (t) == T_CHORUS || (t) == T_PAN || (t) == T_VOWEL || (t) == T_PHASER || (t) == T_CRUSH || (t) == T_LADDER || (t) == T_DYN || (t) == T_GRAIN || (t) == T_COMB || (t) == T_MODAL || (t) == T_SHIFT || (t) == T_LIMIT || (t) == T_EQ)   /* an audio effect type (fx-drawer.ts effectKind): SEL switches a canvas device of one (pages_ui.c fx_sel_effect, D-947) */
 #define DEF_RIN(t) ((t) == T_OUTPUT ? OUTPUT_I_R : (t) == T_DELAY ? DELAY_I_R : (t) == T_REVERB ? REVERB_I_R : (t) == T_CHORUS ? CHORUS_I_R : (t) == T_STUTIL ? STUTIL_I_R : -1)   /* the right input of the pair whose left is input 0, -1 none */
@@ -1355,6 +1380,43 @@ static const uint8_t EUCLID_RATE_TICKS[7] = {24, 16, 12, 8, 6, 4, 3};   /* its r
 #define STU_DELAY_MAX 45   /* the Stereo utility's longest delay, ms (#1324) */
 #define NOUT_VEL_DEFAULT 100u   /* Note Out's velocity with nothing in vel (D-1271) */
 #define NOUT_CC_VALUE_DEFAULT 127u   /* the value a Note Out's rise sends as a CC with nothing in vel (D-1368) */
+#define SPK_NPH 41   /* Speak's phonemes (speak.ts PHONEMES; a data byte's bits 0..5 are one's index + 1) */
+#define SPK_SEP 63u   /* a data byte that ends a phrase and starts the next */
+#define SPK_STRESS 64u   /* a data byte's stressed-vowel bit */
+#define SPK_STOP 40   /* the sentence end's phoneme index */
+#define SPK_LINE 256u   /* a copy's line: its phrase and its state (speak_t) */
+#define SPK_K_VOWEL 0
+#define SPK_K_DIPHTHONG 1
+#define SPK_K_GLIDE 2
+#define SPK_K_NASAL 3
+#define SPK_K_FRICATIVE 4
+#define SPK_K_STOP 5
+#define SPK_K_AFFRICATE 6
+#define SPK_K_ASPIRATE 7
+#define SPK_K_PAUSE 8
+#define SPK_MS_TF 45.0f   /* ms */
+#define SPK_MS_TP 70.0f   /* ms */
+#define SPK_MS_TA 12.0f   /* ms */
+#define SPK_MS_BURST 10.0f   /* ms */
+#define SPK_MS_ASP 40.0f   /* ms */
+#define SPK_MS_CLOSURE 30.0f   /* ms */
+#define SPK_MS_ACLOSURE 40.0f   /* ms */
+#define SPK_MS_REL 60.0f   /* ms */
+#define SPK_UNSTRESSED 0.6f   /* an unstressed vowel's length factor */
+#define SPK_FINAL 1.4f   /* a sentence's last vowel's length factor */
+#define SPK_FALL 0.8f   /* that vowel's pitch falls to -this x inton */
+#define SPK_DECL 0.1f   /* the pitch's decline, octaves a second since the last pause */
+#define SPK_ASP 0.5f   /* an aspirated stop's aspiration level */
+static const uint8_t SPK_KIND[41] = {0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 5, 6, 5, 4, 4, 5, 7, 6, 5, 2, 3, 3, 3, 5, 2, 4, 4, 5, 4, 4, 2, 2, 4, 4, 8, 8};
+static const uint16_t SPK_MSI[41] = {240, 230, 140, 240, 260, 250, 150, 180, 190, 135, 155, 220, 280, 160, 210, 85, 70, 75, 50, 100, 80, 80, 70, 80, 70, 70, 60, 95, 85, 80, 105, 105, 75, 90, 60, 80, 80, 75, 70, 150, 300};   /* inherent durations, ms */
+static const float SPK_LV[41][5] = {{1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.2f, 0.0f, 0.0f, 0.5f, 0.0f}, {0.0f, 0.0f, 0.8f, 0.0f, 0.0f}, {0.2f, 0.0f, 0.5f, 0.0f, 0.0f}, {0.5f, 0.0f, 0.0f, 0.3f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.6f, 0.0f}, {0.2f, 0.0f, 0.5f, 0.0f, 0.0f}, {0.0f, 0.6f, 0.0f, 0.0f, 0.0f}, {0.4f, 0.0f, 0.6f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.7f, 0.0f, 0.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 1.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 1.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.7f, 0.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.8f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.9f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.7f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.4f, 0.0f}, {0.6f, 0.0f, 0.0f, 0.3f, 0.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.8f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.5f, 0.0f, 0.5f, 0.0f, 0.0f}, {0.5f, 0.0f, 0.5f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};   /* av ah af ab an */
+static const uint8_t SPK_HASFF[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0};
+static const float SPK_FFOCT[41] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.37851162f, 2.0f, 0.0f, 0.0f, 1.13750352f, 0.0f, 1.37851162f, 1.13750352f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.45943162f, 1.37851162f, 2.169925f, 0.0f, 0.0f, 0.0f, 0.0f, 2.45943162f, 1.37851162f, 0.0f, 0.0f};   /* the band pass, octaves from 1 kHz */
+static const float SPK_OCT[41][3] = {{-0.514573173f, 0.286881148f, 1.37851162f}, {-0.689659879f, 0.731183242f, 1.28095631f}, {-0.689659879f, 0.286881148f, 1.35049725f}, {-0.736965594f, -0.0144995697f, 1.36176836f}, {-0.64385619f, 0.298658316f, 1.35049725f}, {-0.59946207f, 0.263034406f, 1.35049725f}, {-0.915935735f, 0.748461233f, 1.32192809f}, {-1.08926734f, 0.344828497f, 0.622930351f}, {-1.05889369f, 0.782408565f, 1.33342373f}, {-1.32192809f, 0.847996907f, 1.41683974f}, {-1.68965988f, 1.13750352f, 1.56559718f}, {-0.888968688f, 0.137503524f, 1.20163386f}, {-0.862496476f, -0.0588936891f, 1.26303441f}, {-1.15200309f, 0.137503524f, 1.23266076f}, {-1.51457317f, 0.321928095f, 1.13750352f}, {-2.32192809f, 0.137503524f, 1.10433666f}, {-1.51457317f, 0.847996907f, 1.49569516f}, {-2.32192809f, 0.678071905f, 1.37851162f}, {-1.88896869f, 0.367371066f, 1.3448285f}, {-1.55639335f, 0.137503524f, 1.05658353f}, {-2.32192809f, 0.992768431f, 1.51096192f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.94341647f, 0.847996907f, 1.49569516f}, {-1.73696559f, 0.992768431f, 1.51096192f}, {-1.68965988f, 0.0703893279f, 1.52606881f}, {-1.05889369f, 0.344828497f, 1.09085343f}, {-1.05889369f, 0.422233001f, 1.30451104f}, {-1.05889369f, 1.0f, 1.5360529f}, {-1.32192809f, 0.137503524f, 1.10433666f}, {-1.68965988f, 0.0840642648f, 0.464668267f}, {-1.64385619f, 0.475084883f, 1.33913738f}, {-1.73696559f, 0.879705766f, 1.45943162f}, {-1.32192809f, 0.678071905f, 1.37851162f}, {-1.64385619f, 0.367371066f, 1.3448285f}, {-2.18442457f, 0.137503524f, 1.05658353f}, {-1.78587519f, -0.713118852f, 1.10433666f}, {-1.94341647f, 1.04963077f, 1.59454855f}, {-2.05889369f, 0.475084883f, 1.33913738f}, {-1.73696559f, 0.879705766f, 1.45943162f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.0f, 0.584962501f, 1.32192809f}};   /* speak.ts SPEAK_OCT: F1 F2 F3, octaves from 1 kHz */
+static const float SPK_GOCT[41][3] = {{-0.514573173f, 0.286881148f, 1.37851162f}, {-0.689659879f, 0.731183242f, 1.28095631f}, {-0.689659879f, 0.286881148f, 1.35049725f}, {-0.736965594f, -0.0144995697f, 1.36176836f}, {-1.25153877f, -0.0892673381f, 1.23266076f}, {-1.32192809f, 0.910732662f, 1.32192809f}, {-0.915935735f, 0.748461233f, 1.32192809f}, {-1.08926734f, 0.344828497f, 0.622930351f}, {-1.59946207f, 1.13750352f, 1.5360529f}, {-1.32192809f, 0.847996907f, 1.41683974f}, {-1.68965988f, 1.13750352f, 1.56559718f}, {-1.15200309f, -0.152003093f, 1.20163386f}, {-1.47393119f, 0.86393845f, 1.29278175f}, {-1.15200309f, 0.137503524f, 1.23266076f}, {-1.51457317f, 0.321928095f, 1.13750352f}, {-2.32192809f, 0.137503524f, 1.10433666f}, {-1.51457317f, 0.847996907f, 1.49569516f}, {-2.32192809f, 0.678071905f, 1.37851162f}, {-1.88896869f, 0.367371066f, 1.3448285f}, {-1.55639335f, 0.137503524f, 1.05658353f}, {-2.32192809f, 0.992768431f, 1.51096192f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.94341647f, 0.847996907f, 1.49569516f}, {-1.73696559f, 0.992768431f, 1.51096192f}, {-1.68965988f, 0.0703893279f, 1.52606881f}, {-1.05889369f, 0.344828497f, 1.09085343f}, {-1.05889369f, 0.422233001f, 1.30451104f}, {-1.05889369f, 1.0f, 1.5360529f}, {-1.32192809f, 0.137503524f, 1.10433666f}, {-1.68965988f, 0.0840642648f, 0.464668267f}, {-1.64385619f, 0.475084883f, 1.33913738f}, {-1.73696559f, 0.879705766f, 1.45943162f}, {-1.32192809f, 0.678071905f, 1.37851162f}, {-1.64385619f, 0.367371066f, 1.3448285f}, {-2.18442457f, 0.137503524f, 1.05658353f}, {-1.78587519f, -0.713118852f, 1.10433666f}, {-1.94341647f, 1.04963077f, 1.59454855f}, {-2.05889369f, 0.475084883f, 1.33913738f}, {-1.73696559f, 0.879705766f, 1.45943162f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.0f, 0.584962501f, 1.32192809f}};   /* speak.ts SPEAK_GOCT: F1 F2 F3, octaves from 1 kHz */
+static const float SPK_OCTU[41][3] = {{-0.64385619f, 0.38294387f, 1.36176836f}, {-0.775959726f, 0.688851744f, 1.29337048f}, {-0.775959726f, 0.38294387f, 1.34198575f}, {-0.810966176f, 0.192825404f, 1.34993137f}, {-0.74178261f, 0.390667686f, 1.34198575f}, {-0.708396442f, 0.367371066f, 1.34198575f}, {-0.940644722f, 0.701327257f, 1.32192809f}, {-1.06190244f, 0.421155961f, 0.87026607f}, {-1.04097178f, 0.725959235f, 1.32998465f}, {-1.21759144f, 0.773996325f, 1.38901606f}, {-1.44614803f, 0.992768431f, 1.49671799f}, {-0.921390165f, 0.286881148f, 1.23878686f}, {-0.902389203f, 0.166072676f, 1.28095631f}, {-1.10469738f, 0.286881148f, 1.26002566f}, {-1.34007544f, 0.40599236f, 1.1953476f}, {-1.78587519f, 0.286881148f, 1.17312743f}, {-1.34007544f, 0.773996325f, 1.4457267f}, {-1.78587519f, 0.650764559f, 1.36176836f}, {-1.56064282f, 0.436161839f, 1.33799646f}, {-1.36587144f, 0.286881148f, 1.14143279f}, {-1.78587519f, 0.882056071f, 1.45680615f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.59074485f, 0.773996325f, 1.4457267f}, {-1.47393119f, 0.882056071f, 1.45680615f}, {-1.44614803f, 0.244887059f, 1.46780116f}, {-1.04097178f, 0.421155961f, 1.16414265f}, {-1.04097178f, 0.473007568f, 1.30975827f}, {-1.04097178f, 0.887525271f, 1.47508488f}, {-1.21759144f, 0.286881148f, 1.17312743f}, {-1.44614803f, 0.253384236f, 0.779049553f}, {-1.41888982f, 0.508935662f, 1.33399612f}, {-1.47393119f, 0.797428082f, 1.41953889f}, {-1.21759144f, 0.650764559f, 1.36176836f}, {-1.41888982f, 0.436161839f, 1.33799646f}, {-1.71785677f, 0.286881148f, 1.14143279f}, {-1.50225991f, -0.189351252f, 1.17312743f}, {-1.59074485f, 0.925239905f, 1.51803149f}, {-1.65290133f, 0.508935662f, 1.33399612f}, {-1.47393119f, 0.797428082f, 1.41953889f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.0f, 0.584962501f, 1.32192809f}};   /* speak.ts SPEAK_OCTU: F1 F2 F3, octaves from 1 kHz */
+static const float SPK_GOCTU[41][3] = {{-0.64385619f, 0.38294387f, 1.36176836f}, {-0.775959726f, 0.688851744f, 1.29337048f}, {-0.775959726f, 0.38294387f, 1.34198575f}, {-0.810966176f, 0.192825404f, 1.34993137f}, {-1.17136842f, 0.147957881f, 1.26002566f}, {-1.21759144f, 0.820485343f, 1.32192809f}, {-0.940644722f, 0.701327257f, 1.32192809f}, {-1.06190244f, 0.421155961f, 0.87026607f}, {-1.3921371f, 0.992768431f, 1.47508488f}, {-1.21759144f, 0.773996325f, 1.38901606f}, {-1.44614803f, 0.992768431f, 1.49671799f}, {-1.10469738f, 0.111031312f, 1.23878686f}, {-1.31473259f, 0.785759774f, 1.30158765f}, {-1.10469738f, 0.286881148f, 1.26002566f}, {-1.34007544f, 0.40599236f, 1.1953476f}, {-1.78587519f, 0.286881148f, 1.17312743f}, {-1.34007544f, 0.773996325f, 1.4457267f}, {-1.78587519f, 0.650764559f, 1.36176836f}, {-1.56064282f, 0.436161839f, 1.33799646f}, {-1.36587144f, 0.286881148f, 1.14143279f}, {-1.78587519f, 0.882056071f, 1.45680615f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.59074485f, 0.773996325f, 1.4457267f}, {-1.47393119f, 0.882056071f, 1.45680615f}, {-1.44614803f, 0.244887059f, 1.46780116f}, {-1.04097178f, 0.421155961f, 1.16414265f}, {-1.04097178f, 0.473007568f, 1.30975827f}, {-1.04097178f, 0.887525271f, 1.47508488f}, {-1.21759144f, 0.286881148f, 1.17312743f}, {-1.44614803f, 0.253384236f, 0.779049553f}, {-1.41888982f, 0.508935662f, 1.33399612f}, {-1.47393119f, 0.797428082f, 1.41953889f}, {-1.21759144f, 0.650764559f, 1.36176836f}, {-1.41888982f, 0.436161839f, 1.33799646f}, {-1.71785677f, 0.286881148f, 1.14143279f}, {-1.50225991f, -0.189351252f, 1.17312743f}, {-1.59074485f, 0.925239905f, 1.51803149f}, {-1.65290133f, 0.508935662f, 1.33399612f}, {-1.47393119f, 0.797428082f, 1.41953889f}, {-1.0f, 0.584962501f, 1.32192809f}, {-1.0f, 0.584962501f, 1.32192809f}};   /* speak.ts SPEAK_GOCTU: F1 F2 F3, octaves from 1 kHz */
+static const float SPK_REST[10] = {-1.0f, 0.584962501f, 1.32192809f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};   /* each track before anything plays */
 #define EQ_LIM 67108864.0f   /* the EQ's states and output are held to +-this, in steps of Q16 (#1107) */
 #define EQ_SHELF_Q 2.0f   /* a shelf's q is held to this */
 #define EQ_SHELF_TOP 2.19911486f   /* a shelf's third matched level is where its zeros are, at most this (radians a sample) */
@@ -2120,6 +2182,16 @@ static const uint8_t NOUT_LOG[] = {0, 0, 0, 0};
 static const char *const NOUT_UNIT[] = {"", "", "", ""};
 static const char *const NOUT_CH2[] = {"NOTE", "CC", 0};
 static const char *const *const NOUT_CH[] = {0, ALLOC_CH6, NOUT_CH2, 0};
+static const char *const SPEAK_INNAMES[] = {"GATE", "P1", "P2"};
+static const int32_t SPEAK_MIN[] = {65536, 16384, 0};
+static const int32_t SPEAK_MAX[] = {524288, 262144, 786432};
+static const int32_t SPEAK_DEF[] = {65536, 65536, 262144};
+static const int32_t SPEAK_INC[] = {65536, 2458, 7864};
+static const int32_t SPEAK_STEP[] = {65536, 655, 6554};
+static const char *const SPEAK_PN[] = {"PHRASE", "RATE", "INTON"};
+static const uint8_t SPEAK_LOG[] = {0, 1, 0};
+static const char *const SPEAK_UNIT[] = {"", "", "ST"};
+static const char *const *const SPEAK_CH[] = {0, 0, 0};
 
 static const def_t DEFS[N_TYPES] = {
     {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, FM1_MIN, FM1_MAX, FM1_DEF, FM1_INC, "MAIN", FM1_PN, FM1_INNAMES, FM1_LOG, FM1_UNIT, FM1_CH, 0, 0, FM1_STEP},   /* fm1 */
@@ -2184,15 +2256,16 @@ static const def_t DEFS[N_TYPES] = {
     {DX7_NIN, DX7_NOUT, DX7_NPAR, 0, DX7_CVBASE, -1, DX7_NDATA, 1, DX7_MIN, DX7_MAX, DX7_DEF, DX7_INC, "DX7", DX7_PN, DX7_INNAMES, DX7_LOG, DX7_UNIT, DX7_CH, 0, 0, DX7_STEP},   /* dx7 */
     {STUTIL_NIN, STUTIL_NOUT, STUTIL_NPAR, 0, STUTIL_CVBASE, 0, STUTIL_NDATA, 7, STUTIL_MIN, STUTIL_MAX, STUTIL_DEF, STUTIL_INC, "STEREO UTIL", STUTIL_PN, STUTIL_INNAMES, STUTIL_LOG, STUTIL_UNIT, STUTIL_CH, 0, 0, STUTIL_STEP},   /* stutil */
     {NOUT_NIN, NOUT_NOUT, NOUT_NPAR, 0, NOUT_CVBASE, -1, NOUT_NDATA, 0, NOUT_MIN, NOUT_MAX, NOUT_DEF, NOUT_INC, "NOTE OUT", NOUT_PN, NOUT_INNAMES, NOUT_LOG, NOUT_UNIT, NOUT_CH, 0, 0, NOUT_STEP},   /* nout */
+    {SPEAK_NIN, SPEAK_NOUT, SPEAK_NPAR, 0, SPEAK_CVBASE, -1, SPEAK_NDATA, 0, SPEAK_MIN, SPEAK_MAX, SPEAK_DEF, SPEAK_INC, "SPEAK", SPEAK_PN, SPEAK_INNAMES, SPEAK_LOG, SPEAK_UNIT, SPEAK_CH, 0, 0, SPEAK_STEP},   /* speak */
 };
 /* one copy of each type, a block: what the two-core plan balances (engine.c sched_build, #802), in 64 cycles: its median
  * time measured on the test rig (web/src/plan-costs.json; cpu.ts planCosts rig) */
-static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25};
+static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25, 49};
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25, 49};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
-static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u};
-static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u};
+static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u,1u};
+static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u,1024u};

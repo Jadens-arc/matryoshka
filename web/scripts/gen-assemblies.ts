@@ -641,93 +641,70 @@ asm('vowel voice', 'Voices', (b) => {
   b.param('release', env, 'r');
 });
 
-// a formant speech voice after Dennis Klatt's cascade / parallel synthesizer (MITalk, DECtalk; #1553). The sources: a saw
-// for voicing (its -6 dB per octave stands in for the glottal pulse plus the lips' radiation) and one white noise for
-// aspiration and frication. Cascade: voicing (AV) and aspiration (AH) through formant resonators in series, Multimode filters
-// on lp12 (unity gain below the cutoff, a peak at it: the shape of Klatt's resonator), F1..F3 moved by tracks, F4 fixed.
-// Nasals: a Crossfader (AN) brings in the same signal through the nasal pole (lp12 at 270 Hz) and the nasal zero (notch at
-// 450 Hz) ahead of F1. Parallel: frication through one band pass whose frequency FF moves (AF: s, sh, the bursts of t, k)
-// and frication with no resonance (AB: f, th, the burst of p), added after the cascade. Each Klatt parameter track is an
-// Env 8: a step is a target and the time to reach it (a step at the level it already has holds it), so a gate speaks the
-// word once. The voicing track holds its step 7 while the gate does (the last sound sings on) and fades in step 8 when it
-// falls. A frequency track at level l puts its filter at base * 2^(l * oct) Hz (the filter's cutoff and cvamt).
-const KLATT_F = [
-  { base: 250, oct: 2, res: 0.85 },
-  { base: 700, oct: 2, res: 0.9 },
-  { base: 2000, oct: 1, res: 0.9 },
-];
-const KLATT_FF = { base: 1500, oct: 2, res: 0.75 };
-/** one Env 8 step of every track: seconds to reach it, F1 F2 F3 FF (Hz), levels AV AH AF AB AN (0..1, absent 0) */
-interface KlattStep { t: number; f1: number; f2: number; f3: number; ff?: number; av: number; ah?: number; af?: number; ab?: number; an?: number }
-/** "hello" /h ɛ l oʊ/ */
-const KLATT_HELLO: KlattStep[] = [
-  { t: 0.01, f1: 530, f2: 1840, f3: 2480, av: 0, ah: 0.5 }, // h: aspiration through the next vowel's formants
-  { t: 0.08, f1: 530, f2: 1840, f3: 2480, av: 0, ah: 0.5 },
-  { t: 0.04, f1: 530, f2: 1840, f3: 2480, av: 1 }, // ɛ
-  { t: 0.1, f1: 530, f2: 1840, f3: 2480, av: 1 },
-  { t: 0.05, f1: 360, f2: 1000, f3: 2700, av: 0.7 }, // l
-  { t: 0.06, f1: 360, f2: 1000, f3: 2700, av: 0.7 },
-  { t: 0.08, f1: 540, f2: 1100, f3: 2300, av: 1 }, // oʊ: o, then gliding to ʊ
-  { t: 0.25, f1: 380, f2: 950, f3: 2300, av: 0 }, // AV: the release after the gate falls
-];
+// a formant speech voice after Dennis Klatt's cascade / parallel synthesizer (MITalk, DECtalk; #1553, D-1275). A Speak
+// module plays its phrases as the control tracks. The sources: a saw for voicing (its -6 dB per octave stands in for the
+// glottal pulse plus the lips' radiation) at the played pitch plus Speak's intonation, and one white noise for aspiration
+// and frication. Cascade: voicing (AV) and aspiration (AH) through formant resonators in series, Multimode filters on lp12
+// (unity gain below the cutoff, a peak at it: the shape of Klatt's resonator), F1..F3 moved by Speak, F4 fixed. Nasals: a
+// Crossfader (AN) brings in the same signal through the nasal pole (lp12 at 270 Hz) and the nasal zero (notch at 450 Hz)
+// ahead of F1. Parallel: frication through one band pass whose frequency FF moves (AF: s, sh, the bursts of t, d, k, g)
+// and frication with no resonance (AB: f, th, v, the bursts of p, b), added after the cascade. Speak's frequencies are
+// octaves from 1 kHz: each moving filter sits at 1000 Hz with cvamt 1.
+const KLATT_RES = [0.85, 0.9, 0.9];
+/** the phrases it says as made: `phrase` 1 "hello", 2 "my name is Matryoshka" */
+const KLATT_PHRASES = 'HH AH0 L OW1 | M AY1 N EY1 M IH0 Z M AE1 T R IY0 OW1 SH K AH0 .';
 asm('klatt voice', 'Voices', (b) => {
-  const osc = b.add('osc', 0, 0, { wave: 2, coarse: -12, level: 1 });
-  const nz = b.add('noise', 1, 0, { level: 1 });
-  const av = b.add('vca', 2, 0, { gain: 1 });
-  const ah = b.add('vca', 3, 0, { gain: 1 });
-  const mix = b.add('mixer', 4, 0, { l1: 0.25, l2: 0.25, l3: 0, l4: 0 }); // the resonances' peaks are loud
+  const sp = b.add('speak', 0, 0);
+  b.module(sp).phrase = KLATT_PHRASES;
+  const pitch = b.add('math', 1, 0);
+  const osc = b.add('osc', 2, 0, { wave: 2, coarse: -12, level: 1 });
+  const nz = b.add('noise', 3, 0, { level: 1 });
+  const av = b.add('vca', 4, 0, { gain: 1 });
+  const ah = b.add('vca', 5, 0, { gain: 1 });
+  const mix = b.add('mixer', 6, 0, { l1: 0.25, l2: 0.25, l3: 0, l4: 0 }); // the resonances' peaks are loud
   const nasal = b.add('xfade', 0, 1, { mix: 0 });
   const np = b.add('filter', 1, 1, { cutoff: 270, res: 0.7 });
   const nzr = b.add('filter', 2, 1, { cutoff: 450, res: 0.5 });
-  const fs = KLATT_F.map((f, k) => b.add('filter', 3 + k, 1, { cutoff: f.base, cvamt: f.oct, res: f.res }));
+  const fs = KLATT_RES.map((res, k) => b.add('filter', 3 + k, 1, { cutoff: 1000, cvamt: 1, res }));
   const f4 = b.add('filter', 6, 1, { cutoff: 3500, res: 0.8 });
   const af = b.add('vca', 0, 2, { gain: 1 });
   const ab = b.add('vca', 1, 2, { gain: 1 });
-  const ffr = b.add('filter', 2, 2, { cutoff: KLATT_FF.base, cvamt: KLATT_FF.oct, res: KLATT_FF.res });
+  const ffr = b.add('filter', 2, 2, { cutoff: 1000, cvamt: 1, res: 0.75 });
   const out = b.add('mixer', 3, 2, { l1: 1, l2: 0.3, l3: 0.15, l4: 0 });
-  const track = (col: number, at: (s: KlattStep) => number, o: { end?: number; sus?: number } = {}): number => {
-    const p: Record<string, number> = { sus: o.sus ?? 0, end: o.end ?? 8 };
-    KLATT_HELLO.forEach((s, k) => {
-      p[`l${k + 1}`] = Math.round(Math.max(0, at(s)) * 100) / 100;
-      p[`r${k + 1}`] = s.t;
-    });
-    return b.add('env8', col, 3, p);
-  };
-  const ft = KLATT_F.map((f, k) => track(k, (s) => Math.log2([s.f1, s.f2, s.f3][k] / f.base) / f.oct));
-  const fft = track(3, (s) => Math.log2((s.ff ?? KLATT_FF.base) / KLATT_FF.base) / KLATT_FF.oct);
-  const avt = track(4, (s) => s.av, { sus: 7 });
-  const aht = track(5, (s) => s.ah ?? 0);
-  const aft = track(6, (s) => s.af ?? 0);
-  const abt = track(7, (s) => s.ab ?? 0);
-  const ant = track(8, (s) => s.an ?? 0);
+  b.wire(sp, 'pitch', pitch, 'b');
+  b.wire(pitch, 'add', osc, 'pitch');
   b.wire(osc, 'out', av, 'in');
   for (const v of [ah, af, ab]) b.wire(nz, 'out', v, 'in');
-  b.wire(avt, 'env', av, 'cv');
-  b.wire(aht, 'env', ah, 'cv');
-  b.wire(aft, 'env', af, 'cv');
-  b.wire(abt, 'env', ab, 'cv');
+  b.wire(sp, 'av', av, 'cv');
+  b.wire(sp, 'ah', ah, 'cv');
+  b.wire(sp, 'af', af, 'cv');
+  b.wire(sp, 'ab', ab, 'cv');
   b.wire(av, 'out', mix, 'in1');
   b.wire(ah, 'out', mix, 'in2');
   b.wire(mix, 'out', nasal, 'a');
   b.wire(mix, 'out', np, 'in');
   b.wire(np, 'lp12', nzr, 'in');
   b.wire(nzr, 'notch', nasal, 'b');
-  b.wire(ant, 'env', nasal, 'pos');
+  b.wire(sp, 'an', nasal, 'pos');
   b.wire(nasal, 'out', fs[0], 'in');
   fs.forEach((f, k) => {
-    b.wire(ft[k], 'env', f, 'cv');
+    b.wire(sp, `f${k + 1}`, f, 'cv');
     b.wire(f, 'lp12', k + 1 < fs.length ? fs[k + 1] : f4, 'in');
   });
   b.wire(af, 'out', ffr, 'in');
-  b.wire(fft, 'env', ffr, 'cv');
+  b.wire(sp, 'ff', ffr, 'cv');
   b.wire(f4, 'lp12', out, 'in1');
   b.wire(ffr, 'bp', out, 'in2');
   b.wire(ab, 'out', out, 'in3');
-  b.input('pitch', osc, 'pitch');
-  b.input('gate', ft[0], 'gate', [ft[1], 'gate'], [ft[2], 'gate'], [fft, 'gate'], [avt, 'gate'], [aht, 'gate'], [aft, 'gate'], [abt, 'gate'], [ant, 'gate']);
+  b.input('pitch', pitch, 'a');
+  b.input('gate', sp, 'gate');
   b.output('out', out, 'out');
+  b.output('busy', sp, 'busy');
+  b.param('phrase', sp, 'phrase');
+  b.param('rate', sp, 'rate');
+  b.param('inton', sp, 'inton');
   b.param('tune', osc, 'coarse');
-  b.param('voice', av, 'gain');
+  b.param('voice', av, 'gain', { col: true });
   b.param('breath', ah, 'gain');
   b.param('hiss', af, 'gain');
   b.param('F4', f4, 'cutoff');

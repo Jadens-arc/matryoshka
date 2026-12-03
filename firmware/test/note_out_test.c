@@ -159,7 +159,7 @@ int main(int argc, char **argv)
     int at, i, k;
     check("the kits load (web/scripts/note-out-kits.ts)", !load(K_EDGES, dir, "edges") && !load(K_VEL, dir, "vel")
           && !load(K_HELD, dir, "held") && !load(K_MANY, dir, "many"));
-    check("  a format 73 binary", bins[K_EDGES][1] == 73u && ENG_PATCH_VERSION == 73);
+    check("  a format 73 binary", bins[K_EDGES][1] == 73u && ENG_PATCH_VERSION >= 73);   /* (74: the Speak, D-1700) */
     check("  the edges kit plays, with a Note Out in it", run(K_EDGES) == 0 && eng_find(T_NOUT) >= 0);
     eng_tempo_global(0);
 

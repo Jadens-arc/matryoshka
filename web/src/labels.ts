@@ -35,6 +35,7 @@ const BY_TYPE: Record<string, Record<string, string>> = {
   eq: { freq: 'frequency' },
   stutil: { in: 'stereo', out: 'stereo', bal: 'balance', dl: 'delay L', dr: 'delay R', unit: 'delay unit' },
   nout: { channel: 'MIDI channel', send: 'send as', cc: 'CC number' },
+  speak: { inton: 'intonation', ff: 'FF', f1: 'F1', f2: 'F2', f3: 'F3', av: 'AV', ah: 'AH', af: 'AF', ab: 'AB', an: 'AN' },
   dyn: { sidesrc: 'side', sidech: 'side ch', sidemsg: 'side msg' },
   matrix: {
     ...Object.fromEntries([1, 2, 3, 4].flatMap((k) => [[`in${k}`, `in ${k}`], [`out${k}`, `out ${k}`]])),
@@ -183,6 +184,9 @@ const HINTS: Record<string, string> = {
   'nout.note': 'Sends MIDI from the FM-1 only (the editor sends nothing). The note a rising gate sends (Note On, velocity from vel at that moment, 100 with nothing in vel); the gate falling sends its Note Off. On the receiving FM-1, a Voicing with low and high both on this note hears it alone.',
   'nout.send': 'Sends MIDI from the FM-1 only (the editor sends nothing). CC (as made): a control change, the cc row\'s, so an MPE controller\'s notes never meet it; as made CC 119 on channel 16, which a Compressor set to SIDE = MIDI hears as made. note: a Note On and Note Off instead; pick the channel the receiving Voicing is on.',
   'nout.cc': 'Sends MIDI from the FM-1 only (the editor sends nothing). With send at CC: the CC a rising gate sends, its value from vel at that moment (127 with nothing in vel); the gate falling, a bypass, a patch change or STOP sends it at 0.',
+  'speak.phrase': 'Which of the phrases in the box below a gate says: the phrases are split by |. With fewer phrases than this, it says the first.',
+  'speak.rate': 'How fast it speaks: 1 as made, 2 twice as fast, 0.5 half. Every sound and every move between sounds scales with it.',
+  'speak.inton': 'How far the pitch rises on a stressed vowel, in semitones (4 as made). A sentence\'s last vowel falls as far, and the pitch drifts down a little between pauses. 0: a monotone.',
   'dyn.sidesrc': 'What the detector hears. input: the side jack, or in when nothing is in side. MIDI: a MIDI message, another FM-1\'s Note Out forwarded by a host or a cable, on side ch and side msg. Each one ducks the sound for hold; the side jack is left unread, a cable in it stays. It hears the message whatever is armed and with MPE on. The message still does its usual job too: on the FM-1, a MIDI learn mapping of that CC on that channel also moves its row.',
   'dyn.sidech': 'With side at MIDI: the MIDI channel it listens on, 1..16. The factory sidechain uses channel 16 with CC 119.',
   'dyn.sidemsg': 'With side at MIDI: the message it listens for, a CC (CC 119 as made) or a note\'s Note On. A value of 0, a Note Off and CC 119 on another channel do nothing; the value sets how far it ducks (127 the most).',
@@ -213,7 +217,7 @@ const TAGS: Record<string, [string, TagFamily]> = {
   mixer: ['MIX', 'util'], math: ['MATH', 'util'], logic: ['LOGIC', 'util'], const: ['DC', 'util'], macro: ['MACRO', 'util'], scale: ['SCALE', 'util'],
   output: ['OUT', 'util'], fm1: ['MAIN', 'util'], part: ['PART', 'util'], alloc: ['VOICES', 'util'], scope: ['SCOPE', 'util'],
   drummap: ['MAP', 'mod'], pd: ['PD', 'src'], select: ['SEL', 'util'], shreg: ['SHREG', 'mod'], comp: ['COMP', 'util'], range: ['RANGE', 'util'], matrix: ['MATRIX', 'util'], lpg: ['LPG', 'shp'],
-  limit: ['LIMIT', 'shp'], euclid: ['EUCLID', 'mod'], eq: ['EQ', 'shp'], dx7: ['DX7', 'src'], stutil: ['STEREO', 'util'], nout: ['MIDI', 'util'],
+  limit: ['LIMIT', 'shp'], euclid: ['EUCLID', 'mod'], eq: ['EQ', 'shp'], dx7: ['DX7', 'src'], stutil: ['STEREO', 'util'], nout: ['MIDI', 'util'], speak: ['SPEAK', 'mod'],
 };
 
 /** the short tag before a card's title and the family that colours it */
@@ -244,6 +248,7 @@ const ALIASES: Record<string, string> = {
   dx7: 'dx7 yamaha fm synthesis six operator 6op algorithm dexed msfa sysex voice e piano bass bell tx802 tx7',
   stutil: 'stereo utility split merge mid side ms m/s encode decode balance width swap invert phase polarity haas delay left right l/r',
   nout: 'midi out note send sidechain duck trigger gate kick key external another fm-1 host daw',
+  speak: 'speech talk voice text to speech tts phoneme arpabet formant klatt dectalk mitalk speak and spell robot vocal words say',
   euclid: 'euclidean bjorklund rhythm pattern trigger gate clock drum sequencer fill hits pulses rotate accent tresillo polyrhythm',
   // (the envelopes, modules.ts ENVELOPE_TYPES: `envelope` finds all four, the ADSR first as the commonest, owner 2026-11-19)
   adsr: 'envelope eg contour attack decay sustain release',

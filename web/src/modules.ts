@@ -12,6 +12,7 @@ import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
 import { formatValue } from './labels';
 import { DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
 import { DX7_INIT_VOICE } from './dx7-voice';
+import { SPEAK_BYTES, SPEAK_PHRASES, SPEAK_TRACKS, speakBlock, speakInit, type SpeakState } from './speak';
 
 export interface Voice {
   /** octaves relative to middle C (MIDI 60) */
@@ -5549,7 +5550,29 @@ export function stutilThru(inp: Record<string, Float32Array>, out: Record<string
   }
 }
 
-const ALL = [fm1, osc, lfo, noise, constant, scale, adsr, vca, filter, mixer, delay, reverb, output, glide, shape, env, string, wavetable, chorus, seq, clkdiv, sh, quant, pulse, pan, xfade, vowel, phaser, crush, ladder, dyn, math, logic, grain, comb, modal, shift, part, random, alloc, scope, arp, steps, macro, drummap, pd, env8, select, rateenv, ratio, esp, shreg, comp, range, matrix, harm, lpg, limit, euclid, eq, dx7, stutil, nout];
+/** Speak (#1553, D-1275): its phoneme string (the record's data, ModuleInst.phrase) played on a gate as a formant
+ * synthesizer's control tracks (speak.ts) */
+const speak: ModuleImpl<SpeakState> = {
+  def: {
+    type: 'speak',
+    label: 'Speak',
+    since: 74,
+    data: SPEAK_BYTES,
+    inputs: [gate('gate')],
+    outputs: [...SPEAK_TRACKS.map(control), gate('busy')],
+    params: [
+      param('phrase', 1, SPEAK_PHRASES, 1, { step: 1 }),
+      param('rate', 0.25, 4, 1, { step: 0.01, log: true }),
+      param('inton', 0, 12, 4, { unit: 'st', step: 0.1 }),
+    ],
+  },
+  init: () => speakInit(),
+  process(c, st) {
+    speakBlock(st, c.inp.gate, c.n, c.sr, c.p.phrase ?? 1, c.p.rate ?? 1, c.p.inton ?? 4, c.out);
+  },
+};
+
+const ALL = [fm1, osc, lfo, noise, constant, scale, adsr, vca, filter, mixer, delay, reverb, output, glide, shape, env, string, wavetable, chorus, seq, clkdiv, sh, quant, pulse, pan, xfade, vowel, phaser, crush, ladder, dyn, math, logic, grain, comb, modal, shift, part, random, alloc, scope, arp, steps, macro, drummap, pd, env8, select, rateenv, ratio, esp, shreg, comp, range, matrix, harm, lpg, limit, euclid, eq, dx7, stutil, nout, speak];
 
 /**
  * Every module except the FM-1 panel (the input) and the output has two parameter inputs, p1 and p2, each with an

@@ -124,6 +124,8 @@ import { cableSides, runsStereo, setStereo, stereoJack, stereoModule, stereoProb
 import type { Card } from './quick-patch';
 import { Dx7Card } from './dx7-view';
 import { WtCard } from './wt-view';
+import { speakBox } from './speak-view';
+import { SPEAK_DEFAULT } from './speak';
 import type { WaveTable } from './wt-custom';
 import { EXCLUDED_TYPES,
   addChild,
@@ -1625,7 +1627,7 @@ export class Editor {
     // a Wavetable's frames, and the custom table it plays (#1473)
     const wt = def.type === 'wavetable' ? this.wt.element(m) : null;
     if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update });
-    const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
+    const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : def.type === 'speak' ? speakBox(m, (text) => this.setPhrase(m.id, text)) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
     const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
     const badge = this.midiBadge(m, ins);
@@ -1677,6 +1679,18 @@ export class Editor {
     this.rebuild();
     if (this.ev.onVoice) this.ev.onVoice(id, hex);
     else this.ev.onStructure(this.patch);
+  }
+
+  /** module id's Speak phrases become `text` (speak.ts text form, the card's box, #1553): one undo step, redrawn, and the
+   *  patch out again (the engines and a Live FM-1 load it) */
+  setPhrase(id: number, text: string): void {
+    const m = this.patch.modules.find((x) => x.id === id && x.type === 'speak');
+    if (!m || (m.phrase ?? SPEAK_DEFAULT) === text) return;
+    const before = this.mark();
+    m.phrase = text;
+    if (!this.commit(before)) return;
+    this.rebuild();
+    this.ev.onStructure(this.patch);
   }
 
   /** the Steps modules' grids drawn in this rebuild, by module id */

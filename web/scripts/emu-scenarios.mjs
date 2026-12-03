@@ -3114,6 +3114,35 @@ async function main() {
         `algorithm byte ${await algOf()}`);
       await openSynced('Init');
     },
+    // #1553 (D-1276, D-1700): the klatt voice, its Speak a format-74 module, played by the FM-1's own keys. The patch opens
+    // synced (the FM-1 reads format 74 and the Speak's 64 bytes of phrases), a held C4 says phrase 1 ("hello") out loud,
+    // and once the key is let go the levels fall to silence (the 60 ms release)
+    async speak() {
+      const name = await page.evaluate(async (nm) => {
+        const { DEFS } = await import('/src/modules.ts');
+        const { connect, newPatch } = await import('/src/patch.ts');
+        const { insertAssembly } = await import('/src/assembly.ts');
+        const { FACTORY } = await import('/src/assemblies.ts');
+        const p = newPatch(DEFS, nm);
+        const main = p.modules.find((m) => m.type === 'fm1'), out = p.modules.find((m) => m.type === 'output');
+        const a = insertAssembly(p, DEFS, structuredClone(FACTORY.find((d) => d.name === 'klatt voice')), 300, 0);
+        const end = (r) => ({ module: r.module, port: r.port });
+        connect(p, DEFS, { module: main.id, port: 'pitch' }, end(a.inputs[0]));
+        connect(p, DEFS, { module: main.id, port: 'gate' }, end(a.inputs[1]));
+        connect(p, DEFS, end(a.outputs[0]), { module: out.id, port: 'l' });
+        connect(p, DEFS, end(a.outputs[0]), { module: out.id, port: 'r' });
+        window.__m1test.save(JSON.stringify(p));
+        return nm;
+      }, 'T1553 SPEAK');
+      await check('speak: a patch with the klatt voice (a Speak, format 74) opens, synced', await openSynced(name));
+      const said = await emu.notePeak(C4, 900);
+      await check('speak: C4 held on the FM-1 says phrase 1 out loud', said > 300, `peak ${said}`);   // (Init's key: about 3000)
+      const m = await emu.mark();
+      await emu.elapse(600);
+      const after = await emu.peak(m);
+      await check('speak: silent once the key is let go', after < 30, `peak ${after}`);
+      await openSynced('Init');
+    },
     // #1329 (D-1262, D-1042): the Harmonizer's RETRIG row on the polyphonic Hera 6 (chords need one: owner 2026-11-26), its
     // Harmonizer on with TYPE maj. C4 held on the FM-1, then its chord button min (black key 2): OFF keeps C major sounding
     // (D-778); ALL and DIFF sound C minor at once: E♭4 heard and E4 gone in the FM-1's own output (Goertzel). The same
