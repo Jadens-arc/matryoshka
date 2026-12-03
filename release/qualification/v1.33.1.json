@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "version": "1.33.1",
+  "kind": "web-only release (D-1160), cut from release/1.33.1 off v1.33.0 (D-1193, as D-1190)",
+  "firmware_product": "FM-1_7013300",
+  "source_commit": "49871e780cb674b09304512f756866b62666f702",
+  "source_branch": "release/1.33.1",
+  "source_tree": "113c5e322df73e3d822c24f5360d00001c828814",
+  "tag_branch": "release/1.33.1: v1.33.0 + #1529, #1530, #1531, #1532, #1554, #1559, #1556, #1557, #1558, #1561, #1560 and #1564 cherry-picked + from #1528 only released-factory.json and presets.h's v1.33.0 row + the freeze (PR #1562) + its first record (superseded) + the re-freeze for the owner checklist's findings (PR #1575: #1570 cherry-picked) + its record (superseded) + the re-freeze for SAVE on a followed FM-1 (PR #1586: main's #1585 fix cherry-picked; the frozen commit) + this record and its coverage (D-1193, D-1163). main's #1528 rebuilt the factory tier and region image, which this release does not ship",
+  "status": "automated checks passed; the owner's check (D-139) follows before his go",
+  "release_approval": {
+    "status": "pending the owner's check and go (D-139, D-1193)",
+    "scope": "Publication of v1.33.1 on 49871e78 + this record and its coverage, with v1.33.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1193 (freeze PR #1562, re-freezes PR #1575 and PR #1586 = 49871e78)",
+  "contents": [
+    "presets stay with their instrument across versions and load translated (PR #1559, D-1650..D-1657)",
+    "\"older version · Update\" badge, Replace / Keep both, Update all older presets (PR #1556, D-1658, D-1659)",
+    "Update instrument and Convert (PR #1557, D-1665..D-1669)",
+    "Save on factory and own patches keeps changed devices as presets; Save as new instrument (PR #1558, D-1660..D-1664)",
+    "older-version presets reach the FM-1 as their translation on every send path (PR #1561, D-1231, D-1654)",
+    "Update palette and the FM-1's older presets banner on connect (PR #1560, D-1670..D-1674)",
+    "sound names with a live asterisk; seedling and dice icons (PR #1554, D-1504..D-1511)",
+    "Community's archived factory originals titled with their release (PR #1532, D-1247)",
+    "Add to palette says why a sound takes a patch (PR #1531)",
+    "About: WakaTime via a personal OAuth token (PR #1530)",
+    "CHANGELOG 1.33.0 correction (PR #1529)",
+    "the integration fixes the emulator suites found on 1.33.0's release firmware: Add to palette's Community line by the archived title, the name prompt never fills in a candidate's letter, scenarios opening Community's retitled originals (PR #1564, D-1233)",
+    "v1.33.0 listed among the released factory sets: web/scripts/released-factory.json and presets.h's row only (from PR #1528)",
+    "freeze: version 1.33.1, CHANGELOG 1.33.1, What's new card 1.33.1 (whats-new.ts shows a patch release's own entry), D-1193 (PR #1562, into release/1.33.1)",
+    "re-freeze for the owner checklist's rig findings (PR #1575, cherry-picking #1570; D-1229, D-1233, D-1507, D-1508, D-1661, D-1665, D-1670): catch-up offers beside the armed track, the floppy asks a Mutate result's name, a structural Save on a factory patch asks the new patch's name, Restore factory on the FM-1 too, Update palette on Library › Palettes, no candidate letter or false asterisk in names",
+    "re-freeze for SAVE on a followed FM-1 (PR #1586, the fix of main's #1585; D-457): the editor's copy of the FM-1 panel runs no Save of the editor's while it follows a connected FM-1, so SAVE on the FM-1 no longer saves the editor's changed presets and sends them (PRESET_PUT); checked on the test rig (build/checklist1331 fm1save)"
+  ],
+  "bundled_firmware": {
+    "release": "v1.33.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610628,
+      "sha256": "c7bd9f0fa39b950fff5d3496f6735486bba1de661f3fc7cd47653cc06cfd275c"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of the frozen commit is byte-identical to the v1.33.0 tag's (package, sidecar, font, region v28 21729e, factory-sets.json, frozen images); firmware/ equals v1.33.0's but for presets.h's v1.33.0 released-set row (no firmware source includes presets.h) and the -DEV version default in modular.c / test/host_ui.h (a release build passes its own); tools/ only CI's ci_checks.json",
+    "rebuild": "D-144: release run 47079619229 (package mode, version 1.33.0) on the probe a11effc1 (F with presets.h, released-factory.json and the -DEV default at v1.33.0's: firmware/ and web/public/firmware/ = v1.33.0's) built c7bd9f0fa39b950fff5d3496f6735486bba1de661f3fc7cd47653cc06cfd275c byte for byte; matryoshka-1.33.0-app.bin = 1.33.0's; bridge = 1.33.0's. The firmware workflow's generated-headers step and tools/factory_test.sh fail on F by design (the row vs 1.33.0's tier)"
+  },
+  "factory_content": "unchanged from v1.33.0 (version 28, set 21729e, layout 4, header format 73): byte-identical",
+  "ci_runs": {
+    "release_probe": 47079619229,
+    "web_rc": 47079627900,
+    "freeze_pr": 1562,
+    "refreeze_prs": [
+      1575,
+      1586
+    ]
+  },
+  "full_web": {
+    "rc_run": 47079627900,
+    "result": "web release-candidate run 47079627900 (rc mode: the test job with coverage, the slow jobs 1-6) exited 0 (0 = passed) on 49871e78",
+    "coverage_record": "release/coverage/v1.33.1: current, measured on 49871e78 (D-147); coverage record: current, measured 49871e78, fingerprint matches the frozen commit"
+  },
+  "install_panel_tests": "Tests  162 passed (162)",
+  "old_format": "against v1.33.0: older format ok: 771 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 345 differ, 329 too big to upgrade, 97 already in today's format; 2358 records grown to all their parameters render the same; 673 raised to format 73 render the same; 0 over a slot skipped",
+  "boot": "boot check: PASS (49 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.2 s emulated in 69.6 s; snapshots in /Users/mg/projects/music/fm1/wt/rel1331/build/",
+  "full_scenarios": {
+    "result": "802 of 802 checks passed",
+    "smoke": [
+      "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 537.0 s emulated in 333.4 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1331/build/emu/smoke.log)"
+    ],
+    "note": "the full emu:scenarios + smoke once on v1.33.0's release bytes (app + bridge), with this release's new scenarios convertSlot, olderPresetUpdate, paletteFactoryPreset, olderPresetSends, updatePalette (and scroungeArmed); every check ran, none skipped"
+  },
+  "rig_scenarios": "not run: the firmware and factory content are v1.33.0's byte for byte; v1.33.0's rig results stand (D-144). The editor's owner checklist ran on the test rig with this exact editor (build/checklist1331/run.mjs on 49871e78): 97 of 97, including SAVE pressed on the FM-1 while the editor follows it (no PRESET_PUT, nothing saved; the previous candidate fails it); the rig restored afterwards",
+  "owner_checks": {
+    "status": "pending",
+    "steps": "build/design/crate/v1331-checklist (crate/v1331): old preset badge and Update / Update all, Save on the 909 Kit and own patches, Save as new instrument, Update instrument, Convert, Update palette and the connect banner, names and icons, Community titles; two confirmations (what a fork sends; Save's three agent-decided cases)"
+  }
+}
