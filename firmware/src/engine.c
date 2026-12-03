@@ -14109,7 +14109,8 @@ static __attribute__((noinline)) void nto_edge(const node_t *nd, inst_t *it, uin
 #define ENG_SMP_AUDIO0 3776u                     /* the first piece's audio bytes at most (adpcm.ts AUDIO0) */
 #define ENG_SMP_AUDIO 3824u                      /* every other piece's (AUDIO) */
 #define SMP_SPAN 8u                              /* the rate is worked out every this many samples (modules.ts SAMPLER_SPAN) */
-#define SMP_INC_MAX (16u << 16)                  /* the fastest: 16 frames a sample, five octaves above the root (SAMPLER_INC_MAX) */
+#define SMP_INC_MAX (2u << 16)                   /* the fastest: 2 frames a sample, two octaves above the root (SAMPLER_INC_MAX,
+                                                  * D-1622: its decoding is the cost, and the CPU estimate charges this) */
 typedef struct {
     const uint8_t *p0;                           /* piece 0's record data, 0: no sample */
     uint8_t n;                                   /* its pieces */

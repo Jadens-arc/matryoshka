@@ -246,6 +246,10 @@ function place(d: CostDim, m: ModuleInst, inputs: Set<string>, outputs: Set<stri
     const pts = d.points;
     let v = paramOf(m, d.param) + (d.param === 'coarse' ? shift : 0);
     if (moved.has(d.param) && v <= pts[0] && pts.length > 1) v = pts[1];
+    // a Sampler's cost is its decoding, which grows with the speed it plays at: with the pitch patched (the played note) or
+    // its tune moved, it counts at the fastest, its cap, two octaves above the root (D-1622). The survey's highest tune
+    // point plays at the cap (tools/cpu/prof.c: root C4 played at C5; tune +12 reaches it)
+    if (m.type === 'sampler' && d.param === 'tune' && (inputs.has('pitch') || moved.has('tune'))) v = pts[pts.length - 1];
     if (v <= pts[0]) return [[0, 1]];
     for (let i = 1; i < pts.length; i++)
       if (v <= pts[i]) {

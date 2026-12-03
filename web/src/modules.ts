@@ -5592,8 +5592,9 @@ export function exp2q16(e: number): number {
 
 /** the Sampler's rate is worked out again every SAMPLER_SPAN samples (from the pitch at that sample), and held between */
 export const SAMPLER_SPAN = 8;
-/** the fastest it reads its sample: 16 stored frames a sample (Q16), five octaves above the root */
-export const SAMPLER_INC_MAX = 16 << 16;
+/** the fastest it reads its sample: 2 stored frames a sample (Q16), two octaves above the root (D-1622: decoding is its
+ * cost, which grows with the speed; cpu.ts charges a patched pitch at this) */
+export const SAMPLER_INC_MAX = 2 << 16;
 
 interface SamplerState {
   on: boolean;          // playing

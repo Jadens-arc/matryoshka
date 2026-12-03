@@ -53,6 +53,21 @@ describe('CPU estimate', () => {
     expect(cost(1, true)).toBe(cost(.99));
     expect(cost(1 + 1e-7)).toBe(cost(1)); // both encode to the same Q16 gain
   });
+  it('counts a played Sampler at its fastest, the cap two octaves above the root (D-1622)', () => {
+    const p = emptyPatch();
+    const m = addModule(p, DEFS.sampler, 0, 0);
+    m.params.sample = 1;
+    const t = CPU.types.sampler;
+    const cost = (inputs: string[], moved: string[] = []): number => runCost(m, t, new Set(inputs), new Set(['out']), new Set(moved));
+    m.params.tune = 0;
+    const still = cost(['gate']);
+    expect(cost(['gate', 'pitch'])).toBeGreaterThan(still);
+    expect(cost(['gate', 'tune'], ['tune'])).toBe(cost(['gate', 'pitch']));
+    m.params.tune = 24;
+    expect(cost(['gate'])).toBe(cost(['gate', 'pitch']));   // (the survey's highest tune point plays at the cap)
+    m.params.tune = -24;
+    expect(cost(['gate', 'pitch'])).toBe(cost(['gate'], ['tune']));
+  });
   it('has a cost for every module type (npm run cpu-costs after adding one)', () => {
     expect(Object.keys(CPU.types).sort()).toEqual(Object.keys(DEFS).filter((t) => !EDITOR_ONLY.has(t)).sort()); // the Scope never runs
   });

@@ -43,7 +43,7 @@ describe('the Sampler', () => {
     expect(exp2q16(-1)).toBe(0);
     expect(exp2q16(40 << 16)).toBe(0x7fffffff);
     expect(Math.abs(exp2q16((15 << 16) + 65536 / 12) - 32768 * 2 ** (1 / 12))).toBeLessThan(2);
-    expect(SAMPLER_INC_MAX).toBe(16 << 16);
+    expect(SAMPLER_INC_MAX).toBe(2 << 16);
   });
 
   it('at its root it reads half a stored frame a sample (its rate is half the FM-1\'s), between frames the middle', () => {
@@ -62,10 +62,11 @@ describe('the Sampler', () => {
     expect(run(300, () => 1, () => 1, { tune: -12 })).toEqual(run(300, () => 1));
   });
 
-  it('reads at most 16 frames a sample, five octaves above the root', () => {
+  it('reads at most 2 frames a sample, two octaves above the root (D-1622)', () => {
     const d = store();
     const out = run(600, () => 1, () => 6);
-    for (let k = 0; k < 600; k++) expect(out[k]).toBe(q(d[16 * k]));
+    for (let k = 0; k < 600; k++) expect(out[k]).toBe(q(d[2 * k]));
+    expect(run(600, () => 1, () => 2)).toEqual(out);   // (two octaves up is the cap already)
   });
 
   it('the root note moves where it plays at its own speed', () => {
