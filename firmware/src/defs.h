@@ -1293,12 +1293,14 @@ enum {
 #define SPEAK_O_AB 8
 #define SPEAK_O_AN 9
 #define SPEAK_O_BUSY 10
+#define SPEAK_O_WORD 11
 #define SPEAK_P_PHRASE 0
 #define SPEAK_P_RATE 1
 #define SPEAK_P_INTON 2
+#define SPEAK_P_MODE 3
 #define SPEAK_NIN 3
-#define SPEAK_NOUT 11
-#define SPEAK_NPAR 3
+#define SPEAK_NOUT 12
+#define SPEAK_NPAR 4
 #define SPEAK_CVBASE 1
 #define SPEAK_NDATA 64
 
@@ -1383,8 +1385,9 @@ static const uint8_t EUCLID_RATE_TICKS[7] = {24, 16, 12, 8, 6, 4, 3};   /* its r
 #define SPK_NPH 41   /* Speak's phonemes (speak.ts PHONEMES; a data byte's bits 0..5 are one's index + 1) */
 #define SPK_SEP 63u   /* a data byte that ends a phrase and starts the next */
 #define SPK_STRESS 64u   /* a data byte's stressed-vowel bit */
+#define SPK_WORD 128u   /* a data byte's bit for the first phoneme of a word */
 #define SPK_STOP 40   /* the sentence end's phoneme index */
-#define SPK_LINE 256u   /* a copy's line: its phrase and its state (speak_t) */
+#define SPK_LINE 260u   /* a copy's line: its phrase and its state (speak_t) */
 #define SPK_K_VOWEL 0
 #define SPK_K_DIPHTHONG 1
 #define SPK_K_GLIDE 2
@@ -2183,15 +2186,16 @@ static const char *const NOUT_UNIT[] = {"", "", "", ""};
 static const char *const NOUT_CH2[] = {"NOTE", "CC", 0};
 static const char *const *const NOUT_CH[] = {0, ALLOC_CH6, NOUT_CH2, 0};
 static const char *const SPEAK_INNAMES[] = {"GATE", "P1", "P2"};
-static const int32_t SPEAK_MIN[] = {65536, 16384, 0};
-static const int32_t SPEAK_MAX[] = {524288, 262144, 786432};
-static const int32_t SPEAK_DEF[] = {65536, 65536, 262144};
-static const int32_t SPEAK_INC[] = {65536, 2458, 7864};
-static const int32_t SPEAK_STEP[] = {65536, 655, 6554};
-static const char *const SPEAK_PN[] = {"PHRASE", "RATE", "INTON"};
-static const uint8_t SPEAK_LOG[] = {0, 1, 0};
-static const char *const SPEAK_UNIT[] = {"", "", "ST"};
-static const char *const *const SPEAK_CH[] = {0, 0, 0};
+static const int32_t SPEAK_MIN[] = {65536, 16384, 0, 0};
+static const int32_t SPEAK_MAX[] = {524288, 262144, 786432, 65536};
+static const int32_t SPEAK_DEF[] = {65536, 65536, 262144, 0};
+static const int32_t SPEAK_INC[] = {65536, 2458, 7864, 65536};
+static const int32_t SPEAK_STEP[] = {65536, 655, 6554, 65536};
+static const char *const SPEAK_PN[] = {"PHRASE", "RATE", "INTON", "MODE"};
+static const uint8_t SPEAK_LOG[] = {0, 1, 0, 0};
+static const char *const SPEAK_UNIT[] = {"", "", "ST", ""};
+static const char *const SPEAK_CH3[] = {"PHRASE", "WORD", 0};
+static const char *const *const SPEAK_CH[] = {0, 0, 0, SPEAK_CH3};
 
 static const def_t DEFS[N_TYPES] = {
     {FM1_NIN, FM1_NOUT, FM1_NPAR, 1, FM1_CVBASE, -1, FM1_NDATA, 0, FM1_MIN, FM1_MAX, FM1_DEF, FM1_INC, "MAIN", FM1_PN, FM1_INNAMES, FM1_LOG, FM1_UNIT, FM1_CH, 0, 0, FM1_STEP},   /* fm1 */
@@ -2268,4 +2272,4 @@ static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8,
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
 static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u,1u};
-static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u,1024u};
+static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u,3072u};

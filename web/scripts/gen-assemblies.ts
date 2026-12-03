@@ -652,7 +652,7 @@ asm('vowel voice', 'Voices', (b) => {
 // octaves from 1 kHz: each moving filter sits at 1000 Hz with cvamt 1.
 const KLATT_RES = [0.85, 0.9, 0.9];
 /** the phrases it says as made: `phrase` 1 "hello", 2 "my name is Matryoshka" */
-const KLATT_PHRASES = 'HH AH0 L OW1 | M AY1 N EY1 M IH0 Z M AE1 T R IY0 OW1 SH K AH0 .';
+const KLATT_PHRASES = '{HH AH0 L OW1} | {M AY1} {N EY1 M} {IH0 Z} {M AE1 T R IY0 OW1 SH K AH0} .';
 asm('klatt voice', 'Voices', (b) => {
   const sp = b.add('speak', 0, 0);
   b.module(sp).phrase = KLATT_PHRASES;
@@ -700,14 +700,17 @@ asm('klatt voice', 'Voices', (b) => {
   b.input('gate', sp, 'gate');
   b.output('out', out, 'out');
   b.output('busy', sp, 'busy');
+  b.output('word', sp, 'word');
   b.param('phrase', sp, 'phrase');
   b.param('rate', sp, 'rate');
   b.param('inton', sp, 'inton');
+  b.param('mode', sp, 'mode');
   b.param('tune', osc, 'coarse');
   b.param('voice', av, 'gain', { col: true });
   b.param('breath', ah, 'gain');
   b.param('hiss', af, 'gain');
   b.param('F4', f4, 'cutoff');
+  b.param('words', sp, 'words', { col: true, span: 2 });
 });
 
 // ---- the recipes of the factory patches (presets.ts voice() / toOut()), so a patch opens as a few cards

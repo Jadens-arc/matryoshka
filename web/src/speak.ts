@@ -3,31 +3,37 @@
 // formant synthesizer (Dennis Klatt's cascade / parallel design, MITalk, DECtalk; the klatt voice assembly is the synth).
 //
 // The data: SPEAK_BYTES bytes, one per phoneme: bits 0..5 its number (1 + its index in PHONEMES), bit 6 (SPEAK_STRESS) a
-// stressed vowel; SPEAK_SEP ends a phrase and starts the next (the `phrase` row picks one); 0 ends the data. The text form
-// (ModuleInst.phrase) is ARPAbet as the CMU Pronouncing Dictionary writes it: `HH AH0 L OW1`, a vowel's digit its stress
-// (0 unstressed, 1 or 2 stressed; none: stressed), `,` a short pause, `.` a sentence end (a long pause, the pitch falls
-// into it), `|` the next phrase.
+// stressed vowel, bit 7 (SPEAK_WORD) the first phoneme of a word; SPEAK_SEP ends a phrase and starts the next (the
+// `phrase` row picks one); 0 ends the data. The text form (ModuleInst.phrase) is ARPAbet as the CMU Pronouncing
+// Dictionary writes it, a word in curly braces: `{HH AH0 L OW1} {W ER1 L D}`, a vowel's digit its stress (0 unstressed,
+// 1 or 2 stressed; none: stressed), `,` a short pause, `.` a sentence end (a long pause, the pitch falls into it), `|`
+// the next phrase. Only a word's start is kept: a word runs to the next word, a pause or the phrase's end, where the text
+// form puts its closing brace. Braces are optional.
 //
-// Playing (speakBlock, engine.c m_speak does the same in single-precision float): a gate's rise starts the phrase. Each
-// phoneme becomes one to three segments (a stop: its closure, its burst, its aspiration), each a target for every track
-// and a length. A track moves from where it was to its target in a transition time (formants TF, pitch TP, levels TA),
-// then holds it, or glides on to a second target over the rest of the segment (a diphthong's formants, the pitch of a
-// sentence's last vowel). Its value is worked out at each block's end and the outputs ramp to it across the block. At the
-// phrase's end the levels fall to 0 in REL ms, unless the gate is still up and the last phoneme is voiced (a vowel, a
-// nasal, a liquid): that one holds until the gate falls.
+// Playing (speakBlock, engine.c m_speak does the same in single-precision float): in mode `phrase` a gate's rise starts
+// the phrase; in mode `word` it says the next word (a word runs to the next word's start, a pause or the phrase's end;
+// after the last word the first comes again, and another phrase picked starts at its first). Each phoneme becomes one to
+// three segments (a stop: its closure, its burst, its aspiration), each a target for every track and a length. A track
+// moves from where it was to its target in a transition time (formants TF, pitch TP, levels TA), then holds it, or
+// glides on to a second target over the rest of the segment (a diphthong's formants, the pitch of a sentence's last
+// vowel). Its value is worked out at each block's end and the outputs ramp to it across the block. At the end (of the
+// phrase, or of the word) the levels fall to 0 in REL ms, unless the gate is still up and the last phoneme is voiced (a
+// vowel, a nasal, a liquid): that one holds until the gate falls.
 //
 // Outputs: f1 f2 f3 ff, frequencies as octaves from 1 kHz (into a Multimode filter at cutoff 1000 Hz, cvamt 1); pitch,
 // octaves added to the played pitch (accents of +inton semitones on stressed vowels, a fall on a sentence's last vowel,
 // a decline of DECL octaves a second since the last pause); av ah af ab an, the levels 0..1 of voicing, aspiration,
-// frication through the band pass, frication with no filter and the nasal path; busy, high while the phrase plays.
+// frication through the band pass, frication with no filter and the nasal path; busy, high while it speaks; word, high
+// from each word's first sample to the end of that block (a trigger: also at the start of a phrase).
 
 export const SPEAK_BYTES = 64;
 export const SPEAK_SEP = 63;
 export const SPEAK_STRESS = 64;
+export const SPEAK_WORD = 128;
 /** how many phrases the `phrase` row can pick */
 export const SPEAK_PHRASES = 8;
 /** bytes of a Speak copy's line on the FM-1: its phrase and its state (engine.c speak_t) */
-export const SPEAK_LINE = 256;
+export const SPEAK_LINE = 260;
 
 /** phoneme kinds (engine.c SPK_K_*) */
 export const K = { vowel: 0, diphthong: 1, glide: 2, nasal: 3, fricative: 4, stop: 5, affricate: 6, aspirate: 7, pause: 8 } as const;
@@ -141,16 +147,22 @@ const isVowelKind = (kind: number): boolean => kind === V || kind === D;
 /** the text form as data: the bytes, or the first token it cannot read / the point where it no longer fits */
 export function speakBytes(text: string | undefined): { bytes: Uint8Array; error?: string } {
   const bytes = new Uint8Array(SPEAK_BYTES);
-  const tokens = (text ?? SPEAK_DEFAULT).toUpperCase().match(/[A-Z]+[0-2]?|[,.|]|\S/g) ?? [];
-  let n = 0;
+  const tokens = (text ?? SPEAK_DEFAULT).toUpperCase().match(/[A-Z]+[0-2]?|[,.|{}]|\S/g) ?? [];
+  let n = 0, word = false;
   for (const tok of tokens) {
     let b: number;
+    if (tok === '{') { word = true; continue; }
+    if (tok === '}') continue;
     if (tok === '|') b = SPEAK_SEP;
     else {
       const digit = /[0-2]$/.test(tok) ? Number(tok.slice(-1)) : -1;
       const id = BY_NAME.get(digit >= 0 ? tok.slice(0, -1) : tok);
       if (!id || (digit >= 0 && !isVowelKind(PHONEMES[id - 1].kind))) return { bytes, error: `unknown phoneme "${tok}"` };
       b = id | (isVowelKind(PHONEMES[id - 1].kind) && digit !== 0 ? SPEAK_STRESS : 0);
+      if (word && PHONEMES[id - 1].kind !== P) {
+        b |= SPEAK_WORD;
+        word = false;
+      }
     }
     if (n >= SPEAK_BYTES) return { bytes, error: `longer than ${SPEAK_BYTES} phonemes` };
     bytes[n++] = b;
@@ -158,16 +170,25 @@ export function speakBytes(text: string | undefined): { bytes: Uint8Array; error
   return { bytes };
 }
 
-/** data as its text form (a vowel with its stress digit, 0 or 1) */
+/** data as its text form (a vowel with its stress digit, 0 or 1; a word in braces) */
 export function speakText(bytes: Iterable<number>): string {
   const out: string[] = [];
+  let open = false;
+  const close = (): void => {
+    if (open) out[out.length - 1] += '}';
+    open = false;
+  };
   for (const b of bytes) {
     if (!b) break;
-    if (b === SPEAK_SEP) { out.push('|'); continue; }
+    if (b === SPEAK_SEP) { close(); out.push('|'); continue; }
     const p = PHONEMES[(b & 63) - 1];
     if (!p) continue;
-    out.push(isVowelKind(p.kind) ? `${p.name}${b & SPEAK_STRESS ? 1 : 0}` : p.name);
+    if (p.kind === P || b & SPEAK_WORD) close();
+    const name = isVowelKind(p.kind) ? `${p.name}${b & SPEAK_STRESS ? 1 : 0}` : p.name;
+    out.push(b & SPEAK_WORD ? `{${name}` : name);
+    if (b & SPEAK_WORD) open = true;
   }
+  close();
   return out.join(' ');
 }
 
@@ -197,6 +218,9 @@ export interface SpeakState {
   /** 0 idle, 1 playing, 2 holding the last phoneme, 3 releasing */
   mode: number;
   gate: boolean;
+  /** mode `word`: the data byte the next word starts at, and the phrase it belongs to (0: none yet, or mode `phrase`) */
+  cur: number;
+  phr: number;
   seg: Seg;
   /** each track's value where the segment started, and the outputs' values at the last block's end */
   from: number[];
@@ -205,7 +229,7 @@ export interface SpeakState {
 
 export function speakInit(): SpeakState {
   const data = speakBytes(SPEAK_DEFAULT).bytes;
-  return { data, pos: 0, sub: 0, t: 0, td: 0, mode: 0, gate: false, seg: { len: 1, tf: 1, tp: 1, ta: 1, a: [...SPEAK_REST], b: [...SPEAK_REST], hold: 0 }, from: [...SPEAK_REST], prev: [...SPEAK_REST] };
+  return { data, pos: 0, sub: 0, t: 0, td: 0, mode: 0, gate: false, cur: 0, phr: 0, seg: { len: 1, tf: 1, tp: 1, ta: 1, a: [...SPEAK_REST], b: [...SPEAK_REST], hold: 0 }, from: [...SPEAK_REST], prev: [...SPEAK_REST] };
 }
 
 /** the phoneme (its index in PHONEMES) of data byte j, -1 past the phrase's end */
@@ -333,29 +357,48 @@ function release(st: SpeakState, sr: number): void {
   st.t = 0;
 }
 
-/** the segment just ended: the next one, the next phoneme, or the phrase's end */
-function advance(st: SpeakState, k: number, inton: number, sr: number): void {
+/** the end of what a gate said (the phrase, or in mode `word` the word): the last phoneme holds or the levels fall */
+function end(st: SpeakState, sr: number): void {
+  const last = at(st.data, st.pos - 1);
+  if (st.gate && last >= 0 && PHONEMES[last].kind <= N) st.mode = 2;
+  else release(st, sr);
+}
+
+/** the first data byte from j on that is not a pause */
+function skipPauses(d: Uint8Array, j: number): number {
+  while (at(d, j) >= 0 && PHONEMES[at(d, j)].kind === P) j++;
+  return j;
+}
+
+/** the segment just ended: the next one, the next phoneme, or the end (of the phrase, or in mode `word` of the word);
+ *  true when a word starts with it */
+function advance(st: SpeakState, k: number, inton: number, sr: number, words: boolean): boolean {
   for (let j = 0; j < NT; j++) st.from[j] = value(st, j, st.seg.len);
   st.t = 0;
-  if (st.mode === 3) { st.mode = 0; return; }
+  if (st.mode === 3) { st.mode = 0; return false; }
   st.sub++;
+  let word = false;
   while (!plan(st, k, inton)) {
     st.pos++;
     st.sub = 0;
-    if (at(st.data, st.pos) < 0) {
-      const last = at(st.data, st.pos - 1);
-      if (st.gate && last >= 0 && PHONEMES[last].kind <= N) st.mode = 2;
-      else release(st, sr);
-      return;
+    const i = at(st.data, st.pos);
+    if (words && (i < 0 || PHONEMES[i].kind === P || st.data[st.pos] & SPEAK_WORD)) {
+      st.cur = skipPauses(st.data, st.pos);
+      if (at(st.data, st.cur) < 0) st.cur = skipPauses(st.data, phraseStart(st.data, st.phr));
+      end(st, sr);
+      return false;
     }
+    if (i < 0) { end(st, sr); return false; }
+    word = (st.data[st.pos] & SPEAK_WORD) !== 0;
   }
+  return word;
 }
 
-/** one block: `gate` the gate input, the rows (`phrase` 1..8, `rate`, `intonSt` the accent in semitones), `out` the
- * outputs by name (SPEAK_TRACKS and busy; an absent one is not written) */
-export function speakBlock(st: SpeakState, gate: Float32Array, n: number, sr: number, phrase: number, rate: number, intonSt: number, out: Record<string, Float32Array | undefined>): void {
-  const k = sr / (1000 * Math.max(0.25, rate)), inton = intonSt / 12;
-  let rise = false;
+/** one block: `gate` the gate input, the rows (`phrase` 1..8, `rate`, `intonSt` the accent in semitones, `mode` 0
+ * phrase / 1 word), `out` the outputs by name (SPEAK_TRACKS, busy and word; an absent one is not written) */
+export function speakBlock(st: SpeakState, gate: Float32Array, n: number, sr: number, phrase: number, rate: number, intonSt: number, mode: number, out: Record<string, Float32Array | undefined>): void {
+  const k = sr / (1000 * Math.max(0.25, rate)), inton = intonSt / 12, words = mode >= 0.5, ph = Math.round(phrase);
+  let rise = false, wordAt = -1;
   for (let i = 0; i < n; i++) {
     const g = gate[i] >= 0.5;
     if (g && !st.gate) rise = true;
@@ -363,12 +406,20 @@ export function speakBlock(st: SpeakState, gate: Float32Array, n: number, sr: nu
   }
   if (rise) {
     for (let j = 0; j < NT; j++) st.from[j] = st.mode === 1 || st.mode === 3 ? value(st, j, st.t) : st.from[j];
-    st.pos = phraseStart(st.data, Math.round(phrase));
+    if (!words) {
+      st.pos = phraseStart(st.data, ph);
+      st.phr = 0;
+    } else {
+      if (st.phr !== ph || at(st.data, st.cur) < 0) st.cur = skipPauses(st.data, phraseStart(st.data, ph));
+      st.phr = ph;
+      st.pos = st.cur;
+    }
     st.sub = 0;
     st.t = 0;
     st.td = 0;
     st.mode = 1;
     if (at(st.data, st.pos) < 0 || !plan(st, k, inton)) release(st, sr);
+    else wordAt = 0;
   }
   if (st.mode === 2 && !st.gate) release(st, sr);
   let left = n;
@@ -382,7 +433,7 @@ export function speakBlock(st: SpeakState, gate: Float32Array, n: number, sr: nu
       left -= rem;
       st.td += rem;
       st.t = st.seg.len;
-      advance(st, k, inton, sr);
+      if (advance(st, k, inton, sr, words) && wordAt < 0) wordAt = n - left;
     }
   }
   const busy = st.mode === 1 ? 1 : 0;
@@ -394,4 +445,8 @@ export function speakBlock(st: SpeakState, gate: Float32Array, n: number, sr: nu
     st.prev[j] = v;
   }
   out.busy?.fill(busy, 0, n);
+  if (out.word) {
+    out.word.fill(0, 0, n);
+    if (wordAt >= 0) out.word.fill(1, wordAt, n);
+  }
 }

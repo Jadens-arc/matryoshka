@@ -595,6 +595,7 @@ typedef struct {
     float a[10], b[10], from[10], prev[10];
     uint32_t len, tf, tp, ta, hold, t, td;
     uint8_t pos, sub, mode, gate;
+    uint8_t cur, phr;                /* mode `word`: the data byte the next word starts at, the phrase it is in (0 none) */
 } speak_t;
 _Static_assert(sizeof(speak_t) == SPK_LINE, "speak.ts SPEAK_LINE");
 ENG_RARE void speak_init(speak_t *s, const uint8_t *data);
@@ -13718,7 +13719,7 @@ ENG_RARE void speak_init(speak_t *s, const uint8_t *data)
         s->a[j] = s->b[j] = s->from[j] = s->prev[j] = SPK_REST[j];
     s->len = s->tf = s->tp = s->ta = 1u;
     s->hold = s->t = s->td = 0;
-    s->pos = s->sub = s->mode = s->gate = 0;
+    s->pos = s->sub = s->mode = s->gate = s->cur = s->phr = 0;
 }
 /* the phoneme index of data byte j, -1 past the phrase's end (speak.ts at) */
 static int spk_at(const speak_t *s, uint32_t j)
@@ -13888,31 +13889,55 @@ static void spk_release(speak_t *s)
     s->len = s->ta = spk_len(SPK_MS_REL, (float)ENG_SR / 1000.0f);
     s->t = 0;
 }
-/* the segment just ended: the next one, the next phoneme, or the phrase's end */
-static void spk_advance(speak_t *s, float k, float inton)
+/* the end of what a gate said (the phrase, or in mode `word` the word): the last phoneme holds or the levels fall */
+static void spk_end(speak_t *s)
+{
+    int last = spk_at(s, s->pos - 1u);
+    if (s->gate && last >= 0 && SPK_KIND[last] <= SPK_K_NASAL)
+        s->mode = 2;
+    else
+        spk_release(s);
+}
+/* the first data byte from j on that is not a pause */
+static uint32_t spk_skip(const speak_t *s, uint32_t j)
+{
+    while (spk_at(s, j) >= 0 && SPK_KIND[spk_at(s, j)] == SPK_K_PAUSE)
+        j++;
+    return j;
+}
+/* the segment just ended: the next one, the next phoneme, or the end (of the phrase, or in mode `word` of the word);
+ * 1 when a word starts with it (speak.ts advance) */
+static int spk_advance(speak_t *s, float k, float inton, int words)
 {
     uint32_t j;
+    int word = 0;
     for (j = 0; j < SPK_NT; j++)
         s->from[j] = spk_value(s, j, s->len);
     s->t = 0;
     if (s->mode == 3) {
         s->mode = 0;
-        return;
+        return 0;
     }
     s->sub++;
     while (!spk_plan(s, k, inton)) {
-        int last;
+        int i;
         s->pos++;
         s->sub = 0;
-        if (spk_at(s, s->pos) >= 0)
-            continue;
-        last = spk_at(s, s->pos - 1u);
-        if (s->gate && last >= 0 && SPK_KIND[last] <= SPK_K_NASAL)
-            s->mode = 2;
-        else
-            spk_release(s);
-        return;
+        i = spk_at(s, s->pos);
+        if (words && (i < 0 || SPK_KIND[i] == SPK_K_PAUSE || (s->data[s->pos] & SPK_WORD))) {
+            s->cur = (uint8_t)spk_skip(s, s->pos);
+            if (spk_at(s, s->cur) < 0)
+                s->cur = (uint8_t)spk_skip(s, spk_phrase(s, s->phr));
+            spk_end(s);
+            return 0;
+        }
+        if (i < 0) {
+            spk_end(s);
+            return 0;
+        }
+        word = (s->data[s->pos] & SPK_WORD) != 0;
     }
+    return word;
 }
 static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
 {
@@ -13920,7 +13945,10 @@ static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
     const esig_t *g = it->in[SPEAK_I_GATE];
     float rate = (float)EF(it, SPEAK_P_RATE) * (1.0f / 65536.0f), inton = (float)EF(it, SPEAK_P_INTON) * (1.0f / (65536.0f * 12.0f));
     float k = (float)ENG_SR / (1000.0f * (rate > 0.25f ? rate : 0.25f));
+    int words = EF(it, SPEAK_P_MODE) >= ENG_ONE / 2, word_at = -1;
+    int32_t ph = round_q16(EF(it, SPEAK_P_PHRASE));
     uint32_t i, j, rise = 0, left = n;
+    esig_t *wo = it->out[SPEAK_O_WORD];
     (void)nd;
     for (i = 0; i < n; i++) {
         uint32_t hi = g[i] >= 32768;   /* (the gate inputs' level, as everywhere: 0.5) */
@@ -13931,12 +13959,22 @@ static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
         if (s->mode == 1 || s->mode == 3)
             for (j = 0; j < SPK_NT; j++)
                 s->from[j] = spk_value(s, j, s->t);
-        s->pos = (uint8_t)spk_phrase(s, round_q16(EF(it, SPEAK_P_PHRASE)));
+        if (!words) {
+            s->pos = (uint8_t)spk_phrase(s, ph);
+            s->phr = 0;
+        } else {
+            if (s->phr != ph || spk_at(s, s->cur) < 0)
+                s->cur = (uint8_t)spk_skip(s, spk_phrase(s, ph));
+            s->phr = (uint8_t)ph;
+            s->pos = s->cur;
+        }
         s->sub = 0;
         s->t = s->td = 0;
         s->mode = 1;
         if (spk_at(s, s->pos) < 0 || !spk_plan(s, k, inton))
             spk_release(s);
+        else
+            word_at = 0;
     }
     if (s->mode == 2 && !s->gate)
         spk_release(s);
@@ -13950,7 +13988,8 @@ static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
             left -= rem;
             s->td += rem;
             s->t = s->len;
-            spk_advance(s, k, inton);
+            if (spk_advance(s, k, inton, words) && word_at < 0)
+                word_at = (int)(n - left);
         }
     }
     for (j = 0; j < SPK_NT; j++) {   /* (an unpatched output, dummy_out, is left alone: its value still moves on) */
@@ -13968,6 +14007,9 @@ static void m_speak(const node_t *nd, inst_t *it, uint32_t n)
         s->prev[j] = v;
     }
     fill(it->out[SPEAK_O_BUSY], s->mode == 1 ? ENG_ONE : 0, n);
+    if (!IS_DUMMY(wo))   /* word: high from a word's first sample to the block's end */
+        for (i = 0; i < n; i++)
+            wo[i] = word_at >= 0 && (int)i >= word_at ? ENG_ONE : 0;
 }
 /* the render's start, while a Note Out holds a note: after a patch change every held note goes off; else each one whose
  * module is gone, is no Note Out now or is bypassed, or was lost for room in the render before */

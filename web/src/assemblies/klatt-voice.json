@@ -12,7 +12,8 @@
       "params": {
         "phrase": 1,
         "rate": 1,
-        "inton": 4
+        "inton": 4,
+        "mode": 0
       },
       "att": [
         1,
@@ -26,7 +27,7 @@
           "rate"
         ]
       },
-      "phrase": "HH AH0 L OW1 | M AY1 N EY1 M IH0 Z M AE1 T R IY0 OW1 SH K AH0 ."
+      "phrase": "{HH AH0 L OW1} | {M AY1} {N EY1 M} {IH0 Z} {M AE1 T R IY0 OW1 SH K AH0} ."
     },
     {
       "id": 2,
@@ -755,6 +756,11 @@
       "module": 1,
       "port": "busy",
       "label": "busy"
+    },
+    {
+      "module": 1,
+      "port": "word",
+      "label": "word"
     }
   ],
   "params": [
@@ -772,6 +778,11 @@
       "module": 1,
       "param": "inton",
       "label": "inton"
+    },
+    {
+      "module": 1,
+      "param": "mode",
+      "label": "mode"
     },
     {
       "module": 3,
@@ -798,6 +809,13 @@
       "module": 14,
       "param": "cutoff",
       "label": "F4"
+    },
+    {
+      "module": 1,
+      "param": "words",
+      "label": "words",
+      "col": true,
+      "span": 2
     }
   ]
 }

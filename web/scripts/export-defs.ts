@@ -150,6 +150,7 @@ w(`#define NOUT_CC_VALUE_DEFAULT ${NOTE_OUT_CC_VALUE}u   /* the value a Note Out
   w(`#define SPK_NPH ${P.length}   /* Speak's phonemes (speak.ts PHONEMES; a data byte's bits 0..5 are one's index + 1) */`);
   w(`#define SPK_SEP ${SPK.SPEAK_SEP}u   /* a data byte that ends a phrase and starts the next */`);
   w(`#define SPK_STRESS ${SPK.SPEAK_STRESS}u   /* a data byte's stressed-vowel bit */`);
+  w(`#define SPK_WORD ${SPK.SPEAK_WORD}u   /* a data byte's bit for the first phoneme of a word */`);
   w(`#define SPK_STOP ${SPK.SPEAK_STOP - 1}   /* the sentence end's phoneme index */`);
   w(`#define SPK_LINE ${SPK.SPEAK_LINE}u   /* a copy's line: its phrase and its state (speak_t) */`);
   for (const [name, v] of Object.entries(SPK.K)) w(`#define SPK_K_${name.toUpperCase()} ${v}`);

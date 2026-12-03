@@ -5559,16 +5559,19 @@ const speak: ModuleImpl<SpeakState> = {
     since: 74,
     data: SPEAK_BYTES,
     inputs: [gate('gate')],
-    outputs: [...SPEAK_TRACKS.map(control), gate('busy')],
+    outputs: [...SPEAK_TRACKS.map(control), gate('busy'), gate('word')],
     params: [
       param('phrase', 1, SPEAK_PHRASES, 1, { step: 1 }),
       param('rate', 0.25, 4, 1, { step: 0.01, log: true }),
       param('inton', 0, 12, 4, { unit: 'st', step: 0.1 }),
+      param('mode', 0, 1, 0, { step: 1, choices: ['phrase', 'word'] }),
     ],
+    // the words field and the phoneme box (speak-view.ts): editor only, an assembly card can show it like a row
+    views: [param('words', 0, 0, 0, { screen: true })],
   },
   init: () => speakInit(),
   process(c, st) {
-    speakBlock(st, c.inp.gate, c.n, c.sr, c.p.phrase ?? 1, c.p.rate ?? 1, c.p.inton ?? 4, c.out);
+    speakBlock(st, c.inp.gate, c.n, c.sr, c.p.phrase ?? 1, c.p.rate ?? 1, c.p.inton ?? 4, c.p.mode ?? 0, c.out);
   },
 };
 

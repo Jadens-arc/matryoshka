@@ -2104,7 +2104,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
  * steps lane: a cell fills from the bottom by its chance, accented ones in the accent colour; note lane: a tick at the
  * note's height and its pitch class; vel lane: the fill is the velocity; the step playing outlined, beats a shade darker */
 .steps-screen { padding: 5px; border-radius: 5px; background: var(--bar); }
-.module .mbody > .param.screen.steps { margin: 6px 10px 8px; }
+.module .mbody > .param.screen:is(.steps, .speak) { margin: 6px 10px 8px; }
 .steps-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 5px; }
 .steps-acts { display: flex; gap: 4px; margin-left: auto; }
 .steps-name { flex: 1 1 72px; min-width: 72px; height: 20px; box-sizing: border-box; padding: 0 5px; line-height: 18px; font: var(--cap); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;

@@ -156,7 +156,7 @@ export function textToPhonemes(text: string): string {
     else if (tok === '|') out.push('|');
     else {
       const p = wordPhonemes(/^\d$/.test(tok) ? DIGITS[+tok] : tok);
-      if (p) out.push(p);
+      if (p) out.push(`{${p}}`);
     }
   }
   return out.join(' ');

@@ -813,11 +813,11 @@ kit('note-out', (add, wire) => {
   wire(tri, 'out', b, 'p1'); wire(sq, 'out', b, 'p2'); wire(sq, 'out', out, 'r');
 });
 // Speak (#1553): the klatt voice's synth (saw and noise through the nasal crossfade and three formant filters into l; the
-// frication band pass, the unfiltered noise and busy into r) played by a Speak. speak-phrase: a sentence with every vowel
-// kind, nasals, a liquid, a fricative and stops, the gate let go early (the phrase plays to its end); speak-cons-1 / -2:
-// the other consonants at rate 1.5 and inton 8, phrase 1 and 2 of one module's data, each triggered twice; speak-hold:
-// "hello" with the gate held past its end (the last vowel holds), let go, triggered again while it releases, its rate
-// moved by an LFO through p1
+// frication band pass, the unfiltered noise, busy and word into r) played by a Speak. speak-phrase: a sentence in words
+// with every vowel kind, nasals, a liquid, a fricative and stops, the gate let go early (the phrase plays to its end);
+// speak-cons-1 / -2: the other consonants at rate 1.5 and inton 8, phrase 1 and 2 of one module's data, each triggered
+// twice; speak-hold: "hello" with the gate held past its end (the last vowel holds), let go, triggered again while it
+// releases, its rate moved by an LFO through p1; speak-words: mode word, a word a gate, one held, past the last word
 const speakKit = (name: string, phrase: string | undefined, params: Record<string, number>, ev: Ev[], end: number, pin = false): void => {
   kit(name, (add, wire) => {
     const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 });
@@ -827,7 +827,7 @@ const speakKit = (name: string, phrase: string | undefined, params: Record<strin
     const mx = add('mixer', 0, 0, { l1: 0.25, l2: 0.25, l3: 0, l4: 0 }), xf = add('xfade', 0, 0, { mix: 0 });
     const np = add('filter', 0, 0, { cutoff: 270, res: 0.7 }), nzr = add('filter', 0, 0, { cutoff: 450, res: 0.5 });
     const f = [0.85, 0.9, 0.9].map((res) => add('filter', 0, 0, { cutoff: 1000, cvamt: 1, res }));
-    const ffr = add('filter', 0, 0, { cutoff: 1000, cvamt: 1, res: 0.75 }), mo = add('mixer', 0, 0, { l1: 0.3, l2: 0.15, l3: 0.05, l4: 0 });
+    const ffr = add('filter', 0, 0, { cutoff: 1000, cvamt: 1, res: 0.75 }), mo = add('mixer', 0, 0, { l1: 0.3, l2: 0.15, l3: 0.05, l4: 0.05 });
     wire(kb, 'gate', sp, 'gate'); wire(kb, 'pitch', m, 'a'); wire(sp, 'pitch', m, 'b'); wire(m, 'add', o, 'pitch');
     wire(o, 'out', av, 'in');
     for (const v of [ah, af, ab]) wire(nz, 'out', v, 'in');
@@ -837,18 +837,20 @@ const speakKit = (name: string, phrase: string | undefined, params: Record<strin
     f.forEach((x, k) => wire(sp, `f${k + 1}`, x, 'cv'));
     wire(f[0], 'lp12', f[1], 'in'); wire(f[1], 'lp12', f[2], 'in'); wire(f[2], 'lp12', out, 'l');
     wire(af, 'out', ffr, 'in'); wire(sp, 'ff', ffr, 'cv'); wire(ffr, 'bp', mo, 'in1'); wire(ab, 'out', mo, 'in2');
-    wire(sp, 'busy', mo, 'in3'); wire(mo, 'out', out, 'r');
+    wire(sp, 'busy', mo, 'in3'); wire(sp, 'word', mo, 'in4'); wire(mo, 'out', out, 'r');
     if (pin) wire(add('lfo', 0, 0, { wave: 1, rate: 0.7, depth: 1 }), 'out', sp, 'p1');
   });
   events[name] = ev;
   ends[name] = end;
   if (phrase) for (const m of tests[name].modules) if (m.type === 'speak') m.phrase = phrase;
 };
-speakKit('speak-phrase', 'M AY1 N EY1 M IH0 Z M AE1 T R IY0 OW1 SH K AH0 .', {}, [[0, 'on', 48], [128 * 40, 'off', 48]], 128 * 800);
+speakKit('speak-phrase', '{M AY1} {N EY1 M} {IH0 Z} {M AE1 T R IY0 OW1 SH K AH0} .', {}, [[0, 'on', 48], [128 * 40, 'off', 48]], 128 * 800);
 const SPEAK_CONS = 'TH IH1 NG K , B IY1 G . CH AH1 JH D ER1 V | P UH1 SH F AO1 R W ER1 D , Y UW1 Z AW1 T DH OY1 ZH';
 for (const k of [1, 2])
   speakKit(`speak-cons-${k}`, SPEAK_CONS, { phrase: k, rate: 1.5, inton: 8 }, [[0, 'on', 48], [128 * 30, 'off', 48], [128 * 450, 'on', 50], [128 * 470, 'off', 50]], 128 * 750);
 speakKit('speak-hold', undefined, {}, [[0, 'on', 48], [128 * 500, 'off', 48], [128 * 505, 'on', 52], [128 * 600, 'off', 52]], 128 * 800, true);
+speakKit('speak-words', '{S IY1} {Y UW1} , {L EY1 T ER0} | {N OW1}', { mode: 1 }, [[0, 'on', 48], [128 * 10, 'off', 48], [128 * 100, 'on', 50],
+  [128 * 110, 'off', 50], [128 * 200, 'on', 52], [128 * 330, 'off', 52], [128 * 360, 'on', 53], [128 * 370, 'off', 53]], 128 * 500);
 // modulation scaling (#526): the Range module (a curve, unclamped past its input range; clamped and inverted), its curve
 // moved through p1; a depth past 1 (up to 2) on both pins; a bipolar macro range next to a plain one
 kit('range-curve', (add, wire) => {

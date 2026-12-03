@@ -1627,9 +1627,9 @@ export class Editor {
     // a Wavetable's frames, and the custom table it plays (#1473)
     const wt = def.type === 'wavetable' ? this.wt.element(m) : null;
     if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update });
-    const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : def.type === 'speak' ? speakBox(m, (text) => this.setPhrase(m.id, text)) : wt?.el;
+    const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
-    const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
+    const extra = def.type === 'fm1' ? [this.morphRow()] : steps || def.type === 'speak' ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
     const badge = this.midiBadge(m, ins);
     if (badge) extra.push(badge);
     body.append(...this.edgeLayout(ins, outs, params, extra));
@@ -2564,9 +2564,9 @@ export class Editor {
     const open = o.open;
     const row = document.createElement('div');
     row.className = 'param screen';
-    if (m.type === 'steps') {                 // a Steps module's grid (step-grid.ts)
-      row.className = 'param screen steps';
-      row.append(this.stepsRow(m).el);
+    if (m.type === 'steps' || m.type === 'speak') {   // a Steps module's grid (step-grid.ts), a Speak's words (speak-view.ts)
+      row.className = `param screen ${m.type}`;
+      row.append(m.type === 'steps' ? this.stepsRow(m).el : speakBox(m, (text) => this.setPhrase(m.id, text)));
       if (open) {
         const on = isPromoted(open, m.id, pd.name);
         row.classList.toggle('shown', on);
