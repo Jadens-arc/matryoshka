@@ -59,8 +59,13 @@ export function fxPresetInfo(preset: { structure: string; values: readonly numbe
 /** An FXD1 record's values: the instrument's rows, each effect's on/off and rows, the footer. */
 export function drawerPresetValues(base: string, rows: readonly number[], effects: readonly { on: boolean; values: readonly number[] }[]): number[] {
   if (effects.length > DRAWER_EFFECTS_MAX) throw new Error(`An FX drawer preset holds ${DRAWER_EFFECTS_MAX} effects at most`);
+  return [...rows, ...effects.flatMap(e => [Number(e.on), ...e.values]), ...drawerFooter(base, effects.length)];
+}
+
+/** An FXD1 record's footer: lo16(base), hi16(base), the number of effects, the magic number. */
+export function drawerFooter(base: string, count: number): number[] {
   const structure = parseInt(base, 16);
-  return [...rows, ...effects.flatMap(e => [Number(e.on), ...e.values]), word(structure), word(structure >>> 16), effects.length, DRAWER_MAGIC];
+  return [word(structure), word(structure >>> 16), count, DRAWER_MAGIC];
 }
 
 /** An FXD1 record's footer read: the instrument's structure and how many effects it holds; null when the values do not

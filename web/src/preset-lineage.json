@@ -246,7 +246,7 @@
         ["scope#48.view","out",58],
         ["lfo#3.rate","rate b",17]
       ]},
-      {"structure": "0935c0fa", "rows": [
+      {"structure": "0935c0fa", "since": "1.11.0", "rows": [
         ["delay#12.time","time 1",27],
         ["select#10.pos","total fb",21],
         ["select#79.pos","vibrato",22],
@@ -319,7 +319,7 @@
         ["adsr#50.a","attack",60],
         ["adsr#50.r","release",61]
       ]},
-      {"structure": "fcf9c234", "rows": [
+      {"structure": "fcf9c234", "since": "1.20.1", "rows": [
         ["macro#62.value","hold",0],
         ["shape#59.drive","sharp 3-4",6],
         ["select#26.pos","source 1-2",1],
@@ -394,7 +394,7 @@
       ]}
     ],
     "808 kit": [
-      {"structure": "b3d5b969", "rows": [
+      {"structure": "b3d5b969", "since": "1.14.0", "rows": [
         ["mixer#38.l1","level",13],
         ["mixer#38.l2","level",11],
         ["mixer#2.l2","level",6],
@@ -410,7 +410,7 @@
         ["mixer#1.l2","level",3],
         ["mixer#1.l3","level",9]
       ]},
-      {"structure": "5609dff3", "rows": [
+      {"structure": "5609dff3", "since": "1.16.0", "rows": [
         ["macro#19.value","tuning",14],
         ["env#29.r3","decay",3],
         ["env#103.r3","decay",23],
@@ -440,7 +440,7 @@
         ["select#14.pos","tom/conga",9],
         ["mixer#41.l1","snappy",6]
       ]},
-      {"structure": "514fecd6", "rows": [
+      {"structure": "514fecd6", "since": "1.22.0", "rows": [
         ["macro#19.value","tuning",14],
         ["filter#35.cutoff","tone",2],
         ["select#24.pos","clap/maraca",19],
@@ -470,7 +470,7 @@
         ["mixer#1.l3","level",18],
         ["select#22.pos","rim/claves",17]
       ]},
-      {"structure": "fa71d127", "rows": [
+      {"structure": "fa71d127", "since": "1.24.0", "rows": [
         ["macro#19.value","tuning",14],
         ["select#22.pos","rim/claves",17],
         ["xfade#49.mix","tone",5],
@@ -501,7 +501,7 @@
         ["mixer#11.l2","level",13],
         ["mixer#11.l3","level",21]
       ]},
-      {"structure": "63a8df70", "rows": [
+      {"structure": "63a8df70", "since": "1.26.0", "rows": [
         ["macro#19.value","tuning",15],
         ["mixer#11.l1","level",11],
         ["mixer#11.l2","level",14],
@@ -536,7 +536,7 @@
       ]}
     ],
     "909 kit": [
-      {"structure": "141e7773", "rows": [
+      {"structure": "141e7773", "since": "1.14.0", "rows": [
         ["vca#6.gain","gain 2",7],
         ["shape#7.drive","drive",6],
         ["macro#30.value","hat decay",20],
@@ -567,7 +567,7 @@
         ["macro#28.value","kick decay",18],
         ["osc#17.coarse","coarse",12]
       ]},
-      {"structure": "e15440d5", "rows": [
+      {"structure": "e15440d5", "since": "1.16.0", "rows": [
         ["vca#95.gain","level",22],
         ["vca#53.gain","level",5],
         ["select#3.pos","flam",1],
@@ -599,7 +599,7 @@
         ["env#72.r2","decay",17],
         ["env#77.r2","decay",20]
       ]},
-      {"structure": "c8210529", "rows": [
+      {"structure": "c8210529", "since": "1.22.0", "rows": [
         ["vca#90.gain","level",21],
         ["vca#77.gain","level",16],
         ["env#49.r3","decay",7],
@@ -631,7 +631,7 @@
         ["osc#46.coarse","tune",4],
         ["env#102.r3","ch decay",24]
       ]},
-      {"structure": "1c8069fc", "rows": [
+      {"structure": "1c8069fc", "since": "1.23.0", "rows": [
         ["osc#73.coarse","tune",15],
         ["env#80.r2","decay",20],
         ["const#119.value","tune",29],
@@ -663,7 +663,7 @@
         ["osc#46.coarse","tune",4],
         ["vca#65.gain","level",9]
       ]},
-      {"structure": "649a1b30", "rows": [
+      {"structure": "649a1b30", "since": "1.24.0", "rows": [
         ["vca#68.gain","level",9],
         ["math#9.ka","total accent",0],
         ["env#77.r2","decay",17],
@@ -696,7 +696,7 @@
         ["osc#50.coarse","tune",4],
         ["osc#69.coarse","tune",12]
       ]},
-      {"structure": "2b510f49", "rows": [
+      {"structure": "2b510f49", "since": "1.26.0", "rows": [
         ["vca#80.gain","level",15],
         ["osc#76.coarse","tune",14],
         ["env#105.r3","ch decay",23],
@@ -731,7 +731,7 @@
         ["vca#101.gain","level",21],
         ["osc#51.coarse","tune",3]
       ]},
-      {"structure": "9c14ad1b", "rows": [
+      {"structure": "9c14ad1b", "since": "1.33.0", "rows": [
         ["vca#85.gain","level",21],
         ["vca#104.gain","level",25],
         ["env#57.r2","decay",13],
@@ -811,7 +811,7 @@
         ["adsr#12.s","s 4",38],
         ["adsr#12.view","env 4",35]
       ]},
-      {"structure": "2e17ed93", "rows": [
+      {"structure": "2e17ed93", "since": "1.11.0", "rows": [
         ["adsr#15.a","a 4",38],
         ["adsr#15.d","d 4",39],
         ["adsr#15.r","r 4",41],
@@ -856,7 +856,7 @@
         ["ratio#17.ratio","ratio 4",34],
         ["vca#8.gain","level 2",17]
       ]},
-      {"structure": "95af3fce", "rows": [
+      {"structure": "95af3fce", "since": "1.31.0", "rows": [
         ["select#18.pos","algorithm",2],
         ["osc#6.pm","index 2",19],
         ["scale#29.gain","velocity",5],
@@ -986,7 +986,7 @@
         ["filter#26.morph","filter 1",26],
         ["mixer#19.l1","trapezoid",23]
       ]},
-      {"structure": "b44a8aec", "rows": [
+      {"structure": "b44a8aec", "since": "1.16.0", "rows": [
         ["scale#24.offset","level 1",27],
         ["scale#27.offset","level 2",29],
         ["pan#48.pan","pan 2",31],
@@ -1098,7 +1098,7 @@
         ["select#14.pos","trigger",21],
         ["select#21.pos","modulation",27]
       ]},
-      {"structure": "24a7a8f1", "rows": [
+      {"structure": "24a7a8f1", "since": "1.11.0", "rows": [
         ["macro#59.value","fine tune",26],
         ["env#5.r1","period",20],
         ["scale#68.gain","freq proc",29],
@@ -1534,7 +1534,7 @@
         ["scale#3.gain","depth",5],
         ["scope#5.view","out",118]
       ]},
-      {"structure": "1e7e173e", "rows": [
+      {"structure": "1e7e173e", "since": "1.11.0", "rows": [
         ["select#37.pos","mod",111],
         ["mixer#38.l1","vol",2],
         ["alloc#1.voices","voices",0],
@@ -1745,7 +1745,7 @@
       ]}
     ],
     "ducking delay": [
-      {"structure": "5d6fdcbc", "rows": [
+      {"structure": "5d6fdcbc", "since": "1.11.0", "rows": [
         ["delay#1.fb","feedback",1],
         ["delay#1.time","time",0],
         ["dyn#2.ratio","duck",3],
@@ -1899,7 +1899,7 @@
         ["filter#31.cutoff","choke",38],
         ["macro#24.value","drone",31]
       ]},
-      {"structure": "7857b726", "rows": [
+      {"structure": "7857b726", "since": "1.20.2", "rows": [
         ["seq#33.dir","order",53],
         ["seq#33.len","length",51],
         ["seq#33.s1","step 1",43],
@@ -2004,7 +2004,7 @@
       ]}
     ],
     "envelope filter": [
-      {"structure": "27946e75", "rows": [
+      {"structure": "27946e75", "since": "1.11.0", "rows": [
         ["scale#6.gain","level",6],
         ["filter#4.cutoff","cutoff",1],
         ["filter#4.cvamt","range",2],
@@ -2076,7 +2076,7 @@
         ["filter#6.cutoff","cutoff",11],
         ["filter#6.res","resonance",12]
       ]},
-      {"structure": "81f409f6", "rows": [
+      {"structure": "81f409f6", "since": "1.11.0", "rows": [
         ["xfade#8.mix","mode",24],
         ["osc#5.coarse","vco 2 freq",14],
         ["osc#5.fine","vco 2 fine",15],
@@ -2121,7 +2121,7 @@
         ["vca#11.gain","level",41],
         ["scale#12.gain","width",3]
       ]},
-      {"structure": "b3a433a3", "rows": [
+      {"structure": "b3a433a3", "since": "1.16.0", "rows": [
         ["select#23.pos","vcf src",27],
         ["scale#7.gain","env 1 amt",26],
         ["select#22.pos","bp",25],
@@ -2166,7 +2166,7 @@
       ]}
     ],
     "gated reverb": [
-      {"structure": "69203269", "rows": [
+      {"structure": "69203269", "since": "1.11.0", "rows": [
         ["reverb#1.damp","damp",4],
         ["reverb#1.size","size",3],
         ["pulse#6.time","hold",1],
@@ -2202,7 +2202,7 @@
         ["adsr#10.s","s",17],
         ["adsr#10.view","envelope",14]
       ]},
-      {"structure": "24fe2e10", "rows": [
+      {"structure": "24fe2e10", "since": "1.11.0", "rows": [
         ["scale#4.gain","lfo",15],
         ["scale#2.gain","lfo",3],
         ["select#23.pos","porta switch",28],
@@ -2310,7 +2310,7 @@
         ["select#3.pos","transpose",39],
         ["scale#34.gain","bend sens",32]
       ]},
-      {"structure": "908f8d0d", "rows": [
+      {"structure": "908f8d0d", "since": "1.11.0", "rows": [
         ["select#17.pos","pw",4],
         ["select#6.pos","hold",42],
         ["scale#24.offset","tuning",40],
@@ -2397,7 +2397,7 @@
         ["macro#3.value","even cv",33],
         ["vowel#36.vowel","vowel",19]
       ]},
-      {"structure": "bef10cad", "rows": [
+      {"structure": "bef10cad", "since": "1.16.0", "rows": [
         ["modal#44.coarse","main",10],
         ["modal#44.struct","secondary",11],
         ["vca#61.gain","volume",22],
@@ -2450,7 +2450,7 @@
         ["select#110.pos","5-6",44],
         ["crush#67.rate","secondary",21]
       ]},
-      {"structure": "9b2ac7ea", "rows": [
+      {"structure": "9b2ac7ea", "since": "1.17.0", "rows": [
         ["select#114.pos","1>8",64],
         ["scale#76.gain","secondary",36],
         ["filter#24.cutoff","secondary",1],
@@ -2520,7 +2520,7 @@
         ["select#90.pos","mute",55],
         ["osc#95.coarse","main",49]
       ]},
-      {"structure": "d9e43219", "rows": [
+      {"structure": "d9e43219", "since": "1.32.0", "rows": [
         ["scale#33.gain","secondary",9],
         ["select#80.pos","mute",54],
         ["scope#15.view","out",75],
@@ -2740,7 +2740,7 @@
       ]}
     ],
     "octave fuzz": [
-      {"structure": "f455b887", "rows": [
+      {"structure": "f455b887", "since": "1.11.0", "rows": [
         ["mixer#2.l1","fuzz",1],
         ["mixer#2.l2","octave",2],
         ["esp#4.highcut","tracking",4],
@@ -2822,7 +2822,7 @@
         ["ladder#12.res","res",15],
         ["ladder#12.track","kbd track",17]
       ]},
-      {"structure": "6282b61f", "rows": [
+      {"structure": "6282b61f", "since": "1.11.0", "rows": [
         ["select#47.pos","saw",52],
         ["scope#15.view","filter",36],
         ["select#29.pos","tri",17],
@@ -2887,7 +2887,7 @@
         ["select#59.pos","release",9],
         ["select#34.pos","freq A",48]
       ]},
-      {"structure": "2a53eef2", "rows": [
+      {"structure": "2a53eef2", "since": "1.20.1", "rows": [
         ["scope#15.view","filter",36],
         ["scale#52.gain","freq B",59],
         ["select#34.pos","freq A",48],
@@ -2952,7 +2952,7 @@
         ["scale#56.gain","at filter",44],
         ["select#59.pos","release",9]
       ]},
-      {"structure": "ea095525", "rows": [
+      {"structure": "ea095525", "since": "1.24.0", "rows": [
         ["adsr#11.a","a",34],
         ["adsr#11.d","d",35],
         ["adsr#11.r","r",37],
@@ -3021,7 +3021,7 @@
       ]}
     ],
     "overdrive": [
-      {"structure": "4ed621e4", "rows": [
+      {"structure": "4ed621e4", "since": "1.11.0", "rows": [
         ["filter#2.cutoff","low cut",4],
         ["shape#3.drive","drive",0],
         ["shape#3.level","level",5],
@@ -3252,7 +3252,7 @@
         ["osc#32.coarse","pitch",24],
         ["osc#32.pm","growl",25]
       ]},
-      {"structure": "2253126c", "rows": [
+      {"structure": "2253126c", "since": "1.16.0", "rows": [
         ["vca#14.gain","vol",7],
         ["osc#28.coarse","pitch",10],
         ["glide#5.time","y slew",53],
@@ -3315,7 +3315,7 @@
       ]}
     ],
     "Shush 101": [
-      {"structure": "c5bee090", "rows": [
+      {"structure": "c5bee090", "since": "1.17.0", "rows": [
         ["scale#18.gain","pw",4],
         ["scale#29.gain","bend vco",25],
         ["scale#21.gain","env",14],
@@ -3346,7 +3346,7 @@
         ["scale#23.gain","kybd",16],
         ["scale#22.gain","mod",15]
       ]},
-      {"structure": "2ad05152", "rows": [
+      {"structure": "2ad05152", "since": "1.18.0", "rows": [
         ["mixer#19.l1","pulse",9],
         ["mixer#19.l2","saw",10],
         ["mixer#19.l3","sub osc",11],
@@ -3577,7 +3577,7 @@
       ]}
     ],
     "Verona Drum 1": [
-      {"structure": "db9de761", "rows": [
+      {"structure": "db9de761", "since": "1.10.0", "rows": [
         ["osc#26.coarse","pitch 2",20],
         ["osc#27.coarse","pitch 3",21],
         ["scale#42.gain","bend",34],
@@ -3627,7 +3627,7 @@
         ["filter#35.res","resonance",29],
         ["vca#57.gain","volume",46]
       ]},
-      {"structure": "7bd94d43", "rows": [
+      {"structure": "7bd94d43", "since": "1.14.0", "rows": [
         ["vca#36.gain","volume",35],
         ["shape#18.drive","wave",15],
         ["lfo#49.wide","clap",47],
@@ -3683,7 +3683,7 @@
         ["osc#13.coarse","pitch",10],
         ["vca#53.gain","noise",48]
       ]},
-      {"structure": "ad27b323", "rows": [
+      {"structure": "ad27b323", "since": "1.16.0", "rows": [
         ["env#48.r3","decay",45],
         ["pan#103.pan","pan",72],
         ["env#17.r2","decay",9],
@@ -3760,7 +3760,7 @@
         ["env#21.l1","attack",12],
         ["osc#14.coarse","pitch",10]
       ]},
-      {"structure": "81c25295", "rows": [
+      {"structure": "81c25295", "since": "1.17.0", "rows": [
         ["env#85.r3","decay",55],
         ["pan#100.pan","pan",16],
         ["env#44.l1","attack",40],
@@ -3837,7 +3837,7 @@
         ["vca#12.gain","noise",5],
         ["env#86.l1","attack",58]
       ]},
-      {"structure": "62778a73", "rows": [
+      {"structure": "62778a73", "since": "1.24.0", "rows": [
         ["env#53.r3","decay",45],
         ["env#78.r2","decay",18],
         ["noise#69.color","noise color",68],
@@ -4004,7 +4004,7 @@
         ["scale#39.gain","vca level",44],
         ["scale#39.offset","gain",45]
       ]},
-      {"structure": "9133c74f", "rows": [
+      {"structure": "9133c74f", "since": "1.11.0", "rows": [
         ["select#53.pos","repeat",57],
         ["select#39.pos","vco 2 wave",31],
         ["select#11.v1","fine",2],

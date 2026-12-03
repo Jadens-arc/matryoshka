@@ -6,11 +6,13 @@
 // any. User presets live in localStorage `matryoshka.presets`; factory ones (#193) come with the app, read-only (a user
 // preset saved under one's name takes its place in the lists, D-1229; the presets saves replaced are kept to restore, D-1230). A patch remembers which preset each assembly was set to (AssemblyInst.preset), for display
 // only: the patch plays its own values. Not the A/B snapshot, not a patch (a patch is the whole stored thing).
-import { type AssemblyDef, type AssemblyInst } from './assembly';
+// Each preset belongs to an instrument identity (instrument.ts, D-1650) and keeps exactly what it was made with (D-1654):
+// a card lists its identity's presets made on other versions too, translated as they load (presetsFor).
 import { DEFS } from './modules';
-import { topOf, type Patch } from './patch';
+import { topOf, validInstrumentId, type Patch } from './patch';
 import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
-import { migrationRank, movePreset } from './preset-migrate';
+import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
+import { currentVersion, exportInstruments, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withFactoryDuck, type DrawerScope } from './fx-preset';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
@@ -41,6 +43,28 @@ export interface Preset {
   /** saved in this browser while no FM-1 was linked (or the FM-1 did not take it): Library › Presets marks it "not on the
    *  FM-1", and the editor offers to send it when an FM-1 connects (D-1231) */
   unsent?: true;
+  /** its instrument identity (instrument.ts, D-1650; a user preset's, kept with it; absent: its version's identity) */
+  instrument?: InstrumentId;
+  /** a copy forkInstrument made as its fork was made: an FM-1 is never sent it (fm1Refusal); saving over it makes a
+   *  preset of the fork's own */
+  forkCopy?: true;
+}
+
+/** how a preset made on another version of the instrument is listed (D-1650, D-1656): the version it was made on and its
+ *  tag, the preset as stored, and its translation (the listed preset's values) */
+export interface OlderInfo { from: VersionId; tag: string; original: Preset; translation: Translation }
+
+/** a preset as a card lists it: one made on another version carries `older`, its values and structure translated for the
+ *  version listed, and its name tagged with its version when another preset there has that name (D-1656) */
+export interface ListedPreset extends Preset { older?: OlderInfo }
+
+/** what loading preset made on another version says (Q5, concise): the version, and the rows its translation dropped
+ *  (the preset's, this version lacks) and defaulted (this version's, the preset lacks): "made on v1.13: dropped Drive,
+ *  Tone; defaulted Sub +2 more" ("made on v1.13, every row carried" when none) */
+export function olderLoadText(o: OlderInfo): string {
+  const names = (rows: readonly { label: string }[]): string => rows.slice(0, 3).map((r) => r.label).join(', ') + (rows.length > 3 ? ` +${rows.length - 3} more` : '');
+  const parts = [o.translation.dropped.length ? `dropped ${names(o.translation.dropped)}` : '', o.translation.defaulted.length ? `defaulted ${names(o.translation.defaulted)}` : ''].filter(Boolean);
+  return parts.length ? `made on ${o.tag}: ${parts.join('; ')}` : `made on ${o.tag}, every row carried`;
 }
 
 /** the file format of an exported library */
@@ -66,6 +90,8 @@ export function setFactoryPresets(list: Preset[] | ((structure: string) => Prese
   drawerSource = drawers ?? (typeof list === 'function' ? () => [] : (base) => list.filter((p) => drawerPresetInfo(p)?.baseStructure === base));
   factoryMade = new Map();
   drawersMade = new Map();
+  factoryGen++;
+  setFactoryInit(initOf);
 }
 const asFactory = (list: Preset[]): Preset[] => list.map((p) => ({ ...p, factory: true as const }));
 /** a structure's factory presets, in their own order (Init first) */
@@ -106,46 +132,68 @@ export function fixPreset(raw: unknown): Preset | null {
   const values = o.values.map(Number);
   if (values.some((v) => !Number.isFinite(v))) return null;
   const fx = Array.isArray(o.fx) && o.fx.every(isEffect) ? (o.fx as PresetEffect[]) : undefined;
-  const read = withFactoryDuck(fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values }));
-  return o.unsent === true ? { ...read, unsent: true } : read;
+  const read: Preset = withFactoryDuck(fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values }));
+  return { ...read, ...(o.unsent === true ? { unsent: true as const } : {}), ...(o.forkCopy === true ? { forkCopy: true as const } : {}), ...(validInstrumentId(o.instrument) ? { instrument: o.instrument } : {}) };
 }
 
 /** a factory engine's Init values for a structure, if it has them */
 const initOf = (structure: string): number[] | undefined => factoryFor(structure).find((p) => p.name === 'Init')?.values;
 
-/** a user preset stored for an earlier structure of a factory engine, moved to today's structure (D-865,
- * preset-migrate.ts): rows still there keep their values, new ones take the engine's Init values. Null when its structure
- * does not move, or a factory preset of today's structure has its name (it then stays as it is). */
-export function movedPreset(structure: string, name: string, values: number[]): { structure: string; values: number[] } | null {
-  const m = movePreset(structure, values, initOf);
-  return m && !factoryFor(m.structure).some((f) => sameName(f.name, name)) ? m : null;
+/** the user's presets as they were before the instrument identities (D-1655), kept once and never read back */
+export const PRESETS_BEFORE_IDENTITIES = 'matryoshka.presets.before-identities';
+
+/** Existing content gets instrument identities from known history (D-1655), once as the app starts: the stored presets
+ *  are kept as they are (copied to PRESETS_BEFORE_IDENTITIES first) and each is given its version's identity; old "+ FX"
+ *  presets (FXP1) and factory drawer presets from before DUCK are stored as userPresets reads them, and an entry it cannot
+ *  read stays as it was stored. The instruments of `patches` (the saved ones, the open one) that are not factory versions
+ *  have their rows recorded, so their presets translate when they change. Nothing moves to another structure (D-1654).
+ *  It never loses data: when the copy cannot be written (storage full or blocked) nothing is rewritten and it runs again
+ *  at the next start (identities are inferred as presets are read meanwhile). How many presets were given an identity;
+ *  null when it could not run (the editor says so, MIGRATION_FAILED_TEXT) */
+export function migrateUserPresets(patches: readonly Patch[] = []): number | null {
+  if (instrumentsStored()) return 0;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(STORE);
+    if (raw !== null && localStorage.getItem(PRESETS_BEFORE_IDENTITIES) === null) localStorage.setItem(PRESETS_BEFORE_IDENTITIES, raw);
+  } catch {
+    return null;
+  }
+  let n = 0;
+  const list = storedRaw().map((x) => {
+    const p = fixPreset(x);
+    if (!p) return x;
+    n++;
+    return storedForm({ ...p, instrument: presetInstrument(p) });
+  });
+  if (raw !== null && !writeRaw(list)) return null;
+  for (const p of patches) {
+    for (const a of p.assemblies ?? []) {
+      if (a.drawer || (parentOf(p, a.id) && !parentOf(p, a.id)!.drawer)) continue;
+      if (!instrumentOf(p, a).startsWith('f:')) learnVersion(p, a);
+    }
+  }
+  return touchInstruments() ? n : null;
 }
 
-/** move the user's presets of earlier structures to today's (once as the app starts, D-865): each replaces its old copy,
- * and a preset of today's structure of the same name (the older structure's moved first, so the newer one's wins). Old
- * "+ FX" presets (FXP1) and factory drawer presets from before DUCK are stored again as userPresets reads them. How many
- * moved. */
-export function migrateUserPresets(): number {
-  const list = userPresets();
-  const converted = storedRaw().filter((x) => { const p = fixPreset(x); return !!p && p.structure !== (x as Preset).structure; }).length;
-  const due = list.map((p) => ({ p, r: migrationRank(p.structure) })).filter((x) => x.r >= 0).sort((a, b) => a.r - b.r);
-  if (!due.length && !converted) return 0;
-  let out = list;
-  let n = converted;
-  for (const { p } of due) {
-    const m = movedPreset(p.structure, p.name, p.values);
-    if (!m) continue;
-    out = [...out.filter((x) => x !== p && !(x.structure === m.structure && sameName(x.name, p.name))), { structure: m.structure, name: p.name, values: m.values }];
-    n++;
-  }
-  if (n) writeUser(out);
-  return n;
-}
+/** what the editor says when the identities could not be given (migrateUserPresets null) */
+export const MIGRATION_FAILED_TEXT = 'Presets: browser storage is full or blocked, so your presets could not be given their instruments yet. Nothing was changed; the editor tries again next time it starts. Export and delete some presets (Library › Presets) to make room.';
+
+/** the store's text as last read, and a number bumped whenever it changes */
+let presetsRaw: string | null = null;
+let presetsGen = 0;
+/** bumped when the factory presets are set */
+let factoryGen = 0;
 
 /** the stored list as it is, unread */
 function storedRaw(): unknown[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE) ?? '[]') as unknown;
+    const text = localStorage.getItem(STORE);
+    if (text !== presetsRaw) {
+      presetsRaw = text;
+      presetsGen++;
+    }
+    const raw = JSON.parse(text ?? '[]') as unknown;
     return Array.isArray(raw) ? raw : [];
   } catch {
     return [];
@@ -157,24 +205,151 @@ export function userPresets(): Preset[] {
   return storedRaw().map(fixPreset).filter((p): p is Preset => !!p);
 }
 
-function writeUser(list: readonly Preset[]): void {
+/** a preset as the store keeps it */
+const storedForm = ({ structure, name, values, fx, unsent, forkCopy, instrument }: Preset): object =>
+  ({ structure, name, values, ...(fx ? { fx } : {}), ...(unsent ? { unsent } : {}), ...(forkCopy ? { forkCopy } : {}), ...(instrument ? { instrument } : {}) });
+
+/** the store written as `list`; false when storage is full or blocked (it stays as it was) */
+function writeRaw(list: readonly unknown[]): boolean {
   try {
-    localStorage.setItem(STORE, JSON.stringify(list.map(({ structure, name, values, fx, unsent }) => ({ structure, name, values, ...(fx ? { fx } : {}), ...(unsent ? { unsent } : {}) }))));
+    localStorage.setItem(STORE, JSON.stringify(list));
+    return true;
   } catch {
-    // storage full or blocked: the library stays as it was
+    return false;
   }
 }
 
-const byName = (a: Preset, b: Preset): number => a.name.localeCompare(b.name, undefined, { numeric: true });
+/** the user's presets written as `list`; the stored entries userPresets cannot read are kept as they are */
+function writeUser(list: readonly Preset[]): void {
+  writeRaw([...list.map(storedForm), ...storedRaw().filter((x) => !fixPreset(x))]);
+}
+
+/** (one collator: localeCompare with options builds one per call, the cost of a long list) */
+const nameOrder = new Intl.Collator(undefined, { numeric: true });
+const byName = (a: Preset, b: Preset): number => nameOrder.compare(a.name, b.name);
 
 /** `list` without the factory presets whose name one of its user presets has: a user preset saved under a factory
  *  preset's name takes its place (D-1229) */
-const unshadowed = (list: Preset[]): Preset[] => list.filter((f) => !f.factory || !list.some((u) => !u.factory && sameName(u.name, f.name)));
+const unshadowed = <T extends Preset>(list: T[]): T[] => list.filter((f) => !f.factory || !list.some((u) => !u.factory && sameName(u.name, f.name)));
 
-/** the presets of a structure: factory first (in their own order, Init first), then the user's by name; a factory one
- *  whose name a user preset of the structure has is left out (that one takes its place) */
-export function presetsFor(structure: string): Preset[] {
+/** the presets of a structure: factory first (in their own order, Init first), then the user's by name, whatever their
+ *  instrument; a factory one whose name a user preset of the structure has is left out (that one takes its place) */
+export function presetsOfStructure(structure: string): Preset[] {
   return unshadowed([...factoryFor(structure), ...userPresets().filter((p) => p.structure === structure).sort(byName)]);
+}
+
+/** which user preset an operation means: its structure and name, and its instrument identity (D-1650, Q21: a fork's
+ *  presets share their structure with the original's and never touch them). Without `instrument` (nor `values` to tell
+ *  it) a key means the preset of its version's own identity, never a fork's */
+export type PresetKey = Pick<Preset, 'structure' | 'name'> & Partial<Pick<Preset, 'values' | 'instrument'>>;
+
+/** stored preset `x` is the one key `k` means */
+export function isPreset(x: Preset, k: PresetKey): boolean {
+  if (x.structure !== k.structure || !sameName(x.name, k.name)) return false;
+  const id = validInstrumentId(k.instrument) ? k.instrument : k.values ? presetInstrument(k as Preset) : identityOf(presetVersion(x));
+  return presetInstrument(x) === id;
+}
+
+/**
+ * Why a linked FM-1 cannot be sent user preset `p`, or null when it can. Firmware 1.33.0 files presets by structure and
+ * name only, and a fork shares its original's structure until it is edited (Q21, review B1; the owner may change this:
+ * it is the one place that decides). A copy made as the fork was made is never sent. A preset saved on the fork is,
+ * unless the FM-1 (`onFm1`: it holds one of that structure and name) holds one that is not the fork's: this browser has
+ * one of that structure and name of another instrument, or a factory one.
+ */
+export function fm1Refusal(p: Preset, onFm1: (structure: string, name: string) => boolean): string | null {
+  const id = presetInstrument(p);
+  const fork = instrumentInfo(id);
+  if (!fork?.forkOf || id === identityOf(presetVersion(p))) return null;
+  const original = instrumentInfo(fork.forkOf.id)?.name ?? 'the original';
+  if (p.forkCopy) return `"${p.name}" was copied when ${fork.name} was made and stays in this browser: the FM-1 can't tell ${fork.name}'s presets from ${original}'s until 1.34`;
+  if (!onFm1(p.structure, p.name)) return null;
+  const other = presetsOfStructure(p.structure).some((x) => sameName(x.name, p.name) && (x.factory || presetInstrument(x) !== id));
+  return other ? `the FM-1 can't tell this fork's "${p.name}" from ${original}'s until 1.34 — rename it to send` : null;
+}
+
+/** two presets hold the same values (and structure) */
+const samePresetValues = (x: Preset, y: Preset): boolean => x.structure === y.structure && x.values.length === y.values.length && x.values.every((v, i) => Math.abs(v - y.values[i]) < 1e-9);
+
+/** a name tagged with the version a preset was made on, "Velour Bass (v1.13)", within PRESET_NAME_MAX (D-1656) */
+export const taggedName = (name: string, tag: string): string => `${name.slice(0, Math.max(1, PRESET_NAME_MAX - tag.length - 3)).trim()} (${tag})`;
+
+/** translations listed, by preset and version, while the presets, the identity records and the factory presets stay */
+const olderMemo = new Map<string, ListedPreset[]>();
+let olderMemoAt = '';
+
+/** user preset `p` made on another version of `id`, listed for version `to`: translated, with `older` (none when it
+ *  cannot be translated). Kept until the stores change (a user preset is one per identity, structure and name) */
+function listedOlder(p: Preset, id: InstrumentId, to: VersionId): ListedPreset[] {
+  const at = `${presetsGen}/${instrumentsGeneration()}/${factoryGen}`;
+  if (at !== olderMemoAt) {
+    olderMemo.clear();
+    olderMemoAt = at;
+  }
+  const key = `${p.factory ? 'f' : 'u'}\n${presetInstrument(p)}\n${id}\n${to}\n${p.structure}\n${p.name}\n${p.values.length}`;
+  let out = olderMemo.get(key);
+  if (!out) {
+    const from = presetVersion(p);
+    const t = translatePreset(p, to, id);
+    if (t) {
+      const { preset, ...translation } = t;
+      out = [{ ...preset, older: { from, tag: versionOf(id, from)?.tag ?? from, original: p, translation } }];
+    } else out = [];
+    olderMemo.set(key, out);
+  }
+  return out;
+}
+
+/** `mine` (a version's own presets) with `older` (its identity's presets made on other versions, listed for it) after
+ *  them (D-1656): one whose values equal a listed one's of its name is merged into it (left out); one whose name a listed
+ *  one has shows its version, "Velour Bass (v1.13)". The newest version's first, so of two the newer keeps the name */
+function withOlder(mine: ListedPreset[], older: ListedPreset[], id: InstrumentId): ListedPreset[] {
+  const n = new Map(versionsOf(id).map((v) => [v.structure, v.n]));
+  const out = [...mine];
+  // (the listed presets by each name they go by, in lower case: their own and, one of another version, its original's)
+  const byLower = new Map<string, ListedPreset[]>();
+  const index = (x: ListedPreset): void => {
+    for (const k of new Set([x.name.toLowerCase(), (x.older?.original.name ?? x.name).toLowerCase()])) {
+      const at = byLower.get(k);
+      if (at) at.push(x);
+      else byLower.set(k, [x]);
+    }
+  };
+  mine.forEach(index);
+  for (const o of [...older].sort((a, b) => (n.get(b.older!.from) ?? 0) - (n.get(a.older!.from) ?? 0) || byName(a, b))) {
+    const named = byLower.get(o.name.toLowerCase()) ?? [];
+    if (named.some((x) => samePresetValues(x, o))) continue;
+    const put = named.length ? { ...o, name: taggedName(o.name, o.older!.tag) } : o;
+    out.push(put);
+    index(put);
+  }
+  return out;
+}
+
+/** a user preset is of identity `id` */
+const ofInstrument = (p: Preset, id: InstrumentId): boolean => presetInstrument(p) === id;
+
+/** the factory presets (FX drawer ones with `drawer`) a user's own version `version` of factory instrument `id` lists:
+ *  today's factory version's, translated (D-1651: an edit keeps its presets listed); none on any other version */
+function carriedFactory(id: InstrumentId, version: VersionId, drawer: boolean): ListedPreset[] {
+  if (!id.startsWith('f:') || versionOf(id, version)?.kind !== 'user') return [];
+  const cur = currentVersion(id);
+  return cur ? (drawer ? factoryDrawerPresets(cur.structure) : factoryFor(cur.structure)).flatMap((p) => listedOlder(p, id, version)) : [];
+}
+
+/**
+ * The instrument-only presets of identity `id` on version `version` (D-1650): that version's own (factory first, Init
+ * first, unless `id` is a fork, which never lists its original's; then the user's by name), then the identity's user
+ * presets made on other versions, translated for this one and flagged `older` (D-1656 for names they share); on the
+ * user's own version of a factory instrument, today's factory presets too (carriedFactory). An FX drawer preset is
+ * listed by drawerPresetsFor.
+ */
+export function presetsFor(id: InstrumentId, version: VersionId): ListedPreset[] {
+  const users = userPresets().filter((p) => !drawerPresetInfo(p) && ofInstrument(p, id));
+  const factory = identityOf(version) === id ? factoryFor(version) : [];
+  const mine = unshadowed([...factory, ...users.filter((p) => p.structure === version).sort(byName)]);
+  const older = users.filter((p) => p.structure !== version).flatMap((p) => listedOlder(p, id, version));
+  return withOlder(mine, [...carriedFactory(id, version, false), ...older], id);
 }
 
 /** the factory preset user preset `u` takes the place of (one of its instrument's with its name), if any (D-1229) */
@@ -184,26 +359,44 @@ export function factoryShadowed(u: Preset): Preset | undefined {
   return pool.find((f) => sameName(f.name, u.name));
 }
 
-/** Values as this card can play them. Keep stored factory/user values intact for wider copies. */
-function boundedValues(p: Patch, a: AssemblyInst, rows: { module: number; param: string }[], values: number[]): number[] {
-  let bounded: number[] | undefined;
-  rows.slice(0, values.length).forEach((r, i) => {
+/** each card row's range as this card plays it (its parameter's, under the row's `top`); null for a row of no parameter */
+function rowBounds(p: Patch, a: AssemblyInst, rows: { module: number; param: string }[]): ({ lo: number; hi: number } | null)[] {
+  return rows.map((r) => {
     const m = p.modules.find(x => x.id === r.module);
     const pd = m && DEFS[m.type]?.params.find(d => d.name === r.param);
-    if (!pd) return;
+    if (!pd) return null;
     const cardTop = a.params.find(x => x.module === r.module && x.param === r.param)?.top;
-    const value = Math.min(topOf(pd), cardTop ?? Infinity, Math.max(pd.min, values[i]));
+    return { lo: pd.min, hi: Math.min(topOf(pd), cardTop ?? Infinity) };
+  });
+}
+
+/** `values` within `bounds` (rowBounds): the same array when every one is inside */
+function withinBounds(values: number[], bounds: ({ lo: number; hi: number } | null)[]): number[] {
+  let bounded: number[] | undefined;
+  for (let i = 0; i < Math.min(values.length, bounds.length); i++) {
+    const b = bounds[i];
+    if (!b) continue;
+    const value = Math.min(b.hi, Math.max(b.lo, values[i]));
     if (value !== values[i]) {
       bounded ??= [...values];
       bounded[i] = value;
     }
-  });
+  }
   return bounded ?? values;
 }
 
-/** an instrument's FX drawer presets: the factory ones, then the user's by name (any chain: loading rebuilds the drawer) */
-function drawerPresetsFor(base: string): Preset[] {
-  return [...factoryDrawerPresets(base), ...userPresets().filter((p) => p.structure !== base && drawerPresetInfo(p)?.baseStructure === base).sort(byName)];
+/** Values as this card can play them. Keep stored factory/user values intact for wider copies. */
+const boundedValues = (p: Patch, a: AssemblyInst, rows: { module: number; param: string }[], values: number[]): number[] => withinBounds(values, rowBounds(p, a, rows));
+
+/** an instrument's FX drawer presets on version `base` of identity `id`: the factory ones (not a fork's; on the user's own
+ *  version, today's translated), then the user's by name (any chain: loading rebuilds the drawer), then the identity's
+ *  made on other versions, translated (D-1650) */
+function drawerPresetsFor(id: InstrumentId, base: VersionId): ListedPreset[] {
+  const users = userPresets().filter((p) => !!drawerPresetInfo(p) && ofInstrument(p, id));
+  const factory = identityOf(base) === id ? factoryDrawerPresets(base) : [];
+  const mine = [...factory, ...users.filter((p) => presetVersion(p) === base).sort(byName)];
+  const older = users.filter((p) => presetVersion(p) !== base).flatMap((p) => listedOlder(p, id, base));
+  return withOlder(mine, [...carriedFactory(id, base, true), ...older], id);
 }
 
 /** a preset of an instrument with its drawer that cannot be loaded here, and why */
@@ -213,12 +406,12 @@ export interface UnloadablePreset { preset: Preset; reason: string }
  *  effects are not to be found). An instrument with a drawer lists its FX drawer presets, then its instrument-only ones
  *  ("no FX"); the factory instrument-only ones only when it has no factory FX drawer presets (those are the same sounds
  *  with their effects). Any other assembly (an effect too) lists its own structure's. */
-export function presetChoices(p: Patch, a: AssemblyInst): { list: Preset[]; unloadable: UnloadablePreset[] } {
-  const rows = rowOrder(p, a), base = structureOf(p, a), scope = drawerScope(p, a);
+export function presetChoices(p: Patch, a: AssemblyInst): { list: ListedPreset[]; unloadable: UnloadablePreset[] } {
+  const rows = rowOrder(p, a), base = structureOf(p, a), scope = drawerScope(p, a), id = instrumentOf(p, a);
   const unloadable: UnloadablePreset[] = [];
-  let list = presetsFor(base);
+  let list = presetsFor(id, base);
   if (scope) {
-    const fx = drawerPresetsFor(base).filter((preset) => {
+    const fx = drawerPresetsFor(id, base).filter((preset) => {
       const r = resolveEffects(p, a, preset, scope);
       if (typeof r === 'string') unloadable.push({ preset, reason: r });
       return typeof r !== 'string';
@@ -226,9 +419,10 @@ export function presetChoices(p: Patch, a: AssemblyInst): { list: Preset[]; unlo
     const authored = fx.some((preset) => preset.factory);
     list = [...fx.filter((preset) => preset.factory), ...list.filter((preset) => !preset.factory || !authored), ...fx.filter((preset) => !preset.factory)];
   }
+  const bounds = rowBounds(p, a, rows);
   return {
     list: unshadowed(list).map((preset) => {
-      const values = boundedValues(p, a, rows, preset.values);
+      const values = withinBounds(preset.values, bounds);
       return values === preset.values ? preset : { ...preset, values };
     }),
     unloadable,
@@ -236,7 +430,7 @@ export function presetChoices(p: Patch, a: AssemblyInst): { list: Preset[]; unlo
 }
 
 /** The presets this assembly can load (presetChoices). */
-export const presetsOf = (p: Patch, a: AssemblyInst): Preset[] => presetChoices(p, a).list;
+export const presetsOf = (p: Patch, a: AssemblyInst): ListedPreset[] => presetChoices(p, a).list;
 
 /** how a preset reads in the menu of an instrument with a drawer */
 export interface PresetView {
@@ -401,7 +595,7 @@ export function agreesWithPreset(p: Patch, a: AssemblyInst, preset: Preset, scop
 
 /** Names may exist both for the instrument alone and with its drawer. A live selection wins; after a patch reload, infer
  * it from the actual values, FX drawer presets first. */
-export function rememberedPreset(p: Patch, a: AssemblyInst, list = presetsOf(p, a)): Preset | undefined {
+export function rememberedPreset(p: Patch, a: AssemblyInst, list: ListedPreset[] = presetsOf(p, a)): ListedPreset | undefined {
   const named = list.filter(pr => sameName(pr.name, a.preset));
   if (named.length < 2) return named[0];
   const scope = drawerScope(p, a);
@@ -443,48 +637,52 @@ export function storePresetOf(p: Patch, a: AssemblyInst, name: string): StoredPr
 }
 
 /** Store `preset` (values captured from the assembly `a` of `p`, or from a version of `p`: a snapshot, #1031) as a user
- *  preset of `a` under its own name, never numbered (owner 2026-11-30, D-1229): a user preset of that name the assembly
- *  can load (its structure or another of its instrument's: with or without its FX drawer) is replaced, and goes to the
- *  replaced presets (replacedPresets); a factory preset of that name stays, and the user preset takes its place in the
- *  lists. It is marked unsent until it reaches the FM-1 (markSent). The assembly is left as it is. */
+ *  preset of `a`'s instrument (D-1650) under its own name, never numbered (owner 2026-11-30, D-1229): a user preset of
+ *  that name the assembly can load (its structure or another of its instrument's: with or without its FX drawer; one made
+ *  on another version of it, which saving there replaces, D-1654) is replaced, and goes to the replaced presets
+ *  (replacedPresets); a factory preset of that name stays, and the user preset takes its place in the lists. It is marked
+ *  unsent until it reaches the FM-1 (markSent). The assembly is left as it is. */
 export function addPresetOf(p: Patch, a: AssemblyInst, preset: Preset): StoredPreset {
   const structure = preset.structure;
   if (drawerPresetInfo(preset) && preset.values.length > PRESET_VALUES_MAX)
     throw new Error(`${a.label} with its FX drawer needs ${preset.values.length} preset values, and a preset holds ${PRESET_VALUES_MAX} at most. Take an effect out of the drawer to store it.`);
   const name = fixName(preset.name) || 'Preset';
+  const id = instrumentOf(p, a);
   const { list, unloadable } = presetChoices(p, a);
-  const mine = [...list, ...unloadable.map((u) => u.preset)].filter((x) => !x.factory && sameName(x.name, name));
+  const all: ListedPreset[] = [...list, ...unloadable.map((u) => u.preset)];
+  const mine = all.filter((x) => !x.factory && sameName(x.name, name));
+  const originals = mine.flatMap((x) => (x.older ? [x.older.original] : []));
   const users = userPresets();
-  const replaced = users.filter((x) => sameName(x.name, name) && (x.structure === structure || mine.some((m) => m.structure === x.structure)));
-  const put: Preset = { structure, name, values: [...preset.values], ...(preset.fx ? { fx: preset.fx } : {}), unsent: true };
+  const replaced = users.filter((x) => (sameName(x.name, name) && ofInstrument(x, id) && (x.structure === structure || mine.some((m) => m.structure === x.structure)))
+    || originals.some((o) => o.structure === x.structure && sameName(o.name, x.name) && ofInstrument(x, id)));
+  const put: Preset = { structure, name, values: [...preset.values], ...(preset.fx ? { fx: preset.fx } : {}), unsent: true, instrument: id };
   writeUser([...users.filter((x) => !replaced.includes(x)), put]);
   rememberReplaced(replaced.filter((x) => !samePresetValues(x, put)));
   const factory = factoryShadowed(put);
   return { put, replaced, ...(factory ? { factory } : {}) };
 }
 
-/** two presets hold the same values (and structure) */
-const samePresetValues = (x: Preset, y: Preset): boolean => x.structure === y.structure && x.values.length === y.values.length && x.values.every((v, i) => Math.abs(v - y.values[i]) < 1e-9);
-
-/** take the user presets of these structures and names out of the library, then add `add` (an undo step's presets, #1031) */
-export function replaceUserPresets(drop: readonly { structure: string; name: string }[], add: readonly Preset[]): void {
-  const gone = (x: Preset): boolean => drop.some((d) => d.structure === x.structure && sameName(d.name, x.name));
+/** take these user presets (PresetKey: of their identity) out of the library, then add `add` (an undo step's presets,
+ *  #1031) */
+export function replaceUserPresets(drop: readonly PresetKey[], add: readonly Preset[]): void {
+  const gone = (x: Preset): boolean => drop.some((d) => isPreset(x, d));
   writeUser([...userPresets().filter((x) => !gone(x)), ...add.map((x) => ({ ...x, values: [...x.values] }))]);
 }
 
-/** keep `add` in the library over the user presets of their structures and names (a palette add's presets): each one
- *  replaced with other values goes to the replaced presets. The ones replaced */
+/** keep `add` in the library over the user presets they mean (PresetKey; a palette add's presets): each one replaced
+ *  with other values goes to the replaced presets. The ones replaced */
 export function keepUserPresets(add: readonly Preset[]): Preset[] {
-  const replaced = userPresets().filter((x) => add.some((y) => y.structure === x.structure && sameName(y.name, x.name)));
+  const replaced = userPresets().filter((x) => add.some((y) => isPreset(x, y)));
   replaceUserPresets(add, add);
-  rememberReplaced(replaced.filter((x) => !add.some((y) => sameName(y.name, x.name) && samePresetValues(x, y))));
+  rememberReplaced(replaced.filter((x) => !add.some((y) => isPreset(x, y) && samePresetValues(x, y))));
   return replaced;
 }
 
-/** the user preset of this structure and name reached the FM-1: no longer marked unsent */
-export function markSent(structure: string, name: string): void {
+/** the user preset of this structure and name (of `instrument`; without: of its version's own identity) reached the
+ *  FM-1: no longer marked unsent */
+export function markSent(structure: string, name: string, instrument?: InstrumentId): void {
   const list = userPresets();
-  const pr = list.find((x) => x.structure === structure && sameName(x.name, name));
+  const pr = list.find((x) => isPreset(x, { structure, name, instrument }));
   if (!pr?.unsent) return;
   delete pr.unsent;
   writeUser(list);
@@ -494,7 +692,8 @@ export function markSent(structure: string, name: string): void {
  *  values), when, and the FM-1's values it replaced on the FM-1 at the same time, if any */
 export interface ReplacedPreset { preset: Preset; at: number; browser: boolean; fm1?: number[] }
 
-/** the presets saves replaced, newest first, REPLACED_MAX at most: Library › Presets restores them, across reloads */
+/** the presets saves replaced, newest first, REPLACED_MAX at most (the newest save's whole, however many it replaced):
+ *  Library › Presets restores them, across reloads */
 export function replacedPresets(): ReplacedPreset[] {
   try {
     const raw = JSON.parse(localStorage.getItem(REPLACED_STORE) ?? '[]') as unknown;
@@ -511,33 +710,35 @@ export function replacedPresets(): ReplacedPreset[] {
 }
 
 function writeReplaced(list: readonly ReplacedPreset[]): void {
+  // (one save's entries share their `at`: an update of every older preset keeps all it replaced)
+  const newest = list.filter((r) => r.at === list[0]?.at).length;
   try {
-    localStorage.setItem(REPLACED_STORE, JSON.stringify(list.slice(0, REPLACED_MAX).map((r) => ({ ...r, preset: { ...r.preset, unsent: undefined } }))));
+    localStorage.setItem(REPLACED_STORE, JSON.stringify(list.slice(0, Math.max(REPLACED_MAX, newest)).map((r) => ({ ...r, preset: { ...r.preset, unsent: undefined } }))));
   } catch {
     // storage full or blocked: the history stays as it was
   }
 }
 
-/** browser presets a save replaced, onto the history (newest first) */
-function rememberReplaced(list: readonly Preset[]): void {
+/** browser presets a save replaced, onto the history (newest first), as of `at` */
+function rememberReplaced(list: readonly Preset[], at = Date.now()): void {
   if (!list.length) return;
-  const at = Date.now();
   writeReplaced([...list.map((preset) => ({ preset: { ...preset, values: [...preset.values] }, at, browser: true })), ...replacedPresets()]);
 }
 
 /** a save replaced the FM-1's preset of this structure and name, which held `values`: onto the newest history entry of
- *  that preset from this save, or a new entry of its own (only the FM-1 had it, or with other values) */
+ *  that preset from this save, or a new entry of its own as of `since` (only the FM-1 had it, or with other values), so
+ *  the presets one save replaced stay together */
 export function rememberFm1Replaced(structure: string, name: string, values: number[], since: number): void {
   const list = replacedPresets();
   const mine = list.find((r) => r.at >= since && r.preset.structure === structure && sameName(r.preset.name, name) && r.fm1 === undefined);
   if (mine) mine.fm1 = [...values];
-  else list.unshift({ preset: { structure, name, values: [...values] }, at: Date.now(), browser: false, fm1: [...values] });
-  writeReplaced(list);
+  else list.unshift({ preset: { structure, name, values: [...values] }, at: since, browser: false, fm1: [...values] });
+  writeReplaced(list.sort((x, y) => y.at - x.at));
 }
 
-/** the history entries of these presets made since `since` taken out (a save's Undo put them back) */
-export function forgetReplaced(presets: readonly { structure: string; name: string }[], since: number): void {
-  writeReplaced(replacedPresets().filter((r) => !(r.at >= since && presets.some((x) => x.structure === r.preset.structure && sameName(x.name, r.preset.name)))));
+/** the history entries of these presets (PresetKey) made since `since` taken out (a save's Undo put them back) */
+export function forgetReplaced(presets: readonly PresetKey[], since: number): void {
+  writeReplaced(replacedPresets().filter((r) => !(r.at >= since && presets.some((x) => isPreset(r.preset, x)))));
 }
 
 /** history entry `i` back as the user preset of its name (Library › Presets, Restore): the one it replaces goes onto the
@@ -548,7 +749,7 @@ export function restoreReplaced(i: number): Preset | null {
   if (!r) return null;
   writeReplaced(list.filter((_, k) => k !== i));
   const users = userPresets();
-  const was = users.filter((x) => x.structure === r.preset.structure && sameName(x.name, r.preset.name));
+  const was = users.filter((x) => isPreset(x, r.preset));
   const put: Preset = { ...r.preset, values: [...r.preset.values], unsent: true };
   writeUser([...users.filter((x) => !was.includes(x)), put]);
   rememberReplaced(was.filter((x) => !samePresetValues(x, put)));
@@ -560,74 +761,207 @@ export function restoreReplaced(i: number): Preset | null {
 export function restoreFactory(u: Preset): Preset | null {
   const f = factoryShadowed(u);
   const users = userPresets();
-  const gone = users.filter((x) => x.structure === u.structure && sameName(x.name, u.name));
+  const gone = users.filter((x) => isPreset(x, u));
   if (!f || !gone.length) return null;
   writeUser(users.filter((x) => !gone.includes(x)));
   rememberReplaced(gone);
   return f;
 }
 
-/** a user preset from elsewhere (the FM-1, #195): stored under its name, over one of the same structure and name in any
- * case (which keeps its own spelling, and goes to the replaced presets when its values differ); a name in capitals only,
- * as the FM-1 writes them, otherwise takes the editor's style (INIT 2 -> Init 2). One of an earlier structure of a factory
- * engine moves to today's (D-865); an old "+ FX" one (FXP1) becomes an FX drawer preset. One with a factory preset's name
- * takes its place (D-1229). False for an empty name. Returns the name it is stored under */
+/** a user preset from elsewhere (the FM-1, #195): stored under its name, over the one of the same structure and name in
+ * any case of its version's own identity (else a fork's own, not a copy: the FM-1 holds the one a fork sent, fm1Refusal),
+ * which keeps its own spelling and goes to the replaced presets when its values differ; a name in capitals only, as the
+ * FM-1 writes them, otherwise takes the editor's style (INIT 2 -> Init 2). It keeps the structure it was made on (D-1654)
+ * and takes that version's instrument identity (D-1655); an old "+ FX" one (FXP1) becomes an FX drawer preset. One with
+ * a factory preset's name takes its place (D-1229). False for an empty name. Returns the name it is stored under */
 export function addUserPreset(structure: string, name: string, values: number[]): string | false {
   let n = fixName(name);
-  const m = movedPreset(structure, n, values);   // (an FM-1 keeps such presets as they are from firmware 1.29, D-865)
-  if (m) ({ structure, values } = m);
   const read = withFactoryDuck(fxp1ToFxd1({ structure, name: n, values }));
   if (!n) return false;
   const users = userPresets();
-  const had = users.find((x) => x.structure === read.structure && sameName(x.name, n));
+  const had = users.find((x) => isPreset(x, { structure: read.structure, name: n }))
+    ?? users.find((x) => x.structure === read.structure && sameName(x.name, n) && !x.forkCopy);
   if (had) n = had.name;
   else if (n === n.toUpperCase() && /[A-Z]/.test(n)) n = n.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
-  const put = { ...read, name: n, values: [...read.values] };
+  const put: Preset = { ...read, name: n, values: [...read.values], instrument: had ? presetInstrument(had) : identityOf(presetVersion(read)) };
   writeUser([...users.filter((x) => x !== had), put]);
   if (had && !samePresetValues(had, put)) rememberReplaced([had]);
   return n;
 }
 
-/** rename a user preset; false when it is a factory one, missing, or the new name is taken */
-export function renamePreset(structure: string, from: string, to: string): boolean {
+/** rename a user preset (of `instrument`; without: of its version's own identity); false when it is a factory one,
+ *  missing, or the new name is taken among its identity's presets of that structure */
+export function renamePreset(structure: string, from: string, to: string, instrument?: InstrumentId): boolean {
   const n = fixName(to);
   const list = userPresets();
-  const pr = list.find((x) => x.structure === structure && sameName(x.name, from));
-  if (!pr || !n || presetsFor(structure).some((x) => sameName(x.name, n) && !sameName(x.name, from))) return false;
+  const pr = list.find((x) => isPreset(x, { structure, name: from, instrument }));
+  if (!pr || !n) return false;
+  const id = presetInstrument(pr);
+  const taken = presetsOfStructure(structure).some((x) => sameName(x.name, n) && !sameName(x.name, from) && (x.factory ? identityOf(presetVersion(x)) === id : presetInstrument(x) === id));
+  if (taken) return false;
   pr.name = n;
   writeUser(list);
   return true;
 }
 
-/** delete a user preset; false when it is a factory one or missing */
-export function deletePreset(structure: string, name: string): boolean {
+/** delete a user preset (of `instrument`; without: of its version's own identity); false when it is a factory one or
+ *  missing */
+export function deletePreset(structure: string, name: string, instrument?: InstrumentId): boolean {
   const list = userPresets();
-  const kept = list.filter((x) => !(x.structure === structure && sameName(x.name, name)));
+  const kept = list.filter((x) => !isPreset(x, { structure, name, instrument }));
   if (kept.length === list.length) return false;
   writeUser(kept);
   return true;
 }
 
-/** the user's library as a file */
-export const exportPresets = (): { format: string; presets: Preset[] } => ({ format: PRESETS_FORMAT, presets: userPresets().map(({ unsent: _, ...p }) => p) });
+/** the user's library as a file: the presets with their instrument identities, and the records of those identities
+ *  (instrument.ts: the user's versions and forks, D-1650) */
+export function exportPresets(): { format: string; presets: Preset[]; instruments: InstrumentRecord[] } {
+  const presets = userPresets().map(({ unsent: _, ...p }) => ({ ...p, instrument: presetInstrument(p) }));
+  return { format: PRESETS_FORMAT, presets, instruments: exportInstruments([...new Set(presets.map((p) => p.instrument))]) };
+}
 
-/** a library file's presets merged into the user's (same structure and name: the file's wins; one of an earlier structure
- * of a factory engine moves to today's, D-865); null when it is not one */
+/** a library file's presets merged into the user's (same instrument, structure and name: the file's wins), each as it was
+ * made (D-1654), and its instrument records into this browser's; null when it is not one */
 export function importPresets(raw: unknown): number | null {
-  if (!raw || typeof raw !== 'object' || (raw as { format?: unknown }).format !== PRESETS_FORMAT) return null;
-  const incoming = (Array.isArray((raw as { presets?: unknown }).presets) ? ((raw as { presets: unknown[] }).presets).map(fixPreset).filter((p): p is Preset => !!p) : [])
-    .map((p) => ({ ...p, ...movedPreset(p.structure, p.name, p.values) }));   // (an older file: D-865)
-  const key = (x: Preset): string => `${x.structure}/${x.name.toLowerCase()}`;
+  if (!raw || typeof raw !== 'object' || !('format' in raw) || raw.format !== PRESETS_FORMAT) return null;
+  if ('instruments' in raw) importInstruments(raw.instruments);
+  const incoming = 'presets' in raw && Array.isArray(raw.presets) ? raw.presets.map(fixPreset).filter((p): p is Preset => !!p).map((p) => ({ ...p, instrument: presetInstrument(p) })) : [];
+  const key = (x: Preset): string => `${presetInstrument(x)}/${x.structure}/${x.name.toLowerCase()}`;
   const have = new Map(userPresets().map((x) => [key(x), x]));
   for (const x of incoming) have.set(key(x), x);
   writeUser([...have.values()]);
   return incoming.length;
 }
 
+/** an update of an older-version preset (D-1654, D-1656): the preset it is now (`put`: the one it merged into, when one
+ *  of its name had its values), the stored presets it took out (`gone`: the original), those of its name it replaced, the
+ *  translation (what was not carried), and its Undo */
+export interface PresetUpdate { put: Preset; gone: Preset[]; replaced: Preset[]; translation: Translation; undo(): void }
+
+/** how an update meets the presets of version `to`: the original, its identity, its translation, a preset of its name
+ *  with the same values (merged into) or with others (a clash). Null for a factory preset carried to the user's version
+ *  (nothing of the user's to update) */
+function prepareUpdate(listed: ListedPreset, to: VersionId) {
+  const original = listed.older?.original;
+  if (!original || original.factory) return null;
+  const id = presetInstrument(original);
+  const t = translatePreset(original, to, id);
+  if (!t) return null;
+  const there = (drawerPresetInfo(original) ? drawerPresetsFor(id, to) : presetsFor(id, to)).filter((x) => !x.older && sameName(x.name, original.name));
+  const same = there.find((x) => samePresetValues(x, t.preset));
+  return { original, id, t, same, clash: same ? undefined : there[0], tag: listed.older!.tag };
+}
+
+/** the preset of version `to` (default: the version `listed` is listed for) an update of `listed` would meet under its
+ *  name with other values (D-1656: the update then offers Replace or Keep both); null when none */
+export const updateClash = (listed: ListedPreset, to: VersionId = presetVersion(listed)): Preset | null => prepareUpdate(listed, to)?.clash ?? null;
+
+/** one update as of `at`; 'clash' when it meets a preset of its name with other values and `o.clash` does not say */
+function updateOne(listed: ListedPreset, o: { clash?: 'replace' | 'keep'; to?: VersionId }, at: number): PresetUpdate | 'clash' | null {
+  const prep = prepareUpdate(listed, o.to ?? presetVersion(listed));
+  if (!prep) return null;
+  const { original, id, t, same, clash } = prep;
+  if (clash && !o.clash) return 'clash';
+  const users = userPresets();
+  const gone = users.filter((x) => x.structure === original.structure && sameName(x.name, original.name) && ofInstrument(x, id));
+  const { preset: _, ...translation } = t;
+  let put: Preset;
+  let replaced: Preset[] = [];
+  if (same) put = same;
+  else {
+    const name = clash && o.clash === 'keep' ? taggedName(original.name, prep.tag) : original.name;
+    put = { structure: t.preset.structure, name, values: [...t.preset.values], ...(t.preset.fx ? { fx: t.preset.fx } : {}), unsent: true, instrument: id };
+    replaced = users.filter((x) => !gone.includes(x) && x.structure === put.structure && sameName(x.name, name) && ofInstrument(x, id));
+  }
+  writeUser([...users.filter((x) => !gone.includes(x) && !replaced.includes(x)), ...(same ? [] : [put])]);
+  rememberReplaced([...gone, ...replaced.filter((x) => !samePresetValues(x, put))], at);
+  return {
+    put, gone, replaced, translation,
+    undo: () => {
+      replaceUserPresets(same ? [] : [put], [...gone, ...replaced]);
+      forgetReplaced([...gone, ...replaced], at);
+    },
+  };
+}
+
+/**
+ * Update an older-version preset (D-1654, owner: "it should be clear and low effort to resave"): `listed` (one a list
+ * flagged `older`) is rewritten for version `o.to` (default: the version it is listed for), one step with Undo. The
+ * original goes to the replaced presets. One of its name there with the same values: merged into it. With other values
+ * (D-1656): `o.clash` 'replace' replaces that one, 'keep' stores it under its version-tagged name ("Velour Bass (v1.13)");
+ * without `o.clash` nothing changes and it returns null (updateClash says which). The preset put is marked unsent: the
+ * caller sends it to a linked FM-1 (D-1231). Null too when it is not an older one or cannot be translated.
+ */
+export function updatePreset(listed: ListedPreset, o: { clash?: 'replace' | 'keep'; to?: VersionId } = {}): PresetUpdate | null {
+  const r = updateOne(listed, o, Date.now());
+  return r === 'clash' ? null : r;
+}
+
+/** Update several (Library › Presets, "Update all older presets of <instrument>"): one Undo, one batch of replaced
+ *  presets. Those updated, those that meet a preset of their name with other values while `o.clash` does not say, those
+ *  that cannot be translated */
+export function updatePresets(list: readonly ListedPreset[], o: { clash?: 'replace' | 'keep' } = {}): { done: PresetUpdate[]; clashes: ListedPreset[]; failed: ListedPreset[]; undo(): void } {
+  const at = Date.now();
+  const done: PresetUpdate[] = [], clashes: ListedPreset[] = [], failed: ListedPreset[] = [];
+  for (const x of list) {
+    const r = updateOne(x, o, at);
+    if (r === 'clash') clashes.push(x);
+    else if (r) done.push(r);
+    else failed.push(x);
+  }
+  return { done, clashes, failed, undo: () => { for (const r of [...done].reverse()) r.undo(); } };
+}
+
+/** every user preset made on an older version of its instrument (isOlder; of `id` only, with it), listed for that
+ *  instrument's current version as a card lists it (a name tagged where it meets another, D-1656) */
+export function olderPresets(id?: InstrumentId): ListedPreset[] {
+  const out: ListedPreset[] = [];
+  const lists = new Map<string, ListedPreset[]>();
+  for (const p of userPresets()) {
+    const pid = presetInstrument(p);
+    const cur = currentVersion(pid);
+    if ((id && pid !== id) || !cur || !isOlder(pid, presetVersion(p))) continue;
+    let listed = lists.get(pid);
+    if (!listed) lists.set(pid, (listed = [...presetsFor(pid, cur.structure), ...drawerPresetsFor(pid, cur.structure)]));
+    const shown = listed.find((x) => x.older?.original.structure === p.structure && sameName(x.older.original.name, p.name));
+    out.push(...(shown ? [shown] : listedOlder(p, pid, cur.structure)));
+  }
+  return out;
+}
+
+/**
+ * Save as new instrument (D-1657): assembly `a` of `p` becomes version 1 of a new instrument identity named `name`
+ * (a.instrument is set: call it inside the editor's undo step). With `o.copyPresets` (offered once, pre-ticked) every
+ * preset its card lists (factory ones and those of other versions too, translated) is copied as the fork's own; from then
+ * on the two share none (every store operation keys on the identity, PresetKey). The copies stay in this browser
+ * (`forkCopy`, fm1Refusal). The new identity, the copies, and an Undo for what it stored.
+ */
+export function forkInstrument(p: Patch, a: AssemblyInst, name: string, o: { copyPresets: boolean }): { id: InstrumentId; copied: Preset[]; undo(): void } {
+  const { structure, rows } = versionRows(p, a);
+  const list = o.copyPresets ? presetChoices(p, a).list : [];
+  const id = forkRecord(instrumentOf(p, a), structure, name, rows);
+  const copied: Preset[] = [];
+  for (const x of list) {
+    const n = fixName(x.name);
+    if (copied.some((c) => c.structure === x.structure && sameName(c.name, n))) continue;
+    copied.push({ structure: x.structure, name: n, values: [...x.values], ...(x.fx ? { fx: x.fx } : {}), forkCopy: true, instrument: id });
+  }
+  if (copied.length) writeUser([...userPresets(), ...copied]);
+  a.instrument = id;
+  return {
+    id, copied,
+    undo: () => {
+      writeUser(userPresets().filter((x) => x.instrument !== id));
+      forgetRecord(id);
+    },
+  };
+}
+
 /** step from the assembly's remembered preset to the next (dir 1) or previous (-1) one, round; null when it has none. One
  * that remembers none (a patch just loaded, #432) stands on the first preset whose values it has, as the FM-1 does
  * (pages_ui.c dp_current): a fresh factory engine is on Init, so the next is the first after it */
-export function stepPreset(p: Patch, a: AssemblyInst, dir: 1 | -1): Preset | null {
+export function stepPreset(p: Patch, a: AssemblyInst, dir: 1 | -1): ListedPreset | null {
   const list = presetsOf(p, a);
   if (!list.length) return null;
   const remembered = rememberedPreset(p, a, list);

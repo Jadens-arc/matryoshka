@@ -18,7 +18,7 @@
 import { assemblyById } from './assembly';
 import { binLength, deviceName, knownCopy, readFm1Bin, readFm1Slot, type Candidate, type KnownCopy } from './bank';
 import { readLabel } from './patch-reader';
-import { forgetReplaced, keepUserPresets, markSent, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
+import { fm1Refusal, forgetReplaced, keepUserPresets, markSent, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
@@ -792,10 +792,17 @@ export class Palette {
         out.lost.push({ name, why: 'update the FM-1 to store this preset on it' });
         continue;
       }
-      const there = on.some((e) => e.structure === preset.structure && devicePresetName(e.name).toLowerCase() === devicePresetName(preset.name).toLowerCase());
+      const has = (structure: string, n: string): boolean => on.some((e) => e.structure === structure && devicePresetName(e.name).toLowerCase() === devicePresetName(n).toLowerCase());
+      // (a fork's preset the FM-1 would file over its original's, B1)
+      const refused = fm1Refusal(preset, has);
+      if (refused) {
+        out.lost.push({ name, why: refused });
+        continue;
+      }
+      const there = has(preset.structure, preset.name);
       const old = there ? await d.getPreset(preset.structure, preset.name) : null;
       if (old && old.length === preset.values.length && old.every((v, i) => q16(v) === q16(preset.values[i]))) {
-        markSent(preset.structure, preset.name);
+        markSent(preset.structure, preset.name, preset.instrument);
         continue;
       }
       try {
@@ -805,7 +812,7 @@ export class Palette {
         out.lost.push({ name, why: 'its preset store is full' });
         continue;
       }
-      markSent(preset.structure, preset.name);
+      markSent(preset.structure, preset.name, preset.instrument);
       if (old) rememberFm1Replaced(preset.structure, preset.name, old, since);
       const restore = old ? () => d.putPreset(preset.structure, preset.name, old) : () => d.deletePreset(preset.structure, preset.name);
       undo.push(restore);

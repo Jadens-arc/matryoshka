@@ -11,30 +11,17 @@ import { agreesWithPreset, presetsOf, rememberedPreset, sameName, type Preset } 
 import type { Patch } from './patch';
 import { presetEngines } from './snapshot-presets';
 
-/**
- * The presets device `a` of `p` may be named after and compared with. Today: its own instrument version's presets
- * (`presetsOf`). This is the seam the instrument identity work plugs into (decisions Q2, Q4): presets made on another
- * version of the same instrument, translated to this version, with their own names.
- */
-export type NamingPresets = (p: Patch, a: AssemblyInst) => Preset[];
-
-let namingPresets: NamingPresets = presetsOf;
-
-/** set the presets names are made from (the instrument identity work; tests); none: back to the version's own */
-export function setNamingPresets(f: NamingPresets | null): void {
-  namingPresets = f ?? presetsOf;
-}
-
 /** one engine's part of a name: the preset's name, and whether the engine's values differ from it (the asterisk) */
 export interface NamePart { name: string; star: boolean }
 
 /**
  * Engine `a`'s name (N2–N4): the preset it loaded, starred while its values are not exactly that preset's (a preset no
  * longer to be found, or one only an FM-1 has, is starred); with none loaded, a preset whose values it holds exactly
- * (loaded or not); else none (null): a device without a preset adds nothing to a name and no asterisk.
+ * (loaded or not); else none (null): a device without a preset adds nothing to a name and no asterisk. Its presets are
+ * the card's (presetsOf): presets made on another version of the instrument count, translated (D-1650).
  */
 export function engineName(p: Patch, a: AssemblyInst): NamePart | null {
-  const list = namingPresets(p, a);
+  const list = presetsOf(p, a);
   if (a.preset) {
     const pr = rememberedPreset(p, a, list);
     return { name: pr?.name ?? a.preset, star: !pr || !agreesWithPreset(p, a, pr) };

@@ -177,7 +177,7 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     expect(rms(cut, 0.25, 0.5)).toBeLessThan(rms(open, 0.25, 0.5) / 20);
   });
 
-  it('moves a preset of the lean card onto the TR-909 knobs it shared; the rest at Init (D-1055)', () => {
+  it('moves a preset of the lean card onto the TR-909 knobs it shared, its decay Macros and mix levels onto the voices; the rest at Init (D-1055)', () => {
     const p = kit();
     const a = assembliesOf(p).find((x) => x.name === '909 kit')!;
     const init = factoryPresets().find((x) => x.structure === structureOf(p, a) && x.name === 'Init')!;
@@ -192,10 +192,14 @@ describe('909 Kit (the FM-1 version: the whole TR-909, D-1055)', () => {
     const atInit = (target: string): number => init.values[now.rows.findIndex((r) => r[0] === target)];
     // (local ids from DRUMS on are one higher since DRUMS joined the card, #1202 K2, 22 lower since FLAM's modules went,
     // format 73, and from the card's first voice on six higher since the Drum map and Crossfaders of 1.32's FLAM keys came)
-    for (const [to, from] of [['osc#35.coarse', 'osc#2.coarse'], ['mixer#43.l2', 'mixer#11.l2'], ['env#38.r3', 'env#5.r3'],
-      ['osc#49.coarse', 'osc#17.coarse'], ['mixer#52.l1', 'mixer#20.l1'], ['env#89.r3', 'env#25.r3']]) expect(at(to), to).toBe(was(from));
-    for (const t of ['filter#46.cutoff', 'vca#44.gain', 'env#94.r3', 'steps#8.len']) expect(at(t), t).toBe(atInit(t));
-    expect(migration.rows.filter((r) => typeof r === 'number' && r >= 0)).toHaveLength(6);
+    for (const [to, from] of [['osc#35.coarse', 'osc#2.coarse'], ['mixer#43.l2', 'mixer#11.l2'], ['osc#49.coarse', 'osc#17.coarse'],
+      ['mixer#52.l1', 'mixer#20.l1'], ['env#94.r3', 'env#34.r3']]) expect(at(to), to).toBe(was(from));
+    // the kick's and the closed hat's decay: their r3 under the Macro (0.3 of the r3's logarithmic travel)
+    expect(at('env#38.r3')).toBeCloseTo(was('env#5.r3') * 10000 ** (0.3 * was('macro#28.value')), 3);
+    expect(at('env#89.r3')).toBeCloseTo(was('env#25.r3') * 10000 ** (0.3 * was('macro#30.value')), 3);
+    // the kick's mix level as its LEVEL (through the lean card's drive: 0.64 of its decibels)
+    expect(at('vca#44.gain')).toBeCloseTo(0.9 * (was('mixer#1.l1') / 0.24) ** 0.64, 2);
+    for (const t of ['filter#46.cutoff', 'steps#8.len']) expect(at(t), t).toBe(atInit(t));
   });
 
   it('one hi-hat LEVEL sets the closed and the open hat, on the card, the FM-1 page and in a preset (#1124)', () => {

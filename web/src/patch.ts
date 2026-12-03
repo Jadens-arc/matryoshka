@@ -1013,7 +1013,10 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   const tables = fixWavetables(p.wavetables);
   if (tables) p.wavetables = tables;
   else delete p.wavetables;
-  for (const a of p.assemblies ?? []) if (a && a.mutateLockAll !== true) delete a.mutateLockAll;
+  for (const a of p.assemblies ?? []) {
+    if (a && a.mutateLockAll !== true) delete a.mutateLockAll;
+    if (a && !validInstrumentId(a.instrument)) delete a.instrument;
+  }
   if (!hasMorph(p as Patch) || typeof p.morphName !== 'string') delete p.morphName;
   for (const k of SIDE_KEYS) if (!sideSourceOk(p as Patch, k, defs)) delete p[k];
   // stereo mode (#1141): an eligible type outside every poly assembly (C5), else the module runs mono
@@ -1025,3 +1028,7 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   else delete p.view;
   return p as Patch;
 }
+
+/** an instrument identity's id as a patch or the presets may keep it (instrument.ts): `f:<engine>`, `s:<structure>` or
+ *  `u:<random>` */
+export const validInstrumentId = (s: unknown): s is string => typeof s === 'string' && /^(f:.{1,60}|s:[0-9a-f]{8}|u:[0-9a-z]{4,24})$/.test(s);

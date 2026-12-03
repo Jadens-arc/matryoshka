@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// User presets move when a factory engine's structure changes (#627, docs/ledger/patches-and-presets.md D-865). A preset
-// is matched to its engine by the structure fingerprint (structure.ts), so a factory engine rebuilt with another structure
-// no longer lists the presets stored for its earlier one. preset-migrations.json (written by scripts/preset-lineage.ts
-// from preset-lineage.json and preset-maps.ts) says, for each earlier structure of a factory engine, how its values
-// become the values of today's structure: one entry for each of today's rows, in canonical row order. The editor moves
-// them (device-presets.ts); the FM-1 moved them too up to firmware 1.28 and keeps them as they are from 1.29 (D-865).
+// How user presets carry to today's structure when a factory engine's structure changes (#627,
+// docs/ledger/patches-and-presets.md D-865). preset-migrations.json (written by scripts/preset-lineage.ts from
+// preset-lineage.json and preset-maps.ts) says, for each earlier structure of a factory engine, how its values become the
+// values of today's structure: one entry for each of today's rows, in canonical row order. The editor keeps each preset as
+// it was made and translates it as it loads (instrument.ts, D-1654), along these maps; the FM-1 moved them too up to
+// firmware 1.28 and keeps them as they are from 1.29 (D-865).
 import MIGRATIONS from './preset-migrations.json';
 
 /** how one of today's rows gets its value: a number is the earlier preset's row of that index (kept as it was); -1 the
  * engine's Init value (a new row, or one the earlier preset lacks); a table reads one or two earlier rows as whole numbers
- * (rounded, then held inside lo .. lo + n - 1) and gives the value at that place (a Selector's position, say) */
-export type MigrationOp = number | MigrationTable | MigrationLine;
+ * (rounded, then held inside lo .. lo + n - 1) and gives the value at that place (a Selector's position, say); a line and
+ * a curve read one earlier row as a number */
+export type MigrationOp = number | MigrationTable | MigrationLine | MigrationCurve;
 export interface MigrationTable {
-  /** the earlier rows read (one or two) */
+  /** the earlier rows read (one or two; none: one value, whatever the earlier preset) */
   rows: number[];
   /** each row's lowest whole number */
   lo: number[];
@@ -33,6 +34,19 @@ export interface MigrationLine {
   min: number;
   max: number;
 }
+/** a curve: one earlier row x through the points (at[i], v[i]), straight between them and held at the ends (`at`
+ * ascending), times the earlier row `by` and plus the earlier row `plus` where it has them. It follows what no line can: a
+ * time in seconds to the place of a 0..1 knob over a logarithmic range, a continuous value to the Selector position
+ * nearest it (two points close together make a step), an amount that only played as far as another row let it (a
+ * modulation index times its source's level), two rows that become one (a pulse width and its modulation on one knob).
+ * Editor only: the FM-1 never moved presets with one (it stopped moving them at 1.29) */
+export interface MigrationCurve {
+  x: number;
+  at: number[];
+  v: number[];
+  by?: number;
+  plus?: number;
+}
 export interface Migration {
   /** the factory engine */
   engine: string;
@@ -52,6 +66,14 @@ export function migrateValues(m: Migration, values: number[], init: number[]): n
   const at = (i: number): number | undefined => (i >= 0 && i < values.length ? values[i] : undefined);
   return m.rows.map((op, k) => {
     if (typeof op === 'number') return at(op) ?? init[k];
+    if ('at' in op) {
+      const x = at(op.x), by = op.by === undefined ? 1 : at(op.by), plus = op.plus === undefined ? 0 : at(op.plus);
+      if (x === undefined || by === undefined || plus === undefined) return init[k];
+      const j = op.at.findIndex((a) => a >= x);
+      const f = j <= 0 ? 0 : (x - op.at[j - 1]) / (op.at[j] - op.at[j - 1]);
+      const v = j < 0 ? op.v[op.v.length - 1] : j === 0 ? op.v[0] : op.v[j - 1] + f * (op.v[j] - op.v[j - 1]);
+      return v * by + plus;
+    }
     if ('x' in op) {
       const x = at(op.x);
       const key = op.key === undefined ? 0 : at(op.key);
@@ -69,17 +91,3 @@ export function migrateValues(m: Migration, values: number[], init: number[]): n
     return op.v[idx];
   });
 }
-
-/** an earlier preset moved to today's structure; null when its structure does not move (or it has more values than that
- * structure has rows: not one of its presets) */
-export function movePreset(structure: string, values: number[], initOf: (structure: string) => number[] | undefined): { structure: string; values: number[] } | null {
-  const m = PRESET_MIGRATIONS[structure];
-  if (!m || values.length > m.n) return null;
-  const init = initOf(m.to);
-  if (!init || init.length !== m.rows.length) return null;
-  return { structure: m.to, values: migrateValues(m, values, init) };
-}
-
-/** the order presets are moved in: the older structure first, so of two presets that land on the same name, the one
- * stored for the newer structure wins (it is written last) */
-export const migrationRank = (structure: string): number => Object.keys(PRESET_MIGRATIONS).indexOf(structure);

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { FACTORY } from './assemblies';
 import { rowTargets, toDef, type AssemblyDef } from './assembly';
 import { openableGroups } from './catalog';
-import { presetsFor, type Preset } from './device-presets';
+import { presetsOfStructure, type Preset } from './device-presets';
 import { factoryPresets, factoryRackPresets, communityEnginePresets } from './factory-presets';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
@@ -134,7 +134,7 @@ describe('factory presets made per structure', () => {
     const old: Preset[] = [...fm1, ...factoryRackPresets(), ...communityOnly.filter((p, i) => communityOnly.findIndex((q) => q.structure === p.structure && q.name === p.name) === i)];
     const structures = new Set(old.map((p) => p.structure));
     expect(structures.size).toBeGreaterThan(10);
-    for (const s of [...structures, '00000000']) expect(presetsFor(s), s).toEqual(old.filter((p) => p.structure === s).map((p) => ({ ...p, factory: true })));
+    for (const s of [...structures, '00000000']) expect(presetsOfStructure(s), s).toEqual(old.filter((p) => p.structure === s).map((p) => ({ ...p, factory: true })));
   });
 });
 

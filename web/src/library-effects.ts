@@ -6,7 +6,7 @@
 // patch-drag.ts) drops it on the canvas as a new card, or on an FX plug or open drawer to put it there (editor.ts dropEffect).
 import { insertAssembly, parentOf, toDef, assembliesOf, type AssemblyDef, type AssemblyInst } from './assembly';
 import { loadLibrary } from './assemblies';
-import { applyPreset, presetsFor, userPresets, type Preset } from './device-presets';
+import { applyPreset, presetsOfStructure, userPresets, type Preset } from './device-presets';
 import { cardCosts, cpuEstimate } from './cpu';
 import { keyOf, type CommandKey } from './commands';
 import { addDrawer, catalogEffectDef, CHAIN_MODE_LABELS, drawerOf, drawerOfEffect, EFFECT_CATALOG, effectKind, insertEffect, outputDrawer, ownerOf, type ChainMode, type EffectEntry } from './fx-drawer';
@@ -59,7 +59,7 @@ function formsOf(entry: EffectEntry): { drawer: string; legacy: string; all: str
 export const entryStructures = (entry: EffectEntry): string[] => formsOf(entry).all;
 
 /** how many presets an entry has (the factory's and the user's, for either form) */
-export const presetCount = (entry: EffectEntry): number => entryStructures(entry).reduce((n, s) => n + presetsFor(s).length, 0);
+export const presetCount = (entry: EffectEntry): number => entryStructures(entry).reduce((n, s) => n + presetsOfStructure(s).length, 0);
 
 const cpus = new WeakMap<EffectEntry, number>();
 /** an entry's share of the FM-1's audio time in a drawer (a stereo module or an L/R pair counts both copies, D-1413), from cpu.ts */

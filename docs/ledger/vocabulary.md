@@ -306,6 +306,14 @@ A part of a poly group that is released, has finished its envelopes and stayed s
 
 The editor's firmware install page, shown as a panel over the main area and closed with its Close button (`#flash`). It is not a view of the top switch. Also called the Flash view or the Flash tab.
 
+### Instrument identity
+
+What makes an instrument the same instrument across its versions, so its presets stay with it ([D-1650](patches-and-presets.md#D-1650)): a factory instrument's (`f:` and its engine's name), one first seen as a structure of its own (`s:` and that structure's fingerprint), or one the user forked with "Save as new instrument" (`u:`). Not the [Identity](#identity) a firmware reports. Avoid: instrument ID, engine ID.
+
+### Instrument version
+
+One [structure](#structure) an [instrument identity](#instrument-identity) has had, known by its [structure fingerprint](#structure-fingerprint): a factory release's, an archived Community original's, or one a structural edit of the user's made. It is tagged with the release it shipped in where known ("v1.13"), else with its place in the list ("v3"). Avoid: revision, edition.
+
 ### Inversion key
 
 One of a [Harmonizer](#harmonizer)'s three keys that set the chord's inversion, the 1st, the 2nd or the 3rd, while its `invkeys` row is on. On the FM-1 they are its three highest keys, F, F♯ and G at the right edge ([Side layout](#side-layout)); from a MIDI keyboard they are the notes 17 to 19 semitones over the Harmonizer's split, F5 to G5 as made.
@@ -417,6 +425,10 @@ A short message in the FM-1's header (at most 26 characters) that says why a con
 ### Offline copy
 
 The bank as the editor keeps it in the browser (`matryoshka.bank`): what Send bank to FM-1 writes, and what the Library's FM-1 column shows while no FM-1 is connected.
+
+### Older-version preset
+
+A [preset](#preset) made on another [instrument version](#instrument-version) than the one a card has: listed there, translated as it loads, and marked as made on that version until it is saved again or updated ([D-1654](patches-and-presets.md#D-1654)). Avoid: legacy preset, migrated preset.
 
 ### Output drawer
 
@@ -739,6 +751,10 @@ An in-app mode with only USB and firmware updates running, no audio engine, left
 ### Variation
 
 A saved copy of the learner's patch kept by the tutorial, so work replaced by a chapter start or by Back can be restored.
+
+### Version map
+
+How the values of one [instrument version](#instrument-version)'s card rows become another's: for each row of the newer version, the row of the older one it takes (or a table or a line that converts it), or its default. Factory releases write one for every engine change; the editor records one for each of the user's structural edits ([D-1652](patches-and-presets.md#D-1652)). Avoid: migration table, mapping.
 
 ### Virtual cable
 

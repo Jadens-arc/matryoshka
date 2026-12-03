@@ -5,7 +5,7 @@
 // nothing syncs by itself when an FM-1 connects: the editor says what differs and the user sends it. A user preset that
 // takes a factory preset's place (D-1235) stays in this browser while the FM-1's firmware plays its factory preset by
 // that name (no INFO byte 25 bit 6).
-import { factoryShadowed, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, type Preset, type StoredPreset } from './device-presets';
+import { factoryShadowed, fm1Refusal, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, type Preset, type StoredPreset } from './device-presets';
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { devicePresetName } from './protocol';
 import { q16 } from './preset-fit';
@@ -32,10 +32,14 @@ async function putAll(list: readonly Preset[], d: PresetLink, since: number, und
   const out = { sent: [] as string[], updated: [] as string[], lost: [] as string[] };
   if (!list.length) return out;
   const on = await d.listPresets();
+  const has = (structure: string, name: string): boolean => on.some((e) => e.structure === structure && sameName(devicePresetName(e.name), devicePresetName(name)));
   for (const p of list) {
     if (!d.presetFits(p.values.length, p)) { out.lost.push(`${p.name} (${PRESET_NEEDS_UPDATE.toLowerCase()})`); continue; }
+    // (a fork's preset the FM-1 would file over its original's, B1)
+    const refused = fm1Refusal(p, has);
+    if (refused) { out.lost.push(refused); continue; }
     try {
-      const there = on.some((e) => e.structure === p.structure && sameName(devicePresetName(e.name), devicePresetName(p.name)));
+      const there = has(p.structure, p.name);
       const old = there ? await d.getPreset(p.structure, p.name) : null;
       if (!sameOnFm1(old, p)) {
         await d.putPreset(p.structure, p.name, p.values);
@@ -43,7 +47,7 @@ async function putAll(list: readonly Preset[], d: PresetLink, since: number, und
         if (old) rememberFm1Replaced(p.structure, p.name, old, since);
         (old ? out.updated : out.sent).push(p.name);
       }
-      markSent(p.structure, p.name);
+      markSent(p.structure, p.name, p.instrument);
     } catch (e) {
       out.lost.push(`${p.name} (${(e as Error).message})`);
     }

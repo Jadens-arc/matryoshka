@@ -5,13 +5,10 @@
 // which records a changed structure as it writes the assemblies), export-defs.ts (the FM-1's copy in presets.h) and the
 // tests.
 //
-// How rows are matched from one structure to the next (an automatic map): a module is known by its type and its card rows
-// (each row's parameter and label). Modules alike in that are paired in card order (the order the card shows them: voice
-// 1 with voice 1; where one structure has more of a kind, the one of the same id first); a module left over is paired with the one of the same type and id (its rows were renamed). A row then
-// maps to the row of the paired module with the same parameter. The map is automatic only when every earlier row finds
-// its row: today's rows that have none are new and take the engine's Init value. Otherwise preset-maps.ts says what
-// happens: a hand-written map (which earlier rows feed which of today's, through a table where the meaning changed), or
-// none (the presets of that structure stay as they are).
+// How rows are matched from one structure to the next (an automatic map): src/row-match.ts. The map is automatic only when
+// every earlier row finds its row: today's rows that have none are new and take the engine's Init value. Otherwise
+// preset-maps.ts says what happens: a hand-written map (which earlier rows feed which of today's, through a table where
+// the meaning changed), or none (the presets of that structure stay as they are).
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { rowTargets, validateAssemblyDef, type AssemblyDef } from '../src/assembly';
@@ -20,11 +17,10 @@ import { DEFS } from '../src/modules';
 import { HAND_MAPS, type HandMap } from '../src/preset-maps';
 import { kitCardDefs } from '../src/factory-presets';
 import { cardSlug } from '../src/preset-cards';
-import type { Migration, MigrationOp } from '../src/preset-migrate';
+import { migrateValues, type Migration, type MigrationOp } from '../src/preset-migrate';
+import { matchRows, type LineageRow } from '../src/row-match';
 import { defStructureAndOrder } from '../src/structure';
 
-/** a card row: its target(s) as type#id.param (joined by + for a row that sets several), its label, its place on the card */
-export type LineageRow = [target: string, label: string, card: number];
 export interface LineageEntry {
   structure: string;
   /** the first release that shipped it (from the tags), when known */
@@ -80,66 +76,9 @@ export const todaysEngines = (): Map<string, AssemblyDef> => {
 
 /** a step from one structure to the next: for each of the newer's rows, how it gets its value from the older's */
 type StepOp = { k: 'copy'; i: number } | { k: 'init' } | { k: 'table'; rows: number[]; lo: number[]; n: number[]; v: number[] }
-  | { k: 'line'; x: number; key?: number; lo: number; mul: number[]; add: number[]; min: number; max: number };
+  | { k: 'line'; x: number; key?: number; lo: number; mul: number[]; add: number[]; min: number; max: number }
+  | { k: 'curve'; x: number; at: number[]; v: number[]; by?: number; plus?: number };
 export interface Step { ops: StepOp[]; dropped: string[]; how: 'auto' | 'hand' | 'none'; why?: string }
-
-const parseTarget = (t: string): { type: string; id: number; param: string } => {
-  const m = /^([^#]+)#(\d+)\.(.+)$/.exec(t);
-  if (!m) throw new Error(`a row target "${t}"`);
-  return { type: m[1], id: Number(m[2]), param: m[3] };
-};
-/** a row's module (its first target's) and the parameters it sets, without module ids */
-const rowParts = (r: LineageRow): { mod: string; type: string; id: number; params: string } => {
-  const ts = r[0].split('+').map(parseTarget);
-  return { mod: `${ts[0].type}#${ts[0].id}`, type: ts[0].type, id: ts[0].id, params: ts.map((t) => t.param).join('+') };
-};
-
-/** the automatic row matching: for each newer row, the older row it is (-1 none) */
-export function matchRows(older: LineageRow[], newer: LineageRow[]): number[] {
-  interface Mod { key: string; type: string; id: number; sig: string; card: number }
-  const mods = (rows: LineageRow[]): Mod[] => {
-    const by = new Map<string, { type: string; id: number; parts: string[]; card: number }>();
-    for (const r of rows) {
-      const p = rowParts(r);
-      const m = by.get(p.mod) ?? { type: p.type, id: p.id, parts: [], card: Infinity };
-      m.parts.push(`${p.params}:${r[1]}`);
-      m.card = Math.min(m.card, r[2]);
-      by.set(p.mod, m);
-    }
-    return [...by.entries()].map(([key, m]) => ({ key, type: m.type, id: m.id, sig: `${m.type}|${m.parts.sort().join('|')}`, card: m.card })).sort((a, b) => a.card - b.card);
-  };
-  const a = mods(older), b = mods(newer);
-  const pair = new Map<string, string>();   // newer module -> older module
-  const usedA = new Set<string>();
-  // modules alike in type and card rows, in card order; where one structure has more of a kind than the other (a row
-  // renamed into another's name), the one of the same id first
-  const count = (l: Mod[], sig: string): number => l.filter((x) => x.sig === sig).length;
-  for (const m of b) {
-    if (count(a, m.sig) === count(b, m.sig)) continue;
-    const o = a.find((x) => !usedA.has(x.key) && x.sig === m.sig && x.key === m.key);
-    if (o) { pair.set(m.key, o.key); usedA.add(o.key); }
-  }
-  for (const m of b) {
-    if (pair.has(m.key)) continue;
-    const o = a.find((x) => !usedA.has(x.key) && x.sig === m.sig);
-    if (o) { pair.set(m.key, o.key); usedA.add(o.key); }
-  }
-  // a module left over: the one of the same type and id (renamed rows)
-  for (const m of b) {
-    if (pair.has(m.key)) continue;
-    const o = a.find((x) => !usedA.has(x.key) && x.key === m.key);
-    if (o) { pair.set(m.key, o.key); usedA.add(o.key); }
-  }
-  const used = new Set<number>();
-  return newer.map((r) => {
-    const p = rowParts(r);
-    const om = pair.get(p.mod);
-    if (!om) return -1;
-    const j = older.findIndex((x, k) => !used.has(k) && rowParts(x).mod === om && rowParts(x).params === p.params);
-    if (j >= 0) used.add(j);
-    return j;
-  });
-}
 
 /** the step from one structure to the next: a hand-written map if preset-maps.ts has one, else the automatic one when it
  * keeps every earlier row; null when neither (a structure change with no decision yet) */
@@ -163,7 +102,11 @@ export function stepOf(engine: string, older: LineageEntry, newer: LineageEntry,
         if (!how.mul.length || how.mul.length !== how.add.length || (how.key === undefined && how.mul.length !== 1)) throw new Error(`preset-maps.ts: ${engine} ${t}: a line's sizes`);
         const q = (v: number): number => Math.round(v * 65536);   // (Q16, as the FM-1 computes it)
         ops[k] = { k: 'line', x: oldAt(how.line), ...(how.key !== undefined ? { key: oldAt(how.key) } : {}), lo: how.lo ?? 0, mul: how.mul.map(q), add: how.add.map(q), min: q(how.min), max: q(how.max) };
-      } else {
+      } else if ('curve' in how) {
+        if (how.at.length < 2 || how.at.length !== how.v.length || how.at.some((a, i) => i > 0 && a < how.at[i - 1])) throw new Error(`preset-maps.ts: ${engine} ${t}: a curve's points`);
+        ops[k] = { k: 'curve', x: oldAt(how.curve), at: how.at, v: how.v, ...(how.by !== undefined ? { by: oldAt(how.by) } : {}), ...(how.plus !== undefined ? { plus: oldAt(how.plus) } : {}) };
+      } else if ('value' in how) ops[k] = { k: 'table', rows: [], lo: [], n: [], v: [how.value] };   // (a table of no rows: one value)
+      else {
         const size = how.n.reduce((x, y) => x * y, 1);
         if (how.table.length !== how.lo.length || how.table.length !== how.n.length || how.v.length !== size || how.table.length > 2) throw new Error(`preset-maps.ts: ${engine} ${t}: a table's sizes`);
         ops[k] = { k: 'table', rows: how.table.map(oldAt), lo: how.lo, n: how.n, v: how.v };
@@ -175,32 +118,50 @@ export function stepOf(engine: string, older: LineageEntry, newer: LineageEntry,
     if (op.k === 'copy') read.add(op.i);
     else if (op.k === 'table') op.rows.forEach((i) => read.add(i));
     else if (op.k === 'line') [op.x, ...(op.key !== undefined ? [op.key] : [])].forEach((i) => read.add(i));
+    else if (op.k === 'curve') [op.x, op.by, op.plus].forEach((i) => i !== undefined && read.add(i));
   }
   const dropped = older.rows.filter((_, i) => !read.has(i)).map((r) => `${r[0]} "${r[1]}"`);
   if (!hand && dropped.length) return null;
   return { ops, dropped, how: hand ? 'hand' : 'auto', why: hand && 'why' in hand ? hand.why : undefined };
 }
 
-/** a step after another: the earlier rows each of the last structure's rows reads (null: a table or a line over a row
- * that is not kept as it was, which no map needs yet). A line over a row that took its Init takes the newer Init (a row a
- * structure added has no earlier value to move: Verona Drum 1's drum 2 FM FREQ, #866) */
+/** a step after another: the earlier rows each of the last structure's rows reads (null: a table, a line or a curve over
+ * a row the first step made in a way they cannot follow, which no map needs). A line, a table or a curve over rows that
+ * took their Init take the newer Init (a row a structure added has no earlier value to move: Verona Drum 1's drum 2 FM
+ * FREQ, #866). A line or a one-row table over a row the first step made through a curve: that curve, its values moved by
+ * the line or looked up in the table */
 function compose(first: StepOp[], then: StepOp[]): StepOp[] | null {
   const out: StepOp[] = [];
+  const lineAt = (op: Extract<StepOp, { k: 'line' }>, v: number): number => Math.min(op.max, Math.max(op.min, Math.round(v * 65536) * op.mul[0] / 65536 + op.add[0])) / 65536;
   for (const op of then) {
     if (op.k === 'init') out.push(op);
     else if (op.k === 'copy') out.push(first[op.i]);
-    else if (op.k === 'line') {
-      const x = first[op.x], key = op.key !== undefined ? first[op.key] : undefined;
-      if (x.k === 'init' && op.key === undefined) {
-        out.push(x);
-        continue;
-      }
-      if (x.k !== 'copy' || (key && key.k !== 'copy')) return null;
-      out.push({ ...op, x: x.i, ...(key && key.k === 'copy' ? { key: key.i } : {}) });
+    else if (op.k === 'line' || op.k === 'curve') {
+      // (a keyed line whose key the first step set to one value: that value's line, unkeyed)
+      const k0 = op.k === 'line' && op.key !== undefined ? first[op.key] : undefined;
+      const place = k0?.k === 'table' && !k0.rows.length && op.k === 'line' ? Math.min(op.mul.length - 1, Math.max(0, Math.round(k0.v[0]) - op.lo)) : -1;
+      const o: StepOp = place >= 0 && op.k === 'line' ? { ...op, key: undefined, lo: 0, mul: [op.mul[place]], add: [op.add[place]] } : op;
+      const x = first[o.x], key = o.k === 'line' && o.key !== undefined ? first[o.key] : undefined;
+      const by = o.k === 'curve' && o.by !== undefined ? first[o.by] : undefined, plus = o.k === 'curve' && o.plus !== undefined ? first[o.plus] : undefined;
+      // (a curve times or plus a row, before or after: only over rows kept as they were)
+      const plain = !(x.k === 'curve' && (x.by !== undefined || x.plus !== undefined)) && !by && !plus;
+      if (x.k === 'init' && plain && (o.k === 'curve' || o.key === undefined)) out.push(x);
+      else if (plain && x.k === 'table' && !x.rows.length && o.k === 'line' && o.key === undefined) out.push({ ...x, v: [lineAt(o, x.v[0])] });
+      else if (plain && x.k === 'table' && !x.rows.length && o.k === 'curve') out.push({ ...x, v: migrateValues({ engine: '', to: '', n: 1, rows: [{ x: 0, at: o.at, v: o.v }] }, x.v, [0]) });
+      else if (plain && x.k === 'curve' && o.k === 'line' && o.key === undefined) out.push({ ...x, v: x.v.map((v) => lineAt(o, v)) });
+      else if (x.k !== 'copy' || [key, by, plus].some((r) => r && r.k !== 'copy')) return null;
+      else if (o.k === 'curve') out.push({ ...o, x: x.i, ...(by?.k === 'copy' ? { by: by.i } : {}), ...(plus?.k === 'copy' ? { plus: plus.i } : {}) });
+      else out.push({ ...o, x: x.i, ...(key && key.k === 'copy' ? { key: key.i } : {}) });
     } else {
       const rows = op.rows.map((i) => first[i]);
-      if (rows.some((r) => r.k !== 'copy')) return null;
-      out.push({ ...op, rows: rows.map((r) => (r as { i: number }).i) });
+      const one = rows.length === 1 ? rows[0] : undefined;
+      const place = (v: number): number => op.v[Math.min(op.n[0] - 1, Math.max(0, Math.round(v) - op.lo[0]))];
+      if (!rows.length) out.push(op);
+      else if (rows.every((r) => r.k === 'init')) out.push({ k: 'init' });
+      else if (one?.k === 'curve' && one.by === undefined && one.plus === undefined) out.push({ ...one, v: one.v.map(place) });
+      else if (one?.k === 'table' && !one.rows.length) out.push({ ...one, v: [place(one.v[0])] });
+      else if (rows.some((r) => r.k !== 'copy')) return null;
+      else out.push({ ...op, rows: rows.map((r) => (r as { i: number }).i) });
     }
   }
   return out;
@@ -237,6 +198,7 @@ export function migrationsOf(lineage: Lineage, hands: HandMap[] = HAND_MAPS): { 
         engine, to: today.structure, n: list[i].rows.length,
         rows: ops.map((op): MigrationOp => (op.k === 'copy' ? op.i : op.k === 'init' ? -1 : op.k === 'line'
           ? { x: op.x, ...(op.key !== undefined ? { key: op.key, lo: op.lo } : {}), mul: op.mul, add: op.add, min: op.min, max: op.max }
+          : op.k === 'curve' ? { x: op.x, at: op.at, v: op.v, ...(op.by !== undefined ? { by: op.by } : {}), ...(op.plus !== undefined ? { plus: op.plus } : {}) }
           : { rows: op.rows, lo: op.lo, n: op.n, v: op.v })),
       };
     }
@@ -275,28 +237,42 @@ export const migrationsText = (m: Record<string, Migration>): string =>
 const ROOT = new URL('../../', import.meta.url).pathname;
 const git = (...a: string[]): string => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
 
-/** a structure some release tag's firmware has factory presets for (so user presets of it may exist); without git or
- * the tags, every one */
-export function releasedCheck(): (structure: string) => boolean {
+/** the first release whose firmware has factory presets for a structure (so user presets of it may exist), as "1.2.0";
+ * undefined when none has; null without git or the tags (a checkout without them: nothing is known) */
+export function firstRelease(): (structure: string) => string | undefined | null {
   let tags: string[] = [];
-  try { tags = git('tag', '-l', 'v*').split('\n').filter(Boolean); } catch { return () => true; }
-  if (!tags.length) return () => true;   // (a checkout without the tags: keep every one)
-  const seen = new Map<string, boolean>();
+  try { tags = git('tag', '-l', 'v*').split('\n').filter((t) => /^v\d+\.\d+\.\d+$/.test(t)); } catch { return () => null; }
+  if (!tags.length) return () => null;
+  const key = (t: string): number[] => t.slice(1).split('.').map(Number);
+  const seen = new Map<string, string | undefined>();
   return (s) => {
     if (!seen.has(s)) {
-      let hit = false;
-      try { hit = git('grep', '-l', '-F', `{0x${s}u, "`, ...tags, '--', 'firmware/src/presets.h').trim() !== ''; } catch { hit = false; }
-      seen.set(s, hit);
+      let hits: string[] = [];
+      try { hits = git('grep', '-l', '-F', `{0x${s}u, "`, ...tags, '--', 'firmware/src/presets.h').split('\n').filter(Boolean).map((l) => l.split(':')[0]); } catch { hits = []; }
+      hits.sort((a, b) => { const x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+      seen.set(s, hits[0]?.slice(1));
     }
-    return seen.get(s)!;
+    return seen.get(s);
   };
+}
+
+/** each entry some release shipped gets that first release as its `since` where it has none (its Version.tag in
+ * instrument.ts) */
+export function fillSince(lineage: Lineage, first: (structure: string) => string | undefined | null): Lineage {
+  const engines = Object.fromEntries(Object.entries(lineage.engines).map(([name, list]) => [name, list.map((e) => {
+    const since = e.since ?? first(e.structure) ?? undefined;
+    return since ? { structure: e.structure, since, rows: e.rows } : e;
+  })]));
+  return { ...lineage, engines };
 }
 
 /** record today's structures in the lineage file and write the migrations (gen-assemblies, preset-lineage.ts) */
 export function updateLineage(): { lineage: Lineage; changed: string[] } & ReturnType<typeof migrationsOf> {
-  const { lineage, changed } = recordToday(readLineage(), todaysEngines(), releasedCheck());
+  const first = firstRelease();
+  const today = recordToday(readLineage(), todaysEngines(), (s) => first(s) !== undefined);
+  const lineage = fillSince(today.lineage, first);
   writeFileSync(LINEAGE_FILE, lineageText(lineage));
   const m = migrationsOf(lineage);
   writeFileSync(MIGRATIONS_FILE, migrationsText(m.migrations));
-  return { lineage, changed, ...m };
+  return { lineage, changed: today.changed, ...m };
 }
