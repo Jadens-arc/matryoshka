@@ -921,7 +921,8 @@ export function checkScenarios(h) {
         return v ? Number(v.s.slice(0, -1)) : null;
       };
       const CHORDS = [0, 4, 7, 11, 12, 16, 19, 23].map((n) => 14 + n);   // two 4-note chords, F3 and F4 major sevenths
-      for (const name of ['Io 4', 'Hera 4', 'Cassia 1']) {
+      // (Hera 4 is no factory patch since Hera 6: Community's, by its title since #1532, D-1247)
+      for (const name of ['Io 4', 'Hera 4 v1.13', 'Cassia 1']) {
         await opens(name, `8.${name === 'Io 4' ? 2 : 4} dual core: ${name} opens, synced`);
         await menuTab('PROCESSOR');
         await emu.diagWords(119);                       // (zeroes the guard's windows)

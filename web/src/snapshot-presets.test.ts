@@ -195,4 +195,16 @@ describe('Save preset: Save over, Save as…, Saved (owner 2026-11-30, D-1232, D
     expect(soundName(editor.patch, 'x')).toEqual({ ask: false, name: 'Pad', uses: ['Pad'] });
     expect(told).toHaveLength(1);   // (savePresetsNamed leaves the telling to its caller)
   });
+
+  it('Add to palette\'s name for an edited engine no preset was loaded on: the patch\'s name, never the candidate\'s letter (N4)', () => {
+    const { editor, a } = rig();
+    editor.patch.name = 'Night Drive';
+    nudge(editor, a);
+    expect(a.preset).toBeUndefined();
+    expect(soundName(editor.patch, 'Night Drive B')).toEqual({ ask: true, initial: 'Night Drive' });
+    // (no engine with presets: the patch it stores keeps the candidate's letter, D-1240)
+    const plain = newPatch(DEFS);
+    plain.name = 'Night Drive';
+    expect(soundName(plain, 'Night Drive B')).toEqual({ ask: true, initial: 'Night Drive B' });
+  });
 });

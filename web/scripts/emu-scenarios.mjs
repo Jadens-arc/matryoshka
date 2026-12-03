@@ -3343,10 +3343,11 @@ async function main() {
       await page.evaluate(() => window.__m1test.arm([]));
       await emu.waitText('KEYS WIRED', 3000);
       await emu.elapse(1000);
-      // an instrument whose keys come through its Arpeggiator alone (Io 4: no PATTERN track, the rig shed voices with it; Vernon
-      // 100 has its track since format 51, #667): SEL on its first page arms it, and the keys play it; the Arpeggiator alone
-      // takes no keys
-      await check('arming: Io 4 opens, synced', await openSynced('Io 4'));
+      // an instrument whose keys come through its Arpeggiator alone (Community's Io 4 v1.13: no PATTERN track, the rig shed
+      // voices with it; today's factory Io 4 has one, and Vernon 100 has its track since format 51, #667): SEL on its first
+      // page arms it, and the keys play it; the Arpeggiator alone takes no keys. (Opened by its Community title since #1532,
+      // D-1247: the bare "Io 4" is the factory one)
+      await check('arming: Community\'s Io 4 v1.13 opens, synced', await openSynced('Io 4 v1.13'));
       await emu.tap(B.scl);
       await check('arming: SEL on Io 4\'s first page arms it', await emu.waitText('IO 4 ARMED', 1500));
       await emu.elapse(1300);
@@ -4335,14 +4336,15 @@ async function main() {
       });
       const t5 = await now();
       await addInCommands();
-      const tweakName = 'MONOLITH D B';
-      await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D B', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && holds(c, tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
+      // (asked a name: no preset was loaded on the edited engine, so the patch's, never the candidate's letter: N4, D-1233)
+      const tweakName = 'Monolith D';
+      await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D (the patch\'s name, no candidate letter)', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && c.presets.includes(tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
       const sent5 = await sentSince(t5);
       await check('palette editor: it sent one preset (PRESET_PUT) and stored no patch (no SLOT)', sent5.filter((s) => s[0] === 0x2f).length === 1 && !sent5.some((s) => s[0] === 0x13), JSON.stringify(sent5.map((s) => s[0].toString(16))));
       const kept = await page.evaluate(async () => {
         const { userPresets } = await import('/src/device-presets.ts');
         const { drawerPresetInfo } = await import('/src/fx-preset-format.ts');
-        const mine = userPresets().find((x) => x.name === 'Monolith D B');
+        const mine = userPresets().find((x) => x.name === 'Monolith D');
         const held = mine ? await window.__m1test.fm1Preset(mine.structure, mine.name) : null;
         return { mine: !!mine, drawer: !!mine && !!drawerPresetInfo(mine), same: !!held && held.length === mine.values.length && held.every((v, i) => Math.abs(v - mine.values[i]) < 1e-4) };
       });
@@ -4971,15 +4973,21 @@ async function main() {
       await clear();
       // (the factory Velour Lead back in this browser, for the runs after)
       await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); const u = m.userPresets().find((p) => p.name === 'Velour Lead'); if (u) m.restoreFactory(u); });
-      // Community's Monolith D (a preserved former factory instrument of that name, no FX drawer): a patch of its own,
-      // and the line says which Monolith D it is
-      await check('palette factory preset: Community\'s Monolith D opens, synced', await openSynced('Monolith D', open));
+      // Community's Monolith D v1.13 (a preserved former factory instrument: today's Monolith D engine in its patch from
+      // before the FX drawer, opened by its Community title since #1532, D-1247): a patch of its own, and the line says
+      // which Monolith D it is. (Folding it onto slot 1 as a preset: #1563; Main 2026-12-02.) Edited from every
+      // preset, it is asked a name, the patch's, never a candidate's letter (N4)
+      await check('palette factory preset: Community\'s Monolith D v1.13 opens, synced', await openSynced('Monolith D v1.13', open));
       const c = await add();
-      await check('palette factory preset: Community\'s Monolith D is stored as a patch, and the line says it is Community\'s, not the factory one in slot 1',
-        c.chip?.name !== 'MONOLITH D' && c.stored.length === 1 && c.line.includes('is Community\'s, an earlier instrument than the factory Monolith D in slot'), JSON.stringify(c));
+      await check('palette factory preset: Community\'s Monolith D v1.13 is stored as a patch, and the line says it is Community\'s, the factory engine in its patch from before the FX drawer, not the factory patch in slot 1',
+        c.chip?.name !== 'MONOLITH D' && c.stored.length === 1 && c.line.startsWith('"Monolith D v1.13" is palette')
+          && c.line.includes('this Monolith D v1.13 is Community\'s: the factory Monolith D\'s engine, in its patch from before the FX drawer, and no preset turns that patch into the one in slot 1'), JSON.stringify(c));
       await shot('palette-factory-preset-community');
       await erase(c.stored);
       await clear();
+      // (the preset the asked name saved, off the FM-1 and out of this browser, for the runs after)
+      await page.evaluate(() => window.__m1test.presetOnFm1('Monolith D', 'Monolith D v1.13', 'Monolith D v1.13', true)).catch(() => {});
+      await page.evaluate(async () => { const m = await import('/src/device-presets.ts'); for (const p of m.userPresets().filter((x) => x.name === 'Monolith D v1.13')) m.deletePreset(p.structure, p.name); });
       // a slot from older factory sounds (Hera 6 of set v27, no DUCK, as a 1.33 FM-1 keeps it until the factory update):
       // a patch of its own, the line says so, and a toast offers Update. The slot gets its bytes back after
       if (DEVICE) return skip('palette factory preset: a slot from older factory sounds offers the update', 'it rewrites a factory slot: the emulator only');
@@ -5082,8 +5090,10 @@ async function main() {
         await check('older preset sends: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
         await clear();
         await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Algo Four'))?.click());
-        const item = page.locator('.ctx-fixed [role="menuitem"]', { hasText: new RegExp(`^${NAME} · made on v1\\.13, may sound different`) }).first();
-        await check(`older preset sends: the card's menu lists ${NAME} · made on v1.13`, await item.click({ timeout: 3000 }).then(() => true, () => false));
+        // (its row: the name, then the "v1.13 older version · Update" badge, #1556, D-1658; the name loads it)
+        const row = page.locator('.ctx-fixed .ctx-row').filter({ has: page.locator('.ctx-badge', { hasText: /^v1\.13 older version · Update$/ }) })
+          .filter({ has: page.locator('[role="menuitem"]:not(.ctx-badge)', { hasText: new RegExp(`^${NAME}( · |$)`) }) }).first();
+        await check(`older preset sends: the card's menu lists ${NAME} with its v1.13 older version · Update badge`, await row.locator('[role="menuitem"]:not(.ctx-badge)').click({ timeout: 3000 }).then(() => true, () => false));
         await until(async () => JSON.parse(await patchJson()).assemblies.find((x) => x.label === v.label)?.preset === NAME, 3000);
         const before = await slots(), t0 = await now();
         await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');

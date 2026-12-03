@@ -24,9 +24,10 @@ export type SoundName = { ask: false; name: string; uses: string[] } | { ask: tr
 /**
  * How Add to palette (and a drop on a palette's chip) names sound `p` (owner 2026-11-30, D-1233). Each engine holding a
  * preset's values, one this browser has (heldPreset) or one of `onFm1` (the FM-1's own, compared as it keeps values),
- * makes the sound exactly presets: no question, the name is theirs. An engine edited since makes it ask, with the preset
- * that engine was loaded from filled in (choosing it saves over it). With no engine, or none loaded from a preset, it asks
- * with `fallback` (the patch's name and the candidate's).
+ * makes the sound exactly presets: no question, the name is theirs. An engine edited since makes it ask, filled in as
+ * naming N4 names it: the preset that engine was loaded from (choosing it saves over it), else the patch's name, never a
+ * candidate's letter (owner 2026-12-02, N4/N5). With no engine it asks with `fallback` (the patch's name and the
+ * candidate's, D-1240: the patch it stores).
  */
 export function soundName(p: Patch, fallback: string, onFm1: readonly Preset[] = []): SoundName {
   const engines = presetEngines(p);
@@ -37,7 +38,7 @@ export function soundName(p: Patch, fallback: string, onFm1: readonly Preset[] =
     if (drawerScope(p, a)) now.push({ structure: structureOf(p, a), name: '', values: currentValues(p, a) });
     const there = onFm1.find((x) => now.some((n) => n.structure === x.structure && n.values.length === x.values.length && n.values.every((v, i) => q16(v) === q16(x.values[i]))));
     const held = heldPreset(p, a)?.name ?? there?.name;
-    if (!held) return { ask: true, initial: rememberedPreset(p, a)?.name ?? a.preset ?? fallback };
+    if (!held) return { ask: true, initial: rememberedPreset(p, a)?.name ?? a.preset ?? (p.name.trim() || fallback) };
     uses.push(held);
   }
   return { ask: false, name: [...new Set(uses)].join(' '), uses };

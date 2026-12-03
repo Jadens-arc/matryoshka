@@ -30,10 +30,10 @@ import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITI
 import { addsToDrawer, applyEntry, asSlot, binCore, binLineage, binStructure, bringToSlot, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
 import { withSlotScOut } from './factory-bank';
-import { relocatedPatches } from './community-factory';
+import { archivedBase, relocatedPatches } from './community-factory';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import { stepRow, type ConsolidateStep, type UpdateRow } from './update-palette-view';
-import { structureAndRows } from './structure';
+import { structureAndRows, structureOf } from './structure';
 
 /** where this browser keeps the last palette read (the chips show it, greyed, with no FM-1) */
 export const PALETTE_STORE = 'matryoshka.palette';
@@ -610,7 +610,8 @@ export class Palette {
    * back from (Consolidate), whose engines' structures count. Why none does names the slot of the sound's patch's name
    * when there is one: `older` (that slot) when it holds that patch from older factory sounds (binLineage the other way round: what
    * the factory added since, DUCK or a revised engine, is in the sound, and no preset takes it out), else that it holds
-   * another patch of that name (Community's preserved former factory instruments have the factory names)
+   * another patch of that name (Community's preserved former factory instruments have the factory names; one opened by its
+   * Community title, "Monolith D v1.13", goes by the factory name it was, #1532)
    */
   private async presetPlace(sound: Patch, name: string, bank: SlotInfo[], extra: readonly Preset[] = [], from?: Uint8Array): Promise<Placed | { why: string; older?: string }> {
     const d = this.ports.device;
@@ -618,7 +619,8 @@ export class Palette {
     const encode = (p: Patch): Uint8Array => d.encodeFor(p);
     const used = bank.filter((s) => s.used);
     const named = (s: SlotInfo, x: string): boolean => deviceName(s.name) === x || isNumbered(deviceName(s.name), x);
-    const own = [deviceName(sound.name.trim() || 'PATCH'), deviceName(name.trim() || 'PATCH')];
+    const base = archivedBase(sound.name.trim());
+    const own = [deviceName(base || 'PATCH'), deviceName(name.trim() || 'PATCH')];
     const shape = patchStructure(sound);
     let mineBin: Uint8Array | null = null;
     try {
@@ -721,10 +723,16 @@ export class Palette {
     if (!why) {
       // (no slot of its structure: a slot of its patch's name holds another patch, such as the factory one for Community's)
       const mate = used.find((s) => named(s, own[0]));
-      const community = relocatedPatches[sound.name.trim()];
-      if (mate && community && patchStructure(community()) === shape)
-        why = `this ${sound.name.trim()} is Community's, an earlier instrument than the factory ${sound.name.trim()} in slot ${mate.slot + 1}, and no preset turns one into the other: open the factory ${sound.name.trim()} from Library › Patches to add it as a preset`;
-      else if (mate) why = `slot ${mate.slot + 1} · ${mate.name} holds another patch of that name, with other modules or cables`;
+      const community = relocatedPatches[base];
+      if (mate && community && patchStructure(community()) === shape) {
+        // (the same engines as the factory patch, in the patch from before its FX drawer, or an earlier engine)
+        const factory = FM1_PRESETS[base]?.(), title = sound.name.trim();
+        const theirs = new Set((factory?.assemblies ?? []).map((a) => structureOf(factory!, a)));
+        const same = !!factory && (sound.assemblies ?? []).filter((a) => !a.drawer).every((a) => theirs.has(structureOf(sound, a)));
+        why = same
+          ? `this ${title} is Community's: the factory ${base}'s engine, in its patch from before the FX drawer, and no preset turns that patch into the one in slot ${mate.slot + 1}: save its engine as a preset, then open the factory ${base} from Library › Patches and load it there to add it as a preset`
+          : `this ${title} is Community's, an earlier instrument than the factory ${base} in slot ${mate.slot + 1}, and no preset turns one into the other: open the factory ${base} from Library › Patches to add it as a preset`;
+      } else if (mate) why = `slot ${mate.slot + 1} · ${mate.name} holds another patch of that name, with other modules or cables`;
     }
     return { why: why || NO_SAME_STRUCTURE, ...(older ? { older } : {}) };
   }

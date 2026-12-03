@@ -23,3 +23,7 @@ export const archivedOriginals = (): ArchivedOriginal[] => (CATALOGUE as { title
   const made = makers.find((x) => x.file === e.file);
   return m && made ? [{ title: e.title, base: e.title.slice(0, m.index), release: m[1], patch: made.make }] : [];
 });
+
+/** the factory patch name `name` is of: an archived original's base for its Community title ("Monolith D v1.13" is
+ *  "Monolith D", #1532), else `name` itself */
+export const archivedBase = (name: string): string => archivedOriginals().find((o) => o.title === name)?.base ?? name;

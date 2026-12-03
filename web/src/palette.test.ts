@@ -993,16 +993,26 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
     expect(r.said.at(-1)).toMatch(/stored as a new patch in slot \d+, as slot 4 · HERA 6 holds this patch from older factory sounds.*\. Update the FM-1's factory sounds, then Update palette makes it a preset on that slot$/);
     expect(r.older).toEqual(['Slot 4 · HERA 6 holds this patch from older factory sounds: update them, then Update palette makes "Hera 6 B" a preset on it']);
   });
-  it('Community\'s Monolith D against the factory one in slot 1 takes a patch of its own, and the line says which Monolith D it is', async () => {
+  /** the FM-1 with factory patch `name` in slot 1, and Community's archived original of it added under `as` */
+  async function againstFactory(name: string, as: string) {
     const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
-    const bin = r.link.encodeFor(FM1_PRESETS['Monolith D']());
-    r.fm1.slots[0] = { slot: 0, used: true, length: bin.length, name: 'MONOLITH D' };
+    const bin = r.link.encodeFor(FM1_PRESETS[name]());
+    r.fm1.slots[0] = { slot: 0, used: true, length: bin.length, name: name.toUpperCase() };
     r.fm1.bins[0] = bin;
-    expect(await r.palette.add('Monolith D', relocatedPatches['Monolith D']())).toBe(true);
+    const p = relocatedPatches[name]();
+    p.name = as;
+    expect(await r.palette.add(as, p)).toBe(true);
     await r.fm1.quiet();
     expect(r.fm1.entries[0]?.slot).not.toBe(0);
-    expect(r.said.at(-1)).toContain('as this Monolith D is Community\'s, an earlier instrument than the factory Monolith D in slot 1, and no preset turns one into the other: open the factory Monolith D from Library › Patches to add it as a preset');
     expect(r.older).toEqual([]);
+    return r;
+  }
+  it('Community\'s Monolith D v1.13 (the factory engine, in its patch from before the FX drawer) against the factory one in slot 1 takes a patch of its own, and the line says which Monolith D it is (by its Community title too, #1532)', async () => {
+    const line = 'as this %s is Community\'s: the factory Monolith D\'s engine, in its patch from before the FX drawer, and no preset turns that patch into the one in slot 1: save its engine as a preset, then open the factory Monolith D from Library › Patches and load it there to add it as a preset';
+    for (const as of ['Monolith D v1.13', 'Monolith D']) expect((await againstFactory('Monolith D', as)).said.at(-1)).toContain(line.replace('%s', as));
+  });
+  it('Community\'s Oracle V v1.13, an earlier engine than the factory one in slot 1, takes a patch of its own, and the line says so', async () => {
+    expect((await againstFactory('Oracle V', 'Oracle V v1.13')).said.at(-1)).toContain('as this Oracle V v1.13 is Community\'s, an earlier instrument than the factory Oracle V in slot 1, and no preset turns one into the other: open the factory Oracle V from Library › Patches to add it as a preset');
   });
 });
 
