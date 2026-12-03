@@ -55,7 +55,10 @@
 //                                                    Offered by firmware whose INFO has feature bit 1. (24 was the arpeggiator's
 //                                                    settings until the Arpeggiator module replaced it: feature bit 0, retired.)
 //   26 STEP, 28 STEPVAL: a step's byte, a step's note / velocity (feature bits 2 and 3), retired with patch format 31 (#133)
-//   27 MUTE     module u8, on u8                     mute / unmute a Steps module (not saved); no reply. Feature bit 2.
+//   27 MUTE     module u8, on u8, [rows 16 bytes]    mute / unmute a Steps module (not saved); no reply. Feature bit 2.
+//                                                    rows (INFO byte 25 bit 7, #1510): the drum rows muted on that track,
+//                                                    as their notes (note n: bit n & 7 of byte n >> 3, row-mutes.ts);
+//                                                    absent, the track's row mutes stay as they are
 //   2A TRACK    module u8, n u8, n u32 LE words, [pattern u8]   a Steps module's notes, all of them (track.ts noteWords,
 //                                                    sorted, at most TRACK_NOTES_MAX), of that pattern (0-based; format 48,
 //                                                    without it: the one the track plays); no reply. Feature bit 5. A
@@ -135,7 +138,9 @@
 //                                                    change, boot or SAVE). Its knobs and patch buttons arrive as USB MIDI CC
 //                                                    (16..21, 80..86) when MENU > MIDI OUT is on.
 //   44 STEP, 46 STEPVAL: retired with format 31 (#133)
-//   45 MUTE     module u8, on u8                      unasked: a track muted / unmuted on the FM-1 (SEQ held + a black key)
+//   45 MUTE     module u8, on u8, [rows 16 bytes]     unasked: a track muted / unmuted on the FM-1 (SEQ held + a black key),
+//                                                    a drum row muted / soloed (rows as in 27 MUTE: from firmware with
+//                                                    INFO byte 25 bit 7, every MUTE carries them; #1510, D-1552)
 //   49 TRACK_NOW  module u8, n u8, n u32 LE notes, [pattern u8]   unasked: a track's notes after an edit on the FM-1's SEQ
 //                                                    page (a step, its values, a hit recorded with REC), of that pattern
 //                                                    (format 48: the one the track plays)
@@ -253,6 +258,7 @@
 
 import { meterOf } from './modules';
 import { ARM_WORDS, type Range } from './patch';
+import { bytesRows, rowBytes } from './row-mutes';
 import { noteWords, PATTERNS_MAX, SHIFT_MAX, SONG_LEN_MAX, SONGS_MAX, TRACK_NOTES_MAX, wordsNotes, type SongEntry, type StepNote } from './track';
 
 export const PREFIX = [0x7d, 0x4d, 0x31];
@@ -476,7 +482,12 @@ export function parseSongNow(payload: number[]): { song: number; entries: SongEn
   return { song: payload[0], entries };
 }
 export const focusFrame = (device: number, page: number): Uint8Array => frame(CMD.focus, [device & 0xff, page & 0xff]);
-export const muteFrame = (module: number, on: boolean): Uint8Array => frame(CMD.mute, [module, on ? 1 : 0]);
+/** MUTE (27): a track muted or not; `rows` (row-mutes.ts words) its drum rows muted too, for firmware with
+ *  FEATURE25_ROW_MUTE (older firmware reads the first two bytes, so leave them out for it) */
+export const muteFrame = (module: number, on: boolean, rows?: readonly number[]): Uint8Array =>
+  frame(CMD.mute, [module, on ? 1 : 0, ...(rows ? rowBytes(rows) : [])]);
+/** a MUTE / MUTE_NOW payload's drum rows (row-mutes.ts words), undefined when it carries none */
+export const muteRows = (payload: ArrayLike<number>): number[] | undefined => (payload.length >= 18 ? bytesRows(payload, 2) : undefined);
 /** GLO > PANEL > TEMPO (global: true), the global tempo (whole bpm; 0 leaves it) and the time signature (a METERS index,
  *  #1011) */
 export const tempoFrame = (global: boolean, bpm: number, meter: number): Uint8Array => {
@@ -602,6 +613,9 @@ export const FEATURE25_SLOT_GET = 4;
 /** INFO byte 25 bit 6 (1.33, D-1235): a user preset of a factory preset's name wins over the factory one, on the FM-1's
  *  own lists, in ENV held + SAVE and in a palette entry's recall (pages_ui.c pb_preset), so the editor sends it there */
 export const FEATURE25_PRESET_OVER_FACTORY = 64;
+/** INFO byte 25 bit 7 (Info.features25; 1.34, #1510, D-1552): MUTE and MUTE_NOW carry a Steps track's drum row mutes (16
+ *  bytes after on: row-mutes.ts rowBytes); the FM-1 mutes and solos rows of a drum-grid track (SEQ held + a key) */
+export const FEATURE25_ROW_MUTE = 128;
 /** INFO byte 25 bit 3 (Info.features25; 1.26.3, #1214): the FM-1 reads format 66's FX rack (effects and FX drawers) and
  *  the FX drawer presets (FXD1); firmware/src/proto.c M1_FEATURES5 */
 export const FEATURE5_FX_DRAWERS = 8;

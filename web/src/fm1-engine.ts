@@ -41,6 +41,8 @@ interface Exports {
   fm1e_song(s: number): void;
   fm1e_fill(on: number): void;
   fm1e_mute(mod: number, on: number): void;
+  /** (absent from a wasm built before #1510) a drum track's rows muted, the four words of row-mutes.ts */
+  fm1e_row_mutes?(mod: number, w0: number, w1: number, w2: number, w3: number): void;
   fm1e_track(mod: number, pat: number, n: number): number;
   fm1e_thru(mod: number, note: number, vel: number): void;
   fm1e_arm(...w: number[]): void;   // 8 words (ENG_MSET_WORDS, patch.ts ARM_WORDS)
@@ -57,6 +59,7 @@ export type Fm1Op =
   | { op: 'param'; mod: number; par: number; v: number }
   | { op: 'att'; mod: number; input: number; v: number }
   | { op: 'mute'; mod: number; on: boolean }
+  | { op: 'rmute'; mod: number; rows: number[] }
   /** pat -1: the pattern the track plays */
   | { op: 'track'; mod: number; pat: number; words: number[] }
   | { op: 'thru'; mod: number; note: number; vel: number }
@@ -116,6 +119,7 @@ export class Fm1Engine {
       case 'param': x.fm1e_param(o.mod, o.par, o.v | 0); break;
       case 'att': x.fm1e_att(o.mod, o.input, o.v | 0); break;
       case 'mute': x.fm1e_mute(o.mod, o.on ? 1 : 0); break;
+      case 'rmute': x.fm1e_row_mutes?.(o.mod, o.rows[0] | 0, o.rows[1] | 0, o.rows[2] | 0, o.rows[3] | 0); break;
       case 'track': {
         const n = Math.min(o.words.length, x.fm1e_words_max());
         new Uint32Array(x.memory.buffer, x.fm1e_words(), n).set(o.words.slice(0, n));

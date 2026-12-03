@@ -107,6 +107,7 @@
 /* the SEQ and SONG pages (seq_ui.c) */
 #define MSG_NO_STEPS "NO STEPS MODULE"
 #define MSG_NO_TRACK "NO TRACK "                        /* then the black key's track number */
+#define MSG_NO_ROW "NO ROW "                            /* then the key's drum row number (SEQ held on a drum-grid track, #1510) */
 #define MSG_MUTED " MUTED"                              /* after the track's name; MSG_ON when unmuted */
 #define MSG_TIED "TIED"
 #define MSG_TIE_OFF "TIE OFF"

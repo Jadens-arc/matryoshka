@@ -965,11 +965,18 @@ export class Engine {
     const s = this.stepsOf(id);
     if (s) s.mute = on;
   }
-  /** where every Steps module is (the step playing, -1 before the first) and whether it is muted, for the editor's grid */
-  stepsView(): { id: number; pos: number; mute: boolean }[] {
+  /** a drum track's rows muted (#1510, D-1551; row-mutes.ts words, the notes they play): those notes start nothing (not
+   *  part of the patch, as the mute) */
+  setRowMutes(id: number, rows: readonly number[]): void {
+    const s = this.stepsOf(id);
+    if (s) s.rmute = [0, 1, 2, 3].map((i) => (rows[i] ?? 0) >>> 0);
+  }
+  /** where every Steps module is (the step playing, -1 before the first), whether it is muted and its drum rows muted
+   *  (row-mutes.ts words), for the editor's grid */
+  stepsView(): { id: number; pos: number; mute: boolean; rows: number[] }[] {
     return this.order.filter((n) => n.type === 'steps').map((n) => {
       const s = n.inst[0].state as StepsState;
-      return { id: n.id, pos: this.running || n.connected.clk ? s.pos : -1, mute: s.mute };
+      return { id: n.id, pos: this.running || n.connected.clk ? s.pos : -1, mute: s.mute, rows: [...s.rmute] };
     });
   }
 

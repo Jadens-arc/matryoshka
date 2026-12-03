@@ -502,10 +502,12 @@ static void seq_leds(void)
             lit = (int)((sr_on ? sr_keys : ent_keys) >> n & 1u);                       /* a drum grid: its rows' keys) */
             dim = !lit && (sr_on && map >= 0 ? drum_key_row(seq_rl_n, b) >= 0 : note % 12u == 0u);
         } else if (mod >= 0 && b >= 0 && map >= 0) {   /* a drum track's rows: the keys' 11 (D-520), the selected one bright
-                                                     * (blinking: muted), the others with notes dim */
+                                                     * (blinking: the track or the row muted), the others with notes dim
+                                                     * (blinking: the row muted, #1510) */
             int k = drum_key_row(seq_rl_n, b);
+            int rm = k >= 0 && eng_steps_row_muted((uint32_t)mod, seq_list_note((uint32_t)k));
             if (k >= 0)
-                lit = (uint32_t)k == sel && (!eng_steps_muted((uint32_t)mod) || blink), dim = (uint32_t)k != sel && (rows >> b & 1u);
+                lit = (uint32_t)k == sel && ((!eng_steps_muted((uint32_t)mod) && !rm) || blink), dim = (uint32_t)k != sel && (rows >> b & 1u) && (!rm || blink);
         } else if (mod >= 0 && b >= 0) {        /* the roll's rows on screen (black key 1 its bottom row, #387) */
             uint32_t row = 7u - (uint32_t)b;
             if (b < (int)ENG_DRUM_ROWS)
@@ -587,15 +589,102 @@ static void seq_track_redraw(void)
         ui_dirty = 1;
 }
 
-/* the solo (D-849): the track soloed (its index, -1 none), the tracks muted before it (bit t: track t) and the patch then */
-static int8_t seq_solo = -1;
+/* the solo (D-849): the track soloed (its index, -1 none), the tracks muted before it (bit t: track t) and the patch then.
+ * A drum row's solo (#1510, D-1552): seq_solo the track, seq_solo_row its list row (-1: a track's solo), seq_solo_was the
+ * list rows muted before it (bit i: list row i) */
+static int8_t seq_solo = -1, seq_solo_row = -1;
 static uint32_t seq_solo_was, seq_solo_gen;
 
-/* SEQ held + a black key (any page): that track muted / unmuted; a solo on ends, its mutes as they are now */
+/* the track SEQ held + a key acts on by its rows (#1510, D-1552: on a drum-grid track the gestures mute and solo its
+ * rows instead of tracks): the SEQ page's track while it drives a Drum map (its rows loaded, seq_map), else -1 */
+static int seq_rows_mod(void)
+{
+    int mod = seq_module();
+    return mod >= 0 && seq_map() >= 0 && seq_rl_n ? mod : -1;
+}
+/* list row i is past the drum list: say so (NO ROW n), as seq_no_track for tracks */
+static int seq_no_row(uint32_t i)
+{
+    char m[24], num[8];
+    if (i < seq_rl_n)
+        return 0;
+    fmt_int(num, (int32_t)i + 1);
+    put(put(m, MSG_NO_ROW), num)[0] = 0;
+    ui_msg(m, 1000);
+    return 1;
+}
+/* the row's mute changed: its new state to the editor (MUTE_NOW carries the rows), the bar says so, the grid redraws */
+static void seq_row_said(int mod, uint32_t i, const char *what)
+{
+    char m[32], name[16];
+    m1_mute_now((uint32_t)mod, eng_steps_muted((uint32_t)mod));
+    drum_row_name(seq_rl_map, seq_rl_row, i, name);
+    name[ENG_DRUM_NAME] = 0;
+    put(put(m, name), what)[0] = 0;
+    ui_msg(m, 1000);
+    if (page == PAGE_SEQ)
+        seq_track_redraw();
+}
+/* SEQ held + black key n on a drum-grid track (any page, #1510, D-1552): the row that key plays (D-520: the keys' bank)
+ * muted / unmuted; a solo on ends, its mutes as they are now */
+static void seq_row_mute_key(int mod, uint32_t n)
+{
+    int b = seq_black(n), k = drum_key_row(seq_rl_n, b);
+    uint32_t note;
+    if (k < 0) {
+        (void)seq_no_row(drum_bank_in(seq_rl_n) * ENG_DRUM_ROWS + (uint32_t)b);
+        return;
+    }
+    seq_solo = -1;
+    note = seq_list_note((uint32_t)k);
+    eng_steps_row_mute((uint32_t)mod, note, !eng_steps_row_muted((uint32_t)mod, note));
+    seq_row_said(mod, (uint32_t)k, eng_steps_row_muted((uint32_t)mod, note) ? MSG_MUTED : MSG_ON);
+}
+/* SEQ held + white key n on a drum-grid track (any page, #1510, D-1552): row n of the keys' bank soloed (white key 1 its
+ * first row, as black key 1: rows 8b + 1 .. 8b + 16), every other row of the list muted (a row of the same note plays
+ * with it). Again on the row this FM-1 soloed (the same track and patch): the row mutes from before the solo back.
+ * Another row's solo moves the solo, the mutes from before kept */
+static void seq_row_solo_key(int mod, uint32_t n)
+{
+    uint32_t i = drum_bank_in(seq_rl_n) * ENG_DRUM_ROWS + (uint32_t)seq_white(n), j, note, now = 0, rows[4];
+    int had, off;
+    if (seq_no_row(i))
+        return;
+    note = seq_list_note(i);
+    for (j = 0; j < seq_rl_n; j++)
+        now |= (uint32_t)eng_steps_row_muted((uint32_t)mod, seq_list_note(j)) << j;
+    had = seq_solo == (int8_t)seq_trk && seq_solo_row >= 0 && seq_solo_gen == eng_generation();
+    off = had && seq_solo_row == (int8_t)i;
+    if (off)
+        seq_solo = -1;
+    else {
+        if (!had)
+            seq_solo_was = now;
+        seq_solo = (int8_t)seq_trk;
+        seq_solo_row = (int8_t)i;
+        seq_solo_gen = eng_generation();
+    }
+    (void)eng_steps_row_mutes_get((uint32_t)mod, rows);
+    for (j = 0; j < seq_rl_n; j++) {             /* (the soloed note last: a row sharing it plays) */
+        uint32_t nj = seq_list_note(j), on = off ? seq_solo_was >> j & 1u : nj != note;
+        rows[nj >> 5] = on ? rows[nj >> 5] | 1u << (nj & 31u) : rows[nj >> 5] & ~(1u << (nj & 31u));
+    }
+    if (!off)
+        rows[note >> 5] &= ~(1u << (note & 31u));
+    eng_steps_row_mutes((uint32_t)mod, rows);
+    seq_row_said(mod, i, off ? MSG_SOLO_OFF : MSG_SOLO);
+}
+
+/* SEQ held + a black key (any page): that track muted / unmuted; a solo on ends, its mutes as they are now. On a
+ * drum-grid track the key's row instead (seq_row_mute_key) */
 static void seq_mute_key(uint32_t n)
 {
-    int b = seq_black(n), mod;
+    int b = seq_black(n), mod = seq_rows_mod();
     char m[24], name[TRACK_NAME_MAX + 8];
+    if (mod >= 0) {
+        seq_row_mute_key(mod, n);
+        return;
+    }
     if (seq_no_track(b))
         return;
     seq_solo = -1;
@@ -611,17 +700,21 @@ static void seq_mute_key(uint32_t n)
 
 /* SEQ held + white key n (any page, D-849): track n soloed, every other track muted through the mute (the editor follows:
  * MUTE_NOW). Again on the track this FM-1 soloed (the same patch): the mutes from before the solo back. Another track's
- * solo moves the solo, the mutes from before kept */
+ * solo moves the solo, the mutes from before kept. On a drum-grid track a row's solo instead (seq_row_solo_key) */
 static void seq_solo_key(uint32_t n)
 {
-    int w = seq_white(n), t, nt = eng_steps_count(), off, mod;
+    int w = seq_white(n), t, nt = eng_steps_count(), off, mod = seq_rows_mod();
     uint32_t now = 0, want, had;
     char m[32], name[TRACK_NAME_MAX + 8];
+    if (mod >= 0) {
+        seq_row_solo_key(mod, n);
+        return;
+    }
     if (seq_no_track(w))
         return;
     for (t = 0; t < nt; t++)
         now |= (uint32_t)(eng_steps_muted((uint32_t)eng_steps_module((uint32_t)t)) != 0) << t;
-    had = seq_solo >= 0 && seq_solo_gen == eng_generation();
+    had = seq_solo >= 0 && seq_solo_row < 0 && seq_solo_gen == eng_generation();
     off = had && seq_solo == w;
     if (off) {
         want = seq_solo_was;
@@ -630,6 +723,7 @@ static void seq_solo_key(uint32_t n)
         if (!had)
             seq_solo_was = now;
         seq_solo = (int8_t)w;
+        seq_solo_row = -1;
         seq_solo_gen = eng_generation();
         want = ((nt >= 32 ? ~0u : (1u << nt) - 1u)) & ~(1u << w);
     }
@@ -2457,6 +2551,7 @@ static uint16_t seq_grid_cell[ENG_DRUM_ROWS][16];  /* the cells as drawn (seq_gr
 static int8_t seq_grid_row = -1, seq_grid_tick = -2; /* the selected row, the playhead's column as drawn (-1 none) */
 static int8_t seq_grid_cur = -2;        /* step record's cursor column as drawn (-1 none) */
 static uint8_t seq_grid_lo = 0xFFu;     /* the roll's lowest pitch as drawn (0xFF: a drum grid's names) */
+static uint8_t seq_grid_rm;             /* the drum grid's rows drawn muted (bit r: row r, #1510) */
 static uint8_t seq_grid_ok;             /* the grid is on the LCD (else the next draw is a whole one) */
 static uint32_t seq_grid_mark;          /* the roll's markers as drawn: bit c a note above the window on column c, bit 16 + c
                                          * one below */
@@ -2547,7 +2642,8 @@ static void seq_grid_mark_paint(uint32_t i, int down, int on)
     }
 }
 
-static void seq_grid_name(int map, uint32_t r)
+/* row r's name at the left (a drum row muted, #1510: dim) */
+static void seq_grid_name(int map, uint32_t r, int muted)
 {
     char name[16];
     int sel = r == seq_row;
@@ -2560,7 +2656,7 @@ static void seq_grid_name(int map, uint32_t r)
         bg = note % 12u ? C_BG : C_CROW;
     }
     name[8] = 0;
-    text_bc(&FONT_S, 4, GRID_Y + GRID_RH * r, name, sel ? C_BG : C_FG, sel ? C_ACC : bg, GRID_NAME_W, TA_LEFT);
+    text_bc(&FONT_S, 4, GRID_Y + GRID_RH * r, name, sel ? C_BG : muted ? C_DIM : C_FG, sel ? (muted ? C_DIM : C_ACC) : bg, GRID_NAME_W, TA_LEFT);
 }
 
 /* a text line of the grid page, drawn when it is not on the LCD as it is */
@@ -2653,9 +2749,11 @@ static void seq_grid_draw(int full, int mod, int map, const char *info)
                     hit |= 1u << i;
     }
     for (r = 0; r < ENG_DRUM_ROWS; r++) {
-        int tint = map < 0 && note[r] % 12u == 0u;
-        if (!seq_grid_ok || ((int)r == seq_grid_row) != (r == seq_row) || lo != seq_grid_lo)
-            seq_grid_name(map, r);
+        int tint = map < 0 && note[r] % 12u == 0u, rm = map >= 0 && eng_steps_row_muted((uint32_t)mod, note[r]);
+        if (!seq_grid_ok || ((int)r == seq_grid_row) != (r == seq_row) || lo != seq_grid_lo || (seq_grid_rm >> r & 1u) != (uint32_t)rm) {
+            seq_grid_name(map, r, rm);
+            seq_grid_rm = (uint8_t)(rm ? seq_grid_rm | 1u << r : seq_grid_rm & ~(1u << r));
+        }
         for (i = 0; i < 16u; i++) {
             uint32_t s = seq_grid_state(cell[r][i], k0 + (int)i, len, pos, tint, sr_on && k0 + (int)i == sr_k);
             if ((locked >> i & 1u) && s != GRID_PAST && s != GRID_TIE && (hit >> i & 1u ? cell[r][i] > 1u : r == seq_row))

@@ -342,6 +342,12 @@ static void held_key(uint32_t btn, uint32_t n)
     panel_edges(0, 1u << btn);
     loop();
 }
+/* any drum row muted on the track (#1510) */
+static int rows_any(uint32_t mod)
+{
+    uint32_t rows[4];
+    return eng_steps_row_mutes_get(mod, rows);
+}
 /* the top bar shows what bar_text(s, bg) draws */
 static int bar_shows(const char *s, uint16_t bg)
 {
@@ -3477,19 +3483,20 @@ int main(void)
         ui_dirty = 2;
         panel_draw();
         check("SEQ held + a black key in a redraw: left for the pass, the key after it too",
-              !eng_steps_muted((uint32_t)drums) && kq_w - kq_r == 2u && mlen == m0 && yield_xfers == 0u);
+              !rows_any((uint32_t)drums) && kq_w - kq_r == 2u && mlen == m0 && yield_xfers == 0u);
         keys_poll_q(1u << 1 | 1u << 9);
-        check("the next pass: muted, then the white key taken as a solo (no note)", eng_steps_muted((uint32_t)drums) && !(key_sounding >> 9 & 1u)
-              && kq_r == kq_w);
+        check("the next pass: black key 1's row muted, then the white key taken as a row's solo (no note; a drum-grid track, #1510)",
+              rows_any((uint32_t)drums) && !eng_steps_muted((uint32_t)drums) && !(key_sounding >> 9 & 1u) && kq_r == kq_w);
         kq_edge(1, 0);
         kq_edge(9, 0);
         keys_poll_q(0);
         panel_held &= ~(1u << BTN_SEQ);
         panel_edges(0, 1u << BTN_SEQ);
         loop();
-        held_key(BTN_SEQ, 1);                               /* (unmuted) */
+        held_key(BTN_SEQ, 9);                               /* (the solo again: the rows as before it, black key 1's muted; */
+        held_key(BTN_SEQ, 1);                               /* black key 1 again: none) */
         later(1500);
-        check("(unmuted, the device page)", !eng_steps_muted((uint32_t)drums) && page == 0u);
+        check("(the row solo off, row 1 unmuted, the device page)", !rows_any((uint32_t)drums) && !eng_steps_muted((uint32_t)drums) && page == 0u);
         E.node[drums].ksrc = 1u;                            /* (Main's keys into DRUMS again) */
 
         tap(BTN_SEQ);                                       /* the SEQ page, DRUMS' Drum map, REC on, running: hits */
@@ -3573,12 +3580,15 @@ int main(void)
         check("after the message the bar says ARM", bar_shows(want, C_ACC));
         snap_to(getenv("PANEL_SNAP_ARM"));
         fb_watch_reset();
-        held_key(BTN_SEQ, 1);                               /* SEQ held + F#3: DRUMS muted */
+        held_key(BTN_SEQ, 1);                               /* SEQ held + F#3 on a drum grid: its row 1 muted (#1510, D-1552) */
         all = fb_changed_in(0, 0, 240, 240);
         bar = fb_changed_in(0, 0, 240, BAR_H);
-        line = fb_changed_in(0, 202, 240, 216);
-        check("SEQ held + black key 1: muted, only the bar's message and the track's line drawn, no blink",
-              eng_steps_muted((uint32_t)drums) && line > 0u && all == bar + line && fb_blinked_below(BAR_H) == 0);
+        line = fb_changed_in(0, GRID_Y, seq_grid_x(0), GRID_Y + GRID_RH);
+        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)drum_key_row(seq_rl_n, 0), want);
+        put(want + str_len(want), MSG_MUTED)[0] = 0;
+        check("SEQ held + black key 1 on a drum grid: its row muted (not the track), only the bar's message and the row's name drawn, no blink",
+              eng_steps_row_muted((uint32_t)drums, seq_list_note((uint32_t)drum_key_row(seq_rl_n, 0))) && !eng_steps_muted((uint32_t)drums)
+              && bar_shows(want, C_FG) && line > 0u && all == bar + line && fb_blinked_below(BAR_H) == 0);
         held_key(BTN_SEQ, 1);
         later(1500);
         held_key(BTN_REC, 1);                               /* again: disarmed */
@@ -3616,12 +3626,41 @@ int main(void)
               && on_screen(MSG_FOOT_ARM "DRUMS"));
         fb_watch_reset();
         held_key(BTN_SEQ, 1);
-        check("device page: a mute draws only the header's message", eng_steps_muted((uint32_t)drums)
+        check("device page: a row's mute draws only the header's message", rows_any((uint32_t)drums) && !eng_steps_muted((uint32_t)drums)
               && fb_changed_in(0, 0, 240, 240) == fb_changed_in(0, 0, 240, LK_HH) && fb_blinked_below(LK_HH) == 0);
         held_key(BTN_SEQ, 1);
         held_key(BTN_REC, 1);
         later(1500);
         check("device page, unmuted and disarmed: as it was", eng_armed() < 0 && !memcmp(base, fb, sizeof base));
+        {   /* #1510, D-1552: on a drum-grid track SEQ held + white key n solos row n of the keys' bank (white key 3: row
+             * 3), every other row muted, the track not; again: the rows as before; a black key's mute ends the solo; a
+             * white key past the rows says NO ROW n */
+            uint32_t j, n3 = seq_list_note(2), alone = 1, rows0[4] = {0};
+            char name[16];
+            (void)seq_map();
+            held_key(BTN_SEQ, 4);                           /* (A3: white key 3) */
+            for (j = 0; j < seq_rl_n; j++)
+                alone &= (uint32_t)eng_steps_row_muted((uint32_t)drums, seq_list_note(j)) == (seq_list_note(j) != n3);
+            drum_row_name(seq_rl_map, seq_rl_row, 2, name);
+            put(put(want, name), MSG_SOLO)[0] = 0;
+            check("drum grid: SEQ held + white key 3 solos row 3, every other row muted, the track not, the bar says so",
+                  seq_rl_n > 3u && alone && !eng_steps_muted((uint32_t)drums) && on_screen(want));
+            held_key(BTN_SEQ, 4);
+            put(put(want, name), MSG_SOLO_OFF)[0] = 0;
+            check("again: the rows as before the solo (none muted), SOLO OFF", !rows_any((uint32_t)drums) && on_screen(want));
+            held_key(BTN_SEQ, 4);
+            held_key(BTN_SEQ, 1);                           /* (black key 1: row 1, muted by the solo, back; the solo ends) */
+            check("a black key during a row's solo: its row unmuted, the others stay muted, the solo over",
+                  !eng_steps_row_muted((uint32_t)drums, seq_list_note(0)) && eng_steps_row_muted((uint32_t)drums, seq_list_note(1)) && seq_solo < 0);
+            eng_steps_row_mutes((uint32_t)drums, rows0);
+            later(1500);
+            if (seq_rl_n < 16u) {
+                held_key(BTN_SEQ, 26);                      /* (G5: white key 16, past the rows) */
+                check("drum grid: SEQ held + a white key past the rows: NO ROW 16, nothing muted", !rows_any((uint32_t)drums)
+                      && on_screen(MSG_NO_ROW "16"));
+                later(1500);
+            }
+        }
 
         E.node[map].ksrc = 0;                               /* every Drum map off DRUMS: a melodic track, its roll (#241) */
         int map2 = eng_steps_drummap((uint32_t)drums);      /* (the 808 Kit's second map, MT/MC HT/HC CY AC, D-1053) */

@@ -162,6 +162,10 @@ A note of a **Steps track** tied across the loop point back onto its own step: i
 
 A module that sends each key to its own row's gate (mapped voicing), as a drum engine picks its drum.
 
+### Drum-grid track
+
+A **Steps track** that plays a **Drum map**: the FM-1's SEQ page shows it as a grid of the map's rows, and the editor's piano roll lists those rows, instead of a piano roll of pitches.
+
 ### Edit binding
 
 Main's K1..K4 are bound to the rows of the page in focus; they edit those rows and are not signals in the patch.

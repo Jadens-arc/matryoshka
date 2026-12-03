@@ -49,8 +49,9 @@ export class AudioHost {
   onWatch: (key: string, v: number) => void = () => {};
   /** a Scope screen's latest histories, one per input (scope-stream.ts); `voices`: per input its voices' histories (#54), or null */
   onView: (key: string, chans: ViewData[], sr: number, voices: (ViewData[] | null)[] | null) => void = () => {};
-  /** where the Steps modules are (Engine.stepsView), when that changes */
-  onSteps: (view: { id: number; pos: number; mute: boolean }[], pats?: PatternView) => void = () => {};
+  /** where the Steps modules are (Engine.stepsView), when that changes: the step playing, the mute, the drum rows muted
+   *  (#1510, row-mutes.ts words) */
+  onSteps: (view: { id: number; pos: number; mute: boolean; rows: number[] }[], pats?: PatternView) => void = () => {};
   /** the transport started or stopped in the engine (play once's own start and stop, #632; also an echo of transport()) */
   onRun: (on: boolean) => void = () => {};
   /** notes a Steps track recorded live (#135, Engine.takeRecorded; timed: QUANTIZE kept their micro timing, D-843) */

@@ -27,7 +27,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
-import { bytesToWords, FEATURE26_PRESET_V2, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
+import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
 import { decodePresetV2, encodePresetV2, type PresetPatternPointer, type PresetSongPointer, type PresetV2 } from './preset-v2';
 import { knownDrawerEffects } from './fx-preset';
 import { drawerPresetStructure } from './structure';
@@ -217,7 +217,9 @@ export type DeviceEvent =
   /** the patch's pattern / song chosen on the FM-1 (PATTERN_NOW, format 48), a song edited there (SONG_NOW) */
   | { kind: 'pattern'; pattern: number; song: number }
   | { kind: 'song'; song: number; entries: SongEntry[] }
-  | { kind: 'mute'; module: number; on: boolean }
+  /** a track muted or unmuted on the FM-1 (MUTE_NOW); `rows`: its drum rows muted (#1510, row-mutes.ts words), from
+   *  firmware with FEATURE25_ROW_MUTE */
+  | { kind: 'mute'; module: number; on: boolean; rows?: number[] }
   /** the armed set after it changed on the FM-1 (ARMS_NOW, #191): a mask over the module indices of the patch it plays,
    *  ARM_WORDS words (#721) */
   | { kind: 'arms'; words: number[] }
@@ -497,7 +499,7 @@ export class DeviceLink {
       if (gn) return this.onEvent({ kind: 'guide', state: gn });
       const tn = p?.cmd === CMD.tempoNow ? parseTempoNow(p.payload) : null;
       if (tn) return this.onEvent({ kind: 'tempo', ...tn });
-      if (p?.cmd === CMD.muteNow && p.payload.length >= 2) return this.onEvent({ kind: 'mute', module: p.payload[0], on: !!p.payload[1] });
+      if (p?.cmd === CMD.muteNow && p.payload.length >= 2) return this.onEvent({ kind: 'mute', module: p.payload[0], on: !!p.payload[1], rows: muteRows(p.payload) });
       const an = p?.cmd === CMD.armsNow ? parseArmsNow(p.payload) : null;
       if (an) return this.onEvent({ kind: 'arms', words: an });
       if (p?.cmd === CMD.paramNow && p.payload.length >= 6) {
@@ -1226,6 +1228,19 @@ export class DeviceLink {
     if (!this.connected || !this.hasSteps) return;
     const mi = deviceIndex(patch, moduleId);
     if (mi >= 0) this.out!.send(muteFrame(mi, on));
+  }
+
+  /** the firmware takes a track's row mutes in MUTE (INFO byte 25 bit 7, #1510) */
+  get hasRowMute(): boolean {
+    return !!((this.info?.features25 ?? 0) & FEATURE25_ROW_MUTE);
+  }
+
+  /** a drum track's row mutes (#1510, D-1551; row-mutes.ts words; not part of the patch), with the track's mute as it is
+   *  now (`muted`: the frame carries both). Older firmware gets nothing (the browser's engine still mutes the rows) */
+  rowMutes(patch: Patch, moduleId: number, muted: boolean, rows: readonly number[]): void {
+    if (!this.connected || !this.hasSteps || !this.hasRowMute) return;
+    const mi = deviceIndex(patch, moduleId);
+    if (mi >= 0) this.out!.send(muteFrame(mi, muted, rows));
   }
 
   /** the firmware takes FOCUS and reports its knobs and pages (INFO feature bit 4) */

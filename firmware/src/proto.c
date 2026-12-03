@@ -159,7 +159,7 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES2 255u                                     /* INFO byte 6, feature bits 8..15: bit 8 = sandbox mode (LIVE paused mutes the FM-1, SANDBOX, the MIDI OUT flag), bit 9 = the device test mode (TEST_KEY, TEST_TURN, TEST_SCREEN, TEST_PEAK; #291), bit 10 = TEST_PEAK reads before MASTER and flags MASTER down, bit 11 = reads format 35, bit 12 = reads format 36, bit 13 = reads format 37, bit 14 = reads format 38, bit 15 = reads format 39 (legacy editor compatibility; INFO bytes 7..8 report the readable range) */
 #define M1_FEATURES3 255u                                      /* INFO byte 12, feature bits 16..23: bit 16 = TEMPO / TEMPO_NOW, the global tempo (D-907), bit 17 = a preset carries up to 176 values (PRESET_PUT / PRESET_DATA; two store slots, #485), bit 18 = KEYS_NOW and GUIDE_NOW (the panel's keys and state, #549), bit 19 = INFO's flags bit 3 says GLO > SYSTEM > EDITOR (#702), bit 20 = ARMS, the editor's armed set (#191), bit 21 = ARMS and ARMS_NOW carry four words at least, modules 0..127 (#721; all ENG_MSET_WORDS with feature bit 36, #1286), bit 22 = device settings, bit 23 = explicit factory pattern origins / snapshots */
 #define M1_FEATURES4 253u                                     /* INFO byte 14, feature bits 24..31: bit 24 = complete FX-scoped preset recall; bit 25 = the pattern store is on (#901: PATS, PAT_GET, PAT_PUT, PAT_DEL, PAT_LINK_NOW, format 59's links; m1_pat_info sets it); bit 26 = the factory region (#915, D-490: FACT_INFO, FACT_BEGIN, FACT_WRITE, FACT_SUM, FACT_READ, FACT_COMMIT); bit 27 = MASTER_EQ (#1107); bit 28 = MIDI learn (#1067: MAP, MAP_NOW, the mapping section after the macro ranges); bit 29 = the global pad map (#1067: PADS, PADS_NOW); bit 30 = PATTERN_OP (#1177, #1178: the SEQ page's copy and clear all); bit 31 = the palette (#1196: PALETTE, PALETTE_NOW, PALETTE_ENTRY; the last free bit: later features go in M1_FEATURES5) */
-#define M1_FEATURES5 125u                                     /* INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): bit 0 = a top-level card with a Steps track inside is that track's device (the device extras name the card itself: SEQ, the environment, P-locks and SEL treat it as the track, pages_ui.c pg_track_mod; #1202 K2, D-1062); bit 1 = every saved patch keeps its patterns 2..64 in the store (m1_pat_info sets it, #1202); bit 2 = SLOT_GET and PAT's kept flag (flags bit 1; #1202 P2); bit 3 = format 66's FX rack and the FX drawer presets (FXD1, #1214); bit 4 (feature bit 36) = format 67 (up to ENG_MAX_MODULES 254 modules, #1286; patterns of up to TRACK_NOTES_MAX 256 words, ENG_COUNT_ESC, and a store payload of version 2; pattern 1 linked to the store when the patch cannot hold it, #1292), TRACK / TRACK_NOW in frames of M1_TRACK_WORDS, and ARMS / ARMS_NOW carry all ENG_MSET_WORDS (8) words; bit 5 (feature bit 37) = VOICE / VOICE_NOW (#1338); bit 6 (feature bit 38) = a user preset takes the place of the factory preset of its name and structure (PRESET_PUT and ENV + SAVE store under a factory name; the panel's list and the palette recall the user one, pages_ui.c dp_list, pb_preset, dp_store; D-1235, web protocol.ts FEATURE25_PRESET_OVER_FACTORY) */
+#define M1_FEATURES5 253u                                     /* INFO byte 25, the feature bits from 1.26 on (bytes 20..24 are the font area's, #1203): bit 0 = a top-level card with a Steps track inside is that track's device (the device extras name the card itself: SEQ, the environment, P-locks and SEL treat it as the track, pages_ui.c pg_track_mod; #1202 K2, D-1062); bit 1 = every saved patch keeps its patterns 2..64 in the store (m1_pat_info sets it, #1202); bit 2 = SLOT_GET and PAT's kept flag (flags bit 1; #1202 P2); bit 3 = format 66's FX rack and the FX drawer presets (FXD1, #1214); bit 4 (feature bit 36) = format 67 (up to ENG_MAX_MODULES 254 modules, #1286; patterns of up to TRACK_NOTES_MAX 256 words, ENG_COUNT_ESC, and a store payload of version 2; pattern 1 linked to the store when the patch cannot hold it, #1292), TRACK / TRACK_NOW in frames of M1_TRACK_WORDS, and ARMS / ARMS_NOW carry all ENG_MSET_WORDS (8) words; bit 5 (feature bit 37) = VOICE / VOICE_NOW (#1338); bit 6 (feature bit 38) = a user preset takes the place of the factory preset of its name and structure (PRESET_PUT and ENV + SAVE store under a factory name; the panel's list and the palette recall the user one, pages_ui.c dp_list, pb_preset, dp_store; D-1235, web protocol.ts FEATURE25_PRESET_OVER_FACTORY); bit 7 (feature bit 39) = MUTE / MUTE_NOW carry a track's drum row mutes (16 bytes, #1510, D-1552; web protocol.ts FEATURE25_ROW_MUTE) */
 #define M1_FEATURES6 5u                                       /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 = loading a v2 drawer preset rebuilds the drawer; bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 = EFFECTS / EFFECT, the built-in effects and the effect store; bit 44 = preset loads glide; bit 45 = SAVE on the FM-1 keeps changed devices as presets; bit 46 = the FM-1 names sounds as the editor does (N1-N7) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: MENU > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > SYSTEM > EDITOR is at IGNORE, the
@@ -263,8 +263,9 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * it (a bank of more than 48 patches keeps its sectors); bytes 21..24: the id of the font it needs (u32 LE, the image's
  * CRC-32). Byte 25: feature bits 32..39 (M1_FEATURES5; bit 33: every saved patch keeps its patterns 2..64 in the store,
  * #1202; bit 34: SLOT_GET and PAT's kept flag; bit 35: the FX rack and FX drawer presets, #1214; bit 36: format 67 and
- * 8-word ARMS, #1286; bit 38: a user preset takes a same-named factory preset's place, D-1235). Byte 26: feature bits
- * 40..47 (M1_FEATURES6, 1.34). Older firmware ends at byte 19 and has its type compiled in. */
+ * 8-word ARMS, #1286; bit 38: a user preset takes a same-named factory preset's place, D-1235; bit 39: MUTE / MUTE_NOW
+ * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Older firmware ends at byte 19
+ * and has its type compiled in. */
 static void m1_info(void)
 {
     uint8_t p[27] = { 0 };
@@ -608,12 +609,18 @@ static void m1_focus_now(uint32_t dev, uint32_t pg)
     p[1] = (uint8_t)pg;
     m1_reply(R_FOCUS_NOW, p, 2);
 }
+/* MUTE_NOW: the track's mute and its drum rows muted (#1510: 16 bytes, note n in bit n & 7 of byte n >> 3; older editors
+ * read the first two) */
 static void m1_mute_now(uint32_t mod, int on)
 {
-    uint8_t p[2];
+    uint8_t p[18];
+    uint32_t rows[4], i;
     p[0] = (uint8_t)mod;
     p[1] = (uint8_t)(on != 0);
-    m1_reply(R_MUTE, p, 2);
+    (void)eng_steps_row_mutes_get(mod, rows);
+    for (i = 0; i < 16u; i++)
+        p[2u + i] = (uint8_t)(rows[i >> 2] >> ((i & 3u) * 8u));
+    m1_reply(R_MUTE, p, sizeof p);
 }
 
 static void m1_patch_bypass(uint32_t mod, int on)
@@ -1869,9 +1876,15 @@ static int m1_handle(const uint8_t *f, uint32_t n)
         m1_reply(R_PEAK, p, 3);
         break;
     }
-    case C_MUTE:                                             /* module u8, on u8: not saved */
+    case C_MUTE:                                             /* module u8, on u8, [rows 16 bytes, #1510]: not saved */
         if (len >= 2u) {
             eng_steps_mute(d[0], d[1] != 0u);
+            if (len >= 18u) {
+                uint32_t rows[4], i;
+                for (i = 0; i < 4u; i++)
+                    rows[i] = (uint32_t)d[2u + 4u * i] | (uint32_t)d[3u + 4u * i] << 8 | (uint32_t)d[4u + 4u * i] << 16 | (uint32_t)d[5u + 4u * i] << 24;
+                eng_steps_row_mutes(d[0], rows);
+            }
             m1_ui_changed();
         }
         break;

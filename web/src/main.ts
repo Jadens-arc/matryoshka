@@ -295,6 +295,8 @@ let installedLayout: string | null = null;
 /** Library > Patterns (#901), once built: it follows the patch's selected pattern and the FM-1's store */
 let patternsPane: LibraryPane | null = null;
 const pendingMutes = new Map<number, boolean>();
+/** drum tracks' row mutes (#1510) made while the FM-1 could not take them by module index: sent after the upload */
+const pendingRows = new Map<number, number[]>();
 /** after edits that went out live, the gate learns the bytes the FM-1 now holds once they stop for a moment (encoding a
  *  big patch takes a few ms: not on every knob event) */
 const GATE_MS = 250;
@@ -622,7 +624,9 @@ function fm1Event(e: DeviceEvent, from: 'device' | 'emu'): void {
       if (e.kind === 'track') editor.trackFromDevice(id, e.notes, e.pat);
       else {
         host.send({ t: 'mute', id, on: e.on });
+        if (e.rows) host.send({ t: 'rmute', id, rows: e.rows });   // (its drum rows muted, from firmware that says, #1510)
         if (from === 'device') emu.ui?.mute(e.module, e.on);   // (the emulator's black key lights follow the FM-1's mute)
+        if (from === 'device' && e.rows) emu.ui?.rowMutes(e.module, e.rows);
       }
     } finally { mark(false); }
     return;
@@ -728,7 +732,9 @@ async function sendPatch(): Promise<boolean> {
       // (a patch loaded disarms the FM-1: the editor's armed set again, #191)
       if (editor.armedSet.size) device.arms(armMask(editor.patch, editor.armedSet));
       for (const [id, on] of pendingMutes) device.mute(editor.patch, id, on);
+      for (const [id, rows] of pendingRows) device.rowMutes(editor.patch, id, pendingMutes.get(id) ?? editor.trackMuted(id), rows);
       pendingMutes.clear();
+      pendingRows.clear();
     } while (dirty);
   } catch (e) {
     devStatus(`${(e as Error).message}`);
@@ -765,6 +771,14 @@ function muteTrack(id: number, on: boolean): void {
   if (live()) {
     if (indexedLiveReady()) device.mute(editor.patch, id, on);
     else pendingMutes.set(id, on);
+  }
+}
+/** a drum track's rows muted (#1510, D-1551; the roll's M / S): the browser's engine, and a Live FM-1 whose firmware takes them */
+function rowMuteTrack(id: number, rows: number[]): void {
+  host.send({ t: 'rmute', id, rows });
+  if (live()) {
+    if (indexedLiveReady()) device.rowMutes(editor.patch, id, editor.trackMuted(id), rows);
+    else pendingRows.set(id, rows);
   }
 }
 // ---- Live sync is the default on connect (#171): a patch that fits is offered (Sync / Not now), Not now holds for the visit
@@ -1040,6 +1054,7 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   pattern: (p, song) => fm1Event({ kind: 'pattern', pattern: p, song }, 'emu'),
   song: (k, entries) => fm1Event({ kind: 'song', song: k, entries }, 'emu'),
   mute: (m, on) => fm1Event({ kind: 'mute', module: m, on }, 'emu'),
+  rowMutes: (m, on, rows) => fm1Event({ kind: 'mute', module: m, on, rows }, 'emu'),
   patternOp: (op, a, b, hash) => fm1Event({ kind: 'patternOp', op, from: a, to: b, hash }, 'emu'),
   tempo: (global, bpm, meter) => {           // the FM-1 tab's GLO > PANEL > TEMPO and TIME SIG, PLAY held + PRESET (D-907, #1011)
     fromEmu = true;
@@ -1266,6 +1281,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     host.send({ t: 'thru', id, note, vel });
   },
   onMute: muteTrack,
+  onRowMute: rowMuteTrack,
   onFill: (on) => host.send({ t: 'fill', on }),
   onBypass(id, on) {
     if (fromDevice) uploadGate.changedThere();
@@ -1381,6 +1397,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     uploadGate.forget();   // (a patch opened always goes to the FM-1 whole: its mutes, arms and pattern start afresh too)
     installedLayout = null;
     pendingMutes.clear();
+    pendingRows.clear();
     noteKeys.set(p.octave ?? 0); // every open starts the computer keyboard at the patch's own octave, never the last patch's (D-1456)
     loudness.reset();
   },
@@ -5053,6 +5070,11 @@ if (import.meta.env.DEV) {
     arm: (keys: string[]): void => editor.setArmed(keys),
     param: (id: number, name: string, value: number): void => editor.setParam(id, name, value),
     mute: muteTrack,
+    /** a drum track's row mutes as the editor shows them (#1510; row-mutes.ts words), and a row muted / soloed as the
+     *  roll's M / S do */
+    rowMutes: (id: number): number[] => [...editor.trackRows(id)],
+    rowMute: (id: number, note: number, on: boolean): void => editor.rowMute(id, note, on),
+    rowSolo: (id: number, note: number): void => editor.rowSolo(id, note),
     /** an assembly's ⏻ by its label, as its card's button (#1323: the FM-1's page of it follows); false: none */
     power: (label: string): boolean => {
       const a = (editor.patch.assemblies ?? []).find((x) => x?.label === label && !x.drawer);

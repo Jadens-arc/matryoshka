@@ -761,6 +761,22 @@ static int patterns_test(const char *kit_path, const char *song_path)
     CHECK(eng_pattern_notes(t0, 2, &w) == 6 && (w[0] & 63u) == 0u && ((w[0] >> 19) & 127u) == ACCENT_VEL && ((w[5] >> 6) & 63u) == 3u);   /* short words read */
     CHECK(eng_pattern_notes(t0, 1, &w) == 4 && ((w[2] >> 26) & 31u) == 10u && ((w[3] >> 19) & 127u) == 77u);   /* long ones: a chance, a velocity */
     len0 = m1_cur_len;
+    {   /* MUTE with rows (#1510, D-1552): the track's mute and its drum rows muted (note n: bit n & 7 of byte n >> 3); a
+         * MUTE without them leaves the rows; MUTE_NOW carries them back */
+        uint8_t m[18] = {0}, back[24];
+        m[0] = (uint8_t)t0;
+        m[2u + 36u / 8u] = (uint8_t)(1u << (36u & 7u));
+        m[2u + 127u / 8u] = 0x80u;
+        CHECK(send_frame(C_MUTE, m, 18u) == 1 && !eng_steps_muted(t0) && eng_steps_row_muted(t0, 36) && eng_steps_row_muted(t0, 127) && !eng_steps_row_muted(t0, 37));
+        m[1] = 1;
+        CHECK(send_frame(C_MUTE, m, 2u) == 1 && eng_steps_muted(t0) && eng_steps_row_muted(t0, 36));
+        nreplies = 0;
+        m1_mute_now(t0, 1);
+        CHECK(nreplies == 1 && replies[0][4] == R_MUTE && m1_unpack7(replies[0] + 5, reply_len[0] - 6u, back, sizeof back) == 18u);
+        CHECK(back[0] == (uint8_t)t0 && back[1] == 1u && back[6] == 0x10u && back[17] == 0x80u && back[7] == 0u);
+        memset(m + 1, 0, 17);
+        CHECK(send_frame(C_MUTE, m, 18u) == 1 && !eng_steps_muted(t0) && !eng_steps_row_muted(t0, 36) && !eng_steps_row_muted(t0, 127));
+    }
     /* stopped: a chosen pattern plays from the next block; an edit goes into it */
     eng_pattern_set(1);
     CHECK(eng_pattern_playing(t0) == 0 && eng_pattern_queued(t0) == 1);
@@ -1447,6 +1463,7 @@ int main(int argc, char **argv)
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
         CHECK((p[25] & M1_FEATURES5) == M1_FEATURES5 && (p[25] & 1u));   /* (byte 25 bit 0: a card holding its track is its device, #1202 K2) */
         CHECK(p[25] & 64u);                                   /* (byte 25 bit 6, feature bit 38: a user preset takes a same-named factory preset's place, D-1235) */
+        CHECK(p[25] & 128u);                                  /* (byte 25 bit 7, feature bit 39: MUTE / MUTE_NOW carry the drum row mutes, #1510) */
         { uint32_t j; uint8_t origin[6];
           for (j = 0; j < 2u; j++) {
               CHECK(replies[j + 2u][4] == R_PATTERN_ORIGIN);

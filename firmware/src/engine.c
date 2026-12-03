@@ -656,8 +656,9 @@ typedef struct {
          * a swung step waiting (samples, which), clk mode's edge distance; slen / sst: the step's length and samples since
          * it began (live recording rounds to the nearest step); skip: a step recorded ahead, its notes not played again
          * when reached; hit: 1 / 2 (accented) = sound now (eng_steps_hit); pitch / vel: the outputs' held values (Q16, the
-         * last note that started); the notes sounding are the track's (E.trk_snd) */
-        struct { uint32_t seed, loop, pass; int32_t c1, r1, since, period, half, pend, slen, sst, pitch, vel; int16_t count; int8_t pos, pstep, skip; uint8_t run, gap, mute, hit, skipn, visit; } stp;   /* y: the glide one-pole, Q24; period / since: clock edge distance in samples (since -1 before the first edge); pass: trig conditions' passes of the pattern (#674, modules.ts StepsState.pass) */
+         * last note that started); the notes sounding are the track's (E.trk_snd); rmute: the drum rows muted (#1510,
+         * D-1551), as their notes (bit n & 31 of rmute[n >> 5]: note n starts nothing; runtime, never saved, as mute) */
+        struct { uint32_t seed, loop, pass; int32_t c1, r1, since, period, half, pend, slen, sst, pitch, vel; uint32_t rmute[4]; int16_t count; int8_t pos, pstep, skip; uint8_t run, gap, mute, hit, skipn, visit; } stp;   /* y: the glide one-pole, Q24; period / since: clock edge distance in samples (since -1 before the first edge); pass: trig conditions' passes of the pattern (#674, modules.ts StepsState.pass) */
         /* Drum map (modules.ts DrumMapState): its rows' velocities (Q16), the rows whose gate is up, the rows that restart
          * this block (a low first sample) */
         struct { int32_t vel[DRUMMAP_NOUT / 2]; uint32_t held[4]; uint8_t gate, gap, fell; } dm;   /* fell: let go since the last
@@ -680,6 +681,8 @@ typedef struct {
                  * since the transport started, where a pass started while stopped (ticks, the clock's phase in the tick) */
     } s;
 } inst_t;
+/* note n of a drum row muted on the Steps instance (#1510, engine.h eng_steps_row_mute) */
+#define STP_ROW_MUTED(it, n) ((it)->s.stp.rmute[(uint32_t)(n) >> 5] >> ((uint32_t)(n) & 31u) & 1u)
 
 typedef struct {
     uint8_t type, disabled_inputs;
@@ -7175,6 +7178,36 @@ int eng_steps_muted(uint32_t module)
     inst_t *it = steps_inst(module);
     return it ? it->s.stp.mute : 0;
 }
+void eng_steps_row_mutes(uint32_t module, const uint32_t rows[4])
+{
+    inst_t *it = steps_inst(module);
+    uint32_t i;
+    for (i = 0; it && i < 4u; i++)
+        it->s.stp.rmute[i] = rows[i];
+}
+int eng_steps_row_mutes_get(uint32_t module, uint32_t rows[4])
+{
+    inst_t *it = steps_inst(module);
+    uint32_t i, any = 0;
+    for (i = 0; i < 4u; i++)
+        any |= rows[i] = it ? it->s.stp.rmute[i] : 0u;
+    return any != 0u;
+}
+void eng_steps_row_mute(uint32_t module, uint32_t note, int on)
+{
+    inst_t *it = steps_inst(module);
+    if (!it || note > 127u)
+        return;
+    if (on)
+        it->s.stp.rmute[note >> 5] |= 1u << (note & 31u);
+    else
+        it->s.stp.rmute[note >> 5] &= ~(1u << (note & 31u));
+}
+int eng_steps_row_muted(uint32_t module, uint32_t note)
+{
+    inst_t *it = steps_inst(module);
+    return it && note <= 127u ? (int)(it->s.stp.rmute[note >> 5] >> (note & 31u) & 1u) : 0;
+}
 /* A hit from the panel (live recording, REC on): the track's last note sounds at once. While the track plays it also goes into the pattern
  * at the nearest step: the one playing, or the next when more than half of this one has passed (that step is then not
  * played again when it comes up, it has just sounded). Returns the step it went into, -1 when only heard. */
@@ -12006,7 +12039,7 @@ static void steps_hit(inst_t *it, uint32_t t, uint32_t node, uint32_t h, int32_t
     int32_t note;
     uint32_t left;
     int was;
-    if (it->s.stp.mute) {
+    if (it->s.stp.mute || STP_ROW_MUTED(it, e->note)) {   /* (a drum row muted, #1510: its note's hits go too) */
         e->hits = 0;
         steps_nhits[t]--;
         return;
@@ -12085,8 +12118,8 @@ static void steps_fire(const node_t *nd, inst_t *it, int32_t k, int32_t len, int
                 j++;
                 continue;
             }
-            if (!steps_judge(it, t, i, (uint32_t)k, j++, it->s.stp.loop, it->s.stp.pass))
-                continue;
+            if (!steps_judge(it, t, i, (uint32_t)k, j++, it->s.stp.loop, it->s.stp.pass) || STP_ROW_MUTED(it, NW_NOTE(w)))
+                continue;                        /* (judged as ever; a note of a drum row muted starts nothing, #1510) */
             note = clampi((int32_t)NW_NOTE(w) + E.trk_shift[t], 0, 127);   /* (a song entry's shift) */
             key = clampi(note + semis, 0, 127);
             if (eng_note_drone(w)) {                 /* (a drone tied onto itself: it goes on, nothing starts) */

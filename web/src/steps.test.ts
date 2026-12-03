@@ -140,7 +140,7 @@ describe('the Steps module (#83, #133)', () => {
     e.setMute(st.id, true);
     e.transport(true);
     expect(edges(e, 13000).trig).toEqual([]);
-    expect(e.stepsView()).toEqual([{ id: st.id, pos: 2, mute: true }]);
+    expect(e.stepsView()).toEqual([{ id: st.id, pos: 2, mute: true, rows: [0, 0, 0, 0] }]);
     e.setMute(st.id, false);
     e.setTrack(st.id, [note(0, 1, 60), note(3, 1, 60)]);
     expect(edges(e, 6000).trig).toEqual([17999 - 13000]);

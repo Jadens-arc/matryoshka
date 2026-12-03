@@ -2585,7 +2585,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 /* the ruler (the #136 follow-up): bar numbers, beats, the track's length (drag) */
 .roll-ruler-row { flex: none; height: 20px; display: flex; border-bottom: 1px solid var(--line); }
 .roll-corner { width: 56px; flex: none; border-right: 1px solid var(--line); }
-.roll.drums .roll-corner { width: 120px; }
+.roll.drums .roll-corner { width: 156px; }
 .roll-ruler { flex: 1; position: relative; cursor: ew-resize; overflow: hidden; }
 .roll-ruler span { position: absolute; top: 0; bottom: 0; }
 .roll-bar-no, .roll-beat-no { padding: 3px 0 0 3px; border-left: 1px solid var(--roll-bar); font: var(--cap); font-size: 10px; color: var(--ink); pointer-events: none; }
@@ -2608,11 +2608,17 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .roll-key.hover:not(.held) { filter: brightness(.93); }
 .roll.listed .roll-key:not(.drum) { right: 0; line-height: var(--rh, 12px); }
 /* a Drum map's rows (#137): the row's name and note instead of a key */
-.roll.drums .roll-keys { width: 120px; }
-.roll.drums .roll-vel-name { width: 120px; }
+.roll.drums .roll-keys { width: 156px; }
+.roll.drums .roll-vel-name { width: 156px; }
 .roll-key.drum { display: flex; align-items: center; gap: 6px; padding: 0 8px; text-align: left; background: var(--panel); color: var(--ink); border-bottom-color: var(--line); }
 .roll-key.drum b { flex: 1; font-size: 12px; letter-spacing: .06em; }
 .roll-key.drum span { color: var(--muted); }
+/* a drum row's mute and solo (#1510, D-1551; not saved): lit while on; a muted row's key and notes dimmed */
+.roll-rmute, .roll-rsolo { flex: none; width: 16px; height: 14px; padding: 0; font: var(--cap); font-size: 9px; line-height: 12px; color: var(--muted);
+  background: transparent; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
+.roll-rmute.on, .roll-rsolo.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.roll-key.drum.muted b, .roll-key.drum.muted span { opacity: .45; }
+.roll-note.muted { opacity: .35; }
 .roll-grid { flex: 1; position: relative; overflow: hidden; cursor: cell; }
 .roll-row { position: absolute; left: 0; right: 0; height: 12px; pointer-events: none; }
 .roll-row.black { background: var(--roll-black); }

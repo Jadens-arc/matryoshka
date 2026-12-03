@@ -886,6 +886,14 @@ void eng_steps_value_set(uint32_t module, uint32_t k, uint32_t note, uint32_t ve
 int eng_steps_pos(uint32_t module);
 void eng_steps_mute(uint32_t module, int on);
 int eng_steps_muted(uint32_t module);
+/* a drum track's rows muted (#1510, D-1551; runtime, never saved, as the mute): as the notes they play, bit n & 31 of
+ * rows[n >> 5] for note n; a note muted starts nothing on that track (judged as ever: its trig conditions run on). Set /
+ * read all four words (get: 1 when any is muted), or one note */
+#define ENG_ROW_MUTE 1
+void eng_steps_row_mutes(uint32_t module, const uint32_t rows[4]);
+int eng_steps_row_mutes_get(uint32_t module, uint32_t rows[4]);
+void eng_steps_row_mute(uint32_t module, uint32_t note, int on);
+int eng_steps_row_muted(uint32_t module, uint32_t note);
 int eng_steps_hit(uint32_t module, int accent, int record);
 int eng_steps_notes(uint32_t module, const uint32_t **w);
 int eng_steps_set_notes(uint32_t module, const uint32_t *notes, uint32_t n);

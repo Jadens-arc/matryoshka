@@ -1627,6 +1627,47 @@ async function main() {
       await emu.key(B.seq, false);
       await emu.elapse(300);
     },
+    async seqRowMute() {   // #1510, D-1552: on a drum-grid track (the 909 Kit's one DRUMS track) SEQ held + a black key mutes
+                           // the key's row, a white key solos a row; the editor follows (MUTE_NOW's rows) and leads (MUTE's)
+      await check('seqRowMute: 909 Kit opens, synced', await openSynced('909 Kit'));
+      const id = JSON.parse(await patchJson()).modules.find((m) => m.type === 'steps').id;
+      const rows = () => page.evaluate((x) => window.__m1test.rowMutes(x), id);
+      const count = (w) => w.reduce((s, x) => { let c = 0; for (let v = x >>> 0; v; v >>>= 1) c += v & 1; return s + c; }, 0);
+      let held = false, row1 = -1;
+      try {
+        await emu.key(B.seq, true);
+        held = true;
+        await emu.elapse(150);
+        await emu.tap(BLACK[0]);
+        await check('seqRowMute: SEQ held + black key 1: its row MUTED (the track not: no NO TRACK, no track muted)', await emu.waitText('MUTED', 2000));
+        const one = await until(async () => { const w = await rows(); return count(w) === 1 ? w : null; }, 3000);
+        await check('seqRowMute: the editor follows: one row muted', !!one, JSON.stringify(await rows()));
+        if (one) row1 = one.findIndex((x) => x !== 0) * 32 + Math.log2(one.find((x) => x !== 0) >>> 0);
+        await emu.tap(BLACK[0]);
+        await check('seqRowMute: again: ON, the editor none', await emu.waitText(' ON', 2000) && !!(await until(async () => count(await rows()) === 0, 3000)));
+        await emu.tap(WHITE[1]);                    // (white key 2: row 2 of the bank)
+        await check('seqRowMute: SEQ held + white key 2: SOLO, every other row muted in the editor too', await emu.waitText('SOLO', 2000)
+          && !!(await until(async () => count(await rows()) > 1, 3000)), JSON.stringify(await rows()));
+        await emu.tap(WHITE[1]);
+        await check('seqRowMute: again: SOLO OFF, no row muted', await emu.waitText('SOLO OFF', 2000) && !!(await until(async () => count(await rows()) === 0, 3000)));
+        await emu.key(B.seq, false);
+        held = false;
+        await emu.elapse(300);
+        if (row1 >= 0) {                            // the editor leads: its mute of row 1 reaches the FM-1, whose black key 1 then unmutes it
+          await page.evaluate(([x, n]) => window.__m1test.rowMute(x, n, true), [id, row1]);
+          await emu.elapse(500);
+          await emu.key(B.seq, true);
+          held = true;
+          await emu.elapse(150);
+          await emu.tap(BLACK[0]);
+          await check('seqRowMute: a row the editor muted: the FM-1 had it (SEQ held + black key 1 now says ON), the editor none again',
+            await emu.waitText(' ON', 2000) && !!(await until(async () => count(await rows()) === 0, 3000)));
+        }
+      } finally {
+        if (held) await emu.key(B.seq, false);
+        await emu.elapse(300);
+      }
+    },
     async tapTempo() {   // D-1463: PLAY held + GLO tapped on the beat sets the tempo from the last taps; the tempo setting
                          // as it was again at the end, whatever failed (a run left the rig at GLOBAL 101, one before at 20)
       await check('tapTempo: Silver Box opens, synced', await openSynced('Silver Box'));

@@ -5,6 +5,7 @@
 // Run from web/:  npx vite-node scripts/golden.ts   (tools/golden.sh does this and runs the C comparison)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Engine } from '../src/engine';
+import { withRowMute } from '../src/row-mutes';
 import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
 import { cpuEstimate } from '../src/cpu';
 import { DEFS, DEVICE_SR } from '../src/modules';
@@ -53,7 +54,7 @@ mkdirSync(OUT, { recursive: true });
  * engine.ts recQuantize, engine.c eng_rec_quantize); side: a MIDI message for the Compressors set to SIDE = MIDI, `note`
  * (channel - 1) x 256 + message (CC n, or 128 + a note's Note On), `ch` its value (engine.ts sideMidi, engine.c
  * eng_side_midi, D-1273) */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side', number, number?];
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -3948,6 +3949,35 @@ tests['drum-thru'] = make('drum-thru', (add, wire) => {
   ends['drum-thru'] = 128 * 540;
 }
 
+// A drum track's row mutes (#1510, D-1551): rmon / rmoff mute and unmute the row of a note (`ch`) on the track (module
+// index `note`; engine.ts setRowMutes, engine.c eng_steps_row_mute). A muted row's notes start nothing, its trig
+// conditions judged as ever (the PRE hat after a muted chance hat follows it unmuted again); ratchets, a flam and micro
+// timing early and late queue hits that a mute drops. Kick, snare and closed hat (rows 1, 2, 4) into the left channel at
+// three levels, the track's trig into the right: a note that starts shows on the sample
+tests['steps-row-mutes'] = make('steps-row-mutes', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 150 });
+  const st = add('steps', 200, 0, { len: 8, rate: 4, gate: 0.5, swing: 60 });
+  const dm = add('drummap', 400, 0);
+  const ml = add('mixer', 600, 0, { l1: 0.5, l2: 0.3, l3: 0.15 });
+  const out = add('output', 800, 0, { level: 1 });
+  wire(st, 'keys', dm, 'keys');
+  wire(dm, 'g1', ml, 'in1');
+  wire(dm, 'g2', ml, 'in2');
+  wire(dm, 'g4', ml, 'in3');
+  wire(ml, 'out', out, 'l');
+  wire(st, 'trig', out, 'r');
+});
+{
+  const p = tests['steps-row-mutes'];
+  p.modules.find((m) => m.type === 'steps')!.notes = [n(0, 1, 36), { ...n(4, 1, 36), ratchet: 3 }, { ...n(2, 1, 38), micro: 6 },
+    { ...n(6, 1, 38), micro: -8 }, n(1, 1, 42), { ...n(3, 1, 42), flam: true }, n(5, 1, 42, 80, 50), { ...n(7, 1, 42), cond: COND_PRE }];
+  const st = p.modules.findIndex((m) => m.type === 'steps');
+  events['steps-row-mutes'] = [[128 * 4, 'run', 0], [128 * 100, 'rmon', st, 38], [128 * 200, 'rmon', st, 42], [128 * 300, 'rmoff', st, 38],
+    [128 * 380, 'rmon', st, 36], [128 * 451, 'rmoff', st, 42], [128 * 452, 'rmoff', st, 36], [128 * 520, 'rmon', st, 42],
+    [128 * 600, 'stop', 0], [128 * 620, 'run', 0], [128 * 700, 'rmoff', st, 42], [128 * 705, 'rmon', st, 37]];
+  ends['steps-row-mutes'] = 128 * 800;
+}
+
 // QUANTIZE (D-843): the same drum track swung (62 %), recording a live take with QUANTIZE OFF, then 50 %. Each played
 // note goes on the step whose swung start is nearer and keeps its distance from it (half of it at 50 %) as micro timing,
 // the swing's delay taken out. The snare lands over a note with a ratchet and micro timing: it keeps the ratchet and takes
@@ -5692,6 +5722,10 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'mbend' || kind === 'mpress' || kind === 'mtimbre') e.mpeExpr(note, kind === 'mbend' ? 'bend' : kind === 'mpress' ? 'press' : 'timbre', ch ?? 0);
     else if (kind === 'polyat') e.polyAftertouch(note, ch ?? 0);
     else if (kind === 'off') e.noteOff(note, ch ?? 1);
+    else if (kind === 'rmon' || kind === 'rmoff') {   // (#1510) a drum row's note muted / unmuted on the track
+      const id = patch.modules[note].id;
+      e.setRowMutes(id, withRowMute(e.stepsView().find((v) => v.id === id)?.rows, ch ?? 0, kind === 'rmon'));
+    }
     else if (kind === 'kon') e.noteOn(note, 1, 1, true);
     else if (kind === 'koff') e.noteOff(note, 1, true);
     else if (kind === 'cbon' || kind === 'cboff') e.chordButton(note, kind === 'cbon');
@@ -5722,7 +5756,7 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))

@@ -9,6 +9,7 @@ import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, FLAM_DEFAULT, FLAM
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
+import { rowMuted } from './row-mutes';
 import { formatValue } from './labels';
 import { DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
 import { DX7_INIT_VOICE } from './dx7-voice';
@@ -3863,6 +3864,9 @@ export interface StepsState {
   seed: number;
   /** muted (the device's SEQ page, the editor's card; never saved): no new notes */
   mute: boolean;
+  /** the drum rows muted (#1510, D-1551; never saved), as their notes: bit n & 31 of rmute[n >> 5], note n starts nothing
+   *  (row-mutes.ts; engine.c stp.rmute) */
+  rmute: number[];
   /** play once (#632, Engine.playOnce): 0 not, 1 its passes played (it loops on until the last track's end), n >= 2:
    * n - 1 pass ends to go (the start counts as one; stepsTurn counts) */
   once: number;
@@ -4137,7 +4141,7 @@ const steps: ModuleImpl<StepsState> = {
     ],
     data: TRACK_NAME_MAX,
   },
-  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
+  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, rmute: [0, 0, 0, 0], once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
   seed(s, seed) {
     s.seed = seed;
   },
@@ -4190,7 +4194,7 @@ const steps: ModuleImpl<StepsState> = {
     const pool = s.conds.hits;
     const hit = (h: number, i: number): void => {
       const e = pool[h]!;
-      if (s.mute) {
+      if (s.mute || rowMuted(s.rmute, e.note)) {   // (a drum row muted, #1510: its note's hits go too)
         pool[h] = null;
         return;
       }
@@ -4280,7 +4284,7 @@ const steps: ModuleImpl<StepsState> = {
           continue;
         }
         const plays = judge(n, k, j++, s.loop, s.pass);
-        if (plays) {
+        if (plays && !rowMuted(s.rmute, n.note)) {   // (judged as ever; a note of a drum row muted starts nothing, #1510)
           const note = Math.max(0, Math.min(127, n.note + s.shift)); // (a song entry's shift)
           const key = Math.max(0, Math.min(127, note + semis));
           if (drone && s.snd.some((x) => x.dr === (SND_WRAP | (k + 1)) && x.key === key && x.cnt > 0)) continue; // (tied onto itself)

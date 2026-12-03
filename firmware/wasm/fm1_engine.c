@@ -149,6 +149,13 @@ WASM_EXPORT("fm1e_mute") void fm1e_mute(uint32_t mod, uint32_t on)
     if (loaded && mod < (uint32_t)eng_nmodules())
         eng_steps_mute(mod, (int)on);
 }
+WASM_EXPORT("fm1e_row_mutes") void fm1e_row_mutes(uint32_t mod, uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3)
+{                                                /* (a drum track's rows muted, #1510: engine.h eng_steps_row_mutes) */
+    uint32_t rows[4];
+    rows[0] = w0, rows[1] = w1, rows[2] = w2, rows[3] = w3;
+    if (loaded && mod < (uint32_t)eng_nmodules())
+        eng_steps_row_mutes(mod, rows);
+}
 WASM_EXPORT("fm1e_track") int32_t fm1e_track(uint32_t mod, int32_t pat, uint32_t n)
 {
     int p;

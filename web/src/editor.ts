@@ -39,6 +39,7 @@ import type { OriginUpdate } from './pattern-origin';
 import { ALLOC, allocatorOf, deviceView, copiesOf, makeRoom, MAX_POLY, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
 import { makeVoices, voicesOffers, type VoicesResult } from './auto-voices';
 import { trackDrumRows } from './drum-rows';
+import { ROWS_NONE, rowSoloed, sameRows, soloRows, withRowMute } from './row-mutes';
 import { dragControl } from './deck';
 import { isPin, PinsInUse, removeRoute } from './parameter-routing';
 import {
@@ -247,6 +248,8 @@ export interface EditorEvents {
   /** song k's entries changed (0-based k) */
   onSong?(k: number, entries: SongEntry[]): void;
   onMute?(id: number, on: boolean): void;
+  /** a drum track's row mutes changed (#1510, D-1551; row-mutes.ts words; runtime state: not saved, no undo step) */
+  onRowMute?(id: number, rows: number[]): void;
   /** FILL held or let go (#674, a Steps card's fill button) */
   onFill?(on: boolean): void;
   /** the armed Steps track changed (#134; null: none) and what it plays (poly.ts trackTargets), or its cables changed */
@@ -1698,11 +1701,18 @@ export class Editor {
 
   /** where the Steps modules are (Engine.stepsView through the worklet): their grids' playheads and mute switches; the
    * pattern each plays and the one it waits for, the song entry (Engine.patternView, #375) */
-  showSteps(view: { id: number; pos: number; mute: boolean }[], pats?: PatternView): void {
+  showSteps(view: { id: number; pos: number; mute: boolean; rows?: readonly number[] }[], pats?: PatternView): void {
     for (const v of view) this.mutesShown.set(v.id, v.mute);
     for (const v of view) this.stepGrids.get(v.id)?.show(v.pos, v.mute, view.length > 1 && !v.mute && view.every((o) => o === v || o.mute));
+    let rowsMoved = false;
+    for (const v of view) {
+      if (!v.rows || sameRows(v.rows, this.rowsShown.get(v.id))) continue;
+      this.rowsShown.set(v.id, [...v.rows]);
+      if (v.id === this.roll?.id) rowsMoved = true;
+    }
     const r = this.roll && view.find((v) => v.id === this.roll!.id);
     if (r) this.roll!.view.show(r.pos);
+    if (rowsMoved) this.roll?.view.showRows();
     if (pats) {
       for (const t of pats.tracks) for (const s of this.strips.get(t.id) ?? []) s.show(t.pat, t.queued);
       this.songView?.showLive(pats.song, pats.tracks.map((t) => t.entry));
@@ -1797,6 +1807,51 @@ export class Editor {
         this.ev.onMute?.(x, on);
       }
     }
+  }
+  /** a track's mute as the engine last reported it (or this editor last set it) */
+  trackMuted(id: number): boolean {
+    return this.mutesShown.get(id) ?? false;
+  }
+  /** each drum track's row mutes as the engine last reported them (showSteps) or this editor last set them, by module id
+   *  (#1510, D-1551; row-mutes.ts words) */
+  private rowsShown = new Map<number, number[]>();
+  /** this editor's row solo: the track, the row's note soloed and the track's row mutes before it; null when none is on */
+  private rowSoloWas: { id: number; note: number; rows: number[] } | null = null;
+  /** a track's row mutes (row-mutes.ts words) as shown */
+  trackRows(id: number): readonly number[] {
+    return this.rowsShown.get(id) ?? ROWS_NONE;
+  }
+  /** a drum row muted or not (the roll's M; SEQ held + its black key on the FM-1): ends this editor's row solo on that
+   *  track (its mutes stay) */
+  rowMute(id: number, note: number, on: boolean): void {
+    if (this.rowSoloWas?.id === id) this.rowSoloWas = null;
+    this.setRows(id, withRowMute(this.trackRows(id), note, on));
+  }
+  /** a drum row's solo (the roll's S; SEQ held + its white key on the FM-1), as soloTrack for tracks: every other row of
+   *  the track muted. Again on the row this editor soloed: the row mutes from before back; on a row playing alone that it
+   *  did not solo (the FM-1 soloed it, say), every row plays again */
+  rowSolo(id: number, note: number): void {
+    const cur = this.trackRows(id);
+    const notes = trackDrumRows(this.patch, id).map((r) => r.note);
+    const was = this.rowSoloWas?.id === id ? this.rowSoloWas : null;
+    let want: number[];
+    if (was?.note === note) {
+      want = was.rows;
+      this.rowSoloWas = null;
+    } else if (!was && rowSoloed(cur, notes, note)) {
+      want = notes.reduce<number[]>((w, n) => withRowMute(w, n, false), [...cur]);
+    } else {
+      this.rowSoloWas = { id, note, rows: was?.rows ?? [...cur] };
+      want = soloRows(notes, note);
+    }
+    this.setRows(id, want);
+  }
+  /** a track's row mutes now `rows`: shown at once (the roll), sent on (the engines, a Live FM-1) */
+  private setRows(id: number, rows: number[]): void {
+    if (sameRows(rows, this.trackRows(id))) return;
+    this.rowsShown.set(id, rows);
+    if (this.roll?.id === id) this.roll.view.showRows();
+    this.ev.onRowMute?.(id, rows);
   }
 
   /** the pattern strips drawn (a card's, the roll's), by module id */
@@ -2473,6 +2528,9 @@ export class Editor {
         const rows = trackDrumRows(this.patch, id);
         return rows.length ? rows.map(({ name, note }) => ({ name, note })) : null;
       },
+      rows: () => this.trackRows(id),
+      rowMute: (note, on) => this.rowMute(id, note, on),
+      rowSolo: (note) => this.rowSolo(id, note),
       notes: (n) => {
         const t = found();
         if (!t) return;
