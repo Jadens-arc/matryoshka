@@ -19,7 +19,12 @@
 # (2026-11-25): the dual-issue head `R = sp #` (`64 f0`) was fitted to its one sample, `r3 = sp #`, with a mask over all
 # 32 bits and the register a constant, so `r6 = sp #` (dev_preset_step, the PRESET encoder on a device page, 1.27.0's
 # smoke step 4) halted the emulator with UnknownInstruction; it gets the layout of `R = sp` (`64 e0`: register = bits
-# 28..31). This copies fm1-isa from cargo's checkout of the
+# 28..31). Eighth fix (2026-12-03): the rotate right `R = R <> #i` (`c4 e1`) was fitted to its 13 corpus samples, with
+# a mask that pins bits 20, 25..27 and 31 and slots for even source registers and r0..r7 only, so `r1 = r1 <> 24`
+# (`c4 e1 18 11`, ps_scan's switch over the four preset slot magics, #1578) halted the emulator with UnknownInstruction;
+# it gets the layout of its siblings `R = R << #i` / `>>` / `>>>` (`c0 e1`: mask 0x0e00ffff, R = bits 28..31, R =
+# 20..23, n = bits 16..19 and 24); fm1-core already runs it from those bits. This copies fm1-isa from cargo's checkout
+# of the
 # pinned fm1-emu into tools/emu/target/fm1-isa and widens those entries like their siblings. It also copies fm1-core to
 # tools/emu/target/fm1-core with the retire hook the timing model needs (tools/emu/core_timing_patch.py, #947; buses
 # without a timing model ignore it) and the semantics of the fourth fix's shifts (tools/emu/core_isa_patch.py). It
@@ -31,7 +36,7 @@ REV=$(sed -n 's/.*fm1-core.*rev = "\([0-9a-f]*\)".*/\1/p' "$M")
 cargo fetch --quiet --manifest-path "$M" >&2
 SRC=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/fm1-emu-*/"${REV:0:7}"/crates/fm1-isa | head -1)
 DST=tools/emu/target/fm1-isa
-if [ ! -f "$DST/.fixed7-$REV" ]; then
+if [ ! -f "$DST/.fixed8-$REV" ]; then
   rm -rf "$DST"; mkdir -p tools/emu/target; cp -R "$SRC" "$DST"
   # the crate inherits edition / license from fm1-emu's workspace
   sed -i.bak -e 's/^edition.workspace = true/edition = "2021"/' -e 's/^license.workspace = true/license = "MIT"/' "$DST/Cargo.toml"
@@ -103,9 +108,20 @@ assert 'syntax: "R = sp #"' in e and 'mask: 0x00000000ffffffff_u64' in e and 'ma
 f = e.replace('mask: 0x00000000ffffffff_u64', 'mask: 0x000000000fffffff_u64').replace('match_: 0x000000003e00f064_u64', 'match_: 0x000000000e00f064_u64').replace(slots(e), slots(sib))
 assert '(28, 31)' in f
 s = s[:i] + f + s[j:]
+# the eighth fix: `R = R <> #i` takes the mask and slots of `R = R << #i` (destination 28..31, source 20..23, count
+# 16..19 and 24)
+k = s.index('name: "r_mov_r_lsl_i_l4",'); l = s.index('IsaEntry {', k)
+sib = s[k:l]
+assert 'syntax: "R = R << #i"' in sib and 'mask: 0x000000000e00ffff_u64' in sib and 'pieces: &[(16, 19), (24, 24)]' in sib, 'fm1-isa R = R << #i entry not as expected'
+i = s.index('name: "r_mov_r_ltgt_i",'); j = s.index('IsaEntry {', i)
+e = s[i:j]
+assert 'syntax: "R = R <> #i"' in e and 'mask: 0x000000008e10ffff_u64' in e and 'match_: 0x000000000000e1c4_u64' in e, 'fm1-isa R = R <> #i entry not as expected'
+f = e.replace('mask: 0x000000008e10ffff_u64', 'mask: 0x000000000e00ffff_u64').replace(slots(e), slots(sib))
+assert '(28, 31)' in f and '(20, 23)' in f
+s = s[:i] + f + s[j:]
 open(p, 'w').write(s)
 PY
-  touch "$DST/.fixed7-$REV"
+  touch "$DST/.fixed8-$REV"
 fi
 CORE=tools/emu/target/fm1-core
 MARK="$CORE/.timing-$(cat tools/emu/core_timing_patch.py tools/emu/core_isa_patch.py | shasum | cut -c1-12)-$REV"   # (a changed patch script redoes the copy)
