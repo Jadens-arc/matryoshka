@@ -423,6 +423,7 @@ static void bt_spin(uint32_t *v)                /* DIAG 139: TIMER4 back to back
 }
 
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out);   /* clock_in.h: the MIDI clock-in log (#870) */
+typedef char ld_n[sizeof ld_t / sizeof ld_t[0] == LM_N ? 1 : -1];   /* (modular.c's marks: one per engine.c LM_*) */
 static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
@@ -437,6 +438,16 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
+    if (page == 203u) {                         /* #1552: the last patch load's phases (engine.c LM_*, modular.c ld_t), us
+                                                 * each as u16 (tools/m1_link.py loadtime) */
+        for (i = 0; i + 1u < LM_N; i++) {
+            uint32_t us = (ld_t[i + 1u] - ld_t[i]) / FM1_TICKS_PER_US;
+            us = us > 65535u ? 65535u : us;
+            out[2u * i] = (uint8_t)us;
+            out[2u * i + 1u] = (uint8_t)(us >> 8);
+        }
+        return 2u * (LM_N - 1u);
+    }
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);

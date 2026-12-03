@@ -72,6 +72,8 @@ struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".n
 #define BT_POOL ENG_POOL
 #include "blk_time.h"              /* the block's time, measured (#802, #803: DIAG pages 132..139) */
 #define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? (void)mt_blocks++ : (void)0)
+static uint32_t ld_t[11] BT_POOL;          /* the last patch load's phase marks (#1552: engine.c LM_*, DIAG page 203), ticks */
+#define ENG_LMARK(k) (ld_t[k] = fm1_ticks())
 #define ENG_LANE_PUT(p, x) fm1_cpu1_put((p), (x))                 /* a lane's progress, across the cores (#802) */
 #define ENG_LANE_GET(p) fm1_cpu1_get(p)
 #define ENG_LANE_NOW() fm1_ticks()                       /* core 0's waits inside the job count as its waits (BT_WAIT) */

@@ -1223,6 +1223,15 @@ static uint32_t arena_free(void)
                   + ar_hi - ar_nnode * (uint32_t)sizeof(node_t) - ar_npad + ar_nnode * ENG_NODE_BYTES;
     return used < arena_size ? arena_size - used : 0u;
 }
+/* `bytes` (a multiple of 4) at word-aligned p zeroed a word at a time (#1552: a byte loop took 4 stores a word: a
+ * patch's lines alone took 3 ms of a load on the FM-1) */
+static void zero_words(void *p, uint32_t bytes)
+{
+    uint32_t *w = (uint32_t *)p, i;
+    for (i = 0; i < bytes / 4u; i++)
+        w[i] = 0;
+}
+typedef char zero_words_fit[sizeof(inst_t) % 4u == 0 && sizeof(node_t) % 4u == 0 && __alignof__(node_t) % 4u == 0 ? 1 : -1];
 /* n bytes from the bottom (a multiple of 4), 0 if they do not fit */
 static void *arena_lo(uint32_t n)
 {
@@ -1235,32 +1244,25 @@ static void *arena_lo(uint32_t n)
 /* `count` zeroed module copies in a row, their first index, -1 if they do not fit (or past ENG_MAX_INST) */
 static int arena_inst(uint32_t count)
 {
-    uint32_t i0 = ar_ninst, j;
-    uint8_t *z;
+    uint32_t i0 = ar_ninst;
     if (ar_ninst + count > ENG_MAX_INST + 1u || (count && arena_free() < count * ENG_INST_BYTES))
         return -1;
-    z = (uint8_t *)&inst_pool[i0];
     ar_lo += count * (uint32_t)sizeof(inst_t);
     ar_ninst += count;
-    for (j = 0; j < count * sizeof(inst_t); j++)
-        z[j] = 0;
+    zero_words(&inst_pool[i0], count * (uint32_t)sizeof(inst_t));
     return (int)i0;
 }
 /* n zeroed nodes from the arena's top, before anything else is taken from there (eng_load); 0 if they do not fit */
 static node_t *arena_nodes(uint32_t n)
 {
     uintptr_t top = (uintptr_t)eng_arena + ENG_ARENA_HOST, q;
-    uint32_t j;
-    uint8_t *z;
     if (ar_hi || n * ENG_NODE_BYTES > arena_free())
         return 0;
     q = (top - n * (uint32_t)sizeof(node_t)) & ~(uintptr_t)(__alignof__(node_t) - 1u);
     ar_npad = (uint32_t)(top - q) - n * (uint32_t)sizeof(node_t);   /* (0 on the FM-1: the arena's size is a multiple of 4) */
     ar_hi = (uint32_t)(top - q);
     ar_nnode = n;
-    z = (uint8_t *)q;
-    for (j = 0; j < n * sizeof(node_t); j++)
-        z[j] = 0;
+    zero_words((void *)q, n * (uint32_t)sizeof(node_t));
     return (node_t *)q;
 }
 /* a Delay's line, samples, from its length (Q16 ms, rounded to whole ms, 10..1900): the length's samples rounded up to an
@@ -1331,12 +1333,10 @@ static int line_place(const uint32_t *bytes, uint32_t n, uint8_t *reg, uint32_t 
     }
     return 0;
 }
-static void *line_at(uint8_t reg, uint32_t at, uint32_t bytes)   /* zeroed */
+static void *line_at(uint8_t reg, uint32_t at, uint32_t bytes)   /* zeroed (every place and size a multiple of 4) */
 {
     uint8_t *z = (uint8_t *)(reg ? (uint32_t *)((uint8_t *)eng_arena + ar_lo) : line_low) + at;
-    uint32_t j;
-    for (j = 0; j < bytes; j++)
-        z[j] = 0;
+    zero_words(z, bytes);
     return z;
 }
 /* the parameter values (#351): each node gets its type's npar values (twice that with a morph B side), each instance its
@@ -1367,26 +1367,64 @@ static esig_t dummy_out[ENG_BLOCK], dummy_out1[ENG_BLOCK];   /* every unconnecte
 
 /* ------------------------------------------------------------------ patch loading */
 
+/* #1552: the patch's cables into each module and out of it, in cable order: those into module m are cab_in[k] for k from
+ * cab_in0[m] up to cab_in0[m + 1], those out of it the same in cab_out and cab_out0 (eng_load, once its cables are read).
+ * The load's walks over the cables go through these instead of every cable for every module, copy and port (on the FM-1
+ * that took most of a load). Only eng_load's walks read them (sched_build and bufs_place included): the index is on its
+ * stack beside load_scratch_t, the pool keeping its headroom; cab_ix points at it while a load runs */
+typedef struct {
+    uint8_t in[ENG_MAX_CABLES], out[ENG_MAX_CABLES], in0[ENG_MAX_MODULES + 1u], out0[ENG_MAX_MODULES + 1u];
+} cab_ix_t;
+static cab_ix_t *cab_ix ENG_POOL;
+#define cab_in (cab_ix->in)
+#define cab_out (cab_ix->out)
+#define cab_in0 (cab_ix->in0)
+#define cab_out0 (cab_ix->out0)
+typedef char cab_index_fits[ENG_MAX_CABLES <= 255u && ENG_MAX_MODULES + 1u <= 255u ? 1 : -1];   /* (a byte each) */
+static void cab_index(void)
+{
+    uint32_t c, m;
+    for (m = 0; m <= E.nmod; m++)
+        cab_in0[m] = cab_out0[m] = 0;
+    for (c = 0; c < E.ncab; c++) {               /* each module's count, after it */
+        cab_in0[E.to_m[c] + 1u]++;
+        cab_out0[E.from_m[c] + 1u]++;
+    }
+    for (m = 0; m < E.nmod; m++) {               /* each module's first */
+        cab_in0[m + 1u] = (uint8_t)(cab_in0[m + 1u] + cab_in0[m]);
+        cab_out0[m + 1u] = (uint8_t)(cab_out0[m + 1u] + cab_out0[m]);
+    }
+    for (c = 0; c < E.ncab; c++) {               /* each in place (then each module's entry is the next one's first) */
+        cab_in[cab_in0[E.to_m[c]]++] = (uint8_t)c;
+        cab_out[cab_out0[E.from_m[c]]++] = (uint8_t)c;
+    }
+    for (m = E.nmod; m > 0; m--) {
+        cab_in0[m] = cab_in0[m - 1u];
+        cab_out0[m] = cab_out0[m - 1u];
+    }
+    cab_in0[0] = cab_out0[0] = 0;
+}
+
 /* each module after its sources; a cable into a Part (assign, unison, priority: read after the block, group_cables)
  * orders nothing, so a switch the voice's own gates drive puts no block of delay into the voice (patch.ts processingOrder).
  * A walk from module id, depth first, in a loop rather than recursion (a chain of every module would take 36 bytes of the
- * main stack per module, #1452): node[d] is the module at depth d, next[d] the cable its search goes on from (cables and
- * modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
+ * main stack per module, #1452): node[d] is the module at depth d, next[d] where its search goes on in its cables in
+ * cab_in (cables and modules fit a byte: ENG_MAX_CABLES, ENG_MAX_MODULES) */
 static void visit(uint32_t id, uint8_t *st, uint8_t *node, uint8_t *next)
 {
-    uint32_t c, d = 0;
+    uint32_t k, d = 0;
     node[0] = (uint8_t)id;
-    next[0] = 0;
+    next[0] = cab_in0[id];
     st[id] = 1;
     for (;;) {
-        uint32_t m = node[d];
-        for (c = next[d]; c < E.ncab; c++)
-            if (E.to_m[c] == m && E.node[m].type != T_PART && st[E.from_m[c]] == 0)
+        uint32_t m = node[d], end = E.node[m].type == T_PART ? 0u : cab_in0[m + 1u];
+        for (k = next[d]; k < end; k++)
+            if (st[E.from_m[cab_in[k]]] == 0)
                 break;
-        if (c < E.ncab) {                        /* a source not visited yet: it first */
-            next[d++] = (uint8_t)(c + 1u);
-            node[d] = E.from_m[c];
-            next[d] = 0;
+        if (k < end) {                           /* a source not visited yet: it first */
+            next[d++] = (uint8_t)(k + 1u);
+            node[d] = E.from_m[cab_in[k]];
+            next[d] = cab_in0[node[d]];
             st[node[d]] = 1;
             continue;
         }
@@ -1507,10 +1545,10 @@ static uint32_t cab_reads(uint32_t c, uint32_t p, uint32_t s)
  * splits into an input pair (cab_split; feeds.ts outputRead) */
 static int out_read(uint32_t m, uint32_t p)
 {
-    uint32_t c;
-    for (c = 0; c < E.ncab; c++)
-        if (E.from_m[c] == m && (E.from_p[c] == p ||
-            ((int32_t)p == DEF_ROUT(E.node[m].type) && !E.from_p[c] && (ST_NODE(&E.node[E.to_m[c]]) || cab_split(c)))))
+    uint32_t k, c;
+    for (k = cab_out0[m]; k < cab_out0[m + 1u]; k++)   /* (the cables out of m: cab_index) */
+        if (E.from_p[c = cab_out[k]] == p ||
+            ((int32_t)p == DEF_ROUT(E.node[m].type) && !E.from_p[c] && (ST_NODE(&E.node[E.to_m[c]]) || cab_split(c))))
             return 1;
     return 0;
 }
@@ -1538,12 +1576,12 @@ static int cab_scale(uint32_t c, int32_t *g, int32_t *o)
 static uint32_t scl_words(uint32_t m, uint32_t j, uint32_t v)
 {
     const node_t *nd = &E.node[m];
-    uint32_t c, q, n = 0, s = 0;
+    uint32_t k, c, q, n = 0, s = 0;
     int32_t g, o;
     if (!E.nscab || ((nd->disabled_inputs & (1u << j)) && !nd->input_map[j]))
         return 0;
-    for (c = 0; c < E.ncab; c++)
-        if (E.to_m[c] == m && (q = cab_feed(c, j, v) & 0xFFu)) {
+    for (k = cab_in0[m]; k < cab_in0[m + 1u]; k++)   /* (the cables into m: cab_index) */
+        if ((q = cab_feed(c = cab_in[k], j, v) & 0xFFu)) {
             s |= (uint32_t)cab_scale(c, &g, &o);
             for (; q; q &= q - 1u)
                 n++;
@@ -1555,14 +1593,13 @@ static uint32_t scl_words(uint32_t m, uint32_t j, uint32_t v)
 static uint32_t buf_nsrc(uint32_t m, uint32_t j)
 {
     const node_t *nd = &E.node[m];
-    uint32_t c, v, q, n[2] = {0, 0};
+    uint32_t k, v, q, n[2] = {0, 0};
     if ((nd->disabled_inputs & (1u << j)) && !nd->input_map[j])
         return 0;
-    for (c = 0; c < E.ncab; c++)
-        if (E.to_m[c] == m)
-            for (v = 0; v < (ST_NODE(nd) ? 2u : 1u); v++)
-                for (q = cab_feed(c, j, v) & 0xFFu; q; q &= q - 1u)
-                    n[v]++;
+    for (k = cab_in0[m]; k < cab_in0[m + 1u]; k++)   /* (the cables into m: cab_index) */
+        for (v = 0; v < (ST_NODE(nd) ? 2u : 1u); v++)
+            for (q = cab_feed(cab_in[k], j, v) & 0xFFu; q; q &= q - 1u)
+                n[v]++;
     for (v = 0; E.nscab && v < (ST_NODE(nd) ? 2u : 1u); v++)
         if (n[v] < 2u && scl_words(m, j, v))
             n[v] = 2u;
@@ -1573,11 +1610,11 @@ static int32_t buf_end(uint32_t m, uint32_t p, uint32_t s, int32_t d, uint32_t l
 {
     const node_t *f = &E.node[m];
     int32_t end = d;
-    uint32_t c, w, rd;
-    for (c = 0; c < E.ncab; c++) {
-        uint32_t t = E.to_m[c], tp = CAB_TP(c);
+    uint32_t k, w, rd;
+    for (k = cab_out0[m]; k < cab_out0[m + 1u]; k++) {   /* (the cables out of m: cab_index) */
+        uint32_t c = cab_out[k], t = E.to_m[c], tp = CAB_TP(c);
         const node_t *r = &E.node[t];
-        if (E.from_m[c] != m || ((r->disabled_inputs & (1u << tp)) && !r->input_map[tp]) || !(rd = cab_reads(c, p, s)))
+        if (((r->disabled_inputs & (1u << tp)) && !r->input_map[tp]) || !(rd = cab_reads(c, p, s)))
             continue;                                /* (a disabled input reads zeros) */
         if ((int32_t)pos[t] <= d || (f->grp && r->grp != f->grp) || buf_late(r))
             return BUF_FOREVER;
@@ -2570,6 +2607,12 @@ static void pat_shift(uint32_t t, uint32_t p, uint32_t d)
 
 static int aot_buffer_guard(const uint8_t *p, uint32_t len);
 static void aot_bind(const uint8_t *p, uint32_t len, uint32_t lines);   /* aot.c (#808) */
+/* eng_load's phases (#1552), timed on the device: a timestamp at its start and after each phase (modular.c ENG_LMARK,
+ * DIAG page 203, tools/m1_link.py loadtime). Compiled out unless ENG_LMARK is defined. */
+enum { LM_START, LM_RECORDS, LM_SECTIONS, LM_COPIES, LM_ORDER, LM_SCHED, LM_PLACE, LM_SUMS, LM_LINES, LM_TAIL, LM_AOT, LM_N };
+#ifndef ENG_LMARK
+#define ENG_LMARK(k) ((void)0)
+#endif
 /* eng_load's scratch on the main loop's stack (#1452): one area its phases take in turn, as none needs another's lists */
 typedef union {
     struct {                                     /* reading the records: each module's poly group, the parameters its
@@ -2957,7 +3000,7 @@ static int bufs_place(const uint8_t *p, uint32_t len, uint8_t *pos, uint8_t *seg
                     return -6;
         }
         for (j = 0; j < DEFS[nd->type].nout; j++)    /* its outputs something reads (out_read) */
-            for (v = 0; out_read(m, j) && v < nd->ninst; v++)
+            for (v = 0, i = out_read(m, j) ? nd->ninst : 0u; v < i; v++)
                 if (!(inst_pool[nd->inst0 + v].out[j] = buf_take(&bs, (int32_t)k, buf_end(m, j, v, (int32_t)k, LANE_OF(nd->inst0 + v), pos, seg_end), LANE_OF(nd->inst0 + v))))
                     return -6;
     }
@@ -3004,10 +3047,13 @@ int eng_load(const uint8_t *p, uint32_t len)
 {
     uint32_t i, j, c, k, v, at, ncab, n0, nl, devices = 0;
     load_scratch_t s;                            /* (on the main loop's stack: not the RAM region's, which the interrupts need) */
+    cab_ix_t cx;                                 /* the cable index (cab_index), for this load's walks only */
     uint8_t *const member = s.rd.member, *const held = s.rd.held, *const st = s.rd.st;   /* held: the parameters each record
                                                   * holds (member and held until the morph set, st until the order) */
     uint32_t *const line_sz = s.ln.sz, *const line_off = s.ln.off;   /* the lines: their bytes and places (after sched_build) */
     uint8_t *const line_reg = s.ln.reg;
+    ENG_LMARK(LM_START);
+    cab_ix = &cx;
     E.loaded = 0;
     E.frames = 0;
     fx.count = fx.nrack = fx.legacy = 0;
@@ -3148,10 +3194,8 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < E.nmod; i++) {
         node_t *nd = &E.node[i];
         const def_t *d;
-        uint8_t *z = (uint8_t *)nd;
         uint32_t cnt;
-        for (j = 0; j < sizeof *nd; j++)
-            z[j] = 0;
+        zero_words(nd, (uint32_t)sizeof *nd);
         nd->par = par_spare;
         if (!eng_rec_ok(p, len, at))
             return -3;
@@ -3259,6 +3303,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.nharm++;
         }
     }
+    ENG_LMARK(LM_RECORDS);
     for (i = 1; i <= E.ngrp; i++)                /* a group's note source must be an arpeggiator, a Steps module or a Harmonizer of the patch */
         if (E.grp[i].src && (E.grp[i].src > E.nmod || (E.node[E.grp[i].src - 1u].type != T_ARP && E.node[E.grp[i].src - 1u].type != T_STEPS
                                                        && E.node[E.grp[i].src - 1u].type != T_HARM)))
@@ -3328,6 +3373,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.grp[E.node[tm].grp].mode = tm;
         }
     }
+    cab_index();
     E.nscab = 0;
     E.scab = E.sclw = 0;
     if (p[1] >= ENG_SIDES) {                     /* the side section (#1141; eng_cables_to checked it): each cable's side in
@@ -3701,6 +3747,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             E.node[mod].ranged[pin] |= 1u << par;
         }
     }
+    ENG_LMARK(LM_SECTIONS);
     /* the instances (their copies were taken with their records): state and effective values; and which of the node's
      * inputs apply_cv reads (cvp, side: the cables, the matrix and the side routes are all known by now) */
     for (i = 0; i < E.nmod; i++) {
@@ -3722,6 +3769,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             init_state(nd, it, i, k);
         }
     }
+    ENG_LMARK(LM_COPIES);
     {                                             /* the order and the Output modules' bytes, from the arena's top */
         uint32_t nout = 0, bytes;
         for (i = 0; i < E.nmod; i++)
@@ -3755,9 +3803,11 @@ int eng_load(const uint8_t *p, uint32_t len)
         ar_hi += 4u * w;
         E.sclw = (int32_t *)((uint8_t *)eng_arena + ENG_ARENA_HOST - ar_hi);
     }
+    ENG_LMARK(LM_ORDER);
     /* the lanes (#802) and the buffers: a two-core schedule's while they and the lines fit, else the one-core allocation's
      * (which the editor's budget counts) */
     sched_build(&s);
+    ENG_LMARK(LM_SCHED);
     nl = 0;
     for (i = 0; i < E.nmod; i++) {
         uint32_t b = line_bytes(E.node[i].type, E.node[i].par);
@@ -3778,6 +3828,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             sched_off();
         }
     }
+    ENG_LMARK(LM_PLACE);
     /* inputs of every instance: none -> zeros, one source -> that buffer itself, several -> a summing buffer. What each
      * copy reads: cab_feed (feeds.ts; engine.ts wire): its own part of an output of its group, the one buffer of a module
      * that runs once, every part (summed) of another group's output, a stereo source's side or both halves (#1141). An
@@ -3799,11 +3850,14 @@ int eng_load(const uint8_t *p, uint32_t len)
                     it->in[j] = zero_buf;
                     continue;
                 }
-                for (c = 0; c < ncab; c++) {
-                    uint32_t x = E.to_m[c] == i ? cab_feed(c, j, k) : 0u, q;
+                for (v = cab_in0[i]; v < cab_in0[i + 1u]; v++) {   /* (the cables into module i: cab_index) */
+                    uint32_t x, q;
                     int32_t g = ENG_ONE, o = 0;
-                    int sc = w && (x & 0xFFu) && cab_scale(c, &g, &o);
-                    if ((x & 0xFFu) && j != CAB_TP(c))
+                    int sc;
+                    if (!((x = cab_feed(c = cab_in[v], j, k)) & 0xFFu))
+                        continue;                        /* (no source of this copy's input j through it) */
+                    sc = w && cab_scale(c, &g, &o);
+                    if (j != CAB_TP(c))
                         nd->conn |= (uint16_t)(1u << j);    /* (the right jack of a split pair) */
                     off += o;
                     for (q = 0; q < 8u; q++)
@@ -3842,6 +3896,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             it->nsum = (uint8_t)(E.nsum - it->sum0);
         }
     }
+    ENG_LMARK(LM_SUMS);
     /* the lines of the line-type modules, last: into what the arena has left and line_low (line_place) */
     if (line_place(line_sz, nl, line_reg, line_off))
         return -4;
@@ -3881,6 +3936,7 @@ int eng_load(const uint8_t *p, uint32_t len)
             }
         }
     }
+    ENG_LMARK(LM_LINES);
     E.nout = 0;
     for (i = 0; i < E.norder; i++)
         if (E.node[E.order[i]].type == T_OUTPUT)
@@ -3894,10 +3950,12 @@ int eng_load(const uint8_t *p, uint32_t len)
     tempo_own = E.main != NO_MAIN ? E.node[E.main].par[FM1_P_TEMPO] : (int32_t)(TEMPO_DEFAULT << 16);
     if (tempo_glo)                               /* the global tempo (D-907): the patch plays at it, its own value kept */
         tempo_apply();
+    ENG_LMARK(LM_TAIL);
     for (k = 0, c = 0; k < nl; k++)              /* (#808: the compiled assemblies' state goes after the lines) */
         if (line_reg[k])
             c += line_sz[k];
     aot_bind(p, len, c);
+    ENG_LMARK(LM_AOT);
     return 0;
 }
 
@@ -14651,6 +14709,7 @@ typedef struct {                        /* (sched_build's, on the main loop's st
     uint8_t *at;                        /* [SCH_KIX + SCH_KMAX] its place in its lane */
     uint8_t *pos;                       /* [ENG_MAX_MODULES] a module's place in E.order */
     uint8_t km[SCH_KMAX], kl[SCH_KMAX], nk;   /* the kernels: their Reverb, their lane; how many */
+    uint8_t st[ENG_MAX_TRACKS], nst;     /* the Steps modules, in module order; how many (#1552: sch_deps) */
     const uint16_t *wl, *wat, *wn;      /* each copy's waits as sch_deps finds them (wl from wat[ix], wn[ix] of them), recorded
                                          * once in the arena's free bytes; wl 0: no room, found again each time */
 } sch_build_t;
@@ -14707,22 +14766,30 @@ static void sch_deps(sch_acc_t *a, uint32_t m, uint32_t v)
 {
     const node_t *nd = &E.node[m];
     const uint8_t *pos = a->b->pos;
-    uint32_t c, o, w;
-    for (c = 0; c < E.ncab; c++) {
-        uint32_t f = E.from_m[c], t = E.to_m[c];
-        if (f == t)
-            continue;
-        if (t == m && pos[f] < pos[m])
-            sch_copies(a, c, v);
-        else if (f == m && pos[t] < pos[m])
-            sch_readers(a, c, v);
+    uint32_t i = cab_in0[m], ie = cab_in0[m + 1u], u = cab_out0[m], ue = cab_out0[m + 1u], o, w, k;
+    while (i < ie || u < ue) {                   /* the cables into m and out of it (cab_index), in cable order */
+        if (u >= ue || (i < ie && cab_in[i] < cab_out[u])) {
+            uint32_t c = cab_in[i++];
+            if (pos[E.from_m[c]] < pos[m])
+                sch_copies(a, c, v);
+        } else {
+            uint32_t c = cab_out[u++];
+            if (pos[E.to_m[c]] < pos[m])
+                sch_readers(a, c, v);
+        }
     }
     if (v && nd->fxrun)
         sch_dep(a, nd->inst0);
-    for (o = 0; o < E.nmod; o++)
-        if (pos[o] < pos[m] && (nd->type == T_STEPS || E.node[o].type == T_STEPS))
-            for (w = 0; w < E.node[o].ninst; w++)
-                sch_dep(a, E.node[o].inst0 + w);
+    if (nd->type == T_STEPS) {
+        for (o = 0; o < E.nmod; o++)
+            if (pos[o] < pos[m])
+                for (w = 0; w < E.node[o].ninst; w++)
+                    sch_dep(a, E.node[o].inst0 + w);
+    } else
+        for (k = 0; k < a->b->nst; k++)
+            if (pos[o = a->b->st[k]] < pos[m])
+                for (w = 0; w < E.node[o].ninst; w++)
+                    sch_dep(a, E.node[o].inst0 + w);
     for (w = 0; w < a->b->nk; w++)               /* a Reverb waits for its kernel (D-1103) */
         if (a->b->km[w] == m)
             sch_dep(a, SCH_KIX + w);
@@ -14832,6 +14899,9 @@ static void sched_build(load_scratch_t *s)
     for (k = 0; k < E.norder && b.nk < SCH_KMAX && copies + b.nk < ENG_MAX_INST + 1u; k++)
         if (E.node[E.order[k]].type == T_REVERB)
             b.km[b.nk++] = (uint8_t)E.order[k];
+    for (k = b.nst = 0; k < E.nmod; k++)
+        if (E.node[k].type == T_STEPS)
+            b.st[b.nst++] = (uint8_t)k;
     b.wl = 0;
     {   /* each copy's waits, recorded once for every pass below, in the arena's free bytes (given back at the end: the
          * buffers and the lines are placed after this) */

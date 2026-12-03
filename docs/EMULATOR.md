@@ -194,6 +194,11 @@ command; deployment neither downloads arbitrary reports nor reruns tests.
   bank with the patches FILE lists (`NAME<TAB>PATCH.m1p`, slot 0 first, at most 48) instead of the factory bank:
   `npm run cpu-costs-emu` makes a CPU cost table this way (`web/scripts/cpu-costs-emu.ts` through `cpu-emu.ts`,
   [D-1107](ledger/engine.md#D-1107), [D-981](ledger/editor.md#D-981)). The editor's estimate does not use that table yet.
+  `--loadtime N` (with `--no-survey` to skip the survey) loads each slot N times and reads `eng_load`'s phases from
+  the firmware's own marks (`ld_t`, #1552: the records, the other sections, the copies, the order, the schedule, the
+  buffers, the input sums, the lines, the tail, the compiled assemblies), in device µs under the timing model; with
+  `M1EMU_PROF=DIR` the loads' profile by function goes to `DIR/load-SLOT.tsv`. On the FM-1, `tools/m1_link.py loadtime
+  N --patch NAME` reads the same phases (DIAG page 203) after each of its loads.
 
 ## The editor link: `m1emu serve` and the scenarios
 
