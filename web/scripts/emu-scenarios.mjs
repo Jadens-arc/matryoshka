@@ -4573,6 +4573,107 @@ async function main() {
       }
       await openSynced('Init');
     },
+    async convertSlot() {   // D-1668: Convert on a saved patch that is Monolith D with other card values writes the factory Monolith D back to the FM-1 slot that holds the patch byte for byte, sends the preset, points its palette entry at it with the preset; Undo puts slot, presets and entry back. A slot of its name holding another version is never written
+      const SOUND = 'Conv Mono', NAME = 'CONV MONO', GIVEN = 'Conv Dusty';
+      const pal = async () => (await T()).palette;
+      const toastText = () => page.evaluate(() => document.querySelector('.toast span')?.textContent ?? '');
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      /** Monolith D named Conv Mono, its first card row moved; `tempo`: a change no preset holds (the negative case) */
+      const variant = (tempo) => page.evaluate(async ([n, t]) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { rowOrder } = await import('/src/structure.ts');
+        const { currentValues } = await import('/src/device-presets.ts');
+        const { setRows } = await import('/src/fx-preset.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const p = FM1_PRESETS['Monolith D']();
+        p.name = n;
+        const a = p.assemblies.find((x) => x.name === 'Monolith D' && !x.drawer);
+        const rows = rowOrder(p, a), values = currentValues(p, a);
+        const pd = DEFS[p.modules.find((x) => x.id === rows[0].module).type].params.find((x) => x.name === rows[0].param);
+        const step = (pd.max - pd.min) * 0.15;
+        values[0] += values[0] + step <= pd.max ? step : -step;
+        setRows(p, rows, values);
+        if (t !== undefined) p.modules.find((m) => m.type === 'fm1').params.tempo = t;
+        return JSON.stringify(p);
+      }, [SOUND, tempo]);
+      const factoryBin = () => page.evaluate(async () => { const { FM1_PRESETS } = await import('/src/presets.ts'); return window.__m1test.binFor(JSON.stringify(FM1_PRESETS['Monolith D']())); });
+      /** the Library's Convert button on Conv Mono, the name prompt answered; the line it left */
+      const convert = async () => {
+        await page.click('#view-switch [data-view="library"]');
+        await page.click('#library-tabs [data-section="patches"]').catch(() => {});
+        const btn = page.locator('#lib-patches .bank-row', { hasText: SOUND }).locator('button', { hasText: 'Convert' });
+        await btn.click({ timeout: 5000 });
+        if (await page.waitForSelector('.name-prompt input', { timeout: 3000 }).catch(() => null)) {
+          await page.fill('.name-prompt input', GIVEN);
+          await page.keyboard.press('Enter');
+        }
+        return until(async () => { const t = await toastText(); return t.includes('became the Monolith D') ? t : null; }, 20000);
+      };
+      const undo = async () => {
+        await page.locator('.toast button', { hasText: 'Undo' }).click({ timeout: 3000 });
+        return !!(await until(async () => /is back as before/.test(await page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '')) || null, 20000));
+      };
+      await check('convert slot: Init opens, synced', await openSynced('Init'));
+      await check('convert slot: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+      if ((await pal()).chips.every((c) => c.state !== 'empty')) {
+        await page.evaluate(() => document.querySelector('#snap-column .pal-chip[data-pos="7"] .pal-x')?.click());
+        await until(async () => (await pal()).chips[7]?.state === 'empty', 4000);
+      }
+      const slots = await page.evaluate(() => window.__m1test.slots());
+      const slot = slots.findIndex((s) => !s.used), pos = (await pal()).chips.findIndex((c) => c.state === 'empty');
+      if (slot < 0 || pos < 0) return skip('convert slot: Convert writes the factory patch back to the slot', slot < 0 ? 'the bank has no empty slot' : 'the palette has no empty position');
+      const sound = await variant();
+      const entry = { slot, pattern: 0, name: NAME, devices: [] };
+      try {
+        await check('convert slot: Conv Mono (Monolith D, a card row moved) saved in Your patches', await page.evaluate((j) => window.__m1test.save(j), sound));
+        // the negative case: a slot of its name holding another version (its tempo changed: no preset holds it)
+        const other = await page.evaluate((j) => window.__m1test.binFor(j), await variant(97));
+        await page.evaluate(([n, nm, b]) => window.__m1test.storeBin(n, nm, b), [slot, NAME, other]);
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, entry]);
+        const entry0 = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        const line0 = await convert();
+        const kept0 = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
+        await check(`convert slot: a slot named ${NAME} holding another version is left byte for byte, and the line says so`, same(kept0, other) && !!line0?.includes('left as it is'), line0 ?? '');
+        await check('convert slot: its palette entry is left as it was', same(await page.evaluate((p) => window.__m1test.paletteEntry(p), pos), entry0) && entry0?.name === NAME, JSON.stringify(entry0));
+        await check('convert slot: Undo puts Conv Mono back in Your patches', await undo());
+        // the case Convert is for: the slot holds Conv Mono byte for byte, palette position on it
+        const bin = await page.evaluate((j) => window.__m1test.binFor(j), sound);
+        await page.evaluate(([n, nm, b]) => window.__m1test.storeBin(n, nm, b), [slot, NAME, bin]);
+        const entryBefore = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        const line = await convert();
+        await shot('convert-slot');
+        await check('convert slot: Convert said what it did', !!line, line ?? await toastText());
+        const after = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
+        const names = await page.evaluate(() => window.__m1test.slots());
+        await check(`convert slot: slot ${slot + 1} holds the factory Monolith D byte for byte, named MONOLITH D`, same(after, await factoryBin()) && names[slot]?.name === 'MONOLITH D', JSON.stringify([names[slot], after?.length]));
+        const preset = await page.evaluate(async (g) => {
+          const { userPresets } = await import('/src/device-presets.ts');
+          const mine = userPresets().find((x) => x.name === g);
+          const there = mine ? await window.__m1test.fm1Preset(mine.structure, mine.name) : null;
+          return { mine: mine && { structure: mine.structure, values: mine.values }, same: !!there && there.length === mine.values.length && there.every((v, i) => Math.abs(v - mine.values[i]) < 1e-4) };
+        }, GIVEN);
+        await check(`convert slot: preset ${GIVEN} in this browser and in the FM-1's preset store, same values`, !!preset.mine && preset.same, JSON.stringify(preset.same));
+        const e1 = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        await check(`convert slot: palette ${pos + 1} plays slot ${slot + 1} as MONOLITH D with preset ${GIVEN}`, e1?.slot === slot && e1?.name === 'MONOLITH D' && e1.devices.some((d) => d.name.toLowerCase() === GIVEN.toLowerCase()), JSON.stringify(e1));
+        await check(`convert slot: chip ${pos + 1} is live on it`, !!(await until(async () => { const c = (await pal()).chips[pos]; return c?.state === 'ok' && c.presets.some((x) => x.toLowerCase() === GIVEN.toLowerCase()); }, 6000)), JSON.stringify((await pal()).chips[pos]));
+        await check('convert slot: Undo', await undo());
+        const back = await page.evaluate((n) => window.__m1test.slotBin(n), slot);
+        const backNames = await page.evaluate(() => window.__m1test.slots());
+        await check(`convert slot: Undo puts slot ${slot + 1} back byte for byte as ${NAME}`, same(back, bin) && backNames[slot]?.name === NAME, JSON.stringify(backNames[slot]));
+        await check(`convert slot: Undo puts palette ${pos + 1} back as it was`, same(await page.evaluate((p) => window.__m1test.paletteEntry(p), pos), entryBefore));
+        const gone = await page.evaluate(async ([g, m]) => {
+          const { userPresets } = await import('/src/device-presets.ts');
+          return { browser: userPresets().some((x) => x.name === g), fm1: m ? await window.__m1test.fm1Preset(m.structure, g) : null };
+        }, [GIVEN, preset.mine]);
+        await check(`convert slot: Undo takes preset ${GIVEN} out of this browser and the FM-1`, !gone.browser && !gone.fm1, JSON.stringify(gone));
+      } finally {
+        await page.evaluate((p) => window.__m1test.putPaletteEntry(p, null), pos).catch(() => {});
+        await page.evaluate((n) => window.__m1test.eraseSlot(n), slot).catch((err) => console.log(`  note: slot ${slot + 1} not emptied: ${err.message}`));
+        await page.evaluate((n) => window.__m1test.unsave(n), SOUND).catch(() => {});
+        await page.click('#view-switch [data-view="patch"]').catch(() => {});
+      }
+      await openSynced('Init');
+    },
     async paletteStructure() {   // owner 2026-11-27 (D-1227): a sound is recognised by its structure, not its name: a Hera 6 tweak under a name no slot has goes in as a preset on a slot that holds Hera 6; and what reading every slot back costs
       const BASE = 'PAL ST BASE', SOUND = 'Pal St Sound', GIVEN = ['Pal St one', 'Pal St two'];
       const pal = async () => (await T()).palette;

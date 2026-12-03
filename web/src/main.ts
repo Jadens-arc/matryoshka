@@ -28,7 +28,7 @@ import { fm1Label } from './fm1-choice';
 import { chooseFm1 } from './fm1-pick';
 import { SITE_URL } from './site';
 import { sandboxKey, sandboxPage, sandboxStep, sandboxTempoTurn } from './sandbox-mode';
-import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PanelState, type SlotInfo } from './protocol';
+import { editorSkips, LIVE_MS, PAD_ROWS, panelOffBy, slotLabel, withPad, type FactoryInfo, type PadMap, type PaletteEntry, type PanelState, type SlotInfo } from './protocol';
 import { chooseSlot } from './store-slot';
 import { Fm1View } from './fm1-view';
 import { panelPlay, EmuKeys } from './emu-keys';
@@ -62,6 +62,7 @@ import { PATTERNS_MAX, READ_ONLY_ID, type PatternLink } from './track';
 import { bindPatchPresetTransfer } from './patch-presets';
 import { buildCommunitySection, migrateArchivedTitles } from './library-community';
 import { differsFromSaved, isSaved, onSavedChange, putBackSaved, removeSaved, restoreSaved, savedPatches, savePatch as keepPatch, unsavedChanges, type SavedPatch } from './saved';
+import { catchUpOffer, convertOpen, convertSaved, updateOpen, type CatchUpPorts } from './catch-up';
 import { showAction, showToast, showUndo } from './toast';
 import { popMenu, type MenuItem } from './menu';
 import type { CapabilityInspector } from './capability-inspector';
@@ -411,6 +412,8 @@ let focusNow: { device: number; page: number; at: number } | null = null;
 let deviceSlot: { slot: number; name: string } | null = null;
 /** the palette (#1196): made with the Sound design sidebar; null until then */
 let palette: Palette | null = null;
+/** the catch-up offer's pending work-out (showCatchUp): declared before the first budget shows it */
+let catchUpTimer = 0;
 /** Library › Palettes (#1236): made with the Library's sections; null until then */
 let palettesPane: PalettesSection | null = null;
 /** the FM-1's panel state as it last reported it (GUIDE_NOW, #549; the controls strip follows it, #554), null: not reported */
@@ -1774,6 +1777,34 @@ function showSandbox(b: ReturnType<typeof deviceBudget>): void {
   // after this turn, so a card the page load shows (the tutorial's welcome, what's new) is up first: the sandbox card does
   // not go over another card, and waits for the next sandbox patch
   if (!b.fits && sandboxCardDue()) setTimeout(() => { if (sandboxCardDue() && !document.querySelector('.tutorial-offer')) sandboxCard(); });
+  showCatchUp();
+}
+// catching up an old patch (D-1665..D-1669): the status line offers Update instrument on a patch with an older factory
+// instrument, else Convert on one that is a factory patch plus presets; never done on its own. Worked out a moment after
+// the last change (a knob turned does not compare on every step)
+function showCatchUp(): void {
+  clearTimeout(catchUpTimer);
+  catchUpTimer = window.setTimeout(() => {
+    const offer = catchUpOffer(editor.patch);
+    pinStatus(offer && { tag: '', text: offer.text, more: { label: offer.label, run: () => offer.kind === 'update' ? updateOpen(catchUpPorts()) : void convertOpen(catchUpPorts()) } }, 'catchup');
+  }, 400);
+}
+/** what the catch-up steps (catch-up.ts) need of the editor, the Library, the palettes and the FM-1 */
+function catchUpPorts(): CatchUpPorts {
+  return {
+    patch: () => editor.patch,
+    transact: (fn) => editor.transact(fn),
+    undo: () => editor.undo(),
+    openedFrom: () => (openedFrom && isSaved(openedFrom) ? openedFrom : ''),
+    open: (p, from) => loadNamed(p, { from, quiet: true }),
+    say: (line) => { status.textContent = line; },
+    sayUndo: (line, undo) => { status.textContent = line; showUndo(line, undo); },
+    askName: (initial) => askName({ title: 'Name for the new preset', initial, ok: 'Convert' }),
+    palettes: paletteStore,
+    device,
+    palette: () => palette,
+    refresh: () => { libraryPanes.patches?.refresh(); libraryPanes.presets?.refresh(); palettesPane?.refresh(); },
+  };
 }
 // the open budget is a card above the status line, over the meter, under the rule of every menu and popover (popover.ts):
 // a click elsewhere, the meter again or Escape closes it
@@ -4642,7 +4673,7 @@ try {
 // LIBRARY's sections (#218): it manages what is stored and opens nothing. Community is opt-in: its patches are decoded
 // when Library > Community first shows, or now when some were added to Your patches (the Open picker, Commands and
 // Library > Patches list those, once decoded)
-libraryPanes.patches = buildPatchesSection($('lib-patches'), device, { remove: deleteSaved, slotsMoved: (moves) => void palette?.repoint(moves) });
+libraryPanes.patches = buildPatchesSection($('lib-patches'), device, { remove: deleteSaved, slotsMoved: (moves) => void palette?.repoint(moves), convert: (name, patch) => void convertSaved(name, patch, catchUpPorts()) });
 if (addedTitles().length) void loadCommunity().then(() => { fillPicker(); libraryPanes.patches?.refresh(); });
 libraryPanes.community = buildCommunitySection($('lib-community'), { status: (msg) => { status.textContent = msg; } }, () => device.bufferAllocation, () => device.budgetStore);
 // (a preset restored, renamed or deleted there can make the sound heard exactly its preset again: Save preset follows)
@@ -4946,6 +4977,10 @@ if (import.meta.env.DEV) {
     eraseSlot: (slot: number): Promise<void> => device.eraseSlot(slot),
     storeBin: (slot: number, name: string, bytes: number[]): Promise<void> => device.uploadSlotBin(slot, name, Uint8Array.from(bytes)),
     slotBin: async (slot: number): Promise<number[] | null> => { const b = await device.readSlotBin(slot); return b && Array.from(b); },
+    // the scenario convertSlot (D-1668): a patch as this link writes it into a slot, and the FM-1's palette entries
+    binFor: (json: string): number[] => Array.from(device.encodeFor(validatePatch(JSON.parse(json), DEFS))),
+    paletteEntry: (pos: number): Promise<PaletteEntry | null> => device.readPaletteEntry(pos),
+    putPaletteEntry: (pos: number, entry: PaletteEntry | null): Promise<void> => device.putPaletteEntry(pos, entry),
     // the browser's own output (sandbox mode plays here) since the last ask, read every 20 ms from an analyser on the
     // engine's output (audio.ts meter): its loudest sample (0..1) and its energy (the sum of the squares of each read, an
     // analyser's 2048 samples: comparable between asks, not a level); null while the audio does not run

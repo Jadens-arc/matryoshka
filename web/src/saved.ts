@@ -131,6 +131,82 @@ export function restoreSaved(entry: SavedPatch): boolean {
   return write(list);
 }
 
+/** put these entries in place of the saved patches of their names (each keeps the date it is given; Update instruments
+ *  in all patches keeps each patch's). The entries they replaced as stored (to put back the same way), or null when the
+ *  browser refused the storage */
+export function rewriteSaved(entries: readonly SavedPatch[]): SavedPatch[] | null {
+  const list = rawList();
+  const was: SavedPatch[] = [];
+  for (const e of entries) {
+    const i = list.findIndex((x) => x.name === e.name);
+    if (i < 0) continue;
+    was.push(list[i]);
+    list[i] = { name: e.name, patch: JSON.parse(JSON.stringify({ ...e.patch, name: e.name })) as Patch, saved: e.saved };
+  }
+  return write(list) ? was : null;
+}
+
+/** where the saved patches Convert replaced are kept (D-1667), newest first */
+const REPLACED_STORE = 'matryoshka.patches.replaced';
+/** how many replaced patches Library › Your patches keeps to restore */
+export const REPLACED_PATCHES_MAX = 10;
+
+/** a saved patch Convert took out of Your patches (D-1667): as it was stored, when, and what it became */
+export interface ReplacedPatch { entry: SavedPatch; at: number; why: string }
+
+/** the saved patches Convert replaced, newest first, REPLACED_PATCHES_MAX at most (kept as stored, unread) */
+export function replacedPatches(): ReplacedPatch[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REPLACED_STORE) ?? '[]') as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x: Partial<ReplacedPatch>) => typeof x?.entry?.name === 'string' && !!x.entry.patch && typeof x.at === 'number')
+      .map((x: ReplacedPatch) => ({ entry: x.entry, at: x.at, why: String(x.why ?? '') }));
+  } catch {
+    return [];
+  }
+}
+
+function writeReplaced(list: readonly ReplacedPatch[]): boolean {
+  try {
+    localStorage.setItem(REPLACED_STORE, JSON.stringify(list.slice(0, REPLACED_PATCHES_MAX)));
+  } catch {
+    return false;
+  }
+  for (const fn of listeners) fn();
+  return true;
+}
+
+/** take the saved patch of that name out of Your patches onto the replaced history, saying `why` ("became the 808 Kit
+ *  with preset Dusty"); the history entry, or null when there is none of that name or the storage refused */
+export function replaceSaved(name: string, why: string): ReplacedPatch | null {
+  const list = rawList();
+  const entry = list.find((e) => e.name === name);
+  if (!entry) return null;
+  const r = { entry, at: Date.now(), why };
+  if (!writeReplaced([r, ...replacedPatches()])) return null;
+  write(list.filter((e) => e !== entry));
+  return r;
+}
+
+/** undo of `replaceSaved`: the entry back in Your patches (unless one of its name was saved since) and off the history */
+export function unreplaceSaved(r: ReplacedPatch): boolean {
+  writeReplaced(replacedPatches().filter((x) => !(x.at === r.at && x.entry.name === r.entry.name)));
+  return restoreSaved(r.entry);
+}
+
+/** history entry `i` back in Your patches (Library › Your patches, Restore): a saved patch of its name goes onto the
+ *  history in its turn. The entry restored, or null */
+export function restoreReplacedPatch(i: number): SavedPatch | null {
+  const list = replacedPatches();
+  const r = list[i];
+  if (!r) return null;
+  const rest = list.filter((_, k) => k !== i);
+  const saved = rawList();
+  const there = saved.find((e) => e.name === r.entry.name);
+  if (!writeReplaced(there ? [{ entry: there, at: Date.now(), why: 'replaced by a restore' }, ...rest] : rest)) return null;
+  return write([...saved.filter((e) => e !== there), r.entry]) ? r.entry : null;
+}
+
 export const isSaved = (name: string): boolean => rawList().some((e) => e.name === name);
 
 /** rename a saved patch (its date stays); false when there is none of that name, or `to` is taken */

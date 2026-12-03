@@ -862,6 +862,22 @@ export class Palette {
     }
   }
 
+  /** Convert (D-1668): each entry `change` gives another for (its slot now holds the factory patch, the entry naming its
+   *  presets) is put in its place on the FM-1; the positions changed, each with its entry before (Undo puts those back
+   *  the same way). Nothing without a linked FM-1 */
+  async rewriteEntries(change: (e: PaletteEntry, pos: number) => PaletteEntry | null): Promise<{ pos: number; was: PaletteEntry }[]> {
+    if (!this.linked || !this.now) return [];
+    const done: { pos: number; was: PaletteEntry }[] = [];
+    for (const [pos, e] of this.entries.entries()) {
+      const entry = e && this.now.positions[pos]?.state ? change(e, pos) : null;
+      if (!e || !entry) continue;
+      this.byHash.set(paletteHash(entry), entry);
+      await this.ports.device.putPaletteEntry(pos, entry);
+      done.push({ pos, was: e });
+    }
+    return done;
+  }
+
   /**
    * A click on a chip: a linked FM-1 switches to it (stopped at once, playing at the bar line). Under Live the editor
    * follows when the FM-1 says it switched (received); otherwise the editor opens the entry now, from this browser's

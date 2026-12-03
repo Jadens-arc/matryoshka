@@ -68,7 +68,7 @@ export function initStatusline(el: HTMLElement): void {
 export function pinStatus(msg: Pinned | null, key = 'budget'): void {
   if (msg) pinned.set(key, msg);
   else pinned.delete(key);
-  const order = ['arm', 'budget'];
+  const order = ['arm', 'budget', 'catchup'];
   const sorted = [...pinned].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
   pinned.clear();
   for (const [k, v] of sorted) pinned.set(k, v);

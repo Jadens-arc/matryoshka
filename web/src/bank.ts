@@ -30,7 +30,8 @@ import { renamedKey } from './storage-key';
 import { addCommunity, addedCommunity, onAddedChange, openCommunity, removeCommunity } from './community';
 import { relocatedPatches } from './community-factory';
 import { chipEl } from './sandbox';
-import { isSaved, onSavedChange, putBackSaved, renameSaved, savedPatches, savePatch } from './saved';
+import { isSaved, onSavedChange, putBackSaved, renameSaved, replacedPatches, REPLACED_PATCHES_MAX, restoreReplacedPatch, savedPatches, savePatch } from './saved';
+import { convertible, convertText, olderInstruments, updateAllLine, updateAllSaved } from './patch-update';
 import { showToast, showUndo } from './toast';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { linkedIds, readFromFm1, readLabel, type FromFm1 } from './patch-reader';
@@ -300,6 +301,8 @@ export interface PatchesEvents {
   remove(name: string): void;
   /** Send bank moved patches to other slots (slotMoves): the palette points its entries at the new ones */
   slotsMoved?(moves: Map<number, number>): void;
+  /** Convert saved patch `name` into its factory patch with presets (catch-up.ts convertSaved, D-1668) */
+  convert?(name: string, patch: Patch): void;
 }
 
 /** one of the Library's sections with an FM-1 column */
@@ -328,6 +331,16 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
   const bankEl = el('div', { class: 'bank-list' });
   const countEl = el('p', { class: 'muted lib-count' });
   const status = el('p', { class: 'muted lib-status' });
+  /** Update instruments in all patches (D-1665): every saved patch with an older factory instrument, one Undo */
+  const updateAll = el('button', { textContent: 'Update instruments in all patches', title: 'Each of Your patches that uses an older version of a factory instrument gets the current version, its values carried (you can undo it)', onclick: () => {
+    const r = updateAllSaved();
+    if (!r) return say('None of Your patches uses an older factory instrument');
+    const line = updateAllLine(r.done);
+    status.textContent = line;
+    showUndo(line, () => { r.undo(); status.textContent = 'Your patches are back as before'; });
+  } });
+  const replacedHead = el('h3', { class: 'lib-sub' });
+  const replacedEl = el('div', { class: 'bank-list' });
   const bar = el('progress', { max: 100, value: 0 });
   bar.hidden = true;
   const send = el('button', { class: 'primary', textContent: 'Send bank to FM-1' });
@@ -449,9 +462,12 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     mineEl.replaceChildren(
       ...(total ? [...mine.map((e) => {
         const ok = fits(e.patch, device.bufferAllocation, store());
+        const c = ev.convert ? convertible(e.patch) : null;
         return el('div', { class: 'bank-row' },
           dragName(el('span', { class: 'grow', textContent: e.name }), { name: e.name, patch: () => e.patch }),
           ...(ok ? [] : [sandbox()]),
+          ...olderInstruments(e.patch).map((o) => el('span', { class: 'muted', textContent: `older ${o.name}`, title: `Uses ${o.name} ${o.fromTag}; the current version is ${o.toTag}. Update instruments in all patches (below) brings it up to date.` })),
+          ...(c ? [el('button', { textContent: 'Convert', title: `${convertText(c)}: saves the preset, points palette entries at the factory patch, and moves "${e.name}" to Replaced (you can undo it)`, onclick: () => ev.convert?.(e.name, e.patch) })] : []),
           el('span', { class: 'muted', textContent: e.saved ? new Date(e.saved).toLocaleDateString() : '' }),
           el('button', { textContent: 'Rename', title: `rename "${e.name}"`, onclick: () => {
             const to = window.prompt(`Rename "${e.name}" to:`, e.name)?.trim();
@@ -476,6 +492,18 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
         );
       })] : [el('p', { class: 'muted', textContent: 'None yet. Save (beside New patch, or Ctrl/Cmd+S) keeps the open patch here.' })]),
     );
+    updateAll.disabled = !mine.some((e) => olderInstruments(e.patch).length);
+    // (the saved patches Convert replaced, D-1667: restorable, newest first)
+    const gone = replacedPatches();
+    replacedHead.hidden = replacedEl.hidden = !gone.length;
+    replacedHead.textContent = `Replaced (the last ${REPLACED_PATCHES_MAX})`;
+    replacedEl.replaceChildren(...gone.map((r, i) => el('div', { class: 'bank-row' },
+      el('span', { class: 'grow', textContent: r.entry.name, title: r.why }),
+      el('span', { class: 'muted', textContent: `${r.why} · ${new Date(r.at).toLocaleDateString()}` }),
+      el('button', { textContent: 'Restore', title: `"${r.entry.name}" back in Your patches (one of its name saved since goes here in its turn)`, onclick: () => {
+        say(restoreReplacedPatch(i) ? `"${r.entry.name}" is back in Your patches` : `"${r.entry.name}" could not be restored: the browser refused the storage`);
+      } }),
+    )));
     factorySel.replaceChildren(new Option('Add from factory ▾', ''), ...Object.keys(FM1_PRESETS).map((n) => new Option(n, n)));
     factorySel.disabled = busy || full || waiting;
 
@@ -653,7 +681,9 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
         el('h2', {}, el('span', { class: 'mtag src', textContent: 'MINE' }), 'In this browser', mineCount),
         el('p', { class: 'muted', textContent: 'Your patches, kept in this browser. → adds one to the FM-1’s bank; one marked SANDBOX is too big for the FM-1 and plays here in the browser.' }),
         mineEl,
-        el('div', { class: 'toolbar lib-foot' }, factorySel),
+        el('div', { class: 'toolbar lib-foot' }, factorySel, updateAll),
+        replacedHead,
+        replacedEl,
       ),
       el('section', { class: 'card lib-col', ariaLabel: 'FM-1' },
         el('h2', {}, el('span', { class: 'mtag util', textContent: 'FM-1' }), 'FM-1', stateEl, saveAs),
