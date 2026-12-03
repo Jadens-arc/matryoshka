@@ -103,7 +103,10 @@ only when its `changes` job gates it in: a pull request whose author is not `glv
 authored as the owner) with a firmware change (`firmware_paths` in `tools/ci_checks.json`) or a change to the emulator's
 scripts (`emu_paths`), a pull request labelled `emu-full` (read when the run starts: add the label, then re-run the
 workflow or push), a dispatch with `emu`, or a release-candidate dispatch. It never runs by itself for the owner's pull
-requests or a push to `main`; the emulator jobs are not required checks, so skipped ones leave nothing pending. The
+requests or a push to `main`. `emu-smoke` and each `emu-scenarios` part use the GitHub environment `emulator`, whose
+required reviewer is the owner: when gated in they wait for his approval instead of running by themselves. The required
+check is `emu-gate`, which needs them: it passes when `changes` leaves the suite out (the owner's pull requests, which
+ask no approval), fails when an emulator job fails or its approval is refused, and stays pending while the approval waits. The
 `budget` job needs only `build` and runs on every firmware change. After the `build` job:
 
 - `emu-smoke` (Linux): `emu:boot` on `matryoshka.bin` with the bridge build's link checks, then `emu:smoke`. Its

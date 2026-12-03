@@ -271,6 +271,7 @@ jobs:
   emu-smoke:
     needs: [changes, build]
     if: needs.changes.outputs.emu == 'true'
+    environment: emulator   # D-1195: waits for the owner's approval; skipped (passing) when `changes` leaves it out
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -325,6 +326,7 @@ jobs:
   emu-scenarios:
     needs: [changes, build]
     if: needs.changes.outputs.emu == 'true'
+    environment: emulator   # D-1195: waits for the owner's approval; skipped (passing) when `changes` leaves it out
     runs-on: macos-15
     timeout-minutes: 60
     strategy:
@@ -424,6 +426,29 @@ jobs:
         with:
           path: build/emu-timings/timings.json
           key: emu-timings-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # D-1195: the required check for the emulator suite. Passes when `changes` leaves the suite out (the owner's pull
+  # requests), fails when any emulator job failed or its approval was refused, and stays pending while the `emulator`
+  # environment waits for the owner's approval.
+  emu-gate:
+    needs: [changes, build, emu-smoke, emu-scenarios]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: the emulator suite's outcome
+        env:
+          GATED: ${{ needs.changes.outputs.emu }}
+          CHANGES: ${{ needs.changes.result }}
+          BUILD: ${{ needs.build.result }}
+          SMOKE: ${{ needs.emu-smoke.result }}
+          SCENARIOS: ${{ needs.emu-scenarios.result }}
+        run: |
+          echo "changes=$CHANGES emu=$GATED build=$BUILD emu-smoke=$SMOKE emu-scenarios=$SCENARIOS"
+          if [ "$CHANGES" != success ]; then echo "::error::changes did not decide the emulator suite"; exit 1; fi
+          if [ "$GATED" != true ]; then echo "emulator suite not needed for this run (D-1195)"; exit 0; fi
+          for r in "$BUILD" "$SMOKE" "$SCENARIOS"; do
+            if [ "$r" != success ]; then echo "::error::the emulator suite did not pass"; exit 1; fi
+          done
 
   # #950, #979, measurement only: the benchmark build (M1_BENCH=1) for the test rig, beside the normal build (both for the
   # FPU). Nothing installs it by default and --release refuses it. Each variant's folder holds what the rig needs:
