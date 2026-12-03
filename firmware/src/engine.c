@@ -1773,7 +1773,7 @@ static uint16_t para_w(uint32_t m, uint32_t p)
  * on top of whatever the patch does with velocity. Built at load (vl_build):
  *   - a poly patch (a group with a module besides its Part): each part's sound is scaled where it leaves its group, on every
  *     audio output of a module of the group that a module outside the group reads (with a pair's right output read through
- *     the cable, cab_rport), right after that part of the module renders (vl_after, in render_item's callers). More than VL_MAX such
+ *     the cable, cab_rport), right after that part of the module renders (item_after, in render_item's callers). More than VL_MAX such
  *     outputs: nothing is scaled;
  *   - a mono-only patch (every group is only its Part): the Output modules' sum by the gain of the part started last (the
  *     highest on_stamp; none yet: 1), ramped over each block from the last block's gain (out_block_vel);
@@ -1785,7 +1785,7 @@ static int32_t vl_pa;                    /* this block's amount for vl_part (ren
 static int32_t vl_g = ENG_ONE;           /* mono-only: the Output's gain at the end of the last block */
 static uint8_t vl_mode, vl_n;            /* 0 nothing, 1 poly (vl_n outputs: module vl_m, output vl_p), 2 mono-only */
 static uint8_t vl_m[VL_MAX], vl_p[VL_MAX];
-static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so vl_after calls vl_part for those only */
+static uint8_t vl_mod[(ENG_MAX_MODULES + 7u) / 8u];  /* poly: the modules among vl_m, so item_after calls vl_part for those only */
 #define VL_POLY 1u
 #define VL_MONO 2u
 void eng_vel_level(int32_t q16) { vl_set = clampi(q16, 0, ENG_ONE); }
@@ -1851,10 +1851,122 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
                 o[i] = mul16(o[i], g);
         }
 }
-/* after part v of module m rendered (render_mods, sch_item): the velocity to level's outputs that leave its group (D-1460).
- * In render_item's callers, not in render_item: there m, v and n would stay live across the inlined module code, and every
- * copy of every patch would pay for it with the setting off */
-#define vl_after(m, v, n) do { if (ENG_RARELY(vl_pa) && (vl_mod[(m) >> 3] >> ((m) & 7u) & 1u)) vl_part(m, v, n); } while (0)
+
+/* Preset loads hide their seam (#1545, Q7; eng_preset_begin .. eng_preset_end, engine.ts presetBegin .. presetEnd, the same
+ * rule). A row the load changes takes its new value at once (par[]: eng_get_param, the editor's mirror and a save see it);
+ * what the modules use gets there so:
+ *   - a continuous row glides from where it stood over GL_BLOCKS blocks (29 ms), a step a block, as a knob's ramp does
+ *     (#405): its slot in the area's r, added in ramp_base;
+ *   - a stepped row (gl_stepped: a choice, or a row of whole steps with no unit: a wave, a mode, a count) keeps its old
+ *     value (the area's h, ramp_base) while the instrument's sound dips: down over GL_DIP_BLOCKS blocks (12 ms), the new
+ *     value at the bottom, back up over as many. The dip scales the instrument's audio outputs that leave it (its modules,
+ *     from eng_preset_member: what its FX drawer, the Output or another device reads), right after each part of such a
+ *     module renders (item_after), so the drawer's Delay and Reverb hear the dip and their tails ring on. A load that
+ *     names no module dips what reaches the Output modules;
+ *   - a Delay's time, note and sync are set at once: the Delay glides its read point to a new time itself, tape-like
+ *     (dly_glide, #484).
+ * A continuous row past GL_SLOTS changing in one load switches under the dip; a stepped one past GL_HOLDS at once. A
+ * load that changes nothing, and every patch with no load pending, plays bit for bit as before (tools/engine_exact.sh).
+ * The main loop writes the slots while gl.lock is set; the audio interrupt releases the holds at the dip's bottom and
+ * empties the slots only while it is clear (a load still writing holds the bottom a block longer).
+ * The slots, the holds and the dip's outputs live in an area the caller lends (eng_preset_begin: on the FM-1 main.c's
+ * bank_buf, idle between slot loads; the pool keeps only gl's counts): read only while a count or gl.on says so, and
+ * eng_preset_snap hands it back, every glide and dip over, before its owner writes it again. */
+#define GL_BLOCKS 10                     /* 10 x 128 frames = 29 ms at ENG_SR */
+#define GL_DIP_BLOCKS 4                  /* 4 x 128 frames = 11.6 ms down, as long up */
+#define GL_SLOTS 48u
+#define GL_HOLDS 32u
+#define GL_EXITS 16u
+#define GL_GAIN(p) (ENG_ONE / GL_DIP_BLOCKS * (GL_DIP_BLOCKS - (int32_t)(p)))
+#define GL_BIT(b, m) ((b)[(m) >> 3] >> ((m) & 7u) & 1u)
+typedef struct { int32_t old; uint8_t mod, par; } gl_hold_t;
+typedef struct {
+    ramp_t r[GL_SLOTS];                  /* the continuous rows' glides (gl.n in use) */
+    gl_hold_t h[GL_HOLDS];               /* the stepped rows' old values until the dip's bottom (gl.nh in use) */
+    uint8_t mem[(ENG_MAX_MODULES + 7u) / 8u];    /* the instrument's modules (eng_preset_member) */
+    uint8_t xmod[(ENG_MAX_MODULES + 7u) / 8u];   /* the modules among xm, so item_after calls gl_dip for those only */
+    uint8_t xm[GL_EXITS], xp[GL_EXITS];  /* the dip's outputs: module, output (gl.nx of them) */
+} gl_area_t;
+_Static_assert(sizeof(gl_area_t) == ENG_GLIDE_BYTES, "engine.h's ENG_GLIDE_BYTES is the glide area's size");
+typedef struct {
+    gl_area_t *a;                        /* the lent area (eng_preset_begin), 0 none */
+    int32_t g0, g1;                      /* this block's dip: the gain at its start and at its end (Q16) */
+    uint8_t n, nh, nx, lock, held, on, pos;   /* held: this load changed a stepped row; on: the dip scales this block; pos: */
+    int8_t dir;                          /* its depth in blocks (0 none .. GL_DIP_BLOCKS silent); dir 1 down, -1 up, 0 none */
+} gl_t;
+static gl_t gl ENG_POOL;
+static void gl_reset(void)
+{
+    gl.n = gl.nh = gl.nx = gl.lock = gl.held = gl.on = gl.pos = 0;
+    gl.dir = 0;
+}
+/* parameter j of def d switches under the dip (a choice, or whole steps with no unit; modules.ts presetStepped) */
+static int gl_stepped(const def_t *d, uint32_t j)
+{
+    return (d->pchoice && d->pchoice[j]) || (d->pstep && d->pstep[j] >= ENG_ONE && !(d->pstep[j] & 0xFFFF) && d->punit && !d->punit[j][0]);
+}
+/* the dip's outputs: the instrument's audio outputs a module outside it reads (with a pair's right output read through the
+ * cable), or with no module named those an Output module reads; added to the ones a dip under way scales (merge) */
+static void gl_exits(int merge)
+{
+    gl_area_t *a = gl.a;
+    uint32_t c, k, any = 0;
+    for (k = 0; k < sizeof a->mem; k++)
+        any |= a->mem[k];
+    if (!merge) {
+        gl.nx = 0;
+        for (k = 0; k < sizeof a->xmod; k++)
+            a->xmod[k] = 0;
+    }
+    for (c = 0; c < E.ncab; c++) {
+        const uint32_t m = E.from_m[c], t = E.to_m[c];
+        int32_t p = E.from_p[c], r = cab_rport(c);
+        if (any ? !GL_BIT(a->mem, m) || GL_BIT(a->mem, t) : E.node[t].type != T_OUTPUT)
+            continue;
+        for (;; p = r, r = -1) {
+            if (DEFS[E.node[m].type].aout & (1u << p)) {
+                for (k = 0; k < gl.nx && (a->xm[k] != m || a->xp[k] != (uint32_t)p); k++)
+                    ;
+                if (k == gl.nx && k < GL_EXITS) {
+                    a->xm[k] = (uint8_t)m;
+                    a->xp[k] = (uint8_t)p;
+                    gl.nx = (uint8_t)(k + 1u);
+                    a->xmod[m >> 3] |= (uint8_t)(1u << (m & 7u));
+                }
+            }
+            if (r < 0)
+                break;
+        }
+    }
+}
+/* part v of module m (one of the area's xm) just rendered n frames: its outputs the dip scales, from gl.g0 to gl.g1 across
+ * the block (sample i at g0 + (g1 - g0)(i + 1) / n) */
+static __attribute__((noinline)) void gl_dip(uint32_t m, uint32_t v, uint32_t n)
+{
+    const node_t *nd = &E.node[m];
+    const gl_area_t *a = gl.a;
+    const int32_t g0 = gl.g0, d = (int32_t)(((gl.g1 - g0) * 256) / (int32_t)n);   /* (the step, Q24) */
+    uint32_t k, i;
+    for (k = 0; k < gl.nx; k++)
+        if (a->xm[k] == m) {
+            esig_t *o = inst_pool[nd->inst0 + v].out[a->xp[k]];
+            for (i = 0; i < n; i++)
+                o[i] = mul16(o[i], g0 + ((d * (int32_t)(i + 1u)) >> 8));
+        }
+}
+/* after part v of module m rendered (render_mods, sch_item): the velocity to level's outputs that leave its group (D-1460,
+ * vl_part) and a preset load's dip (#1545, gl_dip). item_post says either runs this block (set before render_sched), so
+ * a block with neither pays one test a copy. In render_item's callers, not in render_item: there m, v and n would stay live
+ * across the inlined module code, and every copy of every patch would pay for it */
+static uint8_t item_post;
+static __attribute__((noinline)) void item_post_part(uint32_t m, uint32_t v, uint32_t n)
+{
+    if (vl_pa && (vl_mod[m >> 3] >> (m & 7u) & 1u))
+        vl_part(m, v, n);
+    if (gl.on && GL_BIT(gl.a->xmod, m))
+        gl_dip(m, v, n);
+}
+#define item_after(m, v, n) do { if (ENG_RARELY(item_post)) item_post_part(m, v, n); } while (0)
 
 static inline int32_t rd32(const uint8_t *p)
 {
@@ -3066,6 +3178,7 @@ int eng_load(const uint8_t *p, uint32_t len)
     for (i = 0; i < ENG_RAMPS; i++)              /* (a knob ramp of the patch before: gone) */
         ramp[i].left = 0;
     ramp_any = 0;
+    gl_reset();                                  /* (a preset load's glides and dip of the patch before: gone) */
     E.clk_seen = clk_ticks;
     E.clk_pulse = 0;
     E.narp = 0;
@@ -4219,10 +4332,10 @@ static void ramp_start(uint32_t k, int32_t m, int32_t j, int32_t from, int32_t t
     r->left = ENG_RAMP_BLOCKS;
     ramp_any = 1;                                   /* (after the fields: a block between them sees the ramp or not at all) */
 }
-/* once a block: every pending ramp one step nearer to zero */
+/* once a block: every pending ramp one step nearer to zero; a preset load's glides the same, and its dip one block on */
 static void ramp_tick(void)
 {
-    uint32_t k, any = 0;
+    uint32_t k, any = 0, glide = 0;
     for (k = 0; k < ENG_RAMPS; k++) {
         ramp_t *r = &ramp[k];
         if (!r->left)
@@ -4233,7 +4346,36 @@ static void ramp_tick(void)
             r->off = 0;
         any |= (uint32_t)r->left;
     }
-    ramp_any = (uint8_t)(any != 0);
+    for (k = 0; k < gl.n; k++) {                    /* (#1545) */
+        ramp_t *r = &gl.a->r[k];
+        if (!r->left)
+            continue;
+        if (--r->left)
+            r->off -= r->step;
+        else
+            r->off = 0;
+        glide |= (uint32_t)r->left;
+    }
+    if (!glide && !gl.lock)
+        gl.n = 0;
+    gl.on = 0;
+    if (gl.dir > 0 && gl.pos == GL_DIP_BLOCKS) {    /* the last block ended silent: the stepped rows switch here */
+        if (gl.lock) {                              /* (a load still writing: the bottom holds a block longer) */
+            gl.g0 = gl.g1 = 0;
+            gl.on = 1;
+        } else {
+            gl.nh = 0;
+            gl.dir = -1;
+        }
+    } else if (gl.dir < 0 && !gl.pos)
+        gl.dir = 0;
+    if (!gl.on && gl.dir) {
+        gl.g0 = GL_GAIN(gl.pos);
+        gl.pos = (uint8_t)(gl.pos + gl.dir);
+        gl.g1 = GL_GAIN(gl.pos);
+        gl.on = 1;
+    }
+    ramp_any = (uint8_t)(any || gl.n || gl.nh || gl.dir || gl.lock);
 }
 /* the base values with the P-locks on node nd (#524, engine.ts applyCv: a lock in place of the normal value): a copy of
  * par with each locked parameter at its lock, clamped to its range (to its top: a stretch), or par when none locks it */
@@ -4286,20 +4428,33 @@ static void locks_step(const node_t *nd, const inst_t *it)
 }
 int eng_locks_count(void) { return E.loaded ? E.nlk : 0; }
 
-/* the base values apply_cv works from: the node's, or a copy with its pending ramps added */
+/* the base values apply_cv works from: the node's, or a copy with its pending ramps added (a preset load's glides too, and
+ * the old values of the stepped rows it holds until its dip's bottom, #1545) */
 HOT const int32_t *ramp_base(const node_t *nd, const int32_t *par, uint32_t npar, uint32_t lane)
 {
     uint32_t k, j, any = 0;
     int32_t m = (int32_t)(nd - E.node);
+#define RAMP_COPY() do { if (!any) { for (j = 0; j < npar; j++) ramp_buf[lane][j] = par[j]; any = 1; } } while (0)
     for (k = 0; k < ENG_RAMPS; k++)
         if (ramp[k].left && ramp[k].mod == m && (uint32_t)ramp[k].par < npar) {
-            if (!any) {
-                for (j = 0; j < npar; j++)
-                    ramp_buf[lane][j] = par[j];
-                any = 1;
-            }
+            RAMP_COPY();
             ramp_buf[lane][ramp[k].par] += ramp[k].off;
         }
+    for (k = 0; k < gl.n; k++) {
+        const ramp_t *r = &gl.a->r[k];
+        if (r->left && r->mod == m && (uint32_t)r->par < npar) {
+            RAMP_COPY();
+            ramp_buf[lane][r->par] += r->off;
+        }
+    }
+    for (k = 0; k < gl.nh; k++) {
+        const gl_hold_t *h = &gl.a->h[k];
+        if (h->mod == m && (uint32_t)h->par < npar) {
+            RAMP_COPY();
+            ramp_buf[lane][h->par] = h->old;
+        }
+    }
+#undef RAMP_COPY
     return any ? ramp_buf[lane] : par;
 }
 
@@ -4315,6 +4470,96 @@ void eng_knob_param(uint32_t knob, uint32_t module, uint32_t param, int32_t q16)
     tempo_follow(module, param, q16);
     if (knob < ENG_RAMPS && was != q16 && !(d->pchoice && d->pchoice[param]))
         ramp_start(knob, (int32_t)module, (int32_t)param, was, q16);
+}
+
+/* a preset load (#1545, Q7; the rule above gl_t): begin, name the instrument's modules, its rows, end. area: ENG_GLIDE_BYTES
+ * bytes (4-aligned) the glides use until eng_preset_snap; 0, or another area than the glide under way has: that glide
+ * ends first, and with none the rows take their values at once */
+void eng_preset_begin(void *area)
+{
+    uint32_t k;
+    if ((gl_area_t *)area != gl.a)
+        eng_preset_snap();
+    if (!area)
+        return;
+    gl.a = (gl_area_t *)area;
+    for (k = 0; k < sizeof gl.a->mem; k++)
+        gl.a->mem[k] = 0;
+    gl.held = 0;
+    gl.lock = 1;
+    ramp_any = 1;
+}
+void eng_preset_member(uint32_t m)
+{
+    if (gl.lock && m < E.nmod)
+        gl.a->mem[m >> 3] |= (uint8_t)(1u << (m & 7u));
+}
+void eng_preset_param(uint32_t module, uint32_t param, int32_t q16)
+{
+    const def_t *d;
+    int32_t was;
+    uint32_t k, t;
+    if (module >= E.nmod)
+        return;
+    t = E.node[module].type;
+    d = &DEFS[t];
+    if (param >= d->npar || DEF_FIXED(t, param) || (was = E.node[module].par[param]) == q16)
+        return;
+    if (!gl.lock || (t == T_DELAY && (param == DELAY_P_TIME || param == DELAY_P_NOTE || param == DELAY_P_SYNC))) {
+        eng_set_param(module, param, q16);          /* (no load under way; a Delay's time: it glides there itself) */
+        return;
+    }
+    if (!gl_stepped(d, param)) {
+        for (k = 0; k < gl.n && (gl.a->r[k].mod != module || gl.a->r[k].par != param); k++)
+            ;
+        if (k < GL_SLOTS) {                         /* a glide from where it stands (its glide under way: from there) */
+            ramp_t *r = &gl.a->r[k];
+            int32_t from = was + (k < gl.n && r->left ? r->off : 0);
+            r->left = 0;
+            r->mod = (uint8_t)module;
+            r->par = (uint8_t)param;
+            r->off = from - q16;
+            r->step = r->off / GL_BLOCKS;
+            if (k == gl.n)
+                gl.n = (uint8_t)(k + 1u);
+            eng_set_param(module, param, q16);
+            r->left = GL_BLOCKS;
+            return;
+        }
+    }
+    for (k = 0; k < gl.nh && (gl.a->h[k].mod != module || gl.a->h[k].par != param); k++)
+        ;
+    if (k == GL_HOLDS) {                            /* (no room: at once) */
+        eng_set_param(module, param, q16);
+        return;
+    }
+    if (k == gl.nh) {                               /* (held already: it keeps the value it had before) */
+        gl_hold_t *h = &gl.a->h[k];
+        h->old = was;
+        h->mod = (uint8_t)module;
+        h->par = (uint8_t)param;
+        gl.nh = (uint8_t)(k + 1u);
+    }
+    gl.held = 1;
+    eng_set_param(module, param, q16);
+}
+void eng_preset_end(void)
+{
+    if (gl.held) {
+        gl_exits(gl.dir != 0);                      /* (a dip under way: its outputs and this load's) */
+        if (gl.dir <= 0)
+            gl.dir = 1;                             /* (on its way up: down again from where it is) */
+    }
+    gl.lock = 0;
+}
+/* every glide and dip of a load over at once, its rows at their new values (as a patch load leaves them), and the area
+ * handed back: its owner may write it from here on. The main loop's (the audio interrupt renders between its statements,
+ * never during them) */
+void eng_preset_snap(void)
+{
+    gl_reset();
+    gl.a = 0;
+    __asm__ volatile("" ::: "memory");             /* (the area's next writes after these: #78) */
 }
 
 int eng_has_morph(void) { return E.loaded && E.has_b; }
@@ -14659,7 +14904,7 @@ static void render_mods(uint32_t k0, uint32_t k1, uint32_t n, uint32_t first, ui
             if (nd->grp && E.pv[E.grp[nd->grp].pv0 + v].skip)
                 continue;
             render_item(E.order[k], v, n, prev, means);
-            vl_after(E.order[k], v, n);
+            item_after(E.order[k], v, n);
             prev = &inst_pool[nd->inst0 + v];
         }
         if (nd->type == T_STEPS && E.nlt && first == 0u)   /* its P-locks for the step it is on (#524) */
@@ -15033,7 +15278,7 @@ static void sch_item(uint32_t slot, uint32_t n, sch_ctx_t *c)
     if (nd->grp && (v >= cur_g_parts(nd) || E.pv[E.grp[nd->grp].pv0 + v].skip))
         return;
     render_item(m, v, n, c->nd == nd ? c->it : 0, c->means);
-    vl_after(m, v, n);
+    item_after(m, v, n);
     c->nd = nd;
     c->it = it;
     if (nd->type == T_STEPS && E.nlt)            /* its P-locks for the step it is on (#524) */
@@ -15529,6 +15774,7 @@ static void render_voice(int32_t *left, int32_t *right, uint32_t total)   /* the
         E.idle_blk = (uint8_t)((E.idle_blk + 1u) % IDLE_CHECK);
         ENG_TMARK(0);
         vl_pa = vl_mode == VL_POLY ? vl_set : 0;   /* (the velocity to level's amount for this block's parts, D-1460) */
+        item_post = (uint8_t)(vl_pa || gl.on);      /* (item_after: either scales outputs this block) */
         render_sched(n);
         E.frames += n;
         ENG_TMARK(1);

@@ -10,7 +10,7 @@ import { chainedHarmonizer, keyFeed, keyReach, keyRouteError } from './key-routi
 // shared output gets that one buffer.
 
 import { CLICK_ACCENT_HZ, CLICK_HZ, CLICK_MS, clickSample, METER_DEFAULT, METERS, meterOf, type DrumMapState, dropRows, REC_QUANT_FULL, REC_QUANT_HALF, REC_QUANT_OFF, stepsGo, stepsTurnAt, stepsPattern, type StepsConds, type StepsSong, STEPS_HITS, driftSeed, ENVELOPE_TYPES, flawQ16, IMPLS, instSeed, PANEL_BUTTONS, type StepsState, TEMPO_MAX, TEMPO_MIN, voicingSetting, walkHold, walkInit, walkStep, type Ctx, type ModuleImpl, type Voice, type Walk } from './modules';
-import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, processingOrder, rangeShare, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
+import { cableScaled, defaultMap, FLAW_TARGETS, flawOf, MAX_PARTS, modulate, type ParamDef, type PartFlaw, morphValue, paramValue, presetStepped, processingOrder, rangeShare, SOURCES, type Cable, type Patch, type PolyCfg, type Range, type Source, takesKey, thruInput } from './patch';
 import { ALLOC, deviceView, keysInto, VOICING_CABLE_INPUTS } from './poly';
 import { armView, type DeviceKey } from './arm';
 import { kindOf, switches, toggleTargets } from './buttons';
@@ -210,6 +210,11 @@ const IDLE_CHECK = 32;
 const MPE_ANY = 255;
 /** the velocity to level's outputs a poly patch scales at most (engine.c VL_MAX): more, and the setting leaves it as it is */
 const VEL_OUTS_MAX = 16;
+/** a preset load (#1545, Q7; engine.c GL_*): a continuous row glides over GL_BLOCKS blocks (29 ms); a stepped row switches at
+ *  the bottom of a dip of GL_DIP_BLOCKS blocks down (12 ms) and as many up; slots for so many rows and dipped outputs */
+export const GL_BLOCKS = 10;
+export const GL_DIP_BLOCKS = 4;
+const GL_SLOTS = 48, GL_HOLDS = 32, GL_EXITS = 16;
 
 const newVoice = (index: number, parts: number, seed: number): VoiceState => ({
   pitch: 0, gate: 0, velocity: 0, keyTrig: false, low: false, high: false, unison: false, clock: false, run: false, tick: -1, tickAt: -1, ticks: 0, tickLen: 0, buttons: 0, bend: 0, mod: 0, at: 0, breath: 0, sustain: 0, foot: 0, index, parts, legato: 0, jump: 0, flaw: 0,
@@ -268,6 +273,14 @@ export class Engine {
   private velMode = 0;
   private velOuts = new Map<Node, string[]>();
   private velGain = 1;
+  /** a preset load's glides and dip (#1545, Q7; engine.c gl_t, the same rule: presetBegin) */
+  private gl = {
+    r: [] as { node: Node; name: string; off: number; step: number; left: number }[],
+    h: [] as { node: Node; name: string; old: number }[],
+    mem: new Set<number>(),
+    exits: new Map<Node, string[]>(),
+    nx: 0, lock: false, held: false, on: false, pos: 0, dir: 0, g0: 1, g1: 1,
+  };
   /** MIDI clock: samples since its last tick, and per tick as last measured (0: not yet) */
   private extSince = 0;
   private extLen = 0;
@@ -358,13 +371,16 @@ export class Engine {
   /** `compile`: run the device compile pass first (device-compile.ts: what the FM-1 runs; the editor keeps every module running, unplugged ones show their live values too) */
   /** `fresh`: nothing keeps its state (a snapshot switch, D-970): every voice is let go and every module starts from rest, so
    *  no delay line, reverb or chorus rings on */
-  load(source: Patch, compile = false, fresh = false): void {
+  /** `glide`: the load is a preset's (#1545, Q7): the rows of the modules that keep running reach their new values as
+   *  presetParam takes them, for the instrument made of these modules (its dip; empty: what reaches the Output) */
+  load(source: Patch, compile = false, fresh = false, glide?: readonly number[]): void {
     if (fresh) {
       this.armWait = null; // (keys held before a fresh load are no longer held for an arm: engine.c eng_load)
       this.allNotesOff();
       this.nodes = new Map();
       this.groups = [];
     }
+    const was = glide && !fresh ? new Map([...this.nodes].map(([id, n]) => [id, { node: n, params: n.params }])) : null;
     const routingError = keyRouteError(source);
     if (routingError) throw new Error(routingError);
     const rack = rackPlan(source);   // (the binary's FX rack: the FM-1 runs the same targets, engine.c fx_load)
@@ -587,6 +603,25 @@ export class Engine {
     for (const a of this.arps) if (a.byp !== a.node.bypass) this.arpSwitched(a); // (an edit switched it while the patch reloaded)
     for (const h of this.harms) if (h.byp !== h.node.bypass) this.harmSwitched(h);
     this.feelRows();
+    if (!was) this.glReset();
+    else {
+      this.glKeep();
+      const moved: [Node, ParamDef, number][] = [];
+      for (const [id, node] of next) {
+        const old = was.get(id);
+        if (old?.node !== node || node.type === ALLOC) continue;   // (a Voice allocator's rows regrouped the parts already)
+        for (const pd of node.impl.def.params) {
+          const a = old.params[pd.name] ?? pd.default, b = node.params[pd.name] ?? pd.default;
+          if (a === b || pd.fixed) continue;
+          node.params[pd.name] = a;
+          moved.push([node, pd, b]);
+        }
+      }
+      this.presetBegin();
+      for (const id of glide!) this.presetMember(id);
+      for (const [node, pd, b] of moved) this.presetParam(node.id, pd.name, b);
+      this.presetEnd();
+    }
   }
 
   private feelMaps: { src: number; params: Record<string, number> }[] = [];
@@ -1038,6 +1073,140 @@ export class Engine {
     if (n?.type === 'stutil' && (name === 'dl' || name === 'dr')) for (const inst of n.inst) stutilSize(inst.state, n.params, this.sampleRate);
   }
 
+  /**
+   * A preset load (#1545, Q7; engine.c eng_preset_begin .. eng_preset_end, the same rule): presetBegin, presetMember for each
+   * module of the instrument it is for, presetParam for each row, presetEnd. A row takes its value at once (`params`); what
+   * the module uses gets there so: a continuous row glides from where it stands over GL_BLOCKS blocks; a stepped row
+   * (patch.ts presetStepped) keeps its old value while the instrument's audio outputs that leave it (what its FX drawer, the
+   * Output or another device reads; none named: what reaches the Output) dip over GL_DIP_BLOCKS blocks, takes the new one
+   * at the bottom, and the sound comes back over as many; a Delay's time, note and sync at once (it glides its read point
+   * itself, delayGlide). A row set to the value it has changes nothing.
+   */
+  presetBegin(): void {
+    this.gl.mem.clear();
+    this.gl.held = false;
+    this.gl.lock = true;
+  }
+
+  presetMember(id: number): void {
+    if (this.nodes.has(id)) this.gl.mem.add(id);
+  }
+
+  presetParam(id: number, name: string, value: number): void {
+    const node = this.nodes.get(id), gl = this.gl;
+    const pd = node?.impl.def.params.find((q) => q.name === name);
+    if (!node || !pd || pd.fixed) return;
+    const was = node.params[name] ?? pd.default;
+    if (was === value) return;
+    if (!gl.lock || node.type === ALLOC || (node.type === 'delay' && (name === 'time' || name === 'note' || name === 'sync'))) return this.setParam(id, name, value);
+    if (!presetStepped(pd)) {
+      let k = gl.r.findIndex((r) => r.node === node && r.name === name);
+      if (k < 0 && gl.r.length < GL_SLOTS) k = gl.r.push({ node, name, off: 0, step: 0, left: 0 }) - 1;
+      if (k >= 0) {   // (a glide from where it stands; one under way: from there)
+        const r = gl.r[k];
+        r.off = was + (r.left ? r.off : 0) - value;
+        r.step = r.off / GL_BLOCKS;
+        r.left = GL_BLOCKS;
+        node.params[name] = value;
+        return;
+      }
+    }
+    if (!gl.h.some((h) => h.node === node && h.name === name)) {   // (held already: it keeps the value it had before)
+      if (gl.h.length >= GL_HOLDS) return this.setParam(id, name, value);
+      gl.h.push({ node, name, old: was });
+    }
+    gl.held = true;
+    node.params[name] = value;
+  }
+
+  presetEnd(): void {
+    const gl = this.gl;
+    if (gl.held) {
+      this.glExits(gl.dir !== 0);   // (a dip under way: its outputs and this load's)
+      if (gl.dir <= 0) gl.dir = 1;  // (on its way up: down again from where it is)
+    }
+    gl.lock = false;
+  }
+
+  /** the dip's outputs (engine.c gl_exits): the instrument's audio outputs a module outside it reads (a pair's right output
+   *  read through the cable too), or with no module named those an Output module reads */
+  private glExits(merge: boolean): void {
+    const gl = this.gl, any = gl.mem.size > 0;
+    if (!merge) (gl.exits = new Map()), (gl.nx = 0);
+    for (const node of this.nodes.values())
+      for (const s of node.sources) {
+        if (any ? !gl.mem.has(s.from.id) || gl.mem.has(node.id) : node.type !== 'output') continue;
+        for (const port of s.rport ? [s.fromPort, s.rport] : [s.fromPort]) {
+          if (s.from.impl.def.outputs.find((o) => o.name === port)?.kind !== 'audio') continue;
+          const ports = gl.exits.get(s.from) ?? [];
+          if (ports.includes(port) || gl.nx >= GL_EXITS) continue;
+          ports.push(port);
+          gl.exits.set(s.from, ports);
+          gl.nx++;
+        }
+      }
+  }
+
+  /** a load that is not a preset's: no glide, hold or dip of the patch before */
+  private glReset(): void {
+    const gl = this.gl;
+    gl.r = [];
+    gl.h = [];
+    gl.exits = new Map();
+    gl.nx = gl.pos = gl.dir = 0;
+    gl.lock = gl.held = gl.on = false;
+  }
+
+  /** a preset's load: the glides and holds of modules that keep running stay */
+  private glKeep(): void {
+    const gl = this.gl, kept = (n: Node): boolean => this.nodes.get(n.id) === n;
+    gl.r = gl.r.filter((r) => kept(r.node));
+    gl.h = gl.h.filter((h) => kept(h.node));
+    for (const n of [...gl.exits.keys()]) if (!kept(n)) gl.exits.delete(n);
+  }
+
+  /** once a block (engine.c ramp_tick): the glides a step on, the dip a block on (the holds go at its bottom) */
+  private glTick(): void {
+    const gl = this.gl;
+    let glide = false;
+    for (const r of gl.r) {
+      if (!r.left) continue;
+      if (--r.left) r.off -= r.step;
+      else r.off = 0;
+      glide ||= r.left > 0;
+    }
+    if (!glide && !gl.lock) gl.r = [];
+    gl.on = false;
+    if (gl.dir > 0 && gl.pos === GL_DIP_BLOCKS) {
+      if (gl.lock) (gl.g0 = gl.g1 = 0), (gl.on = true);
+      else (gl.h = []), (gl.dir = -1);
+    } else if (gl.dir < 0 && !gl.pos) gl.dir = 0;
+    if (!gl.on && gl.dir) {
+      gl.g0 = 1 - gl.pos / GL_DIP_BLOCKS;
+      gl.pos += gl.dir;
+      gl.g1 = 1 - gl.pos / GL_DIP_BLOCKS;
+      gl.on = true;
+    }
+  }
+
+  /** what a preset load leaves a row at this block (engine.c ramp_base): its glide added, or the old value it holds */
+  private glBase(node: Node, name: string, v: number): number {
+    for (const r of this.gl.r) if (r.left && r.node === node && r.name === name) v += r.off;
+    for (const h of this.gl.h) if (h.node === node && h.name === name) v = h.old;
+    return v;
+  }
+
+  /** part `inst` of a module whose outputs the dip scales just ran (engine.c gl_dip) */
+  private glDip(node: Node, inst: Inst, n: number): void {
+    const ports = this.gl.exits.get(node);
+    if (!ports) return;
+    const { g0, g1 } = this.gl;
+    for (const port of ports) {
+      const o = inst.out[port];
+      for (let i = 0; i < n; i++) o[i] *= g0 + ((g1 - g0) * (i + 1)) / n;
+    }
+  }
+
   setAtt(id: number, index: number, value: number): void {
     const n = this.nodes.get(id);
     if (n && (index === 0 || index === 1)) n.att[index] = value;
@@ -1127,12 +1296,14 @@ export class Engine {
       for (let i = 0; i < n; i++) sum += inst.inp[route.port][i];
       route.mean = sum / n;
     }
+    const glides = this.gl.r.length > 0 || this.gl.h.length > 0;   // (a preset load's, #1545)
     for (const pd of node.impl.def.params) {
       if (pd.fixed) {   // (set when the patch loads: the base value, ParamDef.fixed)
         inst.eff[pd.name] = node.params[pd.name] ?? pd.default;
         continue;
       }
-      const a = node.lock?.[pd.name] ?? node.params[pd.name] ?? pd.default;   // (a P-lock in place of the normal value, #524)
+      const base0 = node.params[pd.name] ?? pd.default;
+      const a = node.lock?.[pd.name] ?? (glides ? this.glBase(node, pd.name, base0) : base0);   // (a P-lock in place of the normal value, #524; a preset load's glide, #1545)
       let base = node.paramsB && this.morphT > 0 ? morphValue(pd, a, node.paramsB[pd.name] ?? a, this.morphT) : a;
       let mod = 0;
       let touched = false;
@@ -2050,6 +2221,7 @@ export class Engine {
     for (let off = 0; off < total; off += BLOCK) {
       const n = Math.min(BLOCK, total - off);
       DYN_SIDE.ev = off ? NO_SIDE : this.sideEv;
+      if (this.gl.r.length || this.gl.h.length || this.gl.dir) this.glTick();   // (a preset load's glides and dip, #1545)
       const { bar, beat } = METERS[meterOf(this.meter)]; // (the global time signature's, #1011)
       if (this.once === 1 && this.cin >= bar) this.onceStart();
       // the transport this block (engine.c the same, #870): MIDI Start (transportTop) running stops it for a block, its MIDI
@@ -2240,6 +2412,7 @@ export class Engine {
           if (parts && node.flawParams.length) this.applyFlaws(node, inst, flawOf(this.groups[node.group].cfg, v));
           this.run(node, inst, parts ? parts[v] : kb, inst.out, n);
           if (va > 0 && parts) this.velPart(node, inst, 1 - va * (1 - parts[v].velocity), n);
+          if (this.gl.on) this.glDip(node, inst, n);
           this.guard(node, inst, n);
         }
         if (node.type === 'steps') this.locksStep(node);

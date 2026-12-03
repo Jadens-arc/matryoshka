@@ -5956,6 +5956,40 @@ int main(void)
             (void)dp_list(d);
             check("909 Kit: its Init preset sets both back", dp_load(d, 0) == 0 && eng_get_param(ch, gain) == was
                   && eng_get_param(oh, gain) == was);
+            {   /* (#1545) the load glides in the area main.c lends (bank_buf: m1_glide_area); every other use of bank_buf (a
+                 * slot load, a palette switch, SLOT_GET: bank_claim) ends the glide first, the modules at the values, and
+                 * the bytes it writes there reach the engine no more. While bank_buf is kept, a load sets the rows at once */
+                int32_t low, e;
+                later(50);
+                enc(2u + fk, -4);
+                blocks(4u * ENG_RAMP_BLOCKS);              /* (the knob's ramps, the fast clicks' too: done) */
+                low = eng_get_param(ch, gain);
+                check("(the hat's VCAs stand lower)", low < was && eng_get_eff(ch, gain) == low && eng_get_eff(oh, gain) == low);
+                (void)dp_list(d);
+                check("909 Kit's Init again: both rows at once", dp_load(d, 0) == 0 && eng_get_param(ch, gain) == was
+                      && eng_get_param(oh, gain) == was);
+                blocks(1);
+                e = eng_get_eff(ch, gain);
+                check("  the modules glide there in the lent area", e > low && e < was && eng_get_eff(oh, gain) == e
+                      && gl.n && gl.a == (gl_area_t *)host_glide);
+                eng_preset_snap();                          /* (bank_claim) */
+                memset(host_glide, 0xA5, sizeof host_glide);
+                blocks(1);
+                check("  bank_buf taken back mid-glide: the modules at the values at once, the area's bytes unread",
+                      eng_get_eff(ch, gain) == was && eng_get_eff(oh, gain) == was && !gl.n && !gl.nh && !gl.on && !gl.dir && !gl.a);
+                blocks(GL_BLOCKS);
+                check("  and they stay there", eng_get_eff(ch, gain) == was && eng_get_eff(oh, gain) == was);
+                later(50);
+                enc(2u + fk, -4);
+                blocks(4u * ENG_RAMP_BLOCKS);
+                host_glide_held = 1;                        /* (a palette switch waits in bank_buf) */
+                (void)dp_list(d);
+                check("  bank_buf kept: the load sets the rows", dp_load(d, 0) == 0 && eng_get_param(ch, gain) == was && !gl.a);
+                blocks(1);
+                check("  and the modules take them at once, no glide", eng_get_eff(ch, gain) == was && eng_get_eff(oh, gain) == was
+                      && !gl.n);
+                host_glide_held = 0;
+            }
         }
     }
     /* The panel's two recording entry points preview the same reverse step as playback. */

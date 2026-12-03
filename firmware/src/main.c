@@ -1022,8 +1022,12 @@ static const char *m1_patch_name(void) { return label_buf[0] ? label_buf : patch
 
 static void fallback_boot(void);
 
-/* a slot's patch as read (preset_load), a factory patch unpacked (factory_write) */
-static uint8_t bank_buf[M1_PATCH_MAX] ENG_POOL;
+/* a slot's patch as read (preset_load), a factory patch unpacked (factory_write); between them a preset load's glides
+ * (#1545: m1_glide_area, engine.c eng_preset_begin) */
+static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
+_Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
+/* bank_buf for a use of its own: a preset load gliding in it ends first, its rows at their new values (#1545) */
+static void bank_claim(void) { eng_preset_snap(); }
 
 /* slot n into the engine; an empty slot or one that does not load (or past M1_PATCH_MAX: m1_set_current, #1134): the
  * fallback patch. 0 = the slot's patch runs */
@@ -1032,6 +1036,7 @@ static int preset_load(uint32_t n)
     uint32_t len = 0;
     char slot_name[M1_NAME + 1];
     m1_slot_back();                             /* (a mode 1 SLOT_GET's borrow ends first: a program change meanwhile) */
+    bank_claim();
     if (!slot_used(n) || sl_read(n, bank_buf, &len, slot_name) || m1_apply(bank_buf, len) || m1_set_current(bank_buf, len)) {
         fallback_boot();
         cur_preset = n < bank_slots ? n : 0u;
@@ -1179,6 +1184,9 @@ static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uin
 }
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
+/* pages_ui.c dp_load: bank_buf for a preset load's glides (#1545, engine.c eng_preset_begin) while it keeps nothing (no
+ * palette switch waits in it, no SLOT_GET borrow); every other use takes it back first (bank_claim) */
+static void *m1_glide_area(void) { return pal_next == PAL_NONE && !slot_bk ? bank_buf : 0; }
 
 /* The loading screen (splash.c): the logo, then what is being loaded and a bar, from the first LCD write until the patches
  * are up */
@@ -1219,6 +1227,7 @@ static void factory_write(uint32_t s, uint32_t i)
     char name[M1_NAME];
     int32_t len;
     fm1_wdt_feed();
+    bank_claim();
     if (!fc_patch_info(i, name, 0, 0) && (len = fc_patch(i, bank_buf, sizeof bank_buf)) > 0)
         (void)store_write(s, name, bank_buf, (uint32_t)len);
 }
@@ -1281,6 +1290,7 @@ static int bank_add(uint32_t set, char *msg)
 static uint64_t bank_upgrade(void)
 {
     boot_step("FACTORY PATCHES");
+    bank_claim();
     return bu_run(bank_buf, sizeof bank_buf);
 }
 
@@ -1359,6 +1369,7 @@ static const char *bank_patterns(const char **then)
 {
     char name[M1_NAME + 1];
     uint32_t s, len, moved = 0, full = 0;
+    bank_claim();
     if (!pt_on)
         return 0;
     for (s = 0; s < bank_slots; s++) {

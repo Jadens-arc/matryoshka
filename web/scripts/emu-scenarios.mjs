@@ -3787,6 +3787,70 @@ async function main() {
       await check('device preset: the first PRESET turn left loads the last of its list, not INIT', shown && !(await emu.text('PRESET INIT')));
       await emu.elapse(1200);
     },
+    // #1545 (Q7, D-1695, D-1696): a note held through PRESET turns on Silver Box's device page, the output's peak in 5 ms
+    // windows. A turn whose preset changes a stepped row (a wave, a mode) dips the sound (12 ms down, 12 up: a window under
+    // half the sound around it) and no window is louder than the sound before and after it (no click); a turn that
+    // changes only continuous rows glides, with no dip
+    async presetSmooth() {
+      await check('preset smooth: Silver Box opens, synced', await openSynced('Silver Box'));
+      await emu.elapse(300);
+      // what each turn right from a fresh engine changes (its first turn loads the entry after the one it matches, #432):
+      // 'stepped', 'glide', or 'none', from the editor's copies of the factory presets applied in turn
+      const kinds = await page.evaluate(async () => {
+        const { presetsOf, applyPreset } = await import('/src/device-presets.ts');
+        const { presetStepped } = await import('/src/patch.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const p = JSON.parse(window.__m1test.patchJson()), a = (p.assemblies ?? []).find((x) => x?.label === 'Silver Box');
+        const list = a ? presetsOf(p, a).filter((x) => x.factory) : [];
+        const at = (pr) => { const q = structuredClone(p); applyPreset(q, (q.assemblies ?? []).find((x) => x?.id === a.id), pr); return q; };
+        const start = Math.max(0, list.findIndex((x) => x.name === 'Init'));
+        const out = [];
+        for (let k = start; k + 1 < list.length && out.length < 8; k++) {
+          const x = at(list[k]), y = at(list[k + 1]);
+          let kind = 'none';
+          for (const m of y.modules) {
+            const o = x.modules.find((n) => n.id === m.id);
+            for (const pd of DEFS[m.type]?.params ?? []) {
+              if ((o?.params[pd.name] ?? pd.default) === (m.params[pd.name] ?? pd.default)) continue;
+              if (presetStepped(pd)) kind = 'stepped';
+              else if (kind === 'none') kind = 'glide';
+            }
+          }
+          out.push(kind);
+        }
+        return out;
+      });
+      const want = { stepped: kinds.indexOf('stepped'), glide: kinds.indexOf('glide') };
+      await check('preset smooth: Silver Box has a turn that changes a stepped row and one that changes only continuous rows', want.stepped >= 0 && want.glide >= 0, kinds.join(' '));
+      const max = (w) => Math.max(...w.map((x) => x[1])), min = (w) => Math.min(...w.map((x) => x[1]));
+      await emu.key(C4, true);
+      try {
+        await emu.elapse(400);
+        for (let i = 0; i <= Math.max(want.stepped, want.glide); i++) {
+          const before = await emu.windows(6, 5);
+          await emu.turn(ENC.preset, 1);
+          const across = await emu.windows(10, 5);
+          await emu.elapse(150);
+          const after = await emu.windows(6, 5);
+          // (around: the new preset settles where the last window across ends; Silver Box's next preset swells there and then
+          // decays, so `after`, 150 ms on, is no measure of a click)
+          const around = Math.max(max(before), max(after), across[across.length - 1][1]), detail = `before ${max(before)}, across ${across.map((x) => x[1]).join(' ')}, after ${max(after)}`;
+          if (i === want.stepped) {
+            // (against the sound before it: its Chorus and Delay drawer keep ringing through the dip, D-1695, so it reaches about
+            // half of it in 5 ms windows; without the dip, the lowest window stays above 0.7 of it)
+            await check('preset smooth: a stepped row\'s change dips the sound under 0.6 of the sound before it', min(across) < 0.6 * max(before), detail);
+            await check('preset smooth: and no window is louder than the sound around it (no click)', max(across) <= around * 1.25 + 64, detail);
+          }
+          if (i === want.glide) {
+            await check('preset smooth: only continuous rows changed: no dip, the sound glides', min(across) >= 0.6 * Math.min(min(before), min(after)), detail);
+            await check('preset smooth: and no window is louder than the sound around it (no click)', max(across) <= around * 1.25 + 64, detail);
+          }
+        }
+      } finally {
+        await emu.key(C4, false);
+        await emu.elapse(1200);
+      }
+    },
     // #1214 (the FX drawer, 1.26.3): Oracle V with the old master FX bus (factory-bank.ts withFxBus, as the factory bank
     // shipped it) becomes Oracle V with its FX drawer when the editor opens it (validatePatch); on the FM-1 FX opens the
     // drawer's first effect and SELECT walks its effects in chain order (devices right after the instrument); a patch with

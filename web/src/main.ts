@@ -1132,11 +1132,11 @@ if (migrateUserPresets([firstPatch, ...savedPatches().map((s) => s.patch)]) === 
 tempo.set(readTempo((() => { try { return localStorage.getItem(TEMPO_KEY); } catch { return null; } })(), patchTempo(firstPatch)));
 let capabilityInspector: CapabilityInspector | null = null;
 const editor = new Editor($('canvas'), firstPatch, {
-  onStructure(p) {
+  onStructure(p, glide) {
     capabilityInspector?.sync();
     $<HTMLInputElement>('patch-name').value = p.name;
     syncSides();
-    host.setPatch(p);
+    host.setPatch(p, glide);
     queueSave(p);
     showBudget();
     patternsPane?.refresh();

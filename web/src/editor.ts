@@ -228,8 +228,9 @@ const FRAME_HEAD = 30;
 /** a poly assembly's frame: the settings strip under the header, and the width it needs */
 
 export interface EditorEvents {
-  /** structure changed (modules or cables): the engine needs the whole patch */
-  onStructure(p: Patch): void;
+  /** structure changed (modules or cables): the engine needs the whole patch; `glide`: a preset's load, the modules of the
+   *  instrument it is for (the engine glides its rows and dips its sound for a stepped one, #1545) */
+  onStructure(p: Patch, glide?: number[]): void;
   /** another patch was opened (setPatch), before its onStructure */
   onLoad?(p: Patch): void;
   /** a knob moved: cheap update */
@@ -1108,11 +1109,16 @@ export class Editor {
     this.ev.onStructure(this.patch);
   }
 
+  /** the modules of the instrument a preset is loading into (loadPreset), for the next change's onStructure (#1545) */
+  private glideNext: number[] | undefined;
+
   /**
    * A structural change: run it, keep the assemblies consistent, remember the previous state for undo, redraw and tell
    * the host. An error undoes the change and goes to the status line. Returns whether something changed.
    */
   private change(fn: () => unknown): boolean {
+    const glide = this.glideNext;
+    this.glideNext = undefined;
     const before = this.mark();
     const inDrawers = (): AssemblyInst[] => drawers(this.patch).flatMap((d) => effectsOf(this.patch, d));
     const had = new Set(inDrawers().map((e) => e.id));
@@ -1129,7 +1135,7 @@ export class Editor {
     syncTied(this.patch, DEFS);   // (what a card row sets follows its first: a cable, a route or a range made on it, #357)
     if (!this.commit(before)) return false;
     this.rebuild();
-    this.ev.onStructure(this.patch);
+    this.ev.onStructure(this.patch, glide);
     // an effect that came into a drawer and would go silent when switched off says so, with the fix (D-1443)
     for (const e of inDrawers()) {
       const why = had.has(e.id) ? null : passThroughProblem(this.patch, e);
@@ -6363,6 +6369,7 @@ export class Editor {
     const scope = drawerScope(this.patch, a);
     const diff = scope && presetDiff(this.patch, a, pr, scope);
     this.dropNote();
+    this.glideNext = deviceModules(this.patch, a);   // (the engine hides the seam, #1545)
     if (!this.change(() => applyPreset(this.patch, a, pr, true))) return;
     const step = this.history[this.history.length - 1];
     if (missing) this.ev.onError(shortPresetText(engineOf(pr.structure) || a.label, missing, pr.values.length + missing));
@@ -6534,6 +6541,7 @@ export class Editor {
       if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
         const since = Date.now();
         if (!restoreFactory(stored)) return;
+        this.glideNext = deviceModules(this.patch, a);   // (#1545)
         this.change(() => applyPreset(this.patch, a, factory, true));
         this.ev.onFactoryRestored?.(stored, factory, since);
       } });

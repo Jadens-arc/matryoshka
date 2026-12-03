@@ -1367,6 +1367,7 @@ static void legacy(void)
 
 /* SLOT_GET (slot_get.h) with main.c's surroundings stood in */
 static uint8_t bank_buf[M1_PATCH_MAX];
+static void bank_claim(void) { eng_preset_snap(); }   /* (main.c's, #1545) */
 static uint8_t eng_run = 1, snd_muted, sb_on, ui_full, sg_live;
 static uint32_t msg_until, sg_fallbacks;
 static char sg_msg[40];

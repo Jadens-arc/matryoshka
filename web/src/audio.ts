@@ -248,13 +248,14 @@ export class AudioHost {
     });
   }
 
-  /** Last patch is replayed when the context starts. */
-  setPatch(patch: Patch): void {
+  /** Last patch is replayed when the context starts. `glide`: a preset's load into the instrument of these modules: the
+   *  browser engine hides its seam (Engine.load, #1545) */
+  setPatch(patch: Patch, glide?: number[]): void {
     this.pending = patch;
     this.revision++;
     this.latestValues = null;
     this.onValues(null);
-    this.send({ t: 'patch', patch, revision: this.revision });
+    this.send({ t: 'patch', patch, revision: this.revision, ...(glide ? { glide } : {}) });
     this.fm1Queue(30);
   }
 

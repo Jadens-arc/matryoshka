@@ -48,6 +48,10 @@ done
 dump build/golden-st.a build/golden/wavetable-same-builtin.m1p build/golden/wavetable-same-builtin.m1p 1
 dump build/golden-st.b build/golden/wavetable-same-custom.m1p build/golden/wavetable-same-builtin.m1p 1
 if [ ! -s build/golden-st.a ] || ! cmp -s build/golden-st.a build/golden-st.b; then echo "FAIL wavetable-same-custom: renders differently from wavetable-same-builtin"; fail=1; fi
+# (#1545) a preset load that changes nothing renders as no load, sample for sample
+dump build/golden-st.a build/golden/preset-same.m1p build/golden/preset-same.m1p 1
+dump build/golden-st.b build/golden/preset-same-ref.m1p build/golden/preset-same-ref.m1p 1
+if [ ! -s build/golden-st.a ] || ! cmp -s build/golden-st.a build/golden-st.b; then echo "FAIL preset-same: renders differently from preset-same-ref"; fail=1; fi
 rm -f build/golden-st.a build/golden-st.b
 for p in build/golden/*.m1p; do
   n="${p%.m1p}"

@@ -73,6 +73,8 @@ enum { C_PALETTE = 0x1E, R_ACK = 0x40, R_SLOT_NOW = 0x43, R_PALETTE_NOW = 0x66, 
 static uint8_t m1_pal_asked, m1_edited, sb_on, flash_ok = 1, patches_up = 1, ui_full, cur_from_editor;
 static uint32_t m1_cur_len = 100, cur_preset, sel, bank_slots = 60;
 static uint8_t m1_cur[M1_PATCH_MAX], bank_buf[M1_PATCH_MAX];
+static uint32_t bank_claims;                   /* main.c bank_claim: a preset load's glides in bank_buf end first (#1545) */
+static void bank_claim(void) { bank_claims++; }
 static char label_buf[M1_NAME + 1];
 static const char *patch_label;
 static char last_msg[64];
@@ -399,9 +401,11 @@ int main(void)
         (void)pal_check();
         /* the switch writes the entry's tempo into the binary before the load; an entry without one leaves it */
         tempo_puts = 0;
+        bank_claims = 0;
         CHECK(pal_prepare(7) == 0 && tempo_puts == 1 && tempo_put == t90 && bank_buf[0] == 16u && !memcmp(bank_buf + 50, &t90, 4));
         CHECK(pal_prepare(5) == 0 && tempo_puts == 1 && bank_buf[0] == 16u);
         CHECK(pal_prepare(2) == 0 && tempo_puts == 1 && bank_buf[0] == 0u);
+        CHECK(bank_claims == 3u);                /* (each took bank_buf back from a preset load's glides first: #1545) */
         put_entry(7, 0, 0);
         CHECK(acked(0, 7, S_OK, 0) && pal_ix[7].state == PAL_EMPTY);
     }

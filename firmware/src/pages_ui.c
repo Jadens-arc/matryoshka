@@ -115,6 +115,7 @@ static void m1_patch_bypass(uint32_t mod, int on);
 static int poly_row_set(uint32_t mod, uint32_t field, int32_t v); /* main.c: a poly group's setting */
 static void m1_preset_stored(uint32_t structure, const char *name);   /* proto.c: a preset stored here (#195) */
 static void m1_arms_now(eng_mset_t mask);                       /* proto.c: the armed modules changed here (#191) */
+static void *m1_glide_area(void);                      /* main.c: a preset load's glide area (bank_buf), 0 while it is held */
 static const uint8_t *pages_src(uint32_t *len);         /* the running patch's binary (proto.c m1_cur; the preview's) */
 static uint32_t pages_gen(void);                        /* changes when another patch becomes current */
 static uint32_t pages_capacity(void);                 /* writable native patch bytes, not preset-store capacity */
@@ -256,7 +257,7 @@ static void more_set(const uint8_t *x, int32_t v)
         if (m >= (uint32_t)eng_nmodules() || eng_type(m) < 0 || j >= DEFS[eng_type(m)].npar)
             continue;
         d = &DEFS[eng_type(m)];
-        eng_set_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));
+        eng_preset_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));   /* (eng_set_param's, unless a preset loads: #1545) */
         m1_patch_param(m, j, clampi(v, d->pmin[j], DEF_TOP(d, j)));
     }
 }
@@ -4199,7 +4200,7 @@ static int dp_param_set(uint32_t mod, uint32_t par, int32_t value)
 {
     uint32_t before, after;
     (void)pages_src(&before);
-    eng_set_param(mod, par, value);
+    eng_preset_param(mod, par, value);                 /* (a preset load's: its glide or dip, #1545) */
     m1_patch_param(mod, par, value);
     m1_param_now(mod, par, value);
     (void)pages_src(&after);
@@ -4368,7 +4369,7 @@ static int ds_walk(dp_at_t *s, uint32_t at, uint32_t n, int scoped)
             (void)dp_param_set(mod, par, v);
             dp_more_set(s->d, mod, par, v);
         } else {
-            eng_set_param(mod, par, v);
+            eng_preset_param(mod, par, v);             /* (its glide or dip: dp_load, #1545) */
             m1_patch_param(mod, par, v);
             m1_param_now(mod, par, v);
             more_set(dev_row_more(s->d, mod, par), v); /* legacy row propagation */
@@ -4404,12 +4405,14 @@ static int dp_rows(dp_at_t *s, int n, int scoped)
 
 /* load list entry k of device d: its rows take the values (the running binary and the editor too); an entry of fewer
  * values than the device has rows (a Cassia 1 preset stored before 1.8.2 kept 88 of its 118, #485, D-858) sets the rows it
- * has, in order, and the rest keep their values (dp_short says so) */
+ * has, in order, and the rest keep their values (dp_short says so). The engine hides the seam (#1545, Q7: eng_preset_*):
+ * the continuous rows glide there, a stepped one switches under a dip of the device's sound before its FX drawer (in
+ * main.c's bank_buf: m1_glide_area; while that holds a palette switch, the rows take their values at once) */
 static int dp_load(uint32_t d, uint32_t k)
 {
     char nm[17];
-    int n;
-    uint32_t scoped, structure, key;
+    int n, rc;
+    uint32_t scoped, structure, key, i;
     dp_at_t s;
     if (d >= pg_ndev || k >= dp_list(d) || (n = dp_entry(pr_list[k], nm)) < 0)
         return -1;
@@ -4429,7 +4432,12 @@ static int dp_load(uint32_t d, uint32_t k)
         dp_clear_origin(d);
     }
     dp_short = (uint32_t)n < pg_dev[d].nrows;
-    if (dp_rows(dp_eng(&s, d), n, (int)scoped))
+    eng_preset_begin(m1_glide_area());
+    for (i = 0; i < pg_dev[d].nmem; i++)
+        eng_preset_member(pg_mem(d, i));
+    rc = dp_rows(dp_eng(&s, d), n, (int)scoped);
+    eng_preset_end();
+    if (rc)
         return -1;
     dp_name_set(d, nm);
     pg_pstructure[d] = key;

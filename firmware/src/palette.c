@@ -155,6 +155,7 @@ static int pal_prepare(uint32_t pos)
     uint32_t n = pal_entry(pos, e), len = 0, end = pal_devs_end(e, n);
     int32_t tempo = pal_entry_tempo(e, n);
     char name[M1_NAME + 1];
+    bank_claim();                                /* (a preset load's glides in it end first: main.c, #1545) */
     if (!end || sl_read(e[0], bank_buf, &len, name) || !pal_name_eq(name, (const char *)e + 2))
         return -1;
     (void)pal_presets_into(bank_buf, &len, M1_PATCH_MAX, e + PAL_FIXED - 1u, end - (PAL_FIXED - 1u));

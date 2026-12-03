@@ -53,8 +53,10 @@ mkdirSync(OUT, { recursive: true });
  * eng_poly_at, D-453); vlev: the velocity to level, `note` % (D-1460); quant: QUANTIZE, `note` REC_QUANT_* (D-843,
  * engine.ts recQuantize, engine.c eng_rec_quantize); side: a MIDI message for the Compressors set to SIDE = MIDI, `note`
  * (channel - 1) x 256 + message (CC n, or 128 + a note's Note On), `ch` its value (engine.ts sideMidi, engine.c
- * eng_side_midi, D-1273) */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff', number, number?];
+ * eng_side_midi, D-1273); a preset load (#1545, engine.ts presetBegin .. presetEnd, engine.c eng_preset_*): pbeg, pmem
+ * (a module of its instrument, `note` its index), ppar (`note` module index x 256 + parameter index, `ch` the Q16 value),
+ * pend */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -5673,6 +5675,49 @@ for (const [mode, params] of [['lr', { bal: 0.45, width: 1.7, swap: 1, invert: 1
   ends[key] = 128 * 130;
 }
 
+// Preset loads hide their seam (#1545, Q7): a held note while a preset loads. Continuous rows only: they glide over 29 ms,
+// no dip; a stepped row (the wave) with them: the instrument's sound dips before the Delay it feeds (the echoes ring on);
+// a Delay's time: it glides there itself; a load that changes nothing: the same samples as no load (checked below, and by
+// tools/golden.sh on the C engine); a poly instrument dips each part where it leaves its group; no module named: what
+// reaches the Output dips
+const presetAt = (p: Patch, at: number, members: string[], rows: [string, string, number][]): Ev[] => {
+  const ix = (t: string): number => p.modules.findIndex((m) => m.type === t);
+  return [[at, 'pbeg', 0], ...members.map((t): Ev => [at, 'pmem', ix(t)]),
+    ...rows.map(([t, n, v]): Ev => [at, 'ppar', ix(t) * 256 + DEFS[t].params.findIndex((q) => q.name === n), Math.round(v * 65536)]), [at, 'pend', 0]];
+};
+const presetKit = (name: string, dly: boolean, members: string[], rows: [string, string, number][], voices = 1): void => {
+  kit(name, (add, wire) => {
+    const kb = add('fm1', 0, 0), osc = add('osc', 0, 0, { wave: 2, level: 0.5 }), flt = add('filter', 0, 0, { cutoff: 400, res: 0.3 });
+    const env = add('adsr', 0, 0, { a: 0.005, d: 0.05, s: 0.8, r: 0.1 }), vca = add('vca', 0, 0), out = add('output', 0, 0);
+    wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate'); wire(osc, 'out', flt, 'in'); wire(flt, 'lp12', vca, 'in'); wire(env, 'env', vca, 'cv');
+    if (dly) {
+      const d = add('delay', 0, 0, { time: 120, fb: 0.5, mix: 0.4 });
+      wire(vca, 'out', d, 'in'); wire(d, 'out', out, 'l'); wire(d, 'r', out, 'r');
+    } else wire(vca, 'out', out, 'l');
+  }, voices);
+  events[name] = [[0, 'on', 57], ...(rows.length ? presetAt(tests[name], 128 * 40, members, rows) : []), [128 * 90, 'off', 57]];
+  ends[name] = 128 * 130;
+};
+const PRESET_VOICE = ['osc', 'filter', 'adsr', 'vca'];
+presetKit('preset-glide', true, PRESET_VOICE, [['filter', 'cutoff', 3000], ['osc', 'level', 0.25], ['filter', 'res', 0.6]]);
+presetKit('preset-dip', true, PRESET_VOICE, [['filter', 'cutoff', 3000], ['osc', 'wave', 1]]);
+presetKit('preset-dip-output', false, [], [['osc', 'wave', 0], ['osc', 'level', 0.3]]);
+presetKit('preset-dip-poly', false, PRESET_VOICE, [['osc', 'wave', 1], ['filter', 'cutoff', 2000]], 2);
+presetKit('preset-delay-time', true, PRESET_VOICE, [['delay', 'time', 300], ['delay', 'mix', 0.6]]);
+presetKit('preset-same', true, PRESET_VOICE, [['filter', 'cutoff', 400], ['osc', 'wave', 2], ['osc', 'level', 0.5]]);
+presetKit('preset-same-ref', true, PRESET_VOICE, []);
+// the shapes on Q16-exact values (an Offset through a Mixer: both engines on the same steps): a glide alone (the Offset's
+// value, 29 ms, no dip), and with a stepped row (an Oscillator's wave at level 0) the Mixer's output dipping as it glides
+for (const [name, rows] of [['preset-shape-glide', [['const', 'value', 0.25]]], ['preset-shape-dip', [['const', 'value', 0.25], ['osc', 'wave', 1]]]] as const) {
+  kit(name, (add, wire) => {
+    const dc = add('const', 0, 0, { value: 0.5 }), o = add('osc', 0, 0, { level: 0 }), mix = add('mixer', 0, 0, { l1: 1, l2: 1 });
+    const out = add('output', 0, 0, { level: 1 });
+    wire(dc, 'out', mix, 'in1'); wire(o, 'out', mix, 'in2'); wire(mix, 'out', out, 'l');
+  });
+  events[name] = presetAt(tests[name], 128 * 10, ['const', 'osc', 'mixer'], rows.map((r): [string, string, number] => [...r]));
+  ends[name] = 128 * 30;
+}
+
 // GOLDEN_PATCHES=FILE writes every kit's patch (and the layout its binary is forced to) as JSON and stops before rendering:
 // the reader's round trip (scripts/reader-roundtrip.ts) takes the kits from there
 if (process.env.GOLDEN_PATCHES) {
@@ -5739,6 +5784,13 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'side') e.sideMidi((note >> 8) + 1, note & 255, ch ?? 0);   // (D-1273)
     else if (kind === 'quant') e.recQuantize = note;   // (D-843: QUANTIZE)
     else if (kind === 'fill') e.setFill(!!note);
+    else if (kind === 'pbeg') e.presetBegin();
+    else if (kind === 'pend') e.presetEnd();
+    else if (kind === 'pmem') e.presetMember(patch.modules[note].id);
+    else if (kind === 'ppar') {
+      const m = patch.modules[note >> 8];
+      e.presetParam(m.id, DEFS[m.type].params[note & 255].name, (ch ?? 0) / 65536);
+    }
     else e.transport(kind === 'run');
   }
   seg(END);
@@ -5756,11 +5808,14 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))
   throw new Error('stereo-chain renders differently from stereo-chain-pair');
+// (#1545) a preset load that changes nothing renders as no load, sample for sample (tools/golden.sh checks the C engine)
+if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('preset-same.f32', OUT)).equals(readFileSync(new URL('preset-same-ref.f32', OUT))))
+  throw new Error('preset-same renders differently from preset-same-ref');
 // (#1473) custom tables that list each bank's frames in order render as the banks, sample for sample (tools/golden.sh
 // checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('wavetable-same-builtin.f32', OUT)).equals(readFileSync(new URL('wavetable-same-custom.f32', OUT))))

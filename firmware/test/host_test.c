@@ -5,7 +5,8 @@
  * .par: what the editor's budget counts for the patch (patchbin.ts deviceBudget): parameter values, signal buffers, module
  * copies, modules, the order and Output tables' bytes, the scaled cables' bytes (#1475); eng_load must take as many.
  * .ev: lines "frame on NOTE VEL" / "frame off NOTE" (frame a multiple of 128, ascending), last line "end FRAMES"; "frame
- * pat N" / "frame song N" choose the patch's pattern / song (format 48); "frame fill 1|0" holds FILL or lets it go (#674).
+ * pat N" / "frame song N" choose the patch's pattern / song (format 48); "frame fill 1|0" holds FILL or lets it go (#674);
+ * "frame pbeg", "frame pmem M", "frame ppar M P Q16", "frame pend": a preset load (#1545, eng_preset_*).
  * .f32: float32 stereo interleaved reference output. Prints max and rms error (full scale = 1.0).
  * HOST_CORES=1|2 renders the split segments' lane 1 deferred or on a thread (lanes_host.h, #271).
  * HOST_TEST_ARENA=1 prints the arena's bytes left after the load ("arena_free N"). */
@@ -144,6 +145,12 @@ int main(int argc, char **argv)
             }
             else if (!strcmp(kind, "pat") || !strcmp(kind, "song") || !strcmp(kind, "cin") || !strcmp(kind, "fill") || !strcmp(kind, "meter") || !strcmp(kind, "at") || !strcmp(kind, "mpe") || !strcmp(kind, "mrange") || !strcmp(kind, "vlev") || !strcmp(kind, "quant"))
                 fscanf(ev, "%u", &note);
+            else if (!strcmp(kind, "pmem"))
+                fscanf(ev, "%u", &note);
+            else if (!strcmp(kind, "ppar")) {
+                int v;
+                fscanf(ev, "%u %u %d", &note, &vel, &v);
+            }
         }
         rewind(ev);
     }
@@ -313,6 +320,26 @@ int main(int argc, char **argv)
             fscanf(ev, "%u", &note);
 #ifdef ENG_REC_QUANT /* engine_exact.sh also builds this harness with older engine headers */
             eng_rec_quantize(note);
+#endif
+        } else if (!strcmp(kind, "pbeg") || !strcmp(kind, "pend") || !strcmp(kind, "pmem") || !strcmp(kind, "ppar")) {
+            /* (#1545) a preset load: begin, a module of its instrument, a row (module, parameter, Q16 value), end */
+            int v = 0;
+            if (!strcmp(kind, "pmem"))
+                fscanf(ev, "%u", &note);
+            else if (!strcmp(kind, "ppar"))
+                fscanf(ev, "%u %u %d", &note, &vel, &v);
+#ifdef GL_BLOCKS /* engine_exact.sh also builds this harness with older engine headers */
+            static uint32_t area[ENG_GLIDE_BYTES / 4u];   /* (main.c's bank_buf on the FM-1) */
+            if (!strcmp(kind, "pbeg"))
+                eng_preset_begin(area);
+            else if (!strcmp(kind, "pend"))
+                eng_preset_end();
+            else if (!strcmp(kind, "pmem"))
+                eng_preset_member(note);
+            else
+                eng_preset_param(note, vel, v);
+#else
+            (void)v;
 #endif
         } else if (!strcmp(kind, "take")) {
             uint32_t m, w;

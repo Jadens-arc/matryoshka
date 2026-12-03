@@ -121,6 +121,12 @@ export function paramValue(pd: ParamDef, u: number): number {
   return pd.log ? pd.min * Math.pow(pd.max / pd.min, x) : pd.min + x * (pd.max - pd.min);
 }
 
+/** a row a preset load switches under a short dip instead of gliding (#1545, Q7; engine.c gl_stepped, the same rule): a
+ *  choice, or a row of whole steps with no unit (a count, a position: voices, stages, a length) */
+export function presetStepped(pd: ParamDef): boolean {
+  return !!pd.choices || (pd.step !== undefined && pd.step >= 1 && Number.isInteger(pd.step) && !pd.unit);
+}
+
 /** the most a parameter input's depth (attenuverter) reaches either way: twice the parameter's range (#526) */
 export const DEPTH_MAX = 2;
 /**
