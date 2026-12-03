@@ -217,6 +217,12 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   10 s), so the editor heard no answer to the ORDER or to the click while playing. A real FM-1 is a driver's endpoint,
   which the guard leaves alone. What the limit holds back waits in the mailbox and the firmware's rings, as behind a
   slow USB host. The guard counts bytes for each source on its own, so `--shards` runs are not affected.
+- **Long SysEx as macOS's USB-MIDI driver sends it:** the emulator turns the editor's bytes into USB-MIDI events the
+  way the rig showed macOS does (1.34, DIAG 118's event counts): a SysEx of more than 750 bytes after its F0 goes in
+  pieces of 750 (125 sysex7 UMPs), and the byte a piece leaves over its 3-byte events goes as a single-byte event
+  (CIN F). The FM-1 dropped that byte before `midi_in_event` took CIN F into a SysEx, so every editor frame over 752
+  bytes (652 decoded: PRESET_PUT2's 700-byte chunks, PRESET_PUT of 158 to 176 values) arrived one short and was
+  refused on hardware while the emulator, packing whole messages, took it (`ToPackets` in `tools/emu/src/serve.rs`).
 - **`cd web && npm run emu:scenarios [-- BIN] [--only NAME,..] [--shards N] [--list] [--headed]`:** builds m1emu and the panel WebAssembly,
   starts this checkout's dev server on a free port (with `MATRYOSHKA_BUNDLED_FIRMWARE=1`, so its Flash tab starts no
   `emu:smoke` of its own beside the run, issue #521; the rig scripts' and `demo.ts`'s dev servers do the same), starts `m1emu serve`, and drives the editor in Chrome (playwright-core

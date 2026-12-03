@@ -1335,6 +1335,13 @@ static void midi_in_event(uint32_t pkt)                 /* one USB-MIDI event pa
             sysex_byte((uint8_t)(pkt >> (8u * (k + 1u))));
         return;
     }
+    if (cin == 0xFu && (st < 0x80u || st == 0xF0u || st == 0xF7u)) {
+        sysex_byte((uint8_t)st);                       /* a single byte (CIN F, USB-MIDI 1.0 sec. 4): macOS sends a SysEx
+                                                        * of more than 750 bytes after F0 in pieces of 750 (125 UMPs), the
+                                                        * byte or two a piece leaves over its 3-byte events so; dropped, the
+                                                        * frame came up short (any over 652 bytes decoded refused) */
+        return;
+    }
     if (st >= 0x80u && st < 0xF8u) {
         usb.sx_on = 0;                                 /* channel/system common also ends SysEx */
 #if FELUCCA_OTA

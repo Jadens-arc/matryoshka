@@ -757,6 +757,11 @@ const INFO_EDITOR_IGNORE = 8;
 /** a preset's values at most over the link: with feature bit 17, and before it */
 export const PRESET_VALUES_MAX = 176;
 export const PRESET_VALUES_OLD = 88;
+/** a preset's values at most from a Mac to firmware before 1.34: macOS sends a SysEx of more than 750 bytes after its F0
+ *  in pieces and the first piece's leftover byte as a single-byte USB-MIDI event (CIN F), which that firmware dropped
+ *  (firmware/src/usb.c midi_in_event), so a PRESET_PUT over 752 wire bytes (21 + 4 x 157 = 649 decoded) came up short
+ *  and was refused (the rig, 1.33.0 and 1.34 before the fix) */
+export const PRESET_VALUES_MAC_OLD = 157;
 /** a preset's values at most in a 1.34 FM-1's v2 record (FEATURE26_PRESET_V2: 352 words, the descriptor takes one) and in
  *  the editor */
 export const PRESET_VALUES_V2_MAX = 351;

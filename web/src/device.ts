@@ -27,7 +27,7 @@ import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFr
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
-import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
+import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
 import { decodePresetV2, encodePresetV2, type PresetPatternPointer, type PresetSongPointer, type PresetV2 } from './preset-v2';
 import { knownDrawerEffects } from './fx-preset';
 import { drawerPresetStructure } from './structure';
@@ -1037,14 +1037,18 @@ export class DeviceLink {
     return !!((this.info?.features26 ?? 0) & FEATURE26_PRESET_V2);
   }
 
+  /** the editor runs on a Mac (PRESET_VALUES_MAC_OLD): a browser's user agent says Macintosh there (Node's never: the tests
+   *  set it) */
+  macHost = /Macintosh/.test(globalThis.navigator?.userAgent ?? '');
+
   /** whether a preset of n values can be stored on this FM-1 (false: older firmware and more than 88: it must be updated;
-   *  more than 176 before 1.34, more than 351 never; an FX drawer preset needs firmware that reads FX drawers, INFO byte 25
-   *  bit 3) */
+   *  more than 176 before 1.34, more than 157 before 1.34 from a Mac (PRESET_VALUES_MAC_OLD), more than 351 never; an FX
+   *  drawer preset needs firmware that reads FX drawers, INFO byte 25 bit 3) */
   presetFits(n: number, preset?: { structure: string; values: number[] }): boolean {
     if (preset && fxPresetInfo(preset) && !(this.info && this.info.features & FEATURE_FX_PRESETS)) return false;
     if (preset && drawerPresetInfo(preset) && !((this.info?.features25 ?? 0) & FEATURE5_FX_DRAWERS)) return false;
     if (this.hasPresetsV2) return n <= PRESET_VALUES_V2_MAX;
-    return n <= PRESET_VALUES_OLD || (this.hasLongPresets && n <= PRESET_VALUES_MAX);
+    return n <= PRESET_VALUES_OLD || (this.hasLongPresets && n <= (this.macHost ? PRESET_VALUES_MAC_OLD : PRESET_VALUES_MAX));
   }
 
   /** the FM-1's user presets (name, structure, how many values). From a 1.34 FM-1 a v2 record of a drawer instrument (keyed

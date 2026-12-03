@@ -1126,6 +1126,84 @@ static void test_cut_sysex(void)
     usb.up = 0;
     usb.config = 0;
 }
+
+/* msg (F0 .. F7) as macOS's USB-MIDI driver sends it to the FM-1 (the rig, 1.34, DIAG 118's event counts): the SysEx in
+ * pieces of 750 bytes after the F0 (125 sysex7 UMPs; the first piece also carries the F0, the last the F7), each piece in
+ * 3-byte events (CIN 4, the message's last 5 / 6 / 7), the byte a piece leaves over (751 % 3) a single-byte event (CIN F).
+ * 16 events to an EP1 packet, the main loop draining. The events sent in *events; 1 = all taken. */
+static int mac_sysex(const uint8_t *msg, uint32_t len, uint32_t *events)
+{
+    static uint32_t ev[512];
+    uint8_t pk[64];
+    uint32_t i = 0, ne = 0, e, n, k, tries;
+    while (i < len) {
+        uint32_t end = i + (i == 0u ? 751u : 750u);
+        if (end + 1u >= len)
+            end = len;                                          /* (the F7 goes with the last data UMP) */
+        while (i < end) {
+            k = end - i >= 3u ? 3u : end - i;
+            if (k < 3u && end < len) {                          /* left over at a piece's end: one byte per event */
+                ev[ne++] = 0x0Fu | (uint32_t)msg[i] << 8;
+                i++;
+                continue;
+            }
+            ev[ne] = (i + k == len ? 4u + k : 4u) | (uint32_t)msg[i] << 8;
+            ev[ne] |= k > 1u ? (uint32_t)msg[i + 1u] << 16 : 0u;
+            ev[ne] |= k > 2u ? (uint32_t)msg[i + 2u] << 24 : 0u;
+            ne++;
+            i += k;
+        }
+    }
+    *events = ne;
+    for (e = 0; e < ne; e += 16u) {
+        for (n = 0; n < 16u && e + n < ne; n++)
+            memcpy(pk + 4u * n, &ev[e + n], 4);                 /* (little-endian, as the target and the host are) */
+        for (tries = 0;; tries++) {
+            mi_r = mi_w;
+            if (ep1_packet(pk, 4u * n))
+                break;
+            if (tries == 2000u)
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* a long editor frame from a Mac arrives whole. The rig's numbers (1.34 #1578): 752 wire bytes (F0 + 750 + F7, no piece
+ * cut) taken; 753 sent as 252 events (251 + the CIN F byte), 835 (PRESET_PUT of 176 values) as 279; the CIN F byte was
+ * dropped, the frame one byte short and refused (S_RANGE), so no PRESET_PUT2 chunk of 629..700 bytes nor PRESET_PUT of 158..176
+ * values got in. The largest frame usb.c takes is sx_frame's 848 bytes between F0 and F7; one more is not taken (sx_lost). */
+static void test_mac_sysex(void)
+{
+    static const uint32_t LEN[] = {752u, 753u, 834u, 835u, 850u};  /* 834: a 700-byte PRESET_PUT2 chunk; 850: sx_frame full */
+    static const uint32_t EVENTS[] = {251u, 252u, 279u, 279u, 284u};
+    static uint8_t msg[851];
+    const uint8_t *f;
+    uint32_t t, i, ne, n, ev0, lost0;
+    usb.up = 1;
+    usb.config = 1;
+    mi_r = mi_w = 0;
+    for (t = 0; t < sizeof LEN / sizeof LEN[0]; t++) {
+        msg[0] = 0xF0;
+        for (i = 1; i + 1u < LEN[t]; i++)
+            msg[i] = (uint8_t)((i * 29u + t) & 0x7Fu);
+        msg[LEN[t] - 1u] = 0xF7;
+        ev0 = lk.rx_events;
+        CHECK(mac_sysex(msg, LEN[t], &ne) && ne == EVENTS[t] && lk.rx_events - ev0 == ne,
+              "Mac SysEx: %u wire bytes as %u events (want %u, the rig's count)", LEN[t], ne, EVENTS[t]);
+        CHECK(frame_is(msg, LEN[t]), "Mac SysEx: the %u-byte frame arrives whole, the CIN F byte in it", LEN[t]);
+    }
+    msg[0] = 0xF0;
+    for (i = 1; i + 1u < sizeof msg; i++)
+        msg[i] = (uint8_t)(i & 0x7Fu);
+    msg[sizeof msg - 1u] = 0xF7;
+    lost0 = lk.sx_lost;
+    CHECK(mac_sysex(msg, sizeof msg, &ne) && lk.sx_lost == lost0 + 1u && !ota_frame_get(&f, &n),
+          "Mac SysEx: 849 bytes between F0 and F7, one more than sx_frame holds, are not taken");
+    mi_r = mi_w = 0;
+    usb.up = 0;
+    usb.config = 0;
+}
 #endif
 
 /* ------------------------------------------------------------------ the stream --- */
@@ -1330,6 +1408,7 @@ int main(int argc, char **argv)
     test_trs_missed_count();
     test_deaf_host();
     test_cut_sysex();
+    test_mac_sysex();
 #endif
     stream(44118.0, 60.0, 2600u);                               /* the FM-1: 18 frames a second too many */
     stream(44082.0, 60.0, 2600u);                               /* the other way */
