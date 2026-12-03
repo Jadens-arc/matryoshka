@@ -903,6 +903,41 @@ async function main() {
     await check('setup: GLO > MIDI > MIDI OUT and CLOCK OUT on, GLO > PANEL > COUNT-IN OFF (#779)', ok,
       ok ? '' : `the menu's tabs did not show as expected (COUNT-IN ${cin ?? 'not found'}): bring the FM-1 to its device page and run again`);
   }
+  /** the output around `act` (a preset load, #1545), recorded on the emulator: `lead` ms before it, then `ms` ms. peak(a, b):
+   *  the loudest sample from a to b ms (0: the emulated time when act had returned; the emulator runs on between commands,
+   *  so it is asked); low(a, b): the quietest peak of a 5 ms window slid a sample at a time across a..b, and lowAt(a, b)
+   *  when that window began. A dip is judged against low before it, never against peak: Silver Box's note (130 Hz, a
+   *  period of 7.6 ms) has one tall peak a period, so a 5 ms window can miss it and the steady sound's lowest window reads
+   *  0.7 of its peak. (A preset's dip is a V, 12 ms down and 12 up: windows on a fixed grid can straddle its bottom, so
+   *  their lowest against the peak before swung between 0.3 and 0.75 from run to run; a slid window finds the bottom
+   *  whatever the phase.) In the units of emu.windows (a full-scale sample 32768) */
+  async function heardAround(name, lead, ms, act) {
+    const rec = await emu.record(name), t0 = await emu.ms();
+    await emu.wait(lead);
+    await act();
+    const t1 = await emu.ms();
+    await emu.wait(ms);
+    const { rate, l, r } = await rec.stop();
+    const at = (t) => Math.max(0, Math.min(l.length, Math.round(((t + t1 - t0) * rate) / 1000))), w = Math.round(rate / 200);
+    const abs = Float32Array.from(l, (x, i) => Math.max(Math.abs(x), Math.abs(r[i])));
+    const peakAt = (a, b) => { let p = 0; for (let i = a; i < b; i++) p = Math.max(p, abs[i]); return p; };
+    const peak = (a, b) => Math.round(peakAt(at(a), at(b)) * 32768);
+    const lowest = (a, b) => {
+      let lo = Infinity, k = at(a);
+      for (let i = at(a); i + w <= at(b); i++) {
+        const p = peakAt(i, i + w);
+        if (p < lo) [lo, k] = [p, i];
+      }
+      return { v: Math.round(lo * 32768), ms: Math.round((k * 1000) / rate - (t1 - t0)) };
+    };
+    // jump(a, b): the largest step from one sample to the next, either side: what a click is (a level's swell is not)
+    const jump = (a, b) => {
+      let j = 0;
+      for (let i = Math.max(1, at(a)); i < at(b); i++) j = Math.max(j, Math.abs(l[i] - l[i - 1]), Math.abs(r[i] - r[i - 1]));
+      return Math.round(j * 32768);
+    };
+    return { peak, low: (a, b) => lowest(a, b).v, lowAt: (a, b) => lowest(a, b).ms, jump };
+  }
   /** a patch opened in the editor and on the FM-1 (synced), the FM-1 on its device page */
   async function openSynced(name, opener = open) {
     const n = (await T()).loads;
@@ -3787,10 +3822,10 @@ async function main() {
       await check('device preset: the first PRESET turn left loads the last of its list, not INIT', shown && !(await emu.text('PRESET INIT')));
       await emu.elapse(1200);
     },
-    // #1545 (Q7, D-1695, D-1696): a note held through PRESET turns on Silver Box's device page, the output's peak in 5 ms
-    // windows. A turn whose preset changes a stepped row (a wave, a mode) dips the sound (12 ms down, 12 up: a window under
-    // half the sound around it) and no window is louder than the sound before and after it (no click); a turn that
-    // changes only continuous rows glides, with no dip
+    // #1545 (Q7, D-1695, D-1696): a note held through PRESET turns on Silver Box's device page, the output recorded and its
+    // peak read in 5 ms windows slid a sample at a time (heardAround). A turn whose preset changes a stepped row (a wave, a
+    // mode) dips the sound (12 ms down, 12 up: a window under half the sound around it) and no window is louder than the
+    // sound before and after it (no click); a turn that changes only continuous rows glides, with no dip
     async presetSmooth() {
       await check('preset smooth: Silver Box opens, synced', await openSynced('Silver Box'));
       await emu.elapse(300);
@@ -3822,34 +3857,95 @@ async function main() {
       });
       const want = { stepped: kinds.indexOf('stepped'), glide: kinds.indexOf('glide') };
       await check('preset smooth: Silver Box has a turn that changes a stepped row and one that changes only continuous rows', want.stepped >= 0 && want.glide >= 0, kinds.join(' '));
-      const max = (w) => Math.max(...w.map((x) => x[1])), min = (w) => Math.min(...w.map((x) => x[1]));
       await emu.key(C4, true);
       try {
         await emu.elapse(400);
         for (let i = 0; i <= Math.max(want.stepped, want.glide); i++) {
-          const before = await emu.windows(6, 5);
-          await emu.turn(ENC.preset, 1);
-          const across = await emu.windows(10, 5);
-          await emu.elapse(150);
-          const after = await emu.windows(6, 5);
-          // (around: the new preset settles where the last window across ends; Silver Box's next preset swells there and then
-          // decays, so `after`, 150 ms on, is no measure of a click)
-          const around = Math.max(max(before), max(after), across[across.length - 1][1]), detail = `before ${max(before)}, across ${across.map((x) => x[1]).join(' ')}, after ${max(after)}`;
+          // 30 ms before the turn, 50 across it, 150 on, 30 after
+          const h = await heardAround(`preset-smooth-${i}`, 30, 230, () => emu.turn(ENC.preset, 1));
+          const before = h.peak(-30, 0), after = h.peak(200, 230), low = h.low(0, 50), high = h.peak(0, 50);
+          // (a click is a step from one sample to the next, not a level: the new preset's own swell, up to 1.25 times its
+          // settled level, is not one. Against the same measure in the settled sound before the turn and after it, 50 to 80 ms
+          // and 200 to 230 ms on, the glide's 29 ms and the dip's 23 over by then. A load across the glide and the dip steps
+          // up to 2.8 times the settled sound's; the stepped turn without them, 6.4 times)
+          const steady = h.low(-30, 0), settled = Math.max(h.jump(-30, 0), h.jump(50, 80), h.jump(200, 230)), step = h.jump(0, 50);
+          const detail = `before ${before} (lowest ${steady}), across ${low} (at ${h.lowAt(0, 50)} ms)..${high}, after ${after} (lowest ${h.low(200, 230)}); largest sample step across ${step}, settled ${settled}`;
           if (i === want.stepped) {
-            // (against the sound before it: its Chorus and Delay drawer keep ringing through the dip, D-1695, so it reaches about
-            // half of it in 5 ms windows; without the dip, the lowest window stays above 0.7 of it)
-            await check('preset smooth: a stepped row\'s change dips the sound under 0.6 of the sound before it', min(across) < 0.6 * max(before), detail);
-            await check('preset smooth: and no window is louder than the sound around it (no click)', max(across) <= around * 1.25 + 64, detail);
+            // (against the sound before it, its lowest window: its Chorus and Delay drawer keep ringing through the dip,
+            // D-1695, so it reaches a fifth to two fifths of it; without the dip, the lowest window stays above 0.9 of it)
+            await check('preset smooth: a stepped row\'s change dips the sound under 0.6 of the sound before it', low < 0.6 * steady, detail);
+            await check('preset smooth: and no sample step is 4 times the settled sound\'s (no click)', step <= settled * 4 + 64, detail);
           }
           if (i === want.glide) {
-            await check('preset smooth: only continuous rows changed: no dip, the sound glides', min(across) >= 0.6 * Math.min(min(before), min(after)), detail);
-            await check('preset smooth: and no window is louder than the sound around it (no click)', max(across) <= around * 1.25 + 64, detail);
+            await check('preset smooth: only continuous rows changed: no dip, the sound glides', low >= 0.6 * Math.min(h.low(-30, 0), h.low(200, 230)), detail);
+            await check('preset smooth: and no sample step is 4 times the settled sound\'s (no click)', step <= settled * 4 + 64, detail);
           }
         }
       } finally {
         await emu.key(C4, false);
         await emu.elapse(1200);
       }
+    },
+    // #1545 (D-1697): under Live, the editor's preset chip steps Silver Box through its presets, a note held through each
+    // step. Each step goes as one PRESET_LIVE, its drawer's effect switches inside it, and never as an upload: the held note
+    // keeps sounding (an upload starts the engine again and cuts it), and stepped rows' changes dip it, as presetSmooth's
+    // turns. (Silver Box's note decays to its drawer's tails within a second, and there a dip before the drawer hardly
+    // shows: each step gets a note of its own, 300 ms old. The PRESET_LIVE frames reach the emulator 40 to 90 emulated ms
+    // after the click, so the dip is looked for in the 200 ms after it. Its presets also switch a Delay or Reverb on or off
+    // in the same step, and a Delay switched off rings out through the dip, D-1100: not every stepped step shows its dip,
+    // so the check asks that most do)
+    async presetLive() {
+      await check('preset live: Silver Box opens, synced', await openSynced('Silver Box'));
+      await emu.elapse(300);
+      const next = page.locator('button[title="Next preset"]').first();
+      const start = await T();
+      let stepped = 0, dipped = 0, switched = 0;
+      for (let i = 1; i <= 6; i++) {
+        const was = await page.evaluate(() => window.__m1test.patchJson());
+        await emu.key(C4, true);
+        let h;
+        try {
+          await emu.elapse(270);
+          // 30 ms before the click, 230 after it
+          h = await heardAround(`preset-live-${i}`, 30, 230, () => next.click());
+        } finally {
+          await emu.key(C4, false);
+        }
+        const before = h.peak(-30, 0), steady = h.low(-30, 0), low = h.low(0, 200), quiet = h.low(0, 230);
+        // what the step changed: 'stepped' (a stepped row), 'glide' (continuous rows only) or 'none', and its effect switches
+        const step = await page.evaluate(async (was) => {
+          const { presetStepped } = await import('/src/patch.ts');
+          const { DEFS } = await import('/src/modules.ts');
+          const x = JSON.parse(was), y = JSON.parse(window.__m1test.patchJson());
+          let kind = 'none', switches = 0;
+          const named = [];   // (the stepped rows and the switches, for the detail)
+          for (const m of y.modules) {
+            const o = x.modules.find((n) => n.id === m.id);
+            if (!!o?.bypass !== !!m.bypass) { switches++; named.push(`${m.type} ${m.id} ${m.bypass ? 'off' : 'on'}`); }
+            for (const pd of DEFS[m.type]?.params ?? []) {
+              if ((o?.params[pd.name] ?? pd.default) === (m.params[pd.name] ?? pd.default)) continue;
+              if (presetStepped(pd)) { kind = 'stepped'; named.push(`${m.type} ${m.id} ${pd.name}`); }
+              else if (kind === 'none') kind = 'glide';
+            }
+          }
+          return { kind, switches, named: named.join(', ') };
+        }, was);
+        const s = await T();
+        const dip = low < 0.6 * steady;
+        const detail = `${step.kind}${step.kind === 'stepped' ? (dip ? ', dipped' : ', no dip heard') : ''}, ${step.switches} effect switches (${step.named}); PRESET_LIVE ${s.presetLives - start.presetLives}, uploads ${s.uploads - start.uploads}${s.uploadPending ? ' (one pending)' : ''}; before ${before} (lowest ${steady}), lowest ${low} at ${h.lowAt(0, 200)} ms, after ${h.peak(200, 230)}`;
+        await check(`preset live: step ${i} went as one PRESET_LIVE, no upload`, s.presetLives - start.presetLives === i && s.uploads === start.uploads && !s.uploadPending, detail);
+        // (an upload stops the engine: silence; a preset of a short decay may fall to a tenth of the sound before it itself)
+        await check(`preset live: step ${i}: the held note keeps sounding (no window under 0.03 of the sound before it)`, quiet >= 0.03 * before, detail);
+        if (step.kind === 'stepped') {
+          stepped++;
+          if (dip) dipped++;
+        }
+        if (step.switches) switched++;
+        await emu.elapse(600);
+      }
+      await check('preset live: the steps changed stepped rows and switched effects', stepped > 0 && switched > 0, `${stepped} stepped, ${switched} with effect switches`);
+      await check('preset live: most stepped steps dip the sound under 0.6 of the sound before it', 2 * dipped > stepped, `${dipped} of ${stepped}`);
+      await emu.elapse(600);
     },
     // #1214 (the FX drawer, 1.26.3): Oracle V with the old master FX bus (factory-bank.ts withFxBus, as the factory bank
     // shipped it) becomes Oracle V with its FX drawer when the editor opens it (validatePatch); on the FM-1 FX opens the

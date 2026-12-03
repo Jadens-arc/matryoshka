@@ -271,6 +271,13 @@ export const VOICE = { cmd: 0x03, now: 0x6a } as const;
 export const FEATURE25_VOICE = 32;
 export const voiceFrame = (module: number, voice: ArrayLike<number>): Uint8Array =>
   frame(VOICE.cmd, [module, ...Array.from({ length: 128 }, (_, i) => (voice[i] ?? 0) & 0x7f)]);
+/** a preset load under Live (#1545, FEATURE26_PRESET_SMOOTH; firmware/src/proto.c C_PRESET_LIVE): begin (device: its index
+ *  in the binary's device list), the rows as PARAM frames and the drawer's effect switches as BYPASS frames, then the end
+ *  with the preset's name (up to 16 characters). The FM-1 glides the rows and dips the device's sound for a stepped one
+ *  (D-1695), as its own PRESET does; an effect switches as its ⏻ does, after the dip point; no answer */
+export const PRESET_LIVE = 0x07;
+export const presetLiveFrame = (begin: boolean, device: number, name = ''): Uint8Array =>
+  frame(PRESET_LIVE, [begin ? 1 : 0, device, ...(begin ? [] : [...devicePresetName(name)].map((ch) => ch.charCodeAt(0)))]);
 /** a VOICE_NOW payload: the module (its index in the binary) and its 128 voice bytes; null when it is short */
 export const parseVoiceNow = (payload: number[]): { module: number; voice: Uint8Array } | null =>
   payload.length >= 129 ? { module: payload[0], voice: Uint8Array.from(payload.slice(1, 129)) } : null;

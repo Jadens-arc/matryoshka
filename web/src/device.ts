@@ -24,6 +24,7 @@ import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
 import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFrame } from './protocol';
+import { FEATURE26_PRESET_SMOOTH, presetLiveFrame } from './protocol';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
@@ -1329,6 +1330,35 @@ export class DeviceLink {
   focus(device: number, page: number): void {
     if (!this.connected || !this.hasPages || device < 0) return;
     this.out!.send(focusFrame(device, page));
+  }
+
+  /** the FM-1 glides a preset's rows and dips a stepped one (feature bit 44, #1545) */
+  get presetSmooth(): boolean {
+    return this.connected && !!((this.info?.features26 ?? 0) & FEATURE26_PRESET_SMOOTH);
+  }
+
+  /** a preset loaded into device `dev` (its index in the binary's device list) under Live, as one PRESET_LIVE: its rows
+   *  ([module id, parameter, value]), then its effect switches ([module id, bypassed], as the ⏻ switch sends them),
+   *  between the begin and the end, which names the preset (#1545). False when it cannot go so (no FM-1, an older one, a
+   *  row or module the binary lacks) */
+  presetLive(patch: Patch, dev: number, rows: readonly [number, string, number][], switches: readonly [number, boolean][], name: string): boolean {
+    if (!this.presetSmooth || dev < 0) return false;
+    const frames: Uint8Array[] = [];
+    for (const [id, row, v] of rows) {
+      const mi = deviceIndex(patch, id), m = patch.modules.find((x) => x.id === id);
+      const pi = m ? DEFS[m.type].params.findIndex((p) => p.name === row) : -1;
+      if (mi < 0 || pi < 0) return false;
+      frames.push(paramFrame(mi, pi, toQ16(v)));
+    }
+    for (const [id, on] of switches) {
+      const mi = deviceIndex(patch, id);
+      if (mi < 0) return false;
+      frames.push(bypassFrame(mi, on));
+    }
+    this.out!.send(presetLiveFrame(true, dev));
+    for (const f of frames) this.out!.send(f);
+    this.out!.send(presetLiveFrame(false, dev, name));
+    return true;
   }
 
   /** a module's bypass switch */

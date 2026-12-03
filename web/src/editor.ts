@@ -227,10 +227,13 @@ const FRAME_PAD_X = 32;
 const FRAME_HEAD = 30;
 /** a poly assembly's frame: the settings strip under the header, and the width it needs */
 
+/** a preset's load (#1545): the instrument's assembly and modules (the engines glide its rows and dip its sound for a
+ *  stepped one), the preset's name, and the patch before it (main.ts sends a value-only load to a Live FM-1 as rows) */
+export interface PresetGlide { asm: number; members: number[]; name: string; before: Patch }
+
 export interface EditorEvents {
-  /** structure changed (modules or cables): the engine needs the whole patch; `glide`: a preset's load, the modules of the
-   *  instrument it is for (the engine glides its rows and dips its sound for a stepped one, #1545) */
-  onStructure(p: Patch, glide?: number[]): void;
+  /** structure changed (modules or cables): the engine needs the whole patch; `glide`: a preset's load (#1545) */
+  onStructure(p: Patch, glide?: PresetGlide): void;
   /** another patch was opened (setPatch), before its onStructure */
   onLoad?(p: Patch): void;
   /** a knob moved: cheap update */
@@ -1110,7 +1113,7 @@ export class Editor {
   }
 
   /** the modules of the instrument a preset is loading into (loadPreset), for the next change's onStructure (#1545) */
-  private glideNext: number[] | undefined;
+  private glideNext: Omit<PresetGlide, 'before'> | undefined;
 
   /**
    * A structural change: run it, keep the assemblies consistent, remember the previous state for undo, redraw and tell
@@ -1135,7 +1138,7 @@ export class Editor {
     syncTied(this.patch, DEFS);   // (what a card row sets follows its first: a cable, a route or a range made on it, #357)
     if (!this.commit(before)) return false;
     this.rebuild();
-    this.ev.onStructure(this.patch, glide);
+    this.ev.onStructure(this.patch, glide && { ...glide, before: this.revive(before) });
     // an effect that came into a drawer and would go silent when switched off says so, with the fix (D-1443)
     for (const e of inDrawers()) {
       const why = had.has(e.id) ? null : passThroughProblem(this.patch, e);
@@ -6369,7 +6372,7 @@ export class Editor {
     const scope = drawerScope(this.patch, a);
     const diff = scope && presetDiff(this.patch, a, pr, scope);
     this.dropNote();
-    this.glideNext = deviceModules(this.patch, a);   // (the engine hides the seam, #1545)
+    this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: pr.name };   // (the engines hide the seam, #1545)
     if (!this.change(() => applyPreset(this.patch, a, pr, true))) return;
     const step = this.history[this.history.length - 1];
     if (missing) this.ev.onError(shortPresetText(engineOf(pr.structure) || a.label, missing, pr.values.length + missing));
@@ -6541,7 +6544,7 @@ export class Editor {
       if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
         const since = Date.now();
         if (!restoreFactory(stored)) return;
-        this.glideNext = deviceModules(this.patch, a);   // (#1545)
+        this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: factory.name };   // (#1545)
         this.change(() => applyPreset(this.patch, a, factory, true));
         this.ev.onFactoryRestored?.(stored, factory, since);
       } });

@@ -1877,6 +1877,7 @@ static __attribute__((noinline)) void vl_part(uint32_t m, uint32_t v, uint32_t n
 #define GL_SLOTS 48u
 #define GL_HOLDS 32u
 #define GL_EXITS 16u
+#define GL_LOCK_BLOCKS 70u               /* a load not ended within 70 blocks (203 ms, the editor's PRESET_LIVE end lost) ends */
 #define GL_GAIN(p) (ENG_ONE / GL_DIP_BLOCKS * (GL_DIP_BLOCKS - (int32_t)(p)))
 #define GL_BIT(b, m) ((b)[(m) >> 3] >> ((m) & 7u) & 1u)
 typedef struct { int32_t old; uint8_t mod, par; } gl_hold_t;
@@ -1891,7 +1892,7 @@ _Static_assert(sizeof(gl_area_t) == ENG_GLIDE_BYTES, "engine.h's ENG_GLIDE_BYTES
 typedef struct {
     gl_area_t *a;                        /* the lent area (eng_preset_begin), 0 none */
     int32_t g0, g1;                      /* this block's dip: the gain at its start and at its end (Q16) */
-    uint8_t n, nh, nx, lock, held, on, pos;   /* held: this load changed a stepped row; on: the dip scales this block; pos: */
+    uint8_t n, nh, nx, lock, held, on, pos, lk;   /* held: this load changed a stepped row; on: the dip scales this block; lk: blocks the lock stood; pos: */
     int8_t dir;                          /* its depth in blocks (0 none .. GL_DIP_BLOCKS silent); dir 1 down, -1 up, 0 none */
 } gl_t;
 static gl_t gl ENG_POOL;
@@ -4356,6 +4357,11 @@ static void ramp_tick(void)
             r->off = 0;
         glide |= (uint32_t)r->left;
     }
+    if (gl.lock && ++gl.lk >= GL_LOCK_BLOCKS) {     /* (a load whose end never came, a frame of the editor's lost: ended) */
+        gl.lock = 0;
+        if (gl.held && gl.dir <= 0)
+            gl.dir = 1;
+    }
     if (!glide && !gl.lock)
         gl.n = 0;
     gl.on = 0;
@@ -4486,6 +4492,7 @@ void eng_preset_begin(void *area)
     for (k = 0; k < sizeof gl.a->mem; k++)
         gl.a->mem[k] = 0;
     gl.held = 0;
+    gl.lk = 0;
     gl.lock = 1;
     ramp_any = 1;
 }

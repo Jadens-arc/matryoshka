@@ -3834,6 +3834,26 @@ static void dp_name_set(uint32_t d, const char *name)
         pg_built_at = 0xFFFFFFFFu;                      /* (the binary moved after it: the pages are read again, the names kept) */
 }
 
+/* PRESET_LIVE (proto.c, #1545): the editor loads a preset into device dev (its index in the binary's device list) under
+ * Live. The begin names the device's modules to the engine (its dip) and the PARAMs after it glide or dip
+ * (eng_preset_param); the end gives the device the preset's name, as a PRESET turn does (dp_name_set). A device the
+ * running patch does not have: a load with no module named (what reaches the Output dips), no name */
+static void m1_preset_live(uint32_t dev, int begin, const char *name)
+{
+    uint32_t d, i;
+    pages_ensure();
+    d = pages_dev_of(dev);
+    if (begin) {
+        eng_preset_begin(m1_glide_area());          /* (bank_buf, as dp_load's; kept: the PARAMs set the rows at once) */
+        for (i = 0; d < pg_ndev && i < pg_dev[d].nmem; i++)
+            eng_preset_member(pg_mem(d, i));
+        return;
+    }
+    eng_preset_end();
+    if (d < pg_ndev && name[0])
+        dp_name_set(d, name);
+}
+
 /* the extras (row_more) of device d's page row on module mod's parameter par, 0 none */
 static const uint8_t *dev_row_more(uint32_t d, uint32_t mod, uint32_t par)
 {
