@@ -956,7 +956,8 @@ fn upgrade(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<
     t.check("upgrade: then the bar says FACTORY PATCHES UPDATED", updated, String::new());
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(2500)?;
-    t.screen(&m, "upgrade: boot opens the settings record's slot", &third);
+    // (the footer names the sound by its engines' presets since firmware 1.34, D-1694: the environment's bar names the patch)
+    patch_screen(t, &mut m, "upgrade: boot opens the settings record's slot", &third)?;
     let f = m.flash();
     *emulated += m.ms();
     let s0 = bank_record(&f, 0).ok_or("slot 0 gone")?;
@@ -1447,8 +1448,10 @@ fn seq(app: &[u8], t: &mut Run, emulated: &mut u64, presets: &[(String, Vec<u8>)
     t.check("seq: PLAY runs the track", p > LOUD, format!("peak {p}"));
     m.key(SEQ, true);
     m.run_for(200)?;
-    m.tap(14 + 1, 120, 100)?;                // SEQ held + F#3: the track muted
-    t.screen(&m, "seq: SEQ held + a black key mutes the track", "DRUMS MUTED");
+    m.tap(14 + 1, 120, 100)?;                // SEQ held + F#3: on a drum-grid track, the row black key 1 plays muted
+    // (D-1551 / D-1552, firmware 1.34: SEQ held + a black key mutes that ROW of a drum-grid track, the bar naming the row)
+    let row1 = drum_row_names(&presets[kit].1).map_or_else(|_| "?".into(), |r| r[0].clone());
+    t.screen(&m, &format!("seq: SEQ held + a black key mutes the drum row it plays ({row1} MUTED, D-1552)"), &format!("{row1} MUTED"));
     m.tap(14 + 1, 120, 100)?;
     m.key(SEQ, false);
     m.run_for(1200)?;
@@ -2050,7 +2053,11 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     t.screen(&m, "GLO: the menu on its MIDI tab", "MIDI");
     patch_turn(&mut m, 1, 500)?;
     t.screen(&m, "HOME held + PRESET in the menu: the next patch, HOME's release stays in the menu", "MIDI");
-    t.screen(&m, "  (the next patch)", &presets[1].0);
+    // (the menu keeps the footer, which names the sound by its engines' presets, D-1694: the as-made Oracle V has its first
+    // preset's values exactly, so it reads INIT, as the editor names it, sound-names.ts; patch 0's MONOLITH D is gone)
+    let next = first_preset(&presets[1].1).unwrap_or_default();
+    t.snap(&m, "--(the-next-patch)");
+    t.check(&format!("  (the next patch: the footer names its sound, {next}, D-1694)"), !next.is_empty() && in_footer(&m, &next) && !in_footer(&m, &presets[0].0), format!("at {} ms", m.ms()));
     patch_turn(&mut m, -1, 500)?;
     t.screen(&m, "  (and back, so step 4 starts from patch 1)", &presets[0].0);
     let info = turn_until(&mut m, ALGO, 1, "VERSION", 9)?;   // MIDI 2/4, 3/4, 4/4, PANEL, PANEL 2/2, SYSTEM, SYSTEM 2/2, EQ, INFO
@@ -2069,7 +2076,8 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     let first = first_preset(&presets[0].1).map_or("PRESET ?".into(), |n| format!("PRESET {n}"));
     m.turn(PRESET, 1, 500)?;
     t.screen(&m, &format!("PRESET alone on an assembly's page set to no preset: its first preset loaded, {first} in the bar (#395)"), &first);
-    t.screen(&m, "  (the patch stays)", &presets[0].0);
+    // (the footer now names the engine by the preset just loaded, D-1694; the environment's bar names the patch)
+    patch_screen(t, &mut m, "  (the patch stays: the environment's bar names it)", &presets[0].0)?;
     m.run_for(1500)?;
     patch_turn(&mut m, 1, 500)?;
     t.screen(&m, "HOME held + PRESET +1", &presets[1].0);
@@ -2125,11 +2133,11 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     go_home(&mut m)?;
     let target = 4usize;
     m.midi(&[0xC0, target as u8], 400)?;
-    m.tap(OCT_UP, 120, 400)?;
-    m.turn(K1, 5, 1200)?;                     // (the OCTAVE message leaves the bar after 1 s)
+    m.tap(OCT_UP, 120, 1200)?;                // (the OCTAVE message leaves the bar after 1 s)
+    let as_made = diagram(&m);
+    m.turn(K1, 5, 1200)?;
     let edited = format!("{} *", presets[target].0);
     t.screen(&m, "an edit marks the patch (*)", &edited);
-    let before = diagram(&m);
     m.tap(SAVE, 120, 50)?;
     let saved = wait_text(&mut m, "SAVED", 3000)?;
     t.snap(&m, "SAVE");
@@ -2144,7 +2152,9 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     m.run_for(2500)?;
     t.screen(&m, "restart: the saved slot opens", &presets[target].0);
     t.check("restart: no edit mark", !font::on_screen(m.lcd(), &edited), String::new());
-    t.check("restart: the same patch as saved (the diagram)", diagram(&m) == before, String::new());
+    // (D-1692 / D-1693, firmware 1.34: SAVE on a factory slot keeps the edit of an engine set to no preset as a new preset,
+    // INIT 2, and the slot stays factory, so it loads with the factory values again; the rig's H1 checks the same)
+    t.check("restart: the factory slot as made (the diagram: the edit went to a preset, D-1693)", diagram(&m) == as_made, String::new());
     t.screen(&m, "restart: the saved octave", "OCT +");
     *emulated += m.ms();
 
@@ -2159,7 +2169,8 @@ fn steps(app: &[u8], t: &mut Run, emulated: &mut u64, levels: &[(String, i32, bo
     quick_start(&mut m, 9000)?;
     wait_text(&mut m, DEVICE_PAGE, 9000)?;
     m.run_for(300)?;
-    t.screen(&m, "bank: boot plays slot entry 0", "EMU BANK A");
+    // (the footer names the sound by its engines' presets since firmware 1.34, D-1694: the environment's bar names the patch)
+    patch_screen(t, &mut m, "bank: boot plays slot entry 0", "EMU BANK A")?;
     patch_turn(&mut m, 1, 500)?;
     t.screen(&m, "bank: HOME held + PRESET +1", "EMU BANK B");
     m.midi(&[0xC0, 5], 500)?;
