@@ -35,6 +35,52 @@ export function wakatimeAuth(token: string | undefined, key: string | undefined)
   return null;
 }
 
+export interface WakatimeEnv {
+  WAKATIME_CLIENT_ID?: string;
+  WAKATIME_CLIENT_SECRET?: string;
+  WAKATIME_REFRESH_TOKEN?: string;
+  WAKATIME_TOKEN?: string;
+  WAKATIME_API_KEY?: string;
+}
+
+/** picks the credential. With the app's client id, client secret and a refresh token, it trades the refresh token at
+ *  POST https://wakatime.com/oauth/token for a fresh access token (they last one day, so a stored one goes stale); otherwise it
+ *  uses WAKATIME_TOKEN, then WAKATIME_API_KEY, like `wakatimeAuth`. `say` gets GitHub workflow commands: `::add-mask::` for the
+ *  new tokens before anything else, and a `::warning::` when WakaTime hands back a different refresh token. Throws when the trade fails. */
+export async function resolveWakatimeAuth(
+  env: WakatimeEnv,
+  fetchFn: typeof fetch = fetch,
+  say: (line: string) => void = console.log,
+): Promise<{ header: string; via: 'refresh' | 'token' | 'key' } | null> {
+  const { WAKATIME_CLIENT_ID: id, WAKATIME_CLIENT_SECRET: secret, WAKATIME_REFRESH_TOKEN: refresh } = env;
+  if (!(id && secret && refresh)) return wakatimeAuth(env.WAKATIME_TOKEN, env.WAKATIME_API_KEY);
+  const res = await fetchFn('https://wakatime.com/oauth/token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: id,
+      client_secret: secret,
+      redirect_uri: 'http://localhost',
+      grant_type: 'refresh_token',
+      refresh_token: refresh,
+    }).toString(),
+  });
+  if (!res.ok) throw new Error(`refreshing the WakaTime token: HTTP ${res.status}; is WAKATIME_REFRESH_TOKEN still valid?`);
+  const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; refresh_token?: unknown };
+  const access = typeof body.access_token === 'string' ? body.access_token : '';
+  const next = typeof body.refresh_token === 'string' ? body.refresh_token : '';
+  if (access) say(`::add-mask::${access}`);
+  if (next) say(`::add-mask::${next}`);
+  if (!access) throw new Error('refreshing the WakaTime token: the answer has no access_token');
+  if (next && next !== refresh) {
+    say(
+      '::warning::ai-stats: WakaTime issued a new refresh token, so the stored WAKATIME_REFRESH_TOKEN may stop working. ' +
+        'Make a new one (the one-time setup in .github/workflows/pages.yml) and store it with `gh secret set WAKATIME_REFRESH_TOKEN`',
+    );
+  }
+  return { header: `Bearer ${access}`, via: 'refresh' };
+}
+
 /** adds up the summaries of several projects (one response per project) */
 export function sumSummaries(responses: Summaries[], projects: string[], asOf: string): AiStats {
   let seconds = 0;

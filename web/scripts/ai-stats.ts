@@ -1,17 +1,22 @@
 // Fetches the About card's AI usage figures from WakaTime and writes public/ai-stats.json (git-ignored; the Pages workflow keeps the
-// last good file in its cache). Run: `npm run ai-stats` with WAKATIME_TOKEN set; the projects and the first day to ask for are in
-// ai-projects.json. Exits 0 without writing when no credential is set or a request fails, so the last good file stays.
-// WAKATIME_TOKEN is a personal OAuth access token (https://wakatime.com/oauth) with the read_summaries scope, sent as
-// `Authorization: Bearer <token>` (https://wakatime.com/developers#authentication). WakaTime API keys are for plugins only: since
-// 2026-11-02 the summaries endpoint answers them with 403. WAKATIME_API_KEY is still sent as Basic when no token is set.
+// last good file in its cache). Run: `npm run ai-stats`; the projects and the first day to ask for are in ai-projects.json.
+// Exits 0 without writing when no credential is set or a request fails, so the last good file stays.
+// Credentials, first match wins: WAKATIME_CLIENT_ID + WAKATIME_CLIENT_SECRET + WAKATIME_REFRESH_TOKEN (a WakaTime app and a
+// refresh token; each run trades the refresh token for a fresh access token, because access tokens last one day); then
+// WAKATIME_TOKEN, a personal OAuth access token with the read_summaries scope; both are sent as `Authorization: Bearer <token>`
+// (https://wakatime.com/developers#authentication). Last, WAKATIME_API_KEY as Basic, though since 2026-11-02 WakaTime answers
+// API keys with 403 (they are for plugins only).
 import { readFileSync, writeFileSync } from 'node:fs';
-import { sumSummaries, totalCost, wakatimeAuth, type Summaries } from '../src/ai-stats';
+import { resolveWakatimeAuth, sumSummaries, totalCost, type Summaries } from '../src/ai-stats';
 
 const here = new URL('..', import.meta.url);
 const { projects, start } = JSON.parse(readFileSync(new URL('ai-projects.json', here), 'utf8')) as { projects: string[]; start: string };
-const auth = wakatimeAuth(process.env.WAKATIME_TOKEN, process.env.WAKATIME_API_KEY);
+const auth = await resolveWakatimeAuth(process.env).catch((e: Error) => {
+  console.warn(`::warning::ai-stats: ${e.message}; keeping the last ai-stats.json`);
+  return process.exit(0);
+});
 if (!auth) {
-  console.warn('::warning::ai-stats: WAKATIME_TOKEN is not set; keeping the last ai-stats.json');
+  console.warn('::warning::ai-stats: no WakaTime credential is set (WAKATIME_REFRESH_TOKEN or WAKATIME_TOKEN); keeping the last ai-stats.json');
   process.exit(0);
 }
 const { header, via } = auth;
@@ -26,9 +31,9 @@ async function summaries(project: string): Promise<Summaries> {
     return {};
   }
   if (res.status === 403 && via === 'key') {
-    throw new Error(`${project}: HTTP 403: WakaTime refuses API keys; add a personal OAuth token as the WAKATIME_TOKEN repository secret`);
+    throw new Error(`${project}: HTTP 403: WakaTime refuses API keys; set up WAKATIME_REFRESH_TOKEN (see .github/workflows/pages.yml)`);
   }
-  if (res.status === 403) throw new Error(`${project}: HTTP 403: does WAKATIME_TOKEN have the read_summaries scope?`);
+  if (res.status === 403) throw new Error(`${project}: HTTP 403: was the token authorized with the read_summaries scope?`);
   if (!res.ok) throw new Error(`${project}: HTTP ${res.status}`);
   return (await res.json()) as Summaries;
 }

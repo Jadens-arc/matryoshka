@@ -122,9 +122,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang lld
           npm run fm1-wasm
       # D-147: coverage was copied from the prepared record above; deployment runs no tests.
-      # the About card's AI usage figures: WakaTime summaries of the projects in web/ai-projects.json, fetched with the
-      # WAKATIME_TOKEN repository secret (a personal OAuth token, scope read_summaries: WakaTime refuses API keys since 2026-11-02;
-      # WAKATIME_API_KEY is only the fallback until it is set); a failed fetch keeps the last good file from the cache (the card shows its date)
+      # the About card's AI usage figures: WakaTime summaries of the projects in web/ai-projects.json. WakaTime access tokens last
+      # one day, so each run trades the WAKATIME_REFRESH_TOKEN secret for a fresh one, using the WakaTime app's WAKATIME_CLIENT_ID
+      # and WAKATIME_CLIENT_SECRET. Without those three it uses WAKATIME_TOKEN (an access token; goes stale after a day), then
+      # WAKATIME_API_KEY (refused by WakaTime since 2026-11-02). A failed fetch keeps the last good file from the cache (the card
+      # shows its date). One-time setup, with the app's redirect URI set to http://localhost:
+      #   1. open https://wakatime.com/oauth/authorize?client_id=<id>&response_type=code&redirect_uri=http://localhost&scope=read_summaries
+      #      and approve; copy the code=... value from the address bar of the page it sends you to (that page will not load; fine)
+      #   2. curl -s -H 'Accept: application/json' https://wakatime.com/oauth/token -d client_id=<id> -d client_secret=<secret> \
+      #        -d redirect_uri=http://localhost -d grant_type=authorization_code -d code=<code>    (gives refresh_token)
+      #   3. gh secret set WAKATIME_CLIENT_ID; gh secret set WAKATIME_CLIENT_SECRET; gh secret set WAKATIME_REFRESH_TOKEN
+      # If a run warns that WakaTime issued a new refresh token, repeat the setup.
       - name: the last good AI usage figures
         uses: actions/cache/restore@v5
         with:
@@ -133,6 +141,9 @@ jobs:
           restore-keys: ai-stats-
       - name: fetch the AI usage figures
         env:
+          WAKATIME_CLIENT_ID: ${{ secrets.WAKATIME_CLIENT_ID }}
+          WAKATIME_CLIENT_SECRET: ${{ secrets.WAKATIME_CLIENT_SECRET }}
+          WAKATIME_REFRESH_TOKEN: ${{ secrets.WAKATIME_REFRESH_TOKEN }}
           WAKATIME_TOKEN: ${{ secrets.WAKATIME_TOKEN }}
           WAKATIME_API_KEY: ${{ secrets.WAKATIME_API_KEY }}
         run: npm run ai-stats
