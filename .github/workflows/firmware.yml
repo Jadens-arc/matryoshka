@@ -1,5 +1,6 @@
 name: firmware
-# Build safeguards: D-100. Event/cancellation rules: D-102. Test scope: D-144.
+# Build safeguards: D-100. Event/cancellation rules: D-102. Test scope: D-144. The emulator suite and the budget report on
+# every firmware change: D-1195.
 # The reviewed path/test plan is tools/ci_checks.json; no workflow parses its own YAML.
 on:
   push:
@@ -26,6 +27,10 @@ on:
         description: 'also build the FPU benchmark (#950: M1_BENCH=1; for the test rig only)'
         type: boolean
         default: false
+      emu:
+        description: 'also run the full emulator suite (emu:boot, emu:smoke, emu:scenarios; D-1195) whatever changed'
+        type: boolean
+        default: false
 
 # a newer run for the same branch / PR replaces an older one still running (a push that skips this workflow cancels nothing)
 concurrency:
@@ -35,8 +40,12 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       firmware: ${{ steps.diff.outputs.firmware }}
+      emu: ${{ steps.diff.outputs.emu }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,13 +58,40 @@ jobs:
       # Required `build` propagates either area's planning failure, even for web-only paths.
       - name: Validate the web test plan too
         run: python3 tools/ci_checks.py plan --area web --file build/ci-web-plan.json
+      # D-1195: the pull request's `emu-full` label (read as the run starts: add it, then re-run the workflow or push) or a
+      # dispatch's `emu` runs the emulator suite whatever changed
+      - name: The emu-full label or input
+        id: force
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          INPUT: ${{ inputs.emu }}
+        run: |
+          full=$INPUT
+          if [ -n "$PR" ] && gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx emu-full; then full=true; fi
+          echo "flag=$([ "$full" = true ] && echo --emu-full)" >> "$GITHUB_OUTPUT"
       - name: Plan checks from changed domains or a frozen candidate
         id: diff
-        run: python3 tools/ci_checks.py plan --area firmware
+        run: python3 tools/ci_checks.py plan --area firmware ${{ steps.force.outputs.flag }}
+      # the last emulator run's scenario times, one file for every part of the scenarios below, so their deals agree
+      - name: The last scenario times, for the emulator jobs' deal
+        if: steps.diff.outputs.emu == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: build/emu-timings/timings.json
+          key: emu-timings-${{ github.run_id }}
+          restore-keys: emu-timings-
+      - uses: actions/upload-artifact@v4
+        if: steps.diff.outputs.emu == 'true'
+        with:
+          name: emu-timings
+          path: build/emu-timings/
+          retention-days: 1
+          if-no-files-found: ignore
 
   build:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.firmware == 'true')
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.firmware == 'true' || needs.changes.outputs.emu == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: The check plan must pass
@@ -104,6 +140,13 @@ jobs:
           python3 tools/build.py 2>&1 | tee build/build.log
           test "${PIPESTATUS[0]}" -eq 0
           if grep -E "warning:" build/build.log | grep -v "SDK .* differs"; then echo "::error::compiler warnings"; exit 1; fi
+      - name: the build's space for the budget report (tools/budget_report.py, D-1195)
+        run: python3 tools/budget_report.py measure --out build/budget.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matryoshka-budget
+          path: build/budget.json
+          if-no-files-found: error
       - name: Host checks selected for this scope
         run: python3 tools/ci_checks.py run --area firmware
       - uses: actions/upload-artifact@v4
@@ -164,6 +207,214 @@ jobs:
           name: matryoshka-experiments
           path: build/variants/
           if-no-files-found: error
+
+  # D-1195: this run's space against the release budget (tools/budget135.json) and main's last green run, in the job
+  # summary and, on a pull request, in one comment each run updates (also when a later step of the build failed). It warns;
+  # the build's own floors fail the build.
+  budget:
+    needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        id: measure
+        continue-on-error: true   # (a build that failed before its measure)
+        with:
+          name: matryoshka-budget
+          path: build
+      - name: main's last green measure
+        if: steps.measure.outcome == 'success'
+        run: |
+          for run in $(gh run list -R "$GITHUB_REPOSITORY" --workflow firmware.yml --branch main --event push --status success -L 40 --json databaseId --jq '.[].databaseId'); do
+            [ "$run" = "$GITHUB_RUN_ID" ] && continue
+            rm -rf build/main
+            if gh run download "$run" -R "$GITHUB_REPOSITORY" -n matryoshka-budget -D build/main 2>/dev/null; then echo "main: run $run"; break; fi
+          done
+      - name: the report
+        if: steps.measure.outcome == 'success'
+        run: |
+          python3 tools/budget_report.py report --main build/main/budget.json --out build/budget.md
+          cat build/budget.md >> "$GITHUB_STEP_SUMMARY"
+      - name: the pull request's budget comment
+        if: github.event_name == 'pull_request' && steps.measure.outcome == 'success'
+        continue-on-error: true   # (a fork's pull request gets no write token: the job summary has the report)
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mark='<!-- budget-report (D-1195) -->'
+          { echo "$mark"; cat build/budget.md; echo; echo "_${HEAD:0:9}, firmware CI run [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)._"; } > build/comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$mark\")) | .id" | head -1)
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@build/comment.md > /dev/null
+          else gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file build/comment.md; fi
+
+  # D-1195: the full emulator suite on this run's own bytes, for every firmware change, a change to the emulator's scripts
+  # or the emu-full label: emu:boot and emu:smoke here, emu:scenarios on macOS (m1emu serve's MIDI port is CoreMIDI's)
+  emu-smoke:
+    needs: [changes, build]
+    if: needs.changes.outputs.emu == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: m1emu's build (cached)
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/emu/target
+          key: m1emu-${{ runner.os }}-${{ hashFiles('tools/emu/Cargo.*', 'tools/emu/src/**', 'tools/emu/*.py', 'tools/emu/*.sh') }}
+          restore-keys: m1emu-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: matryoshka-firmware
+          path: build/ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: matryoshka-emu-midi
+          path: build/ci/emu-midi
+      - name: emu:boot, with the bridge build's link checks
+        working-directory: web
+        run: npm run emu:boot -- ../build/ci/matryoshka.bin --link ../build/ci/emu-midi/matryoshka-emu.bin
+      - name: emu:smoke
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: npm run emu:smoke -- ../build/ci/matryoshka.bin
+      # (one archive: the snapshots' names hold colons, which an artifact refuses)
+      - name: the boot and smoke snapshots
+        if: ${{ !cancelled() }}
+        run: cd build/emu 2>/dev/null && tar -czf ../emu-smoke.tgz boot smoke || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: emu-smoke
+          path: build/emu-smoke.tgz
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # the scenarios (all but D-1158's editor-side ones, as a release candidate's full run), dealt over four machines by the
+  # last run's times (`--part K/4`); each part opens the editor and syncs first, as a shard does (D-1157)
+  emu-scenarios:
+    needs: [changes, build]
+    if: needs.changes.outputs.emu == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.rc_sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: m1emu's build (cached)
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/emu/target
+          key: m1emu-${{ runner.os }}-${{ hashFiles('tools/emu/Cargo.*', 'tools/emu/src/**', 'tools/emu/*.py', 'tools/emu/*.sh') }}
+          restore-keys: m1emu-${{ runner.os }}-
+      - name: clang and wasm-ld for the FM-1 panel's WebAssembly (npm run fm1-wasm)
+        run: |
+          llvm=$(brew --prefix llvm@18 2>/dev/null || true)
+          if [ -x "$llvm/bin/clang" ] && [ -x "$llvm/bin/wasm-ld" ]; then
+            echo "CLANG=$llvm/bin/clang" >> "$GITHUB_ENV"; echo "WASM_LD=$llvm/bin/wasm-ld" >> "$GITHUB_ENV"
+          else
+            brew install llvm lld
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: matryoshka-emu-midi
+          path: build/ci/emu-midi
+      - uses: actions/download-artifact@v4
+        continue-on-error: true   # (no times yet: the parts are dealt in turn)
+        with:
+          name: emu-timings
+          path: build/emu-timings
+      - name: emu:scenarios, part ${{ matrix.part }} of 4
+        working-directory: web
+        run: npm run emu:scenarios -- ../build/ci/emu-midi/matryoshka-emu.bin --part ${{ matrix.part }}/4 --timings ../build/emu-timings/timings.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: emu-scenarios-${{ matrix.part }}
+          path: build/emu/scenarios/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # the parts' checks in one summary; the times of a run whose every part ran to its end become the next run's deal (a
+  # failed check costs its scenario no time; one that timed out is dealt long once, then measured again)
+  emu-scenarios-report:
+    needs: emu-scenarios
+    if: ${{ !cancelled() && needs.emu-scenarios.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    env:
+      PARTS: 4   # (emu-scenarios' matrix)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: emu-scenarios-*
+          path: parts
+      - name: the parts' checks
+        id: parts
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, pathlib
+          print('### Emulator scenarios on this run\'s bytes (D-1195)\n')
+          print('| part | scenarios | checks | failed | wall |\n|---|--:|--:|--:|--:|')
+          fails, times, ran = [], [], 0
+          for k in range(1, int(os.environ['PARTS']) + 1):
+              d = pathlib.Path(f'parts/emu-scenarios-{k}')
+              if not (d / 'timings.json').is_file():
+                  fails.append(f'- part {k}: no results (its job ended before its scenarios did: see its log)')
+                  print(f'| {k} | – | – | – | – |')
+                  continue
+              res = json.loads((d / 'results.json').read_text()) if (d / 'results.json').is_file() else []
+              tim = json.loads((d / 'timings.json').read_text())
+              ran += 1
+              times += tim
+              bad = [r for r in res if not r.get('ok') and not r.get('skipped')]
+              fails += [f"- part {k}: {r['name']}: {r.get('detail', '')}" for r in bad]
+              print(f"| {k} | {len([t for t in tim if t['scenario'] != '(setup)'])} | {len(res)} | {len(bad)} | {sum(t['wallMs'] for t in tim) / 60000:.1f} min |")
+          print('\n**Failed:**\n\n' + '\n'.join(fails) if fails else '\nEvery check passed.')
+          pathlib.Path('timings.json').write_text(json.dumps(times, indent=1))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"complete={str(ran == int(os.environ['PARTS'])).lower()}\n")
+          PY
+          mkdir -p build/emu-timings && mv timings.json build/emu-timings/
+      - uses: actions/cache/save@v5
+        if: steps.parts.outputs.complete == 'true'
+        with:
+          path: build/emu-timings/timings.json
+          key: emu-timings-${{ github.run_id }}-${{ github.run_attempt }}
 
   # #950, #979, measurement only: the benchmark build (M1_BENCH=1) for the test rig, beside the normal build (both for the
   # FPU). Nothing installs it by default and --release refuses it. Each variant's folder holds what the rig needs:

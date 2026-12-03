@@ -3,6 +3,8 @@
 // against our firmware on the emulated FM-1, whose USB MIDI is a virtual MIDI port (`m1emu serve`, docs/EMULATOR.md).
 //   npm run emu:scenarios [-- FIRMWARE] [--only NAME,..] [--shards N] [--headed] [--keep]
 //   (--shards N: the scenarios dealt over N emulators at once, inside the one emulator slot: runShards, D-1157)
+//   npm run emu:scenarios -- FIRMWARE --part K/N [--timings FILE]   part K of the full run dealt over N machines (the
+//                                       firmware CI's emulator jobs, D-1195): an --only run of that part's scenarios
 //   npm run emu:scenarios -- --list     the scenarios' names, for --only (`-- --only tieLire` reruns one; connect always
 //                                       runs first: it opens the editor and syncs, which the others need)
 // FIRMWARE: an M1_EMU_MIDI=1 build (matryoshka-emu.bin). Without one: the `matryoshka-emu-midi` artifact of the firmware
@@ -46,24 +48,25 @@ import { CHECK_SCENARIOS, checkScenarios } from './device-check.mjs';
 import { EmuChannel } from './emu-channel.mjs';
 import { acquireEmulatorSlot, withDeadline } from './emu-slot.mjs';
 import { runEmulatorProcess } from './emu-process.mjs';
-import { mergeShards, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
+import { mergeShards, partOf, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = 'glvno/matryoshka';
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const given = args.find((a, i) => !a.startsWith('--') && !['--only', '--install', '--url', '--port', '--gate', '--shards', '--shard', '--smoke'].includes(args[i - 1]));
+const given = args.find((a, i) => !a.startsWith('--') && !['--only', '--install', '--url', '--port', '--gate', '--shards', '--shard', '--smoke', '--part', '--timings'].includes(args[i - 1]));
 const DEVICE = flag('--device') || flag('--via-emu');   // the device test mode's path (a rig, or the emulator through it)
 const REAL = flag('--device') && !flag('--via-emu');    // a real FM-1: the registered rig
 /** --shards N: a run split over N emulators, each with its own browser, all in the one emulator slot (runShards); --shard K:
  *  one of them, started by that run, its results in shard-K/. A full run on the emulator takes four (D-1157); a run of
- *  --only, a shard and the rig take one */
-const SHARDS = opt('--shards') !== undefined ? Number(opt('--shards')) : DEVICE || flag('--only') || opt('--shard') ? 1 : 4;
+ *  --only, a part, a shard and the rig take one */
+const SHARDS = opt('--shards') !== undefined ? Number(opt('--shards')) : DEVICE || flag('--only') || opt('--part') || opt('--shard') ? 1 : 4;
 const SHARD = opt('--shard');
+/** --part K/N: one of N machines' parts of a full run (D-1195), as a shard is one of a run's emulators */
+const PART = opt('--part');
 const RUN_OUT = join(ROOT, DEVICE ? 'build/device/scenarios' : 'build/emu/scenarios');
 const OUT = SHARD ? join(RUN_OUT, `shard-${SHARD}`) : RUN_OUT;
-const only = opt('--only')?.split(',');
 const GATE = opt('--gate') ?? 'boot';   // --install's gate: boot (the boot check, the rig only: D-123, D-141) or full (D-144)
 /** the scenarios' names, read from this file (so --list and a wrong --only answer before anything starts) */
 const SCENARIOS = (() => {
@@ -90,6 +93,26 @@ for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`P
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar) */
 const RP_SCENARIOS = ['paletteFm1', 'paletteNames', 'fm1Save'];
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+/** the scenario names a run takes (null: every scenario but PER_PR_SCENARIOS). --part K/N: its share of that full run,
+ *  dealt by the times in --timings FILE (else the last run's timings.json), so N machines given the same file run each
+ *  scenario once (partOf) */
+const only = (() => {
+  if (!PART) return opt('--only')?.split(',');
+  if (flag('--only') || DEVICE || SHARD) {
+    console.error('--part K/N is a share of the full run on the emulator: not with --only, --device, --via-emu or --shard');
+    process.exit(2);
+  }
+  const times = readJson(opt('--timings') ?? join(RUN_OUT, 'timings.json')) ?? [];
+  const full = SCENARIOS.filter((n) => n !== 'connect' && !PER_PR_SCENARIOS.includes(n));
+  try {
+    return partOf(full, PART, Object.fromEntries(times.map((t) => [t.scenario, t.wallMs])));
+  } catch (e) {
+    console.error(e.message);
+    process.exit(2);
+  }
+})();
+if (PART) console.log(`part ${PART} of the full run: ${only.join(' ') || '(none: more parts than scenarios)'}`);
 if (flag('--list')) {
   console.log(SCENARIOS.join('\n'));
   process.exit(0);
@@ -583,8 +606,6 @@ async function devServer() {
   return { url: `http://[::1]:${port}/`, vite };
 }
 
-const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
-
 /** --shards N: the scenarios dealt over N runners of this script (`--shard K`), each with its own emulator and browser
  *  on one dev server, all inside the one emulator slot. Each runner opens the editor and syncs first (`connect`). The
  *  deal evens out the scenarios' times in the last run's timings.json (planShards). The runners' checks come together
@@ -718,9 +739,9 @@ async function main() {
   } else {
     await context.addInitScript(FILTER_MIDI, { name: PORT_NAME });
     // the device check's scenarios read the screen's texts and DIAG pages: through the rig's page on the emulator's port,
-    // made before the editor's page (its HELLO goes out before the editor connects, as with --via-emu); a shard always,
-    // for the main stack's canary at its end
-    if (!only || SHARD || only.some((n) => CHECK_SCENARIOS.includes(n) || RP_SCENARIOS.includes(n))) {
+    // made before the editor's page (its HELLO goes out before the editor connects, as with --via-emu); a shard or a part
+    // always, for the main stack's canary at its end
+    if (!only || SHARD || PART || only.some((n) => CHECK_SCENARIOS.includes(n) || RP_SCENARIOS.includes(n))) {
       const rp = await rigPage(context, url);
       const [pair] = await rp.evaluate(() => window.__rig.pairs());
       if (!pair) throw new Error('the emulated FM-1 did not answer on its port');
@@ -5728,10 +5749,10 @@ async function main() {
         console.log(`   (${name}: ${(t.wallMs / 1000).toFixed(1)} s${t.emuMs === null ? '' : `, ${(t.emuMs / 1000).toFixed(1)} s emulated`})`);
       }
     }
-    // the main stack's canary (D-373): after a full run or a shard of one, the most it held since boot (its paint, DIAG page
-    // 124) stays at most half its size; the build's gate counts only calls by name (D-1124), this load also reaches the ones
-    // through pointers
-    if ((!only || SHARD) && emu.rp) {
+    // the main stack's canary (D-373): after a full run, a shard or a part of one, the most it held since boot (its paint,
+    // DIAG page 124) stays at most half its size; the build's gate counts only calls by name (D-1124), this load also
+    // reaches the ones through pointers
+    if ((!only || SHARD || PART) && emu.rp) {
       const d = await withDeadline(() => emu.diagWords(124), 10000, 'DIAG 124').catch((e) => e);
       if (d instanceof Error) await check('main stack: held at most half its size since boot (DIAG 124)', false, d.message);
       else await check('main stack: held at most half its size since boot (DIAG 124)', d[4] * 2 <= d[3], `${d[4]} of ${d[3]} B; supervisor ${d[6]} of ${d[5]} B`);

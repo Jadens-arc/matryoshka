@@ -59,13 +59,13 @@ firmware CI keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tr
 
 ## Choosing checks
 
-Full emulator checks run locally, outside continuous integration (CI) ([D-101](ledger/releases.md#D-101), Decided).
-Choose commands using the canonical stage rules:
+The firmware CI runs the full emulator suite on every firmware pull request's own build
+([D-1195](ledger/releases.md#D-1195), Decided; below). Local runs choose commands using the canonical stage rules:
 
 - **Agent branches → `main` → frozen candidate:** [D-145](ledger/releases.md#D-145) defines branch roles;
   [D-144](ledger/releases.md#D-144) defines targeted checks and review before the freeze.
   On a pull request, "targeted" means `emu:scenarios -- --only NAME` for each scenario the change adds or changes.
-  A pull request never runs the full `emu:smoke` or a full `emu:scenarios`.
+  A pull request runs no local full `emu:smoke` or full `emu:scenarios`: the firmware CI runs them.
   The exceptions are installs: `emu:boot` before the test rig ([D-123](ledger/releases.md#D-123)), `emu:smoke` before any other FM-1 ([D-153](ledger/firmware-install.md#D-153)).
 - **Frozen release candidate and fixes:** [D-144](ledger/releases.md#D-144) defines the full run and affected revalidation;
   [D-146](ledger/releases.md#D-146) governs the final artifacts carried through qualification and publication.
@@ -94,6 +94,30 @@ Local smoke and boot markers use timestamps, while scenario markers check the em
 They do not prove that the package being published is the qualified final artifact.
 Evidence from a candidate frozen as a DEV build remains evidence about that build; it cannot make those bytes
 a final-version package. Resolving that transition requires a release plan, not a relabel or an automatic test rerun.
+
+### The emulator suite and the budget report in the firmware CI
+
+`.github/workflows/firmware.yml` runs the full emulator suite on the run's own bytes ([D-1195](ledger/releases.md#D-1195))
+when its plan says `emu`: a firmware change (`firmware_paths` in `tools/ci_checks.json`), a change to the emulator's scripts
+(`emu_paths`), a pull request labelled `emu-full` (read when the run starts: add the label, then re-run the workflow or
+push) or a dispatch with `emu`. After the `build` job:
+
+- `emu-smoke` (Linux): `emu:boot` on `matryoshka.bin` with the bridge build's link checks, then `emu:smoke`. Its
+  snapshots are `emu-smoke.tgz` in the `emu-smoke` artifact (an archive: their names hold colons, which an artifact refuses).
+- `emu-scenarios` (macOS, four jobs): `npm run emu:scenarios -- matryoshka-emu.bin --part K/4 --timings FILE`. `--part K/N`
+  is part K of a release candidate's full run (every scenario but `PER_PR_SCENARIOS`), dealt over N machines by the times
+  in FILE as `--shards` deals over emulators; given the same file, the N parts run every scenario once, each after its
+  own `connect` and with the main stack's canary at its end. Each part's results and snapshots are the
+  `emu-scenarios-K` artifact. `emu-scenarios-report` puts the parts' checks in the run's summary (a part with no results
+  says so), and the times of a run whose every part ran to its end go into the Actions cache for the next run's deal (the
+  `changes` job hands one copy to all four parts; with none yet, the parts are dealt in turn).
+- `budget`: the image, static RAM, pool, `.lowram`, `.fast_text` and the factory region (`tools/budget_report.py measure`
+  on the build's log, artifact `matryoshka-budget`) against main's last green run and the release budget in
+  `tools/budget135.json`, in the job summary and one comment on the pull request that each run updates. It warns; the
+  build's own floors fail the build. A new release gets its own budget file and the workflow's report reads it.
+
+A failed check in either suite fails the run. To reproduce one locally: `npm run emu:scenarios -- BIN --part K/4 --timings
+timings.json` with that run's `emu-timings` artifact, or `--only` the failed scenario.
 
 ## Preparing the coverage display
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { mergeShards, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
+import { mergeShards, partOf, planShards, scenarioTiming, stamp } from './emu-shards.mjs';
 
 describe('emu:scenarios timing records', () => {
   it('stamps each check with its scenario and the wall time since the one before', () => {
@@ -46,5 +46,19 @@ describe('emu:scenarios over several emulators (--shards)', () => {
     ]);
     expect(merged.map((r) => `${r.shard} ${r.name}`)).toEqual(['1 c1', '2 c2', '2 x1', '3 x2', '1 y1', '2 shard 2: ran to the end']);
     expect(merged.at(-1).ok).toBe(false);
+  });
+});
+
+describe("emu:scenarios over several machines (--part K/N, the firmware CI's emulator jobs)", () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const times = { a: 60, b: 10, c: 50, d: 10, e: 40, f: 10 };
+  it('the parts, given the same times, run every scenario once', () => {
+    const parts = [1, 2, 3, 4].map((k) => partOf(names, `${k}/4`, times));
+    expect(parts.flat().sort()).toEqual(names);
+    expect(partOf(names, '2/3', times)).toEqual(planShards(names, 3, times)[1].names);
+  });
+  it('a part past the last scenario is empty; a part that is no K/N is refused', () => {
+    expect(partOf(['a'], '2/2')).toEqual([]);
+    for (const bad of ['0/2', '3/2', '1', 'x/2', undefined]) expect(() => partOf(names, bad)).toThrow('--part');
   });
 });

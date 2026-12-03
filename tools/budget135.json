@@ -1,0 +1,43 @@
+{
+  "release": "1.35",
+  "baseline": "1.34.0",
+  "source": "the 1.35 plan's budget, 2026-12-03 (D-1195); bases: firmware CI run 47178727552 on main 4e1887580 (1.34.0's firmware), the factory region as v1.34.0 shipped it",
+  "measures": {
+    "image": {
+      "label": "image (flash)",
+      "base": 572612,
+      "items": {"logo coder, logo moved to the factory region": -5400, "pattern-migration tables dropped": -2800, "drawer rebuild + effect store": 14000}
+    },
+    "ram": {
+      "label": "static RAM (.data+.bss)",
+      "base": 20228,
+      "floor": 4096,
+      "note": "no new static RAM (124 B over the floor at 1.34.0)"
+    },
+    "pool": {
+      "label": "pool",
+      "base": 413516,
+      "floor": 8192,
+      "up_to_floor": true,
+      "items": {"drawer rebuild buffers": 5400, "the same buffers borrowed from idle ones": -5400},
+      "note": "its budget is what the build's floor leaves: headroom at least 8,192 B with the rebuild in"
+    },
+    "lowram": {
+      "label": ".lowram (.ram_text, .c1_text)",
+      "base": 28540,
+      "up_to_floor": true,
+      "note": "its budget is the room before .lowram's limit"
+    },
+    "fast_text": {
+      "label": ".fast_text",
+      "base": 12796,
+      "up_to_floor": true,
+      "note": "its budget is NOINIT's room; an overflow drops the last entry of FAST_TEXT in tools/build.py"
+    },
+    "factory": {
+      "label": "factory region",
+      "base": 59205,
+      "items": {"logo + wordmark": 2500, "effect table (36 EFD1 records)": 7400}
+    }
+  }
+}

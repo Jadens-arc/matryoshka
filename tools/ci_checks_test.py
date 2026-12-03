@@ -58,6 +58,38 @@ class SelectionTests(unittest.TestCase):
         chosen = ci.select(['docs/EMULATOR.md', 'README.md'], self.config, 'firmware')
         self.assertFalse(chosen['firmware'])
         self.assertEqual(chosen['host'], [])
+        self.assertFalse(chosen['emu'])
+
+    def test_the_emulator_suite_runs_for_firmware_and_its_own_scripts_not_for_docs_or_the_editor(self):
+        # D-1195: a firmware change, or a change to the emulator's scripts (no host check of their own)
+        for path in ['firmware/src/engine.c', 'tools/emu/src/serve.rs', 'web/scripts/emu-scenarios.mjs',
+                     'web/scripts/device-check.mjs', 'web/scripts/emu-levels.ts']:
+            with self.subTest(path=path):
+                chosen = ci.select([path], self.config, 'firmware')
+                self.assertTrue(chosen['emu'])
+                if path.startswith('web/'):
+                    self.assertFalse(chosen['firmware'])
+                    self.assertEqual(chosen['host'], [])
+        for path in ['docs/EMULATOR.md', 'web/src/roll.ts']:
+            with self.subTest(path=path):
+                self.assertFalse(ci.select([path], self.config, 'firmware')['emu'])
+
+    def test_the_emu_full_label_plans_the_emulator_suite_and_a_package_never_does(self):
+        sha = 'a' * 40
+        with tempfile.TemporaryDirectory() as temp:
+            event = Path(temp) / 'event.json'
+            event.write_text(json.dumps({'pull_request': {'base': {'sha': 'b' * 40}}}))
+            env = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_EVENT_PATH': str(event)}
+            with patch.dict(os.environ, env), patch.object(ci, 'git', return_value=sha), \
+                    patch.object(ci, 'changed_paths', return_value=['web/src/roll.ts']):
+                self.assertFalse(ci.plan('firmware')['emu'])
+                self.assertTrue(ci.plan('firmware', emu_full=True)['emu'])
+            event.write_text(json.dumps({'inputs': {'mode': 'package'}}))
+            with patch.dict(os.environ, dict(env, GITHUB_EVENT_NAME='workflow_dispatch')):
+                self.assertFalse(ci.plan('firmware', allow_package=True, emu_full=True)['emu'])
+            event.write_text(json.dumps({'inputs': {'mode': 'rc', 'rc_sha': sha}}))
+            with patch.dict(os.environ, dict(env, GITHUB_EVENT_NAME='workflow_dispatch')), patch.object(ci, 'git', return_value=sha):
+                self.assertTrue(ci.plan('firmware')['emu'])
 
     def test_rc_requires_dispatch_and_exact_checked_out_sha(self):
         sha = 'a' * 40
