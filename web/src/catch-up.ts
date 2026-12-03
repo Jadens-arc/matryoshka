@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The editor's side of catching up old patches (D-1665..D-1669, patch-update.ts does the work): the status line offers
+// Update instrument on a patch with an older factory instrument, else Convert on a patch that is a factory patch plus
+// presets; Library › Your patches offers Convert per patch. Convert saves the presets (asking a name for new ones),
+// points the saved palettes' sounds and a linked FM-1's palette entries that used the patch at the factory patch,
+// writes the factory patch back to the FM-1 slot that held the patch, and moves the saved patch to the Replaced
+// history: all with one Undo. Never on its own.
+import { deviceName } from './bank';
+import type { DeviceLink } from './device';
+import type { Palette } from './palette';
+import type { Patch } from './patch';
+import { convertible, convertKeep, convertText, olderInstruments, updateInstrument, updateLine, type Convertible } from './patch-update';
+import { entryOf, sameBytes, truePresetNames } from './preset-fit';
+import { presetsSaved, sendToFm1 } from './preset-sync';
+import { FM1_PRESETS } from './presets';
+import type { PaletteEntry } from './protocol';
+import { soundOf, type PaletteSound, type SavedPaletteStore } from './saved-palettes';
+import { encodePatch } from './patchbin';
+
+/** what the editor lends the catch-up steps */
+export interface CatchUpPorts {
+  /** the open patch */
+  patch(): Patch;
+  /** one undo step of the editor (Editor.transact) */
+  transact(fn: () => void): boolean;
+  undo(): void;
+  /** the name in Your patches the open patch was opened from or saved as, '' none */
+  openedFrom(): string;
+  /** put `p` in the editor (no Undo of its own: Convert's covers it), as opened from Your patches' `from` ('' none) */
+  open(p: Patch, from: string): void;
+  /** a line for the status line */
+  say(line: string): void;
+  /** with an Undo button */
+  sayUndo(line: string, undo: () => void): void;
+  /** asks a name ("Name for the new preset"), `initial` filled in; null cancelled */
+  askName(initial: string): Promise<string | null>;
+  palettes: Pick<SavedPaletteStore, 'all' | 'setSound'>;
+  device: DeviceLink;
+  palette(): Palette | null;
+  /** the Library's lists to reread */
+  refresh(): void;
+}
+
+/** the status line's offer for `p`: Update instrument first (a Convert may follow it), else Convert; null none */
+export function catchUpOffer(p: Patch): { text: string; label: string; kind: 'update' | 'convert' } | null {
+  const older = olderInstruments(p);
+  if (older.length) {
+    const names = older.map((o) => `${o.name}${o.fromTag ? ` (${o.fromTag})` : ''}`);
+    return { text: `Uses an older ${names.join(', ')}`, label: older.length > 1 ? 'Update instruments' : 'Update instrument', kind: 'update' };
+  }
+  const c = convertible(p);
+  return c ? { text: convertText(c), label: 'Convert', kind: 'convert' } : null;
+}
+
+/** Update instrument on every older factory instrument of the open patch (Q14): one undo step, its line with Undo */
+export function updateOpen(ports: CatchUpPorts): void {
+  let lines: string[] = [];
+  const ok = ports.transact(() => {
+    const p = ports.patch();
+    lines = olderInstruments(p).flatMap((o) => { const u = updateInstrument(p, o.asm); return u ? [updateLine(u)] : []; });
+  });
+  if (!ok || !lines.length) return ports.say('No instrument to update: its values do not translate to the current version');
+  ports.sayUndo(`Updated ${lines.join('; ')}`, () => ports.undo());
+}
+
+/** Convert the open patch (Q19); the editor then holds the factory patch with the presets */
+export async function convertOpen(ports: CatchUpPorts): Promise<void> {
+  const p = ports.patch();
+  const c = await named(p, ports);
+  if (!c) return;
+  const from = ports.openedFrom();
+  const back = structuredClone(p);
+  const done = await convert(c, back, from, ports);
+  ports.open(structuredClone(c.base), '');
+  ports.sayUndo(done.line, () => void done.undo().then((t) => { ports.open(back, from); ports.say(t); ports.refresh(); }));
+}
+
+/** Convert saved patch `name` (Library › Your patches); the editor is left as it is */
+export async function convertSaved(name: string, patch: Patch, ports: CatchUpPorts): Promise<void> {
+  const c = await named(patch, ports);
+  if (!c) return;
+  const done = await convert(c, patch, name, ports);
+  ports.refresh();
+  ports.sayUndo(done.line, () => void done.undo().then((t) => { ports.say(t); ports.refresh(); }));
+}
+
+/** `p`'s Convert, a name asked for its new presets (filled with the patch's); null cancelled or not convertible */
+async function named(p: Patch, ports: CatchUpPorts): Promise<Convertible | null> {
+  let c = convertible(p);
+  if (!c) { ports.say(`"${p.name}" is no factory patch plus presets any more`); return null; }
+  if (!c.presets.some((x) => x.fresh)) return c;
+  const name = await ports.askName(c.presets.find((x) => x.fresh)!.preset.name);
+  if (!name) return null;
+  c = convertible(p, name);
+  if (!c) ports.say(`"${p.name}" cannot become a factory patch with a preset named ${name}`);
+  return c;
+}
+
+/** Convert `c` of `patch` (Your patches' `from`, '' none): the steps and their Undo (see the top of this file) */
+async function convert(c: Convertible, patch: Patch, from: string, ports: CatchUpPorts): Promise<{ line: string; undo: () => Promise<string> }> {
+  const since = Date.now();
+  const kept = convertKeep(c, from);
+  const presets = c.presets.map((x) => x.preset);
+  const stored = kept.stored.map((s) => s.put);
+  const parts = [kept.line];
+  // (the saved palettes: each sound that is this patch byte for byte becomes the factory patch with the presets)
+  const bytes = encodePatch(patch, true);
+  const sounds: { id: string; pos: number; was: PaletteSound }[] = [];
+  for (const pal of ports.palettes.all()) {
+    pal.sounds.forEach((s, pos) => {
+      if (!s || !sameBytes(encodePatch(s.patch, true), bytes)) return;
+      if (ports.palettes.setSound(pal.id, pos, soundOf(s.name, c.base, [...presets, ...stored]))) sounds.push({ id: pal.id, pos, was: s });
+    });
+  }
+  if (sounds.length) parts.push(`${sounds.length} saved palette sound${sounds.length > 1 ? 's' : ''} now ${c.factory} with the preset`);
+  // (a linked FM-1: the presets sent, the slot that holds the patch given the factory patch back, its palette entries
+  // pointed at it with the presets)
+  const d = ports.device;
+  const fm1 = d.connected ? await presetsSaved(kept.stored, d, since).catch(() => null) : null;
+  if (fm1) parts.push(fm1.line);
+  // (a user preset of this browser the patch already had, which the FM-1 may lack: the entry names it)
+  const own = c.presets.filter((x) => !x.fresh && !x.preset.factory).map((x) => x.preset);
+  const sentOwn = d.connected && d.hasPresets && own.length ? await sendToFm1(own, d).catch(() => null) : null;
+  let slot: { slot: number; name: string; bin: Uint8Array } | null = null;
+  let entries: { pos: number; was: PaletteEntry }[] = [];
+  if (d.connected) {
+    try {
+      // (only a slot that holds this patch byte for byte as this link writes it: one of its name holding anything else, a
+      // version edited on the FM-1 say, is never written over)
+      const want = d.encodeFor(patch), label = deviceName(patch.name.trim() || 'PATCH');
+      const named = (await d.readBank()).filter((x) => x.used && x.name === label);
+      let s: (typeof named)[number] | undefined, bin: Uint8Array | null = null;
+      for (const x of named) {
+        const b = x.length === want.length ? await d.readSlotBin(x.slot) : null;
+        if (b && sameBytes(b, want)) { s = x; bin = b; break; }
+      }
+      if (!s && named.length) parts.push(`FM-1 slot ${named.map((x) => x.slot + 1).join(', ')} named ${label} holds another version of it: left as it is`);
+      if (s && bin) {
+        const factory = deviceName(c.factory);
+        await d.uploadSlot(s.slot, factory, FM1_PRESETS[c.factory]());
+        slot = { slot: s.slot, name: s.name, bin };
+        const entry = (e: PaletteEntry): PaletteEntry => ({ ...entryOf(truePresetNames(c.base, [...presets, ...stored]), s.slot, factory), pattern: e.pattern });
+        entries = await ports.palette()?.rewriteEntries((e) => (e.slot === s.slot ? entry(e) : null)) ?? [];
+        parts.push(`FM-1 slot ${s.slot + 1} is the factory ${c.factory} again${entries.length ? `, palette ${entries.map((x) => x.pos + 1).join(', ')} on it with the preset` : ''}`);
+      }
+    } catch (e) {
+      parts.push(`the FM-1 was not changed: ${(e as Error).message}`);
+    }
+  }
+  return {
+    line: parts.join('; '),
+    undo: async () => {
+      const said: string[] = [];
+      if (slot) {
+        try {
+          await d.uploadSlotBin(slot.slot, slot.name, slot.bin);
+          const was = new Map(entries.map((x) => [x.pos, x.was]));
+          await ports.palette()?.rewriteEntries((_e, pos) => was.get(pos) ?? null);
+        } catch (e) {
+          said.push(`; putting FM-1 slot ${slot.slot + 1} back failed (${(e as Error).message})`);
+        }
+      }
+      for (const s of sounds) ports.palettes.setSound(s.id, s.pos, s.was);
+      const t = [fm1 ? await fm1.undo() : '', sentOwn ? await sentOwn.undo() : ''].filter(Boolean).join('; ');
+      kept.undo();
+      return `${from ? `"${from}"` : 'The patch'} is back as before${t ? ` (${t})` : ''}${said.join('')}`;
+    },
+  };
+}

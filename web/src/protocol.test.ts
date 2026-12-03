@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { editorSkips, parsePeak, parseScreen, testKeyFrame, testScreenFrame, testTurnFrame, fm1Ascii, parseInfo, parseSandbox, SANDBOX_BYTES, SANDBOX_EXT_BYTES, sandboxFrame, sandboxPayload, type SandboxPage, chunkFrames, CMD, commitFrame, crc16, devicePresetName, frame, LIVE_MS, liveFrame, MAP_CMD, pack7, paramFrame, parse, parseMapNow, parsePresetData, parsePresetEntry, parsePresetStored, parseSlot, presetPutFrame, slotEraseFrame, slotFrame, slotInfoFrame, unpack7 } from './protocol';
 import { FEATURE25_TRACK_CARD, FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, withPad } from './protocol';
-import { decodePaletteEntry, encodePaletteEntry, FEATURE_PALETTE, hasPaletteFeature, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry } from './protocol';
+import { decodePaletteEntry, encodePaletteEntry, FEATURE26_PALETTE_TEMPO, FEATURE_PALETTE, hasPaletteFeature, PALETTE, PALETTE_DEVS, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteHash, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry } from './protocol';
 
 /** sandbox_msg.h's SB_* sizes, its #define expressions evaluated in order */
 const SB: Record<string, number> = {};
@@ -350,6 +350,21 @@ describe('the palette on the wire (#1196)', () => {
     const e = decodePaletteEntry(encodePaletteEntry(many))!;
     expect(e.devices).toHaveLength(PALETTE_DEVS);
     expect(e.devices[0].name).toBe('A VERY LONG PRES');
+  });
+  it('v2 (1.34, Q11a): an entry may end with the patch tempo, i32 LE Q16; sent only when the FM-1 keeps it', () => {
+    const T = [0x00, 0x00, 0x78, 0x00];   // (120 BPM)
+    expect(FEATURE26_PALETTE_TEMPO).toBe(4);
+    expect(encodePaletteEntry({ ...MONOLITH, tempo: 120 })).toEqual([...MONOLITH_BYTES, ...T]);
+    expect(encodePaletteEntry({ ...MONOLITH, tempo: 120 }, false)).toEqual(MONOLITH_BYTES);
+    expect(encodePaletteEntry({ ...KIT, tempo: 0 })).toEqual(KIT_BYTES);
+    expect(encodePaletteEntry({ ...KIT, tempo: 93.5 })).toEqual([...KIT_BYTES, 0x00, 0x80, 0x5d, 0x00]);
+    expect(decodePaletteEntry([...MONOLITH_BYTES, ...T])).toEqual({ ...MONOLITH, tempo: 120 });
+    expect(decodePaletteEntry([...KIT_BYTES, 0, 0, 0, 0])).toEqual(KIT);
+    expect(decodePaletteEntry([...KIT_BYTES, 0, 0x80])).toBeNull();
+    expect(paletteHash({ ...KIT, tempo: 120 })).toBe(crc16([...KIT_BYTES, ...T]));
+    expect(parse(palettePutFrame(4, { ...KIT, tempo: 120 }))).toEqual({ cmd: 0x1e, payload: [2, 4, ...KIT_BYTES, ...T] });
+    expect(parse(palettePutFrame(4, { ...KIT, tempo: 120 }, false))).toEqual({ cmd: 0x1e, payload: [2, 4, ...KIT_BYTES] });
+    expect(parsePaletteEntry([3, ...KIT_BYTES, ...T])).toEqual({ pos: 3, entry: { ...KIT, tempo: 120 } });
   });
   it('builds the six ops as the contract has them', () => {
     expect(parse(paletteGetFrame())).toEqual({ cmd: 0x1e, payload: [0] });

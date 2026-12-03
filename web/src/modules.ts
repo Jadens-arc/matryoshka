@@ -9,10 +9,12 @@ import { COND_FILL, COND_FIRST, COND_NEI, COND_NOT, COND_PRE, FLAM_DEFAULT, FLAM
 import WT from './wavetables.json';
 import { shiftOf, WT_BUILTIN, WT_CUSTOM_MAX, WT_CUSTOM_NAMES, type WaveTable } from './wt-custom';
 import { rateEnvelopeInit, rateEnvelopeProcess } from './rate-envelope';
+import { rowMuted } from './row-mutes';
 import { formatValue } from './labels';
 import { DSP_TABLES, DX7_VOICE, dx7New, dx7Quiet, dx7Run, dx7SetVoice, type Dx7, type Dx7Io } from './dx7';
 import { adpcmCode, adpcmNext, ENG_SR as SAMPLE_ENG_SR, pieceFirst, pieceOf, SAMPLE_MAX, STORED_SAMPLES, type AdpcmState, type StoredSample } from './adpcm';
 import { DX7_INIT_VOICE } from './dx7-voice';
+import { SPEAK_BYTES, SPEAK_PHRASES, SPEAK_TRACKS, speakBlock, speakInit, type SpeakState } from './speak';
 
 export interface Voice {
   /** octaves relative to middle C (MIDI 60) */
@@ -3863,6 +3865,9 @@ export interface StepsState {
   seed: number;
   /** muted (the device's SEQ page, the editor's card; never saved): no new notes */
   mute: boolean;
+  /** the drum rows muted (#1510, D-1551; never saved), as their notes: bit n & 31 of rmute[n >> 5], note n starts nothing
+   *  (row-mutes.ts; engine.c stp.rmute) */
+  rmute: number[];
   /** play once (#632, Engine.playOnce): 0 not, 1 its passes played (it loops on until the last track's end), n >= 2:
    * n - 1 pass ends to go (the start counts as one; stepsTurn counts) */
   once: number;
@@ -4137,7 +4142,7 @@ const steps: ModuleImpl<StepsState> = {
     ],
     data: TRACK_NAME_MAX,
   },
-  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
+  init: () => ({ notes: [], pats: [{ notes: [] }], pat: 0, queued: -1, songPos: -1, shift: 0, drum: false, rows: [], song: { song: 0, songs: [] }, pitch: 0, vel: STEP_VEL / 127, seed: 0, mute: false, rmute: [0, 0, 0, 0], once: 0, onceAt: -1, run: false, c1: 0, r1: 0, count: 0, pos: -1, visit: 0, loop: 0, pass: 0, pre: false, trk: 0, conds: { fill: false, tracks: [], hits: [], quant: REC_QUANT_FULL }, early: -1, half: 0, pend: 0, pstep: 0, snd: [], gap: false, since: -1, period: 0, ev: [], coalesce: false, evSnapshot: [], thru: [], thruSnapshot: [], rec: false, ago: 0, sl: 0, rin: [], took: [] }),
   seed(s, seed) {
     s.seed = seed;
   },
@@ -4190,7 +4195,7 @@ const steps: ModuleImpl<StepsState> = {
     const pool = s.conds.hits;
     const hit = (h: number, i: number): void => {
       const e = pool[h]!;
-      if (s.mute) {
+      if (s.mute || rowMuted(s.rmute, e.note)) {   // (a drum row muted, #1510: its note's hits go too)
         pool[h] = null;
         return;
       }
@@ -4280,7 +4285,7 @@ const steps: ModuleImpl<StepsState> = {
           continue;
         }
         const plays = judge(n, k, j++, s.loop, s.pass);
-        if (plays) {
+        if (plays && !rowMuted(s.rmute, n.note)) {   // (judged as ever; a note of a drum row muted starts nothing, #1510)
           const note = Math.max(0, Math.min(127, n.note + s.shift)); // (a song entry's shift)
           const key = Math.max(0, Math.min(127, note + semis));
           if (drone && s.snd.some((x) => x.dr === (SND_WRAP | (k + 1)) && x.key === key && x.cnt > 0)) continue; // (tied onto itself)
@@ -5550,6 +5555,31 @@ export function stutilThru(inp: Record<string, Float32Array>, out: Record<string
   }
 }
 
+/** Speak (#1553, D-1275): its phoneme string (the record's data, ModuleInst.phrase) played on a gate as a formant
+ * synthesizer's control tracks (speak.ts) */
+const speak: ModuleImpl<SpeakState> = {
+  def: {
+    type: 'speak',
+    label: 'Speak',
+    since: 74,
+    data: SPEAK_BYTES,
+    inputs: [gate('gate')],
+    outputs: [...SPEAK_TRACKS.map(control), gate('busy'), gate('word')],
+    params: [
+      param('phrase', 1, SPEAK_PHRASES, 1, { step: 1 }),
+      param('rate', 0.25, 4, 1, { step: 0.01, log: true }),
+      param('inton', 0, 12, 4, { unit: 'st', step: 0.1 }),
+      param('mode', 0, 1, 0, { step: 1, choices: ['phrase', 'word'] }),
+    ],
+    // the words field and the phoneme box (speak-view.ts): editor only, an assembly card can show it like a row
+    views: [param('words', 0, 0, 0, { screen: true })],
+  },
+  init: () => speakInit(),
+  process(c, st) {
+    speakBlock(st, c.inp.gate, c.n, c.sr, c.p.phrase ?? 1, c.p.rate ?? 1, c.p.inton ?? 4, c.p.mode ?? 0, c.out);
+  },
+};
+
 /** firmware/src/engine.c exp2_q16: 2^(e / 65536) as a whole number, from the table of 2^(i/256) in Q28 (0 below 2^0,
  *  0x7fffffff past 2^31); e an int32 */
 export function exp2q16(e: number): number {
@@ -5614,7 +5644,7 @@ const sampler: ModuleImpl<SamplerState> = {
   def: {
     type: 'sampler',
     label: 'Sampler',
-    since: 74,
+    since: 75,
     inputs: [control('pitch'), gate('gate')],
     outputs: [audio('out')],
     params: [
@@ -5690,7 +5720,7 @@ const sampler: ModuleImpl<SamplerState> = {
   },
 };
 
-const ALL = [fm1, osc, lfo, noise, constant, scale, adsr, vca, filter, mixer, delay, reverb, output, glide, shape, env, string, wavetable, chorus, seq, clkdiv, sh, quant, pulse, pan, xfade, vowel, phaser, crush, ladder, dyn, math, logic, grain, comb, modal, shift, part, random, alloc, scope, arp, steps, macro, drummap, pd, env8, select, rateenv, ratio, esp, shreg, comp, range, matrix, harm, lpg, limit, euclid, eq, dx7, stutil, nout, sampler];
+const ALL = [fm1, osc, lfo, noise, constant, scale, adsr, vca, filter, mixer, delay, reverb, output, glide, shape, env, string, wavetable, chorus, seq, clkdiv, sh, quant, pulse, pan, xfade, vowel, phaser, crush, ladder, dyn, math, logic, grain, comb, modal, shift, part, random, alloc, scope, arp, steps, macro, drummap, pd, env8, select, rateenv, ratio, esp, shreg, comp, range, matrix, harm, lpg, limit, euclid, eq, dx7, stutil, nout, speak, sampler];
 
 /**
  * Every module except the FM-1 panel (the input) and the output has two parameter inputs, p1 and p2, each with an

@@ -49,8 +49,9 @@ export class AudioHost {
   onWatch: (key: string, v: number) => void = () => {};
   /** a Scope screen's latest histories, one per input (scope-stream.ts); `voices`: per input its voices' histories (#54), or null */
   onView: (key: string, chans: ViewData[], sr: number, voices: (ViewData[] | null)[] | null) => void = () => {};
-  /** where the Steps modules are (Engine.stepsView), when that changes */
-  onSteps: (view: { id: number; pos: number; mute: boolean }[], pats?: PatternView) => void = () => {};
+  /** where the Steps modules are (Engine.stepsView), when that changes: the step playing, the mute, the drum rows muted
+   *  (#1510, row-mutes.ts words) */
+  onSteps: (view: { id: number; pos: number; mute: boolean; rows: number[] }[], pats?: PatternView) => void = () => {};
   /** the transport started or stopped in the engine (play once's own start and stop, #632; also an echo of transport()) */
   onRun: (on: boolean) => void = () => {};
   /** notes a Steps track recorded live (#135, Engine.takeRecorded; timed: QUANTIZE kept their micro timing, D-843) */
@@ -248,13 +249,14 @@ export class AudioHost {
     });
   }
 
-  /** Last patch is replayed when the context starts. */
-  setPatch(patch: Patch): void {
+  /** Last patch is replayed when the context starts. `glide`: a preset's load into the instrument of these modules: the
+   *  browser engine hides its seam (Engine.load, #1545) */
+  setPatch(patch: Patch, glide?: number[]): void {
     this.pending = patch;
     this.revision++;
     this.latestValues = null;
     this.onValues(null);
-    this.send({ t: 'patch', patch, revision: this.revision });
+    this.send({ t: 'patch', patch, revision: this.revision, ...(glide ? { glide } : {}) });
     this.fm1Queue(30);
   }
 

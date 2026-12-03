@@ -8,7 +8,7 @@
 #define FELUCCA_ID "FM-1_7000000"  /* package identity (build.py: the .fwsc marker string): FM-1_7MMmmpp, 7000000 dev / CI */
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v1.33.0-DEV"
+#define FELUCCA_VERSION "v1.34.0-DEV"
 #endif
 #define FELUCCA_FLASH 1
 #define FELUCCA_OTA 1
@@ -72,6 +72,8 @@ struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".n
 #define BT_POOL ENG_POOL
 #include "blk_time.h"              /* the block's time, measured (#802, #803: DIAG pages 132..139) */
 #define ENG_TMARK(k) (bt_eng[k] = fm1_ticks(), (k) == 0 && mt_on ? (void)mt_blocks++ : (void)0)
+static uint32_t ld_t[11] BT_POOL;          /* the last patch load's phase marks (#1552: engine.c LM_*, DIAG page 203), ticks */
+#define ENG_LMARK(k) (ld_t[k] = fm1_ticks())
 #define ENG_LANE_PUT(p, x) fm1_cpu1_put((p), (x))                 /* a lane's progress, across the cores (#802) */
 #define ENG_LANE_GET(p) fm1_cpu1_get(p)
 #define ENG_LANE_NOW() fm1_ticks()                       /* core 0's waits inside the job count as its waits (BT_WAIT) */
@@ -161,6 +163,7 @@ static void m1_slot_back(void);
 static uint32_t m1_diag(uint32_t page, uint8_t *out);          /* main.c: the DIAG command's pages */
 static void m1_ui_changed(void);                               /* main.c: a live edit changed what the LCD shows */
 static void m1_ui_rows(void);                                  /* main.c: a live parameter changed: the rows */
+static void m1_preset_live(uint32_t dev, int begin, const char *name);   /* pages_ui.c: the editor's PRESET_LIVE (#1545) */
 static void m1_transport(int run);                             /* main.c: the editor's TRANSPORT command (PLAY) */
 static void m1_focus(uint32_t dev, uint32_t pg);               /* main.c: the editor's FOCUS command (a device page) */
 static void m1_live(uint32_t paused);                          /* live.c: the editor's LIVE command (it drives the FM-1; paused: its patch is a sandbox patch) */

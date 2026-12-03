@@ -45,6 +45,8 @@ async function rig(seed: SavedPalette[] = []) {
     sent: [] as string[], saved: 0, exported: [] as string[], imported: 0, deleted: [] as string[],
     dropped: [] as { id: string; pos: number; name: string; anchor: HTMLElement }[], renamed: [] as { id: string; was: string; replaced: string }[],
     opened: [] as (string | null)[], said: [] as string[],
+    /** palettes (ids) whose Update palette would change something, with its note; those updated */
+    older: new Map<string, string>(), updated: [] as string[],
   };
   const ev: PalettesEvents = {
     store,
@@ -60,6 +62,8 @@ async function rig(seed: SavedPalette[] = []) {
     candidates: () => s.cands,
     opened: (id) => void s.opened.push(id),
     say: (t) => void s.said.push(t),
+    older: (p) => s.older.get(p.id) ?? null,
+    update: (p) => void s.updated.push(p.id),
   };
   const section: PalettesSection = buildPalettesSection(root, ev);
   store.onChange = () => section.refresh();   // (as main.ts)
@@ -305,5 +309,29 @@ describe('a palette open', () => {
     section.refresh();
     expect(document.querySelector('.lpal-cands h3')!.textContent).toBe('Drag in: candidates of DAWN');
     expect(document.querySelectorAll('.lpal-cand')).toHaveLength(0);
+  });
+});
+
+describe('Update palette on a saved palette (owner 2026-12-02, Q15), on its own row and page', () => {
+  it('the row and the open palette say "1 entry uses older versions" with Update palette; none shown when it changes nothing (the 1.33.1 checklist found it only on the dock)', async () => {
+    const { s, section } = await rig([pal('a', 'Old Set', 2000, ['OLD HARP']), pal('b', 'New Set', 1000, ['NEW'])]);
+    s.older.set('a', '1 entry uses older versions');
+    section.refresh();
+    const [old, fresh] = rows();
+    expect(old.querySelector('.lpal-older')!.textContent).toBe('1 entry uses older versions');
+    btn(old, 'Update palette').click();
+    expect(s.updated).toEqual(['a']);
+    expect(s.opened).toEqual([]);   // (the button does not open the row)
+    expect(fresh.querySelector('.lpal-older')).toBeNull();
+    expect(btn(fresh, 'Update palette')).toBeUndefined();
+
+    section.open('a');
+    const offer = openView().querySelector<HTMLElement>('.palette-older')!;
+    expect(offer.hidden).toBe(false);
+    expect(offer.textContent).toBe('1 entry uses older versions · Update palette');
+    offer.querySelector<HTMLButtonElement>('.palette-older-go')!.click();
+    expect(s.updated).toEqual(['a', 'a']);
+    section.open('b');
+    expect(openView().querySelector<HTMLElement>('.palette-older')!.hidden).toBe(true);
   });
 });

@@ -75,6 +75,7 @@ static const uint8_t *m1_slot_get(uint32_t slot, uint32_t mode, uint32_t off, ui
         *len = SLOT_BUSY;
         return 0;
     }
+    bank_claim();                               /* (a preset load's glides in it end first: main.c, #1545) */
     for (i = 0; i < m1_cur_len; i++)
         bank_buf[i] = m1_cur[i];
     slot_bk_len = (uint16_t)m1_cur_len;

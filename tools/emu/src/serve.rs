@@ -119,13 +119,22 @@ impl Mailbox {
     }
 }
 
-/// MIDI bytes (as CoreMIDI hands them over, SysEx possibly in pieces) -> USB-MIDI event packets (cable 0)
+/// MIDI bytes (as CoreMIDI hands them over, SysEx possibly in pieces) -> USB-MIDI event packets (cable 0), as macOS's
+/// USB-MIDI driver sends them: a SysEx of more than 750 bytes after its F0 goes in pieces of 750 (125 sysex7 UMPs; the
+/// first piece also carries the F0), and the byte or two a piece leaves over its 3-byte events go as single-byte events
+/// (CIN F). The rig showed it (1.34, DIAG 118's event counts): the FM-1 dropped that byte, so every frame over 752 bytes
+/// came up one short (usb.c midi_in_event now takes it).
 #[derive(Default)]
 pub(crate) struct ToPackets {
     sx: Vec<u8>,
     in_sx: bool,
+    /// the open SysEx's data bytes so far (after its F0)
+    sx_data: usize,
     run: Vec<u8>,
 }
+
+/// a macOS SysEx piece's data bytes
+const MAC_SX_PIECE: usize = 750;
 
 impl ToPackets {
     pub(crate) fn feed(&mut self, b: u8, q: &mut VecDeque<u32>) {
@@ -141,7 +150,14 @@ impl ToPackets {
                 return;
             }
             if b & 0x80 == 0 {
+                if self.sx_data > 0 && self.sx_data % MAC_SX_PIECE == 0 {
+                    for &x in &self.sx {
+                        q.push_back(0x0F | (x as u32) << 8); // (a piece ended: its leftover byte by byte)
+                    }
+                    self.sx.clear();
+                }
                 self.sx.push(b);
+                self.sx_data += 1;
                 if self.sx.len() == 3 {
                     self.flush_sx(q, false);
                 }
@@ -153,6 +169,7 @@ impl ToPackets {
         if b == 0xF0 {
             self.in_sx = true;
             self.sx.clear();
+            self.sx_data = 0;
             self.sx.push(b);
             return;
         }
@@ -580,6 +597,27 @@ mod tests {
                 b.feed(p, &mut out);
             }
             assert_eq!(out, vec![msg.clone()], "length {len}");
+        }
+    }
+
+    #[test]
+    fn long_sysex_goes_in_mac_pieces() {
+        // the rig's counts (DIAG 118): 752 bytes as 251 events, 753 as 252 (event 250 a CIN F byte), 835 as 279
+        for (len, events) in [(752usize, 251usize), (753, 252), (835, 279)] {
+            let mut msg = vec![0xF0];
+            msg.extend((0..len - 2).map(|i| (i % 128) as u8));
+            msg.push(0xF7);
+            let mut q = VecDeque::new();
+            let mut t = ToPackets::default();
+            for &b in &msg {
+                t.feed(b, &mut q);
+            }
+            assert_eq!(q.len(), events, "length {len}");
+            let singles: Vec<usize> = q.iter().enumerate().filter(|(_, &p)| p & 15 == 0x0F).map(|(i, _)| i).collect();
+            assert_eq!(singles, if len > 752 { vec![250] } else { vec![] }, "length {len}");
+            if len > 752 {
+                assert_eq!(q[250], 0x0F | (msg[750] as u32) << 8, "the F0 piece's 751st byte alone");
+            }
         }
     }
 }

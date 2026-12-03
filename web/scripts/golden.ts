@@ -5,6 +5,7 @@
 // Run from web/:  npx vite-node scripts/golden.ts   (tools/golden.sh does this and runs the C comparison)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Engine } from '../src/engine';
+import { withRowMute } from '../src/row-mutes';
 import { COUNTED, deviceBudget, encodePatch, FLAG_INPUTS, FLAG_LINKS, FORMAT_1_27, FORMAT_1_31, FORMAT_1_33, FORMAT_LINKS, MEMBER_WIDE, PANEL_BYTES, recordSize, SLIM, toQ16 } from '../src/patchbin';
 import { cpuEstimate } from '../src/cpu';
 import { DEFS, DEVICE_SR } from '../src/modules';
@@ -53,8 +54,10 @@ mkdirSync(OUT, { recursive: true });
  * eng_poly_at, D-453); vlev: the velocity to level, `note` % (D-1460); quant: QUANTIZE, `note` REC_QUANT_* (D-843,
  * engine.ts recQuantize, engine.c eng_rec_quantize); side: a MIDI message for the Compressors set to SIDE = MIDI, `note`
  * (channel - 1) x 256 + message (CC n, or 128 + a note's Note On), `ch` its value (engine.ts sideMidi, engine.c
- * eng_side_midi, D-1273) */
-type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side', number, number?];
+ * eng_side_midi, D-1273); a preset load (#1545, engine.ts presetBegin .. presetEnd, engine.c eng_preset_*): pbeg, pmem
+ * (a module of its instrument, `note` its index), ppar (`note` module index x 256 + parameter index, `ch` the Q16 value),
+ * pend */
+type Ev = [number, 'on' | 'off' | 'von' | 'at' | 'kon' | 'koff' | 'cbon' | 'cboff' | 'run' | 'stop' | 'once' | 'cin' | 'bon' | 'boff' | 'ext' | 'int' | 'tick' | 'arm' | 'arms' | 'armx' | 'rec' | 'take' | 'cc' | 'pat' | 'song' | 'thon' | 'thoff' | 'fill' | 'meter' | 'mpe' | 'mrange' | 'mbend' | 'mpress' | 'mtimbre' | 'polyat' | 'vlev' | 'quant' | 'side' | 'rmon' | 'rmoff' | 'pbeg' | 'pmem' | 'ppar' | 'pend', number, number?];
 const EVENTS: Ev[] = [
   [0, 'on', 60],
   [128 * 40, 'on', 67],
@@ -840,6 +843,45 @@ kit('note-out', (add, wire) => {
   wire(vca, 'out', out, 'l'); wire(kb, 'gate', a, 'gate'); wire(sq, 'out', b, 'gate'); wire(tri, 'out', b, 'vel');
   wire(tri, 'out', b, 'p1'); wire(sq, 'out', b, 'p2'); wire(sq, 'out', out, 'r');
 });
+// Speak (#1553): the klatt voice's synth (saw and noise through the nasal crossfade and three formant filters into l; the
+// frication band pass, the unfiltered noise, busy and word into r) played by a Speak. speak-phrase: a sentence in words
+// with every vowel kind, nasals, a liquid, a fricative and stops, the gate let go early (the phrase plays to its end);
+// speak-cons-1 / -2: the other consonants at rate 1.5 and inton 8, phrase 1 and 2 of one module's data, each triggered
+// twice; speak-hold: "hello" with the gate held past its end (the last vowel holds), let go, triggered again while it
+// releases, its rate moved by an LFO through p1; speak-words: mode word, a word a gate, one held, past the last word
+const speakKit = (name: string, phrase: string | undefined, params: Record<string, number>, ev: Ev[], end: number, pin = false): void => {
+  kit(name, (add, wire) => {
+    const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 0.5 });
+    const sp = add('speak', 0, 0, params, pin ? { map: { p1: ['rate'], p2: [] } } : {});
+    const m = add('math', 0, 0), o = add('osc', 0, 0, { wave: 2, coarse: -12, level: 1 }), nz = add('noise', 0, 0, { level: 1 });
+    const [av, ah, af, ab] = [0, 1, 2, 3].map(() => add('vca', 0, 0));
+    const mx = add('mixer', 0, 0, { l1: 0.25, l2: 0.25, l3: 0, l4: 0 }), xf = add('xfade', 0, 0, { mix: 0 });
+    const np = add('filter', 0, 0, { cutoff: 270, res: 0.7 }), nzr = add('filter', 0, 0, { cutoff: 450, res: 0.5 });
+    const f = [0.85, 0.9, 0.9].map((res) => add('filter', 0, 0, { cutoff: 1000, cvamt: 1, res }));
+    const ffr = add('filter', 0, 0, { cutoff: 1000, cvamt: 1, res: 0.75 }), mo = add('mixer', 0, 0, { l1: 0.3, l2: 0.15, l3: 0.05, l4: 0.05 });
+    wire(kb, 'gate', sp, 'gate'); wire(kb, 'pitch', m, 'a'); wire(sp, 'pitch', m, 'b'); wire(m, 'add', o, 'pitch');
+    wire(o, 'out', av, 'in');
+    for (const v of [ah, af, ab]) wire(nz, 'out', v, 'in');
+    wire(sp, 'av', av, 'cv'); wire(sp, 'ah', ah, 'cv'); wire(sp, 'af', af, 'cv'); wire(sp, 'ab', ab, 'cv');
+    wire(av, 'out', mx, 'in1'); wire(ah, 'out', mx, 'in2'); wire(mx, 'out', xf, 'a'); wire(mx, 'out', np, 'in');
+    wire(np, 'lp12', nzr, 'in'); wire(nzr, 'notch', xf, 'b'); wire(sp, 'an', xf, 'pos'); wire(xf, 'out', f[0], 'in');
+    f.forEach((x, k) => wire(sp, `f${k + 1}`, x, 'cv'));
+    wire(f[0], 'lp12', f[1], 'in'); wire(f[1], 'lp12', f[2], 'in'); wire(f[2], 'lp12', out, 'l');
+    wire(af, 'out', ffr, 'in'); wire(sp, 'ff', ffr, 'cv'); wire(ffr, 'bp', mo, 'in1'); wire(ab, 'out', mo, 'in2');
+    wire(sp, 'busy', mo, 'in3'); wire(sp, 'word', mo, 'in4'); wire(mo, 'out', out, 'r');
+    if (pin) wire(add('lfo', 0, 0, { wave: 1, rate: 0.7, depth: 1 }), 'out', sp, 'p1');
+  });
+  events[name] = ev;
+  ends[name] = end;
+  if (phrase) for (const m of tests[name].modules) if (m.type === 'speak') m.phrase = phrase;
+};
+speakKit('speak-phrase', '{M AY1} {N EY1 M} {IH0 Z} {M AE1 T R IY0 OW1 SH K AH0} .', {}, [[0, 'on', 48], [128 * 40, 'off', 48]], 128 * 800);
+const SPEAK_CONS = 'TH IH1 NG K , B IY1 G . CH AH1 JH D ER1 V | P UH1 SH F AO1 R W ER1 D , Y UW1 Z AW1 T DH OY1 ZH';
+for (const k of [1, 2])
+  speakKit(`speak-cons-${k}`, SPEAK_CONS, { phrase: k, rate: 1.5, inton: 8 }, [[0, 'on', 48], [128 * 30, 'off', 48], [128 * 450, 'on', 50], [128 * 470, 'off', 50]], 128 * 750);
+speakKit('speak-hold', undefined, {}, [[0, 'on', 48], [128 * 500, 'off', 48], [128 * 505, 'on', 52], [128 * 600, 'off', 52]], 128 * 800, true);
+speakKit('speak-words', '{S IY1} {Y UW1} , {L EY1 T ER0} | {N OW1}', { mode: 1 }, [[0, 'on', 48], [128 * 10, 'off', 48], [128 * 100, 'on', 50],
+  [128 * 110, 'off', 50], [128 * 200, 'on', 52], [128 * 330, 'off', 52], [128 * 360, 'on', 53], [128 * 370, 'off', 53]], 128 * 500);
 // The Sampler (D-1612): integers in both engines, so with Main's pitch and gate (the same Q16 steps in both) they give the
 // same samples. The keys play the looped tone (left: its loop while held, the release point when let go) and the hit a
 // fifth up (right); the second note moves the pitch while the gate is held
@@ -3971,6 +4013,35 @@ tests['drum-thru'] = make('drum-thru', (add, wire) => {
   ends['drum-thru'] = 128 * 540;
 }
 
+// A drum track's row mutes (#1510, D-1551): rmon / rmoff mute and unmute the row of a note (`ch`) on the track (module
+// index `note`; engine.ts setRowMutes, engine.c eng_steps_row_mute). A muted row's notes start nothing, its trig
+// conditions judged as ever (the PRE hat after a muted chance hat follows it unmuted again); ratchets, a flam and micro
+// timing early and late queue hits that a mute drops. Kick, snare and closed hat (rows 1, 2, 4) into the left channel at
+// three levels, the track's trig into the right: a note that starts shows on the sample
+tests['steps-row-mutes'] = make('steps-row-mutes', (add, wire) => {
+  add('fm1', 0, 0, { tempo: 150 });
+  const st = add('steps', 200, 0, { len: 8, rate: 4, gate: 0.5, swing: 60 });
+  const dm = add('drummap', 400, 0);
+  const ml = add('mixer', 600, 0, { l1: 0.5, l2: 0.3, l3: 0.15 });
+  const out = add('output', 800, 0, { level: 1 });
+  wire(st, 'keys', dm, 'keys');
+  wire(dm, 'g1', ml, 'in1');
+  wire(dm, 'g2', ml, 'in2');
+  wire(dm, 'g4', ml, 'in3');
+  wire(ml, 'out', out, 'l');
+  wire(st, 'trig', out, 'r');
+});
+{
+  const p = tests['steps-row-mutes'];
+  p.modules.find((m) => m.type === 'steps')!.notes = [n(0, 1, 36), { ...n(4, 1, 36), ratchet: 3 }, { ...n(2, 1, 38), micro: 6 },
+    { ...n(6, 1, 38), micro: -8 }, n(1, 1, 42), { ...n(3, 1, 42), flam: true }, n(5, 1, 42, 80, 50), { ...n(7, 1, 42), cond: COND_PRE }];
+  const st = p.modules.findIndex((m) => m.type === 'steps');
+  events['steps-row-mutes'] = [[128 * 4, 'run', 0], [128 * 100, 'rmon', st, 38], [128 * 200, 'rmon', st, 42], [128 * 300, 'rmoff', st, 38],
+    [128 * 380, 'rmon', st, 36], [128 * 451, 'rmoff', st, 42], [128 * 452, 'rmoff', st, 36], [128 * 520, 'rmon', st, 42],
+    [128 * 600, 'stop', 0], [128 * 620, 'run', 0], [128 * 700, 'rmoff', st, 42], [128 * 705, 'rmon', st, 37]];
+  ends['steps-row-mutes'] = 128 * 800;
+}
+
 // QUANTIZE (D-843): the same drum track swung (62 %), recording a live take with QUANTIZE OFF, then 50 %. Each played
 // note goes on the step whose swung start is nearer and keeps its distance from it (half of it at 50 %) as micro timing,
 // the swing's delay taken out. The snare lands over a note with a ratchet and micro timing: it keeps the ratchet and takes
@@ -4737,6 +4808,29 @@ tests['arm-own-channel'] = make('arm-own-channel', (add, wire) => {
   ends['arm-own-channel'] = 128 * 140;
 }
 
+// a chord held while a track is armed (#1518, D-1554; the SEQ page arms the track it shows, D-545): A on Main's keys (its
+// gate left), the track into B (its gate right). 60 and 64 held, the track armed: A keeps both until they are let go, 67
+// pressed meanwhile goes to A too; once the last is let go the arm takes, and 62 goes through the track to B. Then the
+// track held through disarming: 62 keeps sounding on B until let go, and 65 after it plays A
+tests['arm-held'] = make('arm-held', (add, wire) => {
+  const main = add('fm1', 0, 0);
+  const st = add('steps', 0, 300);
+  const a = add('alloc', 200, 0, { voices: 4 });
+  const b = add('alloc', 200, 300, { voices: 2 });
+  const out = add('output', 600, 0, { level: 0.6 });
+  wire(main, 'keys', a, 'keys');
+  wire(st, 'keys', b, 'keys');
+  wire(a, 'gate', out, 'l');
+  wire(b, 'gate', out, 'r');
+});
+{
+  const st = tests['arm-held'].modules.findIndex((m) => m.type === 'steps');
+  events['arm-held'] = [[128 * 4, 'on', 60], [128 * 6, 'on', 64], [128 * 20, 'arm', st], [128 * 30, 'on', 67], [128 * 40, 'off', 60],
+    [128 * 50, 'off', 64], [128 * 60, 'off', 67], [128 * 70, 'on', 62], [128 * 80, 'arm', -1], [128 * 90, 'off', 62], [128 * 100, 'on', 65],
+    [128 * 110, 'off', 65]];
+  ends['arm-held'] = 128 * 130;
+}
+
 // more than 64 modules (#721, the FM-1's cap 128): arm-set's devices with a chain of 64 mixers (the Drum map's row into the
 // first, the last into the mix) before the Voicings, so they sit past index 63 and the Drum map before them; armed as sets
 // that span the module set's words ('armx': two indices)
@@ -5278,7 +5372,8 @@ for (const [key, fx] of [['fx-drawers', legacyFx], ['fx-drawers-stereo', (type: 
   const drawer = addDrawer(p, synth.id);
   const stereo = key === 'fx-drawers-stereo';
   const drive = stereo ? insertEffect(p, drawer, fx('shape')) : undefined;
-  // (its Drive as 1.27 made it, its DC filter off, #1469: the kit stays format 67)
+  // (its Drive as 1.27 made it, its DC filter off, #1469, and no dc row, #1513: the kit stays format 67)
+  if (drive) drive.params = drive.params.filter((r) => r.param !== 'dc');
   for (const id of drive ? allModules(p, drive) : []) p.modules.find((m) => m.id === id)!.params.dc = 0;
   insertEffect(p, drawer, fx('phaser'));
   const chorus = insertEffect(p, drawer, fx('chorus'));
@@ -5643,6 +5738,49 @@ for (const [mode, params] of [['lr', { bal: 0.45, width: 1.7, swap: 1, invert: 1
   ends[key] = 128 * 130;
 }
 
+// Preset loads hide their seam (#1545, Q7): a held note while a preset loads. Continuous rows only: they glide over 29 ms,
+// no dip; a stepped row (the wave) with them: the instrument's sound dips before the Delay it feeds (the echoes ring on);
+// a Delay's time: it glides there itself; a load that changes nothing: the same samples as no load (checked below, and by
+// tools/golden.sh on the C engine); a poly instrument dips each part where it leaves its group; no module named: what
+// reaches the Output dips
+const presetAt = (p: Patch, at: number, members: string[], rows: [string, string, number][]): Ev[] => {
+  const ix = (t: string): number => p.modules.findIndex((m) => m.type === t);
+  return [[at, 'pbeg', 0], ...members.map((t): Ev => [at, 'pmem', ix(t)]),
+    ...rows.map(([t, n, v]): Ev => [at, 'ppar', ix(t) * 256 + DEFS[t].params.findIndex((q) => q.name === n), Math.round(v * 65536)]), [at, 'pend', 0]];
+};
+const presetKit = (name: string, dly: boolean, members: string[], rows: [string, string, number][], voices = 1): void => {
+  kit(name, (add, wire) => {
+    const kb = add('fm1', 0, 0), osc = add('osc', 0, 0, { wave: 2, level: 0.5 }), flt = add('filter', 0, 0, { cutoff: 400, res: 0.3 });
+    const env = add('adsr', 0, 0, { a: 0.005, d: 0.05, s: 0.8, r: 0.1 }), vca = add('vca', 0, 0), out = add('output', 0, 0);
+    wire(kb, 'pitch', osc, 'pitch'); wire(kb, 'gate', env, 'gate'); wire(osc, 'out', flt, 'in'); wire(flt, 'lp12', vca, 'in'); wire(env, 'env', vca, 'cv');
+    if (dly) {
+      const d = add('delay', 0, 0, { time: 120, fb: 0.5, mix: 0.4 });
+      wire(vca, 'out', d, 'in'); wire(d, 'out', out, 'l'); wire(d, 'r', out, 'r');
+    } else wire(vca, 'out', out, 'l');
+  }, voices);
+  events[name] = [[0, 'on', 57], ...(rows.length ? presetAt(tests[name], 128 * 40, members, rows) : []), [128 * 90, 'off', 57]];
+  ends[name] = 128 * 130;
+};
+const PRESET_VOICE = ['osc', 'filter', 'adsr', 'vca'];
+presetKit('preset-glide', true, PRESET_VOICE, [['filter', 'cutoff', 3000], ['osc', 'level', 0.25], ['filter', 'res', 0.6]]);
+presetKit('preset-dip', true, PRESET_VOICE, [['filter', 'cutoff', 3000], ['osc', 'wave', 1]]);
+presetKit('preset-dip-output', false, [], [['osc', 'wave', 0], ['osc', 'level', 0.3]]);
+presetKit('preset-dip-poly', false, PRESET_VOICE, [['osc', 'wave', 1], ['filter', 'cutoff', 2000]], 2);
+presetKit('preset-delay-time', true, PRESET_VOICE, [['delay', 'time', 300], ['delay', 'mix', 0.6]]);
+presetKit('preset-same', true, PRESET_VOICE, [['filter', 'cutoff', 400], ['osc', 'wave', 2], ['osc', 'level', 0.5]]);
+presetKit('preset-same-ref', true, PRESET_VOICE, []);
+// the shapes on Q16-exact values (an Offset through a Mixer: both engines on the same steps): a glide alone (the Offset's
+// value, 29 ms, no dip), and with a stepped row (an Oscillator's wave at level 0) the Mixer's output dipping as it glides
+for (const [name, rows] of [['preset-shape-glide', [['const', 'value', 0.25]]], ['preset-shape-dip', [['const', 'value', 0.25], ['osc', 'wave', 1]]]] as const) {
+  kit(name, (add, wire) => {
+    const dc = add('const', 0, 0, { value: 0.5 }), o = add('osc', 0, 0, { level: 0 }), mix = add('mixer', 0, 0, { l1: 1, l2: 1 });
+    const out = add('output', 0, 0, { level: 1 });
+    wire(dc, 'out', mix, 'in1'); wire(o, 'out', mix, 'in2'); wire(mix, 'out', out, 'l');
+  });
+  events[name] = presetAt(tests[name], 128 * 10, ['const', 'osc', 'mixer'], rows.map((r): [string, string, number] => [...r]));
+  ends[name] = 128 * 30;
+}
+
 // GOLDEN_PATCHES=FILE writes every kit's patch (and the layout its binary is forced to) as JSON and stops before rendering:
 // the reader's round trip (scripts/reader-roundtrip.ts) takes the kits from there
 if (process.env.GOLDEN_PATCHES) {
@@ -5692,6 +5830,10 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'mbend' || kind === 'mpress' || kind === 'mtimbre') e.mpeExpr(note, kind === 'mbend' ? 'bend' : kind === 'mpress' ? 'press' : 'timbre', ch ?? 0);
     else if (kind === 'polyat') e.polyAftertouch(note, ch ?? 0);
     else if (kind === 'off') e.noteOff(note, ch ?? 1);
+    else if (kind === 'rmon' || kind === 'rmoff') {   // (#1510) a drum row's note muted / unmuted on the track
+      const id = patch.modules[note].id;
+      e.setRowMutes(id, withRowMute(e.stepsView().find((v) => v.id === id)?.rows, ch ?? 0, kind === 'rmon'));
+    }
     else if (kind === 'kon') e.noteOn(note, 1, 1, true);
     else if (kind === 'koff') e.noteOff(note, 1, true);
     else if (kind === 'cbon' || kind === 'cboff') e.chordButton(note, kind === 'cbon');
@@ -5705,6 +5847,13 @@ for (const [name, patch] of Object.entries(tests)) {
     else if (kind === 'side') e.sideMidi((note >> 8) + 1, note & 255, ch ?? 0);   // (D-1273)
     else if (kind === 'quant') e.recQuantize = note;   // (D-843: QUANTIZE)
     else if (kind === 'fill') e.setFill(!!note);
+    else if (kind === 'pbeg') e.presetBegin();
+    else if (kind === 'pend') e.presetEnd();
+    else if (kind === 'pmem') e.presetMember(patch.modules[note].id);
+    else if (kind === 'ppar') {
+      const m = patch.modules[note >> 8];
+      e.presetParam(m.id, DEFS[m.type].params[note & 255].name, (ch ?? 0) / 65536);
+    }
     else e.transport(kind === 'run');
   }
   seg(END);
@@ -5722,11 +5871,14 @@ for (const [name, patch] of Object.entries(tests)) {
   // counted from them (#649)
   if (!bins[name]) { const b = deviceBudget(patch); writeFileSync(new URL(`${f}.par`, OUT), `${b.params} ${b.buffers} ${b.instances} ${b.lines.nodes} ${b.lines.tablesBytes} ${b.lines.scaledBytes}\n`); }
   writeFileSync(new URL(`${f}.f32`, OUT), new Uint8Array(st.buffer));
-  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
+  writeFileSync(new URL(`${f}.ev`, OUT), evs.map(([fr, k, n, ch]) => (k === 'ppar' ? `${fr} ppar ${n >> 8} ${n & 255} ${ch}` : k === 'pmem' ? `${fr} pmem ${n}` : k === 'on' ? `${fr} on ${n} 127 ${ch ?? 1}` : k === 'von' ? `${fr} on ${n} ${ch ?? 127} 1` : k === 'off' ? `${fr} off ${n} ${ch ?? 1}` : k === 'kon' ? `${fr} kon ${n} 127` : k === 'bon' || k === 'boff' || k === 'koff' || k === 'cbon' || k === 'cboff' || k === 'arm' || k === 'arms' || k === 'pat' || k === 'song' || k === 'cin' || k === 'fill' || k === 'meter' || k === 'at' || k === 'mpe' || k === 'mrange' || k === 'vlev' || k === 'quant' ? `${fr} ${k} ${n}` : k === 'rec' || k === 'cc' || k === 'thon' || k === 'thoff' || k === 'armx' || k === 'mbend' || k === 'mpress' || k === 'mtimbre' || k === 'polyat' || k === 'side' || k === 'rmon' || k === 'rmoff' ? `${fr} ${k} ${n} ${ch}` : `${fr} ${k}`)).join('\n') + `\n${END} end\n`);
 }
 // (#1141) a stereo chain renders as its pair of mono chains, sample for sample (tools/golden.sh checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('stereo-chain.f32', OUT)).equals(readFileSync(new URL('stereo-chain-pair.f32', OUT))))
   throw new Error('stereo-chain renders differently from stereo-chain-pair');
+// (#1545) a preset load that changes nothing renders as no load, sample for sample (tools/golden.sh checks the C engine)
+if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('preset-same.f32', OUT)).equals(readFileSync(new URL('preset-same-ref.f32', OUT))))
+  throw new Error('preset-same renders differently from preset-same-ref');
 // (#1473) custom tables that list each bank's frames in order render as the banks, sample for sample (tools/golden.sh
 // checks the C engine)
 if (!process.env.GOLDEN_ONLY && !readFileSync(new URL('wavetable-same-builtin.f32', OUT)).equals(readFileSync(new URL('wavetable-same-custom.f32', OUT))))

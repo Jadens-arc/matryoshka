@@ -45,6 +45,7 @@ export class Fm1Bridge {
       case 'att': return mod === undefined ? [] : [{ op: 'att', mod, input: m.index, v: toQ16(m.value) }];
       case 'bypass': return mod === undefined ? [] : [{ op: 'param', mod, par: BYPASS, v: m.on ? 1 : 0 }];
       case 'mute': return mod === undefined ? [] : [{ op: 'mute', mod, on: m.on }];
+      case 'rmute': return mod === undefined ? [] : [{ op: 'rmute', mod, rows: m.rows }];
       case 'track': return mod === undefined ? [] : [{ op: 'track', mod, pat: m.pat ?? -1, words: noteWords(m.notes).slice(0, TRACK_NOTES_MAX) }];
       case 'thru': return mod === undefined ? [] : [{ op: 'thru', mod, note: m.note, vel: m.vel }];
       case 'arm': return [{ op: 'arm', words: armMask(patch, m.devices) }];

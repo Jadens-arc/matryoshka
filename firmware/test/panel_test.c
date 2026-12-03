@@ -342,6 +342,12 @@ static void held_key(uint32_t btn, uint32_t n)
     panel_edges(0, 1u << btn);
     loop();
 }
+/* any drum row muted on the track (#1510) */
+static int rows_any(uint32_t mod)
+{
+    uint32_t rows[4];
+    return eng_steps_row_mutes_get(mod, rows);
+}
 /* the top bar shows what bar_text(s, bg) draws */
 static int bar_shows(const char *s, uint16_t bg)
 {
@@ -829,6 +835,7 @@ static int head_fx_shown(void)
     return ink && !dim && !off ? 0 : !ink && dim && off ? 1 : -1;
 }
 #include "fx_preset_panel_test.h"
+#include "preset_ptr_panel_test.h"                  /* 1.34: presets' pattern and song pointers through dp_load (D-1677) */
 
 /* D-947 (the owner, 2026-11-25: "should be SEL, shouldn't it?", "1. yes"): SEL on an FX drawer effect's device page
  * switches that effect as the editor's on/off button does (eng_fx_set's tails, the running binary's bypass bits, PARAM_NOW
@@ -1822,11 +1829,16 @@ int main(void)
         enc(2, 5);                                          /* K1 */
         k1_px = lcd_px;
         check("K1: its row's parameter moved, the editor told", eng_get_param(mod, par) != v0 && param_now == 1);
-        for (i = 0; i < 240u * 240u; i++)
-            outside += was[i] != fb[i] && (i / 240u < y_lo || i / 240u >= y_hi || i % 240u < BAR_X || i % 240u >= BAR_X + BAR_W);
+        for (i = 0; i < 240u * 240u; i++)                   /* (the footer apart: the sound's name gains its asterisk, N7) */
+            outside += was[i] != fb[i] && i / 240u < FOOT_Y && (i / 240u < y_lo || i / 240u >= y_hi || i % 240u < BAR_X || i % 240u >= BAR_X + BAR_W);
         printf("      LCD pixels for a K1 turn: %u in %u transfers\n", k1_px, lcd_xfers);
-        check("K1: no pixel outside its bar changes, and the bar moves (no toast)", outside == 0u
+        check("K1: no pixel outside its bar and the footer changes, and the bar moves (no toast)", outside == 0u
               && memcmp(was, fb, sizeof was) != 0 && K1_TAB == KNOB_HUE[0]);
+        {
+            foot_t f;
+            foot_layout(&f);
+            check("  the footer names the sound with the live asterisk (N7: its engine's preset, edited)", strchr(f.a, '*') != 0);
+        }
         memcpy(was, fb, sizeof was);
         lcd_px = 0;
         enc(2, 1);                                          /* K1 again: one click */
@@ -2445,8 +2457,8 @@ int main(void)
         uint32_t dm = (uint32_t)eng_steps_module(0), om = (uint32_t)eng_find(T_OUTPUT);
         eng_mset_t kit;
         foot_t f;
-        check("the edited patch stays WIRED: nothing armed, the footer marks the edit and says KEYS WIRED", m64(eng_arm_mask_get()) == 0u
-              && (foot_layout(&f), !strcmp(f.a, "808 KIT *") && !strcmp(f.w, MSG_KEYS_WIRED)));
+        check("the edited patch stays WIRED: nothing armed, the footer names the edited sound (N7: INIT*) and says KEYS WIRED",
+              m64(eng_arm_mask_get()) == 0u && (foot_layout(&f), !strcmp(f.a, "INIT*") && !strcmp(f.w, MSG_KEYS_WIRED)));
         pages_focus(1, 0);                                  /* the 808 kit card */
         loop();
         kit = env_listeners(1);
@@ -3476,19 +3488,20 @@ int main(void)
         ui_dirty = 2;
         panel_draw();
         check("SEQ held + a black key in a redraw: left for the pass, the key after it too",
-              !eng_steps_muted((uint32_t)drums) && kq_w - kq_r == 2u && mlen == m0 && yield_xfers == 0u);
+              !rows_any((uint32_t)drums) && kq_w - kq_r == 2u && mlen == m0 && yield_xfers == 0u);
         keys_poll_q(1u << 1 | 1u << 9);
-        check("the next pass: muted, then the white key taken as a solo (no note)", eng_steps_muted((uint32_t)drums) && !(key_sounding >> 9 & 1u)
-              && kq_r == kq_w);
+        check("the next pass: black key 1's row muted, then the white key taken as a row's solo (no note; a drum-grid track, #1510)",
+              rows_any((uint32_t)drums) && !eng_steps_muted((uint32_t)drums) && !(key_sounding >> 9 & 1u) && kq_r == kq_w);
         kq_edge(1, 0);
         kq_edge(9, 0);
         keys_poll_q(0);
         panel_held &= ~(1u << BTN_SEQ);
         panel_edges(0, 1u << BTN_SEQ);
         loop();
-        held_key(BTN_SEQ, 1);                               /* (unmuted) */
+        held_key(BTN_SEQ, 9);                               /* (the solo again: the rows as before it, black key 1's muted; */
+        held_key(BTN_SEQ, 1);                               /* black key 1 again: none) */
         later(1500);
-        check("(unmuted, the device page)", !eng_steps_muted((uint32_t)drums) && page == 0u);
+        check("(the row solo off, row 1 unmuted, the device page)", !rows_any((uint32_t)drums) && !eng_steps_muted((uint32_t)drums) && page == 0u);
         E.node[drums].ksrc = 1u;                            /* (Main's keys into DRUMS again) */
 
         tap(BTN_SEQ);                                       /* the SEQ page, DRUMS' Drum map, REC on, running: hits */
@@ -3572,12 +3585,15 @@ int main(void)
         check("after the message the bar says ARM", bar_shows(want, C_ACC));
         snap_to(getenv("PANEL_SNAP_ARM"));
         fb_watch_reset();
-        held_key(BTN_SEQ, 1);                               /* SEQ held + F#3: DRUMS muted */
+        held_key(BTN_SEQ, 1);                               /* SEQ held + F#3 on a drum grid: its row 1 muted (#1510, D-1552) */
         all = fb_changed_in(0, 0, 240, 240);
         bar = fb_changed_in(0, 0, 240, BAR_H);
-        line = fb_changed_in(0, 202, 240, 216);
-        check("SEQ held + black key 1: muted, only the bar's message and the track's line drawn, no blink",
-              eng_steps_muted((uint32_t)drums) && line > 0u && all == bar + line && fb_blinked_below(BAR_H) == 0);
+        line = fb_changed_in(0, GRID_Y, seq_grid_x(0), GRID_Y + GRID_RH);
+        drum_row_name(seq_rl_map, seq_rl_row, (uint32_t)drum_key_row(seq_rl_n, 0), want);
+        put(want + str_len(want), MSG_MUTED)[0] = 0;
+        check("SEQ held + black key 1 on a drum grid: its row muted (not the track), only the bar's message and the row's name drawn, no blink",
+              eng_steps_row_muted((uint32_t)drums, seq_list_note((uint32_t)drum_key_row(seq_rl_n, 0))) && !eng_steps_muted((uint32_t)drums)
+              && bar_shows(want, C_FG) && line > 0u && all == bar + line && fb_blinked_below(BAR_H) == 0);
         held_key(BTN_SEQ, 1);
         later(1500);
         held_key(BTN_REC, 1);                               /* again: disarmed */
@@ -3615,12 +3631,41 @@ int main(void)
               && on_screen(MSG_FOOT_ARM "DRUMS"));
         fb_watch_reset();
         held_key(BTN_SEQ, 1);
-        check("device page: a mute draws only the header's message", eng_steps_muted((uint32_t)drums)
+        check("device page: a row's mute draws only the header's message", rows_any((uint32_t)drums) && !eng_steps_muted((uint32_t)drums)
               && fb_changed_in(0, 0, 240, 240) == fb_changed_in(0, 0, 240, LK_HH) && fb_blinked_below(LK_HH) == 0);
         held_key(BTN_SEQ, 1);
         held_key(BTN_REC, 1);
         later(1500);
         check("device page, unmuted and disarmed: as it was", eng_armed() < 0 && !memcmp(base, fb, sizeof base));
+        {   /* #1510, D-1552: on a drum-grid track SEQ held + white key n solos row n of the keys' bank (white key 3: row
+             * 3), every other row muted, the track not; again: the rows as before; a black key's mute ends the solo; a
+             * white key past the rows says NO ROW n */
+            uint32_t j, n3 = seq_list_note(2), alone = 1, rows0[4] = {0};
+            char name[16];
+            (void)seq_map();
+            held_key(BTN_SEQ, 4);                           /* (A3: white key 3) */
+            for (j = 0; j < seq_rl_n; j++)
+                alone &= (uint32_t)eng_steps_row_muted((uint32_t)drums, seq_list_note(j)) == (seq_list_note(j) != n3);
+            drum_row_name(seq_rl_map, seq_rl_row, 2, name);
+            put(put(want, name), MSG_SOLO)[0] = 0;
+            check("drum grid: SEQ held + white key 3 solos row 3, every other row muted, the track not, the bar says so",
+                  seq_rl_n > 3u && alone && !eng_steps_muted((uint32_t)drums) && on_screen(want));
+            held_key(BTN_SEQ, 4);
+            put(put(want, name), MSG_SOLO_OFF)[0] = 0;
+            check("again: the rows as before the solo (none muted), SOLO OFF", !rows_any((uint32_t)drums) && on_screen(want));
+            held_key(BTN_SEQ, 4);
+            held_key(BTN_SEQ, 1);                           /* (black key 1: row 1, muted by the solo, back; the solo ends) */
+            check("a black key during a row's solo: its row unmuted, the others stay muted, the solo over",
+                  !eng_steps_row_muted((uint32_t)drums, seq_list_note(0)) && eng_steps_row_muted((uint32_t)drums, seq_list_note(1)) && seq_solo < 0);
+            eng_steps_row_mutes((uint32_t)drums, rows0);
+            later(1500);
+            if (seq_rl_n < 16u) {
+                held_key(BTN_SEQ, 26);                      /* (G5: white key 16, past the rows) */
+                check("drum grid: SEQ held + a white key past the rows: NO ROW 16, nothing muted", !rows_any((uint32_t)drums)
+                      && on_screen(MSG_NO_ROW "16"));
+                later(1500);
+            }
+        }
 
         E.node[map].ksrc = 0;                               /* every Drum map off DRUMS: a melodic track, its roll (#241) */
         int map2 = eng_steps_drummap((uint32_t)drums);      /* (the 808 Kit's second map, MT/MC HT/HC CY AC, D-1053) */
@@ -4826,6 +4871,24 @@ int main(void)
               load("8 LIRE") == 0 && eng_keys_drummap() >= 0 && load("SCROUNGE") == 0 && eng_keys_drummap() >= 0);
     }
 
+    {   /* #1511 (owner ruling G): ARP switching a kit's SC OUT says SIDECHAIN OUT ON / SIDECHAIN OUT OFF in the bar, on the
+         * device pages and on the SEQ page too (where another button's NAME ON is not said) */
+        check("(the shipped 808 Kit, its SC OUT, loads)", load_fixture("build/panel-fixtures/sc-out-kit.m1p") == 0 && eng_find(T_NOUT) >= 0);
+        page = 0;
+        loop();
+        tap(10);
+        check("808 Kit, ARP: SIDECHAIN OUT ON, ARP lit", !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON) && (eng_buttons_lit() >> 6 & 1u));
+        tap(10);
+        check("ARP again: SIDECHAIN OUT OFF, dark", !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_OFF) && !(eng_buttons_lit() >> 6 & 1u));
+        tap(BTN_SEQ);
+        tap(10);
+        check("on the SEQ page: SIDECHAIN OUT ON", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_ON));
+        tap(10);
+        check("  and SIDECHAIN OUT OFF", page == PAGE_SEQ && !strcmp(msg_text, MSG_SIDECHAIN_OUT MSG_OFF));
+        page = 0;
+        loop();
+    }
+
     {                                                       /* #231: SEQ held + REC clears the selected track, asked first */
         static uint32_t keep[TRACK_NOTES_MAX];
         const uint32_t *w;
@@ -5898,6 +5961,40 @@ int main(void)
             (void)dp_list(d);
             check("909 Kit: its Init preset sets both back", dp_load(d, 0) == 0 && eng_get_param(ch, gain) == was
                   && eng_get_param(oh, gain) == was);
+            {   /* (#1545) the load glides in the area main.c lends (bank_buf: m1_glide_area); every other use of bank_buf (a
+                 * slot load, a palette switch, SLOT_GET: bank_claim) ends the glide first, the modules at the values, and
+                 * the bytes it writes there reach the engine no more. While bank_buf is kept, a load sets the rows at once */
+                int32_t low, e;
+                later(50);
+                enc(2u + fk, -4);
+                blocks(4u * ENG_RAMP_BLOCKS);              /* (the knob's ramps, the fast clicks' too: done) */
+                low = eng_get_param(ch, gain);
+                check("(the hat's VCAs stand lower)", low < was && eng_get_eff(ch, gain) == low && eng_get_eff(oh, gain) == low);
+                (void)dp_list(d);
+                check("909 Kit's Init again: both rows at once", dp_load(d, 0) == 0 && eng_get_param(ch, gain) == was
+                      && eng_get_param(oh, gain) == was);
+                blocks(1);
+                e = eng_get_eff(ch, gain);
+                check("  the modules glide there in the lent area", e > low && e < was && eng_get_eff(oh, gain) == e
+                      && gl.n && gl.a == (gl_area_t *)host_glide);
+                eng_preset_snap();                          /* (bank_claim) */
+                memset(host_glide, 0xA5, sizeof host_glide);
+                blocks(1);
+                check("  bank_buf taken back mid-glide: the modules at the values at once, the area's bytes unread",
+                      eng_get_eff(ch, gain) == was && eng_get_eff(oh, gain) == was && !gl.n && !gl.nh && !gl.on && !gl.dir && !gl.a);
+                blocks(GL_BLOCKS);
+                check("  and they stay there", eng_get_eff(ch, gain) == was && eng_get_eff(oh, gain) == was);
+                later(50);
+                enc(2u + fk, -4);
+                blocks(4u * ENG_RAMP_BLOCKS);
+                host_glide_held = 1;                        /* (a palette switch waits in bank_buf) */
+                (void)dp_list(d);
+                check("  bank_buf kept: the load sets the rows", dp_load(d, 0) == 0 && eng_get_param(ch, gain) == was && !gl.a);
+                blocks(1);
+                check("  and the modules take them at once, no glide", eng_get_eff(ch, gain) == was && eng_get_eff(oh, gain) == was
+                      && !gl.n);
+                host_glide_held = 0;
+            }
         }
     }
     /* The panel's two recording entry points preview the same reverse step as playback. */
@@ -7058,6 +7155,7 @@ int main(void)
     fx_canvas_suite();
     fx_preset_suite();
     fxd_preset_suite();
+    preset_ptr_suite();
     report_suite();
     palette_panel_suite();
     held_load_suite();

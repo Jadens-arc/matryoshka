@@ -55,8 +55,8 @@ static const ctl_line_t CTL_LINE[119] = {
     {"k:ENV|t:+|k:SAVE~save device preset", 15, 3, 0},   /* store */
     {"k:ENV|t:+|k:SAVE~save row's preset", 15, 3, 0},   /* store */
     {"k:REC|t:+|b:~arm / disarm track", 16, 6, 0},   /* arm */
-    {"k:SEQ|t:+|b:~mute a track", 17, 6, 0},   /* mute */
-    {"k:SEQ|t:+|w:~solo a track", 18, 6, 0},   /* solo */
+    {"k:SEQ|t:+|b:~mute track / row", 17, 6, 0},   /* mute */
+    {"k:SEQ|t:+|w:~solo track / row", 18, 6, 0},   /* solo */
     {"k:SEQ|t:+|k:PLAY~count in, play once", 19, 6, 0},   /* play-once */
     {"k:SEQ|t:+|k:FX~fill while FX held", 20, 6, 0},   /* fill */
     {"k:HOME|t:+|k:OCT-|t:+|k:OCT+|t:2 s~3.5mm", 21, 0, 0},   /* out-35mm */

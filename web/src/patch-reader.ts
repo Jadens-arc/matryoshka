@@ -38,6 +38,7 @@ import { matchAssemblies, rebuildRack } from './assembly-match';
 import { restoreLegacyBus } from './fx-drawer';
 import type { MidiBinding } from './midi-learn';
 import { voiceHex } from './dx7-voice';
+import { speakText } from './speak';
 
 export { linkedIds } from './bin-parse';
 
@@ -114,6 +115,7 @@ export function plainPatch(b: BinPatch, name: string): { patch: Patch; keys: str
       if (s) m.name = s;
     }
     if (type === 'dx7') m.voice = voiceHex(bm.data);   // (its packed voice, the record's data)
+    if (type === 'speak') m.phrase = speakText(bm.data);   // (its phoneme string, the record's data)
     modules.push(m);
   });
   const byId = new Map(modules.map((m) => [m.id, m]));

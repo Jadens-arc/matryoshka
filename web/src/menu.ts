@@ -6,8 +6,11 @@
 import { closeFloat, floatOpen, openFloat } from './popover';
 
 /** `hover`: called with true while the item is pointed at or (after the first move) has the focus, false when that ends
- *  or the menu closes: a preview of what it does (an instrument's preset, D-1403) */
-export type MenuItem = { text: string; run: () => void; key?: string; danger?: boolean; rule?: boolean; hover?: (on: boolean) => void };
+ *  or the menu closes: a preview of what it does (an instrument's preset, D-1403). `badge`: a second button at the end of
+ *  the item's row, with its own action (an older-version preset's "older version · Update", D-1658); when it returns
+ *  items, they take the row's place and the menu stays open (a choice the action needs first) */
+export type MenuItem = { text: string; run: () => void; key?: string; danger?: boolean; rule?: boolean; hover?: (on: boolean) => void; badge?: MenuBadge };
+export type MenuBadge = { text: string; tag?: string; title: string; run: () => MenuItem[] | void };
 
 /** open `items` under `anchor` (above it when there is no room below), or at a point of the window (`at`: a right-click's;
  *  `end`: the menu's right edge there). A second call for the same anchor closes it. The first item takes the focus; the
@@ -29,12 +32,25 @@ export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x:
     hovered = it;
     it?.hover?.(true);
   };
-  const buttons = items.map((it) => {
+  const button = (cls: string, it: MenuItem, run: () => void): HTMLButtonElement => {
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
     b.tabIndex = -1;
-    b.className = (it.danger ? 'danger' : '') + (it.rule ? ' rule' : '');
+    b.className = cls;
+    b.addEventListener('pointerenter', () => point(it.hover ? it : null));
+    b.addEventListener('focus', () => { if (keyed) point(it.hover ? it : null); });
+    b.onclick = (e) => {
+      e.stopPropagation();
+      run();
+    };
+    return b;
+  };
+  const make = (it: MenuItem): HTMLElement => {
+    const b = button((it.danger ? 'danger' : '') + (it.rule && !it.badge ? ' rule' : ''), it, () => {
+      closeFloat();
+      it.run();
+    });
     const text = document.createElement('span');
     text.textContent = it.text;
     b.append(text);
@@ -43,23 +59,38 @@ export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x:
       k.textContent = it.key;
       b.append(k);
     }
-    b.addEventListener('pointerenter', () => point(it.hover ? it : null));
-    b.addEventListener('focus', () => { if (keyed) point(it.hover ? it : null); });
-    b.onclick = (e) => {
-      e.stopPropagation();
-      closeFloat();
-      it.run();
-    };
-    menu.append(b);
-    return b;
-  });
+    const badge = it.badge;
+    if (!badge) return b;
+    const row = document.createElement('div');
+    row.className = `ctx-row${it.rule ? ' rule' : ''}`;
+    const g = button('ctx-badge', it, () => {
+      const next = badge.run();
+      if (!next?.length) return void closeFloat();
+      const made = next.map(make);
+      row.replaceWith(...made);
+      (made[0].matches('button') ? made[0] : made[0].querySelector('button'))?.focus();
+    });
+    g.title = badge.title;
+    if (badge.tag) {
+      const t = document.createElement('span');
+      t.className = 'ctx-badge-tag';
+      t.textContent = badge.tag;
+      g.append(t, ' ');
+    }
+    g.append(badge.text);
+    row.append(b, g);
+    return row;
+  };
+  menu.append(...items.map(make));
   menu.onkeydown = (e) => {
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const n = buttons.length;
+    // (the buttons as they are now: a badge's choice replaces its row)
+    const list = [...menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')];
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const n = list.length;
     const to = e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowUp' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
     if (to >= 0) {
       e.preventDefault();
-      buttons[to].focus();
+      list[to].focus();
     } else if (e.key === 'Tab') closeFloat();
   };
   menu.addEventListener('pointerleave', () => point(null));
@@ -78,6 +109,6 @@ export function popMenu(items: MenuItem[], anchor: HTMLElement | null, at?: { x:
   const top = down ? a.bottom + 4 : a.top - 4 - Math.min(r.height, room);
   Object.assign(menu.style, { left: `${Math.max(8, Math.min(left, innerWidth - r.width - 8))}px`, top: `${Math.max(8, top)}px` });
   anchor?.setAttribute('aria-expanded', 'true');
-  buttons[0]?.focus();
+  menu.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus();
   keyed = true;   // (the first item's focus on opening previews nothing; the arrows' do)
 }

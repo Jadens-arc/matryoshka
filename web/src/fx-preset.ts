@@ -8,9 +8,10 @@
 import { bypassAssembly, parentOf, rowTargets, tiedTo, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
 import { FACTORY } from './assemblies';
 import type { Preset, PresetEffect } from './device-presets';
-import { DUCK_LEFT_OUT, duckPresetEffect } from './factory-duck';
+import { duckPresetEffect } from './factory-duck';
 import { FACTORY_FX_MASKS } from './factory-fx-recipes';
-import { catalogEffectDef, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
+import { defWithoutDcRow } from './fx-dc';
+import { catalogEffectDef, dcEffectForms, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
 import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS, fxPresetInfo, splitDrawerValues, type DrawerValues, type FxPresetKind } from './fx-preset-format';
 import { DEFS } from './modules';
 import { topOf, type Patch } from './patch';
@@ -45,9 +46,13 @@ const known = (name: string, def: AssemblyDef): KnownEffect => ({ structure: def
 
 let libraryEffects: KnownEffect[] | undefined;
 /** every effect the Library can add, in its 1.27 form and its legacy one (Drive, Chorus, Delay and Reverb there are the old
- *  bus stages exactly, catalogEffectDef), so a preset of an older drawer still finds its effect */
+ *  bus stages exactly, catalogEffectDef), and a Drive's and an Overdrive's as 1.33 made them, without the dc row (#1513),
+ *  so a preset of an older drawer still finds its effect */
 function libraryKnown(): KnownEffect[] {
-  libraryEffects ??= EFFECT_CATALOG.flatMap(entry => [known(entry.name, catalogEffectDef(entry)), known(entry.name, catalogEffectDef(entry, { legacy: true }))]);
+  libraryEffects ??= [
+    ...EFFECT_CATALOG.flatMap(entry => [known(entry.name, catalogEffectDef(entry)), known(entry.name, catalogEffectDef(entry, { legacy: true }))]),
+    ...dcEffectForms().flatMap(f => [known(f.name, f.def), known(f.name, f.before)]),
+  ];
   return libraryEffects;
 }
 const legacyName = (kind: FxPresetKind): string => kind[0].toUpperCase() + kind.slice(1);
@@ -211,12 +216,13 @@ export function currentDrawerValues(p: Patch, a: AssemblyInst, scope: DrawerScop
 export const presetEffects = (p: Patch, scope: DrawerScope): PresetEffect[] =>
   scope.effects.map((e, i) => ({ name: e.label || e.name, structure: scope.effectStructures[i], def: toDef(p, e) }));
 
-/** each old bus stage's controls (FX_PRESET_CONTROLS order) as its converted effect's canonical rows */
+/** each old bus stage's controls (FX_PRESET_CONTROLS order) as its effect's canonical rows in the factory drawers: the
+ *  converted stage, the Drive with its dc row (factory-bank.ts withFxDrawer, #1513), whose value is its default, off */
 const legacyLayouts = new Map<FxPresetKind, { structure: string; def: AssemblyDef; fromControl: number[]; defaults: number[] }>();
 function legacyLayout(kind: FxPresetKind) {
   let out = legacyLayouts.get(kind);
   if (out) return out;
-  const def = legacyEffectDef(kind);
+  const def = kind === 'drive' ? dcEffectForms().find(f => f.legacy && f.name === 'Drive')!.def : legacyEffectDef(kind);
   const { structure, order } = defStructureAndOrder(def);
   const type = kind === 'drive' ? 'shape' : kind;
   const fromControl = order.map(i => {
@@ -253,29 +259,42 @@ export function fxp1ToFxd1(preset: Preset): Preset {
 
 let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } | undefined;
 /** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
- *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last but on DUCK_LEFT_OUT (D-1241); each structure from
- *  before DUCK to today's; and how many effects each of today's held before DUCK */
+ *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last (D-1241; Cassia 1's from 1.34, D-1682), each also with
+ *  its Drive as 1.33 and before made it, without the dc row (#1513); each structure from before DUCK to the one with DUCK;
+ *  and how many effects each of those with DUCK held before it */
 function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } {
   if (!factoryDrawers) {
     const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>(), before = new Map<string, number>();
     const duck = duckPresetEffect().effect;
+    const drive = legacyEffects(['drive'])[0], old = defWithoutDcRow(drive.def)!;
+    const oldDrive: PresetEffect = { ...drive, structure: defStructureAndOrder(old).structure, def: old };
     for (const def of FACTORY) {
       const mask = FACTORY_FX_MASKS[def.name];
       if (mask === undefined) continue;
       const base = defStructureAndOrder(def).structure;
-      const was = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
-      const then = drawerPresetStructure(base, was.map(f => f.structure));
-      chains.set(then, was);
-      if (DUCK_LEFT_OUT.includes(def.name)) continue;
-      const now = [...was, duck];
-      const today = drawerPresetStructure(base, now.map(f => f.structure));
-      chains.set(today, now);
-      moves.set(then, today);
-      before.set(today, was.length);
+      const now = legacyEffects(FX_PRESET_KINDS.filter((_, i) => mask & (1 << i)));
+      const forms = now.some(f => f.structure === drive.structure) ? [now, now.map(f => (f.structure === drive.structure ? oldDrive : f))] : [now];
+      for (const was of forms) {
+        const then = drawerPresetStructure(base, was.map(f => f.structure));
+        chains.set(then, was);
+        const ducked = [...was, duck];
+        const today = drawerPresetStructure(base, ducked.map(f => f.structure));
+        chains.set(today, ducked);
+        moves.set(then, today);
+        before.set(today, was.length);
+      }
     }
     factoryDrawers = { moves, chains, before };
   }
   return factoryDrawers;
+}
+
+/** FX drawer preset `preset` (FXD1) with its effects' copies (Preset.fx) from the factory drawer of its structure when
+ *  it has none (one read back from an FM-1; factoryDrawerChains), so they are known where only copies tell them
+ *  (instrument.ts translatePreset); anything else as it is */
+export function withChainCopies(preset: Preset): Preset {
+  const chain = preset.fx || !drawerPresetInfo(preset) ? undefined : factoryDrawerChains().chains.get(preset.structure);
+  return chain ? { ...preset, fx: chain } : preset;
 }
 
 /** how many of the effects of an FX drawer of the instrument of structure `owner` (their structures, in order) that
@@ -283,6 +302,16 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
  *  the factory added since (D-1241). Null when they are not */
 export function factoryDrawerBefore(owner: string, effects: string[]): number | null {
   return factoryDrawerChains().before.get(drawerPresetStructure(owner, effects)) ?? null;
+}
+
+/** The effects' structures of an FXD1 preset, in chain order, when they are known without a patch: its own copies
+ *  (Preset.fx), the factory drawer of that structure, or a search resolveEffects already made for it; null otherwise.
+ *  What a 1.34 FM-1's v2 record names in its DRAWER section (device.ts putPreset, D-1683). */
+export function knownDrawerEffects(preset: Pick<Preset, 'structure' | 'values'> & { fx?: readonly { structure: string }[] }): string[] | null {
+  const info = drawerPresetInfo(preset);
+  if (!info) return null;
+  const lists = [preset.fx?.map(f => f.structure), factoryDrawerChains().chains.get(preset.structure)?.map(f => f.structure), found.get(`${preset.structure}/${preset.values.length}`)];
+  return lists.find(l => l?.length === info.count && drawerPresetStructure(info.baseStructure, l) === preset.structure) ?? null;
 }
 
 /** An FX drawer preset (FXD1) of a factory instrument's drawer as it was before DUCK, as one of today's: DUCK added last,

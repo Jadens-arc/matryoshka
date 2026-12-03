@@ -78,3 +78,49 @@ describe('the patch menu (popMenu, #152)', () => {
     expect(a.getAttribute('aria-expanded')).toBe('false');
   });
 });
+
+describe('an item with a badge (an older-version preset\'s "older version · Update", D-1658, D-1659)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+  const buttons = (): string[] => [...menu()!.querySelectorAll('[role=menuitem]')].map((b) => b.textContent ?? '');
+
+  it('shows the badge with its tag beside the item; the item still runs its own action', () => {
+    const load = vi.fn(), update = vi.fn();
+    popMenu([{ text: 'Velour Bass', run: load, badge: { tag: 'v1.13', text: 'older version · Update', title: 'made on v1.13', run: update } }], anchor());
+    expect(buttons()).toEqual(['Velour Bass', 'v1.13 older version · Update']);
+    expect(menu()!.querySelector('.ctx-badge')?.getAttribute('title')).toBe('made on v1.13');
+    menu()!.querySelector<HTMLButtonElement>('[role=menuitem]')!.click();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
+  });
+
+  it('the badge runs its action and closes the menu', () => {
+    const load = vi.fn(), update = vi.fn();
+    popMenu([{ text: 'Velour Bass', run: load, badge: { text: 'older version · Update', title: '', run: update } }], anchor());
+    menu()!.querySelector<HTMLButtonElement>('.ctx-badge')!.click();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
+  });
+
+  it('a badge that returns items puts them in its row\'s place, the menu open and the first of them focused; the arrows reach them', () => {
+    const replace = vi.fn();
+    popMenu([
+      { text: 'Init', run: vi.fn() },
+      { text: 'Velour Bass (v1.13)', run: vi.fn(), badge: { text: 'older version · Update', title: '', run: () => [{ text: 'Replace "Velour Bass"', run: replace }, { text: 'Keep both', run: vi.fn() }] } },
+      { text: 'Save as…', run: vi.fn() },
+    ], anchor());
+    menu()!.querySelector<HTMLButtonElement>('.ctx-badge')!.click();
+    expect(menu()).not.toBeNull();
+    expect(buttons()).toEqual(['Init', 'Replace "Velour Bass"', 'Keep both', 'Save as…']);
+    expect(document.activeElement?.textContent).toBe('Replace "Velour Bass"');
+    key('ArrowDown');
+    expect(document.activeElement?.textContent).toBe('Keep both');
+    key('ArrowUp');
+    (document.activeElement as HTMLButtonElement).click();
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(menu()).toBeNull();
+  });
+});

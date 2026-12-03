@@ -2,15 +2,15 @@
  * Copyright (C) 2026 Jadens-arc */
 /* Stored samples over the editor's link (docs/ledger/samples.md D-1614; web/src/sample-link.ts the other end) and the
  * engine's table of them (D-1613). proto.c hands the commands here (M1_SAMPLES):
- *   SMP_PUT  0x04  num u8, index u8, count u8, slot u8, name[20]: the piece CHUNK uploaded into m1_up (its record data,
+ *   SMP_PUT  0x08  num u8, index u8, count u8, slot u8, name[20]: the piece CHUNK uploaded into m1_up (its record data,
  *                  D-1609) into slot `slot`. Index 0 begins the write (the Sampler stops playing sample num); index count - 1
  *                  ends it: the new sample stands and the old write's pieces go. -> ACK (seq: index, aux: num). S_USED: the
  *                  slot holds a patch or another sample's piece; S_RANGE: no whole upload, a piece out of order, or the last
  *                  piece leaves no whole sample (the write is dropped and the old sample plays again).
- *   SMP_DEL  0x05  num u8: every piece of sample num erased; its slots are empty patch slots again. -> ACK (seq: num)
- *   SMP_INFO 0x06  num u8 -> SMP (0x6B): num, whole u8, count u8, root u8, flags u8, name[20], frames, start, loop start,
+ *   SMP_DEL  0x09  num u8: every piece of sample num erased; its slots are empty patch slots again. -> ACK (seq: num)
+ *   SMP_INFO 0x0A  num u8 -> SMP (0x6D): num, whole u8, count u8, root u8, flags u8, name[20], frames, start, loop start,
  *                  loop end, release (u32 each), then the slot of each piece in index order (whole 0: count 0, no slots)
- *   SMP_GET  0x07  num u8, index u8, offset u16 -> SMP_DATA (0x6C): num, index, offset u16, total u16, then up to 256 bytes
+ *   SMP_GET  0x0B  num u8, index u8, offset u16 -> SMP_DATA (0x6E): num, index, offset u16, total u16, then up to 256 bytes
  *                  of the piece's record data from offset (total 0: no such piece)
  * The engine reads the pieces in place through the flash's read window (SMP_XIP, D-1605). Before a write or a delete
  * touches a sample's sectors its table entry is cleared (eng_sample_set with no pieces), so the audio never reads a sector
@@ -20,7 +20,7 @@
 #ifndef SMP_XIP
 #define SMP_XIP(off) fm1_xip_ptr(off)
 #endif
-enum { C_SMP_PUT = 0x04, C_SMP_DEL = 0x05, C_SMP_INFO = 0x06, C_SMP_GET = 0x07, R_SMP = 0x6B, R_SMP_DATA = 0x6C };
+enum { C_SMP_PUT = 0x08, C_SMP_DEL = 0x09, C_SMP_INFO = 0x0A, C_SMP_GET = 0x0B, R_SMP = 0x6D, R_SMP_DATA = 0x6E };
 #define SMP_INFO_LEN 45u                         /* SMP's bytes before the slots */
 #define SMP_DATA_MAX 256u                        /* SMP_DATA's record bytes at most */
 

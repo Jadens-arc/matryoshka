@@ -42,6 +42,9 @@ export interface Fm1Events {
    *  op 6 pattern `from` of module `to` shifted (`hash`: protocol.ts PATTERN_OP) */
   patternOp?(op: number, from: number, to: number, hash: number): void;
   mute?(module: number, on: boolean): void;
+  /** right after each mute (#1510): the track's drum rows muted (row-mutes.ts words) and its mute, after a track mute,
+   *  a row mute or a row solo on the SEQ page */
+  rowMutes?(module: number, on: boolean, rows: number[]): void;
   /** the FM-1 armed or disarmed (#139, #191, #395: REC held + a black key, SEL, the SEQ page): the armed modules, by
    * their index in the binary, as a mask in ARM_WORDS words (#721) */
   arms?(words: number[]): void;
@@ -86,6 +89,8 @@ interface Exports {
   fm1w_transport(run: number): void;
   fm1w_play_turned(): void;
   fm1w_mute(module: number, on: number): void;
+  /** a drum track's row mutes, row-mutes.ts words (absent from a wasm built before #1510) */
+  fm1w_row_mutes?(module: number, w0: number, w1: number, w2: number, w3: number): void;
   fm1w_arm_mask(...w: number[]): void;   // 8 words (ENG_MSET_WORDS, patch.ts ARM_WORDS)
   /** (absent from a wasm built before D-907) */
   fm1w_tempo?(patch: number, bpm: number, meter: number): void;
@@ -106,6 +111,7 @@ export class Fm1Ui {
   static async create(bytes: BufferSource, ev: Fm1Events = {}): Promise<Fm1Ui> {
     let memory: WebAssembly.Memory | null = null;
     const played: KeyPlay[] = [];
+    let muted = false;   // (the last mute's: row_mute follows it, for the same track)
     const env = {
       note: (n: number, v: number, on: number, kind: number, target: number) => { played.push({ note: n, vel: v, on: on !== 0, ...(kind ? { kind, target } : {}) }); },
       focus: (d: number, g: number) => ev.focus?.(d, g),
@@ -127,7 +133,8 @@ export class Fm1Ui {
         const b = new Uint8Array(memory!.buffer, at + 2 * j, 2);
         return { pat: b[0], shift: (b[1] << 24) >> 24 };
       }) : []),
-      mute: (m: number, on: number) => ev.mute?.(m, on !== 0),
+      mute: (m: number, on: number) => { muted = on !== 0; ev.mute?.(m, muted); },
+      row_mute: (m: number, w0: number, w1: number, w2: number, w3: number) => ev.rowMutes?.(m, muted, [w0 >>> 0, w1 >>> 0, w2 >>> 0, w3 >>> 0]),
       pattern_op: (op: number, from: number, to: number, hash: number) => ev.patternOp?.(op, from, to, hash >>> 0),
       voice: (m: number, at: number) => { if (memory) ev.voice?.(m, new Uint8Array(memory.buffer, at, DX7_VOICE).slice()); },
       arms: (...w: number[]) => ev.arms?.(w.map((x) => x >>> 0)),
@@ -175,6 +182,12 @@ export class Fm1Ui {
   playTurned(): void { this.x.fm1w_play_turned?.(); }
   /** a track muted / unmuted on the FM-1 it follows (MUTE_NOW): its black key's light follows */
   mute(module: number, on: boolean): void { this.x.fm1w_mute(module, on ? 1 : 0); }
+  /** a drum track's rows muted on the FM-1 it follows (MUTE_NOW with rows, #1510; row-mutes.ts words): the copy's engine
+   *  and its key lights follow */
+  rowMutes(module: number, rows: readonly number[]): void {
+    const w = (i: number): number => (rows[i] ?? 0) >>> 0;
+    this.x.fm1w_row_mutes?.(module, w(0), w(1), w(2), w(3));
+  }
   /** the page's TEMPO setting, global tempo and time signature (D-907, #1011): the emulated FM-1 plays and shows them */
   tempo(global: boolean, bpm: number, meter: number): void { this.x.fm1w_tempo?.(global ? 0 : 1, Math.round(bpm), meter); }
   /** the editor's armed devices (#191): their modules as a mask (arm.ts armMask, ARM_WORDS words, #721, #1286) */

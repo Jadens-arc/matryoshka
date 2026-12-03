@@ -94,6 +94,7 @@ function credits(): string {
       ${link('https://hugelton.itch.io/', 'Plugins on itch.io')}</p></div>
     <div class="credit"><p>${link('https://github.com/WiggisModular/Modular-1', 'Modular-1')}, by ${link('https://github.com/morgulbrut', '@morgulbrut')} /
       ${link('https://github.com/WiggisModular', 'WiggisModular')}: the modular synthesizer this project grew from.</p></div>
+    <p class="muted credit-icons">The seedling and dice icons beside Mutate, Generate and Randomize results are from ${link('https://fontawesome.com', 'Font Awesome Free')} by Fonticons, Inc., ${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}.</p>
     <p class="muted about-foot">Version ${esc(versionLabel())} · ${link(notesUrl(), 'What’s new')} · GPL-3.0-only · ${link(REPO, 'Source')} · ${link(`${REPO}/issues`, 'Issues')} · Not affiliated with M-VAVE or Clavia.</p>
   </section>`;
 }

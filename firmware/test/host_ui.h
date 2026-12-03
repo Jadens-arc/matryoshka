@@ -27,7 +27,7 @@ static uint32_t bank_slots = 60u;          /* proto.c / slotstore.c: the slots t
 static uint64_t bank_mask = 0x3FFFu;     /* slotstore.c: the occupied slots (the preview: the factory patches) */
 static uint8_t pv_bin[4096];               /* the previewed patch (proto.c's m1_cur) */
 static uint32_t pv_len;
-#define FELUCCA_VERSION "v1.33.0-DEV"
+#define FELUCCA_VERSION "v1.34.0-DEV"
 #define FM1_TICKS_PER_US 24u
 
 /* lcd.c's two line buffers (#377) and their rule: on the device the DMA reads the one just sent until the next transfer
@@ -235,6 +235,9 @@ static int m1_preset_name(uint32_t dev, const char *name)
 static uint32_t host_preset_stored;         /* presets stored on the panel (#194) */
 static uint32_t host_preset_structure;
 static void m1_preset_stored(uint32_t structure, const char *name) { host_preset_structure = structure; (void)name; host_preset_stored++; }
+static uint32_t host_glide[ENG_GLIDE_BYTES / 4u];   /* main.c's bank_buf: a preset load's glides (#1545) */
+static uint8_t host_glide_held;                      /* ... while a palette switch or a SLOT_GET borrow keeps it */
+static void *m1_glide_area(void) { return host_glide_held ? 0 : host_glide; }
 #include "../src/font5x7.c"
 #include "../src/font_bc.c"
 static const uint8_t *m1_panel(void) { uint32_t at = eng_panel_at(pv_bin, pv_len); return at ? pv_bin + at : 0; }

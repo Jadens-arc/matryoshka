@@ -72,9 +72,9 @@ function fake() {
 describe('stored samples over the link (D-1614)', () => {
   it('lays out its frames as smp_link.c reads them', () => {
     expect(parse(smpPutFrame(2, 1, 3, 40, 'AB'))!.payload).toEqual([2, 1, 3, 40, 65, 66, ...new Array(18).fill(0)]);
-    expect(parse(smpPutFrame(2, 1, 3, 40, 'AB'))!.cmd).toBe(0x04);
-    expect(parse(smpInfoFrame(5))!).toEqual({ cmd: 0x06, payload: [5] });
-    expect(parse(smpGetFrame(5, 2, 768))!).toEqual({ cmd: 0x07, payload: [5, 2, 0, 3] });
+    expect(parse(smpPutFrame(2, 1, 3, 40, 'AB'))!.cmd).toBe(0x08);
+    expect(parse(smpInfoFrame(5))!).toEqual({ cmd: 0x0a, payload: [5] });
+    expect(parse(smpGetFrame(5, 2, 768))!).toEqual({ cmd: 0x0b, payload: [5, 2, 0, 3] });
   });
 
   it('reads SMP: the settings, the name and the slots', () => {

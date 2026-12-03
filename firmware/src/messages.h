@@ -22,6 +22,7 @@
 #define MSG_PRESET "PRESET "                            /* then the preset's name */
 #define MSG_STORED_SHORT "STORED SHORT: SEE EDITOR"
 #define MSG_PRESET_DELETED "PRESET DELETED: SOUND KEPT"
+#define MSG_PATTERN_KEPT "PATTERN KEPT: EDITED"        /* a preset's pattern or song not put over an edited one (D-1677) */
 #define MSG_NONE_PATCHES "NONE. HOME+PRESET: PATCHES"
 #define MSG_OLD_PATCH "OLD PATCH: SEND + SAVE IT"
 #define MSG_NONE_YET "NONE YET: ENV+SAVE STORES"
@@ -36,6 +37,8 @@
                                                          * device of effect modules it knows no targets of (fx_sel_switch) */
 #define MSG_ON " ON"                                    /* after a button's or a track's name */
 #define MSG_OFF " OFF"
+#define MSG_SIDECHAIN_OUT "SIDECHAIN OUT"              /* a Toggle of Note Outs only (a kit's SC OUT on ARP), then MSG_ON /
+                                                         * MSG_OFF (owner ruling G, #1511) */
 #define MSG_OCTAVE "OCTAVE "                            /* then +1, 0, -1 */
 #define MSG_TEMPO "TEMPO "                              /* then the bpm */
 #define MSG_TURN_PRESET ": TURN PRESET"                 /* after TEMPO n, PLAY held */
@@ -63,6 +66,15 @@
 #define MSG_SANDBOX "SANDBOX"                           /* the footer, where the patch's name goes */
 #define MSG_SANDBOX_EDITED MSG_SANDBOX " *"             /* the same, the patch with unsaved edits */
 #define MSG_BROWSER_PLAYS "THE BROWSER PLAYS THIS PATCH"
+
+/* SAVE keeps changed devices as presets (Q13 on a factory slot, Q12 on the user's own; fm1_save.h, D-1692): the bar names
+ * what it kept, fitted to the bar: SAVED: VELOUR BASS + PATTERN, SAVED: VELOUR BASS + PATCH, SAVED: 3 PRESETS + PATTERN */
+#define MSG_SAVED "SAVED: "
+#define MSG_SAVED_PATTERN " + PATTERN"                  /* an edited pattern went to the pattern store with its preset */
+#define MSG_SAVED_PATCH " + PATCH"                      /* the slot written too (the user's copy, or a structural edit) */
+#define MSG_SAVED_PRESETS " PRESETS"                    /* SAVED: 3 PRESETS, when the names do not fit */
+#define MSG_SAVED_NOTHING "NOTHING TO SAVE"             /* a factory slot, nothing SAVE keeps changed (Q11a) */
+#define MSG_SAVED_PAT_FULL "PATTERN STORE FULL"         /* an edited pattern could not be stored (its preset was) */
 
 /* the palette (#1196: palette.c, pal_ui.c; the owner's wording, C1): a position's number 1..8 and a slot's 1..60 go
  * between the parts */
@@ -104,6 +116,7 @@
 /* the SEQ and SONG pages (seq_ui.c) */
 #define MSG_NO_STEPS "NO STEPS MODULE"
 #define MSG_NO_TRACK "NO TRACK "                        /* then the black key's track number */
+#define MSG_NO_ROW "NO ROW "                            /* then the key's drum row number (SEQ held on a drum-grid track, #1510) */
 #define MSG_MUTED " MUTED"                              /* after the track's name; MSG_ON when unmuted */
 #define MSG_TIED "TIED"
 #define MSG_TIE_OFF "TIE OFF"

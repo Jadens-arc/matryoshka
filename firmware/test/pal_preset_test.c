@@ -375,11 +375,33 @@ static void drawer(void)
     host_ps_init();
 }
 
+/* the palette's tempo (v2, Q11a: pal_tempo_of, pal_tempo_into): Main's TEMPO row read from a binary and written into one
+ * that is not loaded; nothing else in it moves, and it loads at that tempo */
+static void tempo(void)
+{
+    uint32_t len, mod, at, i, diff = 0;
+    int32_t t0;
+    check("tempo: fixture reads", !fixture(PLAIN));
+    at = pal_main_at(fix, fix_len, &mod);
+    t0 = pal_tempo_of(fix, fix_len);
+    check("tempo: the fixture's Main and its TEMPO row", at && t0 > 0);
+    memcpy(buf, fix, fix_len);
+    len = fix_len;
+    pal_tempo_into(buf, &len, M1_PATCH_MAX, 97 << 16);
+    check("tempo: written and read back", pal_tempo_of(buf, len) == 97 << 16 && t0 != 97 << 16);
+    for (i = 0; i < fix_len; i++)
+        diff += buf[i] != fix[i];
+    check("tempo: only the row's bytes change", len == fix_len && diff >= 1u && diff <= 4u);
+    check("tempo: the binary loads at that tempo", !eng_load(buf, len) && eng_get_param(mod, FM1_P_TEMPO) == 97 << 16);
+    check("tempo: no Main, nothing read", pal_tempo_of(buf, 4) == 0);
+}
+
 int main(void)
 {
     plain_and_poly();
     scoped();
     drawer();
+    tempo();
     if (failed) {
         printf("%d FAILED\n", failed);
         return 1;

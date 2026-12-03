@@ -5,8 +5,12 @@
  * header's magic is written last, so a cut write leaves the old sector as the record. The valid sector with the higher
  * seq (compared mod 2^16) wins. FACTORY RESET erases both.
  *
- *   +0 u32 magic 'M1PL'   +4 u8 version 1   +5 u8 entries 8   +6 u16 seq   +8 u16 body length   +10 u16 CRC-16 of the body
- *   +12 u32 0xFFFFFFFF    +16 body: 8 x {u16 n LE (0 = empty), n bytes = ENTRY (up to 335)}
+ *   +0 u32 magic 'M1PL'   +4 u8 version 2   +5 u8 entries 8   +6 u16 seq   +8 u16 body length   +10 u16 CRC-16 of the body
+ *   +12 u32 0xFFFFFFFF    +16 body: 8 x {u16 n LE (0 = empty), n bytes = ENTRY (up to 339)}
+ *
+ * Version 2 (1.34, Q11a): an ENTRY may end with i32 LE tempo, the patch's own (Main's TEMPO row, Q16; 0: none). Version 1
+ * records (no tempo) are still read; every write is version 2 (a v1 entry copied as it is). 1.33 reads a v2 record as
+ * empty, and nothing is erased.
  *
  * The record ends before 0xF00: the update loader erases a sector there whose 80 bytes at 0xF00 look like an update
  * record (loader/ldr_record.h), so those bytes stay erased.
@@ -18,7 +22,8 @@
 #define PAL_SEC_A 0xE5000u
 #define PAL_SEC_B 0xE6000u
 #define PAL_MAGIC 0x4C50314Du                    /* 'M1PL' */
-#define PAL_VERSION 1u
+#define PAL_VERSION 2u
+#define PAL_VERSION_V1 1u                        /* (still read: its entries keep no tempo) */
 #define PAL_HDR 16u
 #define PAL_END 0xF00u                           /* the record stays before this (the update loader's record place) */
 _Static_assert(PAL_HDR + PAL_N * (2u + PAL_ENTRY_MAX) <= PAL_END, "the largest palette record ends before 0xF00");
@@ -46,7 +51,7 @@ static int pal_head(uint32_t side, uint32_t *seq, uint32_t *blen)
 {
     uint8_t h[PAL_HDR], b[64];
     uint32_t a = pal_sec(side), n, c = 0xFFFFu, i, k;
-    if (st_read(a, h, PAL_HDR) || pal_rd32(h) != PAL_MAGIC || h[4] != PAL_VERSION || h[5] != PAL_N)
+    if (st_read(a, h, PAL_HDR) || pal_rd32(h) != PAL_MAGIC || (h[4] != PAL_VERSION && h[4] != PAL_VERSION_V1) || h[5] != PAL_N)
         return -1;
     n = pal_rd16(h + 8);
     if (n > PAL_END - PAL_HDR)
@@ -109,9 +114,9 @@ static uint32_t pal_entry(uint32_t pos, uint8_t *e)
     return n;
 }
 
-/* an ENTRY is well formed: the fixed part, ndev <= PAL_DEVS, each device's structure not 0 and its name 1..16
- * characters, nothing after the last device */
-static int pal_entry_ok(const uint8_t *e, uint32_t n)
+/* an ENTRY's devices are well formed: the fixed part, ndev <= PAL_DEVS, each device's structure not 0 and its name 1..16
+ * characters: where the last device ends; 0 malformed */
+static uint32_t pal_devs_end(const uint8_t *e, uint32_t n)
 {
     uint32_t at = PAL_FIXED, d;
     if (n < PAL_FIXED || n > PAL_ENTRY_MAX || e[PAL_FIXED - 1u] > PAL_DEVS)
@@ -121,7 +126,19 @@ static int pal_entry_ok(const uint8_t *e, uint32_t n)
             return 0;
         at += 10u + e[at + 9u];
     }
-    return at == n;
+    return at;
+}
+/* an ENTRY is well formed: its devices, then nothing or the tempo (4 bytes) */
+static int pal_entry_ok(const uint8_t *e, uint32_t n)
+{
+    uint32_t at = pal_devs_end(e, n);
+    return at && (at == n || at + PAL_TEMPO == n);
+}
+/* a well-formed ENTRY's tempo (Q16), 0 when it keeps none */
+static int32_t pal_entry_tempo(const uint8_t *e, uint32_t n)
+{
+    uint32_t at = pal_devs_end(e, n);
+    return at && at + PAL_TEMPO == n ? (int32_t)pal_rd32(e + at) : 0;
 }
 
 /* the names match: up to PAL_NAME characters, a zero ends one */

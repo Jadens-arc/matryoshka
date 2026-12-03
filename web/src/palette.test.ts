@@ -79,8 +79,8 @@ describe('the entry of a patch (#1196)', () => {
   it('moves a chip onto an empty position, and swaps it with a full one', () => {
     expect(moveOrder(0, 3)).toEqual([3, 1, 2, 0, 4, 5, 6, 7]);
   });
-  it('shows the first preset, +n, and the pattern on a chip', () => {
-    expect(chipMeta({ pos: 0, state: 'ok', name: 'X', presets: ['WARM1', 'B', 'C'], pattern: 2, cur: false, next: false, copy: true })).toBe('WARM1 +2 · P03');
+  it('a chip named after its presets shows its own name beside the pattern (owner 2026-12-02, N7)', () => {
+    expect(chipMeta({ pos: 0, state: 'ok', name: 'X', presets: ['WARM1', 'B', 'C'], pattern: 2, cur: false, next: false, copy: true })).toBe('X · P03');
     expect(chipMeta({ pos: 0, state: 'ok', name: 'X', presets: [], pattern: 0, cur: false, next: false, copy: true })).toBe('P01');
   });
 });
@@ -97,8 +97,8 @@ describe('re-pointing after Send bank (#1196)', () => {
 });
 
 /** the editor's link to a stand-in FM-1, and a palette on it with recorded ports */
-async function linked(o: { features?: number; features25?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
-  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, presetRoom: o.presetRoom });
+async function linked(o: { features?: number; features25?: number; features26?: number; presetRoom?: number; live?: boolean; candidates?: Candidate[]; current?: () => Patch; onSlot?: () => void; inBank?: (name: string) => boolean } = {}) {
+  const fm1 = new PaletteFm1({ features: o.features, features25: o.features25, features26: o.features26, presetRoom: o.presetRoom });
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -145,6 +145,21 @@ describe('the palette over the link (#1196)', () => {
     expect(palette.chips()[0]).toMatchObject({ state: 'ok', name: 'MY PAD', presets: ['Warm1'] });
     expect(said.at(-1)).toBe(`"My Pad" is palette 1 (uses preset Warm1; stored as a new patch in slot 2, as ${NO_SAME_STRUCTURE}; preset Warm1 sent to the FM-1)`);
     expect(fm1.ops.filter((op) => op === PALETTE.entryGet)).toEqual([]);   // (its hash was known: no ENTRY_GET)
+  });
+  it('sends the sound\'s own tempo with the entry to an FM-1 that keeps it (Q11a, D-1680), and none to one that does not', async () => {
+    const { p } = padPatch();
+    p.modules.find((m) => m.type === 'fm1')!.params.tempo = 97;
+    const now = await linked();
+    expect(await now.palette.add('My Pad', p)).toBe(true);
+    await now.fm1.quiet();
+    expect(now.fm1.entries[0]).toMatchObject({ name: 'MY PAD', tempo: 97 });
+    expect(now.palette.entries[0]?.tempo).toBe(97);
+    const old = await linked({ features26: 0 });
+    expect(await old.palette.add('My Pad', p)).toBe(true);
+    await old.fm1.quiet();
+    expect(old.fm1.entries[0]).toMatchObject({ name: 'MY PAD' });
+    expect(old.fm1.entries[0]!.tempo).toBeUndefined();
+    expect(old.fm1.ops.filter((op) => op === PALETTE.entryGet)).toEqual([]);   // (the hash the editor kept is the FM-1's)
   });
   it('points at a slot that holds the same patch, byte for byte, under the slot\'s own name, and at a dragged FM-1 slot', async () => {
     const { fm1, palette, link } = await linked();
@@ -990,19 +1005,48 @@ describe('a slot whose patch this browser has no copy of (owner 2026-11-27: "add
     expect(await r.palette.add('Hera 6 B', moved(hera(), 0))).toBe(true);
     await r.fm1.quiet();
     expect(r.fm1.entries[0]?.slot).not.toBe(3);
-    expect(r.said.at(-1)).toMatch(/stored as a new patch in slot \d+, as slot 4 · HERA 6 holds this patch from older factory sounds.*\. Update the FM-1's factory sounds, then Consolidate… makes it a preset on that slot$/);
-    expect(r.older).toEqual(['Slot 4 · HERA 6 holds this patch from older factory sounds: update them, then Consolidate… makes "Hera 6 B" a preset on it']);
+    expect(r.said.at(-1)).toMatch(/stored as a new patch in slot \d+, as slot 4 · HERA 6 holds this patch from older factory sounds.*\. Update the FM-1's factory sounds, then Update palette makes it a preset on that slot$/);
+    expect(r.older).toEqual(['Slot 4 · HERA 6 holds this patch from older factory sounds: update them, then Update palette makes "Hera 6 B" a preset on it']);
   });
-  it('Community\'s Monolith D against the factory one in slot 1 takes a patch of its own, and the line says which Monolith D it is', async () => {
-    const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS });
-    const bin = r.link.encodeFor(FM1_PRESETS['Monolith D']());
-    r.fm1.slots[0] = { slot: 0, used: true, length: bin.length, name: 'MONOLITH D' };
+  /** the FM-1 with factory patch `name` in slot 1, and Community's archived original of it added under `as` (`edit`: a
+   *  card value of its engine moved first; `known`: the editor's candidates hold the factory patch, else slot 1 is read
+   *  back) */
+  async function againstFactory(name: string, as: string, o: { edit?: boolean; known?: boolean } = {}) {
+    const r = await linked({ features25: FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS, ...(o.known ? { candidates: [{ name, patch: FM1_PRESETS[name], factory: true }] } : {}) });
+    const bin = r.link.encodeFor(FM1_PRESETS[name]());
+    r.fm1.slots[0] = { slot: 0, used: true, length: bin.length, name: name.toUpperCase() };
     r.fm1.bins[0] = bin;
-    expect(await r.palette.add('Monolith D', relocatedPatches['Monolith D']())).toBe(true);
+    const p = relocatedPatches[name]();
+    p.name = as;
+    if (o.edit) {
+      const a = p.assemblies!.find((x) => x.name === name)!, rows = rowOrder(p, a), values = currentValues(p, a);
+      values[0] = values[0] === 0 ? 0.25 : values[0] / 2;
+      setRows(p, rows, values);
+    }
+    expect(await r.palette.add(as, p)).toBe(true);
     await r.fm1.quiet();
-    expect(r.fm1.entries[0]?.slot).not.toBe(0);
-    expect(r.said.at(-1)).toContain('as this Monolith D is Community\'s, an earlier instrument than the factory Monolith D in slot 1, and no preset turns one into the other: open the factory Monolith D from Library › Patches to add it as a preset');
     expect(r.older).toEqual([]);
+    return r;
+  }
+  const community = 'this %s is Community\'s: the factory Monolith D\'s engine, in its patch from before the FX drawer, so it goes on slot 1';
+  it('Community\'s Monolith D v1.13 (today\'s engine, in its patch from before the FX drawer) goes on the factory Monolith D in slot 1, no patch stored, the slot\'s FX drawer all off and its Harmonizer off; the line says which Monolith D it is (by its Community title too, #1532; #1563)', async () => {
+    for (const as of ['Monolith D v1.13', 'Monolith D']) for (const known of [false, true]) {
+      const r = await againstFactory('Monolith D', as, { known });
+      expect([r.fm1.entries[0]?.slot, r.fm1.slots.filter((s) => s?.used).length]).toEqual([0, 1]);
+      expect(r.said.at(-1)).toBe(`"${as}" is palette 1: slot 1 · MONOLITH D (${community.replace('%s', as)}, whose presets hold it; Drive, Chorus, Delay, Reverb switched off, not in this sound; Harmonizer off, not in this sound)`);
+    }
+  });
+  it('Community\'s Monolith D v1.13 edited: its engine\'s card values go on slot 1 as a new preset under the name it is added as (D-1233, #1563)', async () => {
+    const r = await againstFactory('Monolith D', 'Monolith D v1.13', { edit: true });
+    expect([r.fm1.entries[0]?.slot, r.fm1.slots.filter((s) => s?.used).length]).toEqual([0, 1]);
+    expect(r.fm1.presets.map((p) => p.name)).toEqual(['Monolith D v1.13']);
+    expect(r.fm1.entries[0]?.devices.map((d) => d.name)).toContain('Monolith D v1.13');
+    expect(r.said.at(-1)).toContain(`${community.replace('%s', 'Monolith D v1.13')} as a preset; Drive, Chorus, Delay, Reverb switched off, not in this sound; Harmonizer off, not in this sound`);
+  });
+  it('Community\'s Oracle V v1.13, an earlier engine than the factory one in slot 1, takes a patch of its own, and the line says so', async () => {
+    const r = await againstFactory('Oracle V', 'Oracle V v1.13');
+    expect(r.fm1.entries[0]?.slot).not.toBe(0);
+    expect(r.said.at(-1)).toContain('as this Oracle V v1.13 is Community\'s, an earlier instrument than the factory Oracle V in slot 1, and no preset turns one into the other: open the factory Oracle V from Library › Patches to add it as a preset');
   });
 });
 

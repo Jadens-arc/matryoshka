@@ -151,6 +151,37 @@ fn sp_to_register_pair_head() {
     }
 }
 
+/// The rotate right `R = R <> #i` (`c4 e1`, the eighth fix): destination bits 28..31, source 20..23, count bits 16..19
+/// with bit 24 on top, as its siblings `R = R << #i` / `>>` / `>>>` (`c0 e1`) have. ps_scan (1.34, #1578) switches over
+/// the preset slot magics PRS1..PRS4 with `r1 += r4` (r4 = -PRS1) and `c4 e1 18 11` r1 = r1 <> 24, then `if (r1 > 3)`
+/// and a tbb: the magics give 0..3, every other word more. fm1-emu knew 13 samples (even sources, r0..r7 only).
+#[test]
+fn rotate_right_immediate() {
+    let mut ram = Ram(vec![0; 0x1000]);
+    let mut cpu = Cpu::new(0);
+    for (magic, k) in [(0x3153_5250u32, 0u32), (0x3253_5250, 1), (0x3353_5250, 2), (0x3453_5250, 3)] {
+        cpu.regs[1] = magic.wrapping_sub(0x3153_5250);
+        run(&mut cpu, &mut ram, [0xc4, 0xe1, 0x18, 0x11]);
+        assert_eq!(cpu.regs[1], k, "r1 = r1 <> 24 for {magic:#x}");
+    }
+    for other in [0x3153_5251u32, 0x3553_5250, 0xffff_ffff, 0x3153_4250] {
+        cpu.regs[1] = other.wrapping_sub(0x3153_5250);
+        run(&mut cpu, &mut ram, [0xc4, 0xe1, 0x18, 0x11]);
+        assert!(cpu.regs[1] > 3, "r1 = r1 <> 24 for {other:#x}: {:#x}", cpu.regs[1]);
+    }
+    // every encoding with bits 25..27 clear (in the siblings they pick <<, >> or >>>)
+    for hw in (0..0x1_0000u32).filter(|hw| hw & 0x0e00 == 0) {
+        let (d, s, n) = ((hw >> 12) as usize, (hw >> 4 & 15) as usize, (hw & 15) | (hw >> 8 & 1) << 4);
+        for i in 0..16 {
+            cpu.regs[i] = 0x8123_4567u32.rotate_left(i as u32 * 3) ^ hw;
+        }
+        let mut want = cpu.regs;
+        want[d] = cpu.regs[s].rotate_right(n);
+        run(&mut cpu, &mut ram, [0xc4, 0xe1, hw as u8, (hw >> 8) as u8]);
+        assert_eq!(cpu.regs, want, "c4 e1 {:02x} {:02x}: r{d} = r{s} <> {n}", hw & 0xff, hw >> 8);
+    }
+}
+
 /// Runs the 4-byte branch `code` at `at` on `cpu` and returns where it went.
 fn branch(cpu: &mut Cpu, ram: &mut Ram, at: u32, code: [u8; 4]) -> u32 {
     ram.0[at as usize..at as usize + 4].copy_from_slice(&code);

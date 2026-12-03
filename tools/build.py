@@ -412,11 +412,12 @@ def build_app():
     if VERSION:
         flags.append(f'-DFELUCCA_VERSION="{VERSION}"')
     # #798: the audio path for speed. modular.c goes to LLVM IR at SPEED without the optimizer, tools/size_fns.py marks
-    # every function the audio interrupt cannot reach 'optsize' (what -Os gives each function), then the IR is compiled
-    # at SPEED. FELUCCA_SPEED=0: -Os everywhere, compiled directly (the build before #798)
+    # every function the audio interrupt cannot reach 'optsize' (what -Os gives each function; the UI's 'minsize' too,
+    # with internal linkage), then the IR is compiled at SPEED. FELUCCA_SPEED=0: -Os everywhere, compiled directly (the
+    # build before #798). Each function and variable in a section of its own: the link drops those nothing uses
     speed = os.environ.get("FELUCCA_SPEED", SPEED)
     size = speed != "0"
-    sflags = [f for f in flags if f != "-Os"] + [speed] if size else flags
+    sflags = [f for f in flags if f != "-Os"] + [speed, "-fdata-sections"] if size else flags
     cmain = (("cc", *sflags, "-S", "-emit-llvm", "-Xclang", "-disable-llvm-optzns", "-c",
               FW / "src" / "modular.c", "-o", OUT / "matryoshka.ll") if size else
              ("cc", *flags, "-c", FW / "src" / "modular.c", "-o", OUT / "matryoshka.o"))
@@ -426,8 +427,8 @@ def build_app():
            ("cc", "-c", FW / "hal" / "fm1_cpu1.S", "-o", OUT / "fm1_cpu1.o"),   # the second core's entry (#271)
            cmain)
     if size:
-        subprocess.run([sys.executable, SRC / "tools" / "size_fns.py", OUT / "matryoshka.ll", OUT / "matryoshka_size.ll"],
-                       check=True)
+        subprocess.run([sys.executable, SRC / "tools" / "size_fns.py", OUT / "matryoshka.ll", OUT / "matryoshka_size.ll",
+                        *FAST_TEXT], check=True)
         tc("cc", *[f for f in sflags if not f.startswith(("-I", "-D", "-W"))], "-c",
            OUT / "matryoshka_size.ll", "-o", OUT / "matryoshka.o")
     if FAST_TEXT:                                       # see FAST_TEXT; the toolchain's objcopy cannot rename
@@ -437,8 +438,8 @@ def build_app():
     elf = OUT / "matryoshka.elf"
     lib = toolchain() / "pi32v2" / "lib" / "r3"     # the FPU's libm and float helpers (FPU_FLAGS)
     libm = [str(lib / "libm.a")] if os.environ.get("M1_BENCH") == "1" else []   # the benchmark's sinf, expf, ...
-    tc("pi32v2/bin/ld", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o", OUT / "fm1_cpu1.o",
-       OUT / "matryoshka.o", *libm, str(lib / "libcompiler-rt.a"), "-o", elf)   # float and 64-bit helpers
+    tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", FW / "app.ld", OUT / "crt0.o", OUT / "fm1_vec.o",
+       OUT / "fm1_isr.o", OUT / "fm1_cpu1.o", OUT / "matryoshka.o", *libm, str(lib / "libcompiler-rt.a"), "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "c1text.bin", "fasttext.bin"):
         (OUT / sect).unlink(missing_ok=True)
     *_, syms, dis, rt, c1 = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),

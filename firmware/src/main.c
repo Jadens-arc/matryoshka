@@ -423,6 +423,7 @@ static void bt_spin(uint32_t *v)                /* DIAG 139: TIMER4 back to back
 }
 
 static uint32_t cin_log_diag(uint32_t page, uint8_t *out);   /* clock_in.h: the MIDI clock-in log (#870) */
+typedef char ld_n[sizeof ld_t / sizeof ld_t[0] == LM_N ? 1 : -1];   /* (modular.c's marks: one per engine.c LM_*) */
 static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)   /* (not inlined: off m1_handle's frame, #1452) */
 {
     const uint8_t *b = (const uint8_t *)&diag_prev;
@@ -437,6 +438,16 @@ static __attribute__((noinline)) uint32_t m1_diag(uint32_t page, uint8_t *out)  
     }
     if (page == 202u)                           /* #1196: the last palette switch (palette.c pal_diag) */
         return pal_diag(out);
+    if (page == 203u) {                         /* #1552: the last patch load's phases (engine.c LM_*, modular.c ld_t), us
+                                                 * each as u16 (tools/m1_link.py loadtime) */
+        for (i = 0; i + 1u < LM_N; i++) {
+            uint32_t us = (ld_t[i + 1u] - ld_t[i]) / FM1_TICKS_PER_US;
+            us = us > 65535u ? 65535u : us;
+            out[2u * i] = (uint8_t)us;
+            out[2u * i + 1u] = (uint8_t)(us >> 8);
+        }
+        return 2u * (LM_N - 1u);
+    }
     if (page == 100u || page == 101u)           /* #1170: USB audio at a fixed level (100) or at MASTER's (101), taken only
                                                  * in the device test mode (audio.c usb_fixed) */
         return usb_fixed_diag(page, test_input_recent(), out);
@@ -1011,17 +1022,28 @@ static const char *m1_patch_name(void) { return label_buf[0] ? label_buf : patch
 
 static void fallback_boot(void);
 
-/* a slot's patch as read (preset_load), a factory patch unpacked (factory_write) */
-static uint8_t bank_buf[M1_PATCH_MAX] ENG_POOL;
+/* a slot's patch as read (preset_load), a factory patch unpacked (factory_write); between them a preset load's glides
+ * (#1545: m1_glide_area, engine.c eng_preset_begin) */
+static uint8_t bank_buf[M1_PATCH_MAX] __attribute__((aligned(4))) ENG_POOL;
+_Static_assert(ENG_GLIDE_BYTES <= M1_PATCH_MAX, "a preset load's glides fit in bank_buf");
+/* bank_buf for a use of its own: a preset load gliding in it ends first, its rows at their new values (#1545) */
+static void bank_claim(void) { eng_preset_snap(); }
+
+#include "fm1_save.h"                               /* SAVE keeps changed devices as presets (Q13, Q12); a factory slot's presets */
 
 /* slot n into the engine; an empty slot or one that does not load (or past M1_PATCH_MAX: m1_set_current, #1134): the
- * fallback patch. 0 = the slot's patch runs */
+ * fallback patch. A factory slot (fm1_save.h fs_factory) plays the user presets that took the place of the factory presets
+ * its devices name (fs_shadows, D-1693: what SAVE kept there), their saved patterns too (dp_pointers_apply); that is the
+ * slot as it loads, no edit. 0 = the slot's patch runs */
 static int preset_load(uint32_t n)
 {
-    uint32_t len = 0;
+    uint32_t len = 0, shadow = 0, k;
     char slot_name[M1_NAME + 1];
     m1_slot_back();                             /* (a mode 1 SLOT_GET's borrow ends first: a program change meanwhile) */
-    if (!slot_used(n) || sl_read(n, bank_buf, &len, slot_name) || m1_apply(bank_buf, len) || m1_set_current(bank_buf, len)) {
+    bank_claim();
+    if (slot_used(n) && !sl_read(n, bank_buf, &len, slot_name))
+        shadow = fs_slot_presets(bank_buf, &len, slot_name, sl_buf);
+    if (!slot_used(n) || !len || m1_apply(bank_buf, len) || m1_set_current(bank_buf, len)) {
         fallback_boot();
         cur_preset = n < bank_slots ? n : 0u;
         return -1;
@@ -1030,6 +1052,13 @@ static int preset_load(uint32_t n)
     cur_from_editor = 0;
     put(label_buf, slot_name)[0] = 0;
     patch_label = label_buf;
+    if (shadow) {
+        pages_ensure();
+        for (k = 0; k < 32u; k++)
+            if ((shadow >> k & 1u) && pages_dev_of(k) < pg_ndev)
+                dp_pointers_apply(pages_dev_of(k));
+        m1_edited = 0;
+    }
     screen_patch();                             /* (while PRESET's last name shows: in place, #170) */
     if (patches_up) {
         m1_slot_now(n, label_buf);                  /* the editor follows the slot (#65) */
@@ -1066,15 +1095,46 @@ static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t
         (void)ps_read(list[k], structure, name, n);
     return cnt;
 }
+_Static_assert(M1_P2_WORDS == PS_MAXW, "PRESET_PUT2 carries a whole v2 record");
+/* the record m1_presets read last: bit 0 v2, bit 1 its DRAWER section, bit 2 PATTERN, bit 3 SONG (PRESET's flags byte) */
+static uint32_t m1_preset_flags(void)
+{
+    const int32_t *b;
+    uint32_t w;
+    if (!ps_body(&b))
+        return 0;
+    return 1u | (ps_section(PS_SEC_DRAWER, &w) ? 2u : 0u) | (ps_section(PS_SEC_PATTERN, &w) ? 4u : 0u)
+         | (ps_section(PS_SEC_SONG, &w) ? 8u : 0u);
+}
+/* PRESET_GET (v1): a v2 record is none (a v1 frame cannot carry its sections, fw-contract.md (d)) */
 static int m1_preset_get(uint32_t structure, const char *name, int32_t *vals, uint32_t *n)
 {
     char nm[PS_NAME + 1u];
+    const int32_t *b;
     uint32_t st, i;
     int s = ps_find(structure, name);
-    if (s < 0 || ps_read((uint32_t)s, &st, nm, n))
+    if (s < 0 || ps_read((uint32_t)s, &st, nm, n) || ps_body(&b))
         return -1;
     for (i = 0; i < *n; i++)
-        vals[i] = ps_vbuf[i];
+        vals[i] = ps_vals()[i];
+    return 0;
+}
+/* PRESET_GET2: the record as a v2 payload (*body in ps_vbuf): a v1 record's values behind a descriptor of no sections */
+static int m1_preset_get2(uint32_t structure, const char *name, const int32_t **body, uint32_t *nw)
+{
+    char nm[PS_NAME + 1u];
+    uint32_t st, n, i;
+    int s = ps_find(structure, name);
+    if (s < 0 || ps_read((uint32_t)s, &st, nm, &n))
+        return -1;
+    if (!(*nw = ps_body(body))) {                   /* (v1: at most PS_V1_MAXV values, room behind them) */
+        for (i = n; i > 0u; i--)
+            ps_vbuf[i] = ps_vbuf[i - 1u];
+        ps_vbuf[0] = (int32_t)(n | PS_LAYOUT2 << 24);
+        *body = ps_vbuf;
+        *nw = n + 1u;
+        ps_rv = 0;                                  /* (ps_vbuf no longer holds the record as read) */
+    }
     return 0;
 }
 static int m1_preset_put(uint32_t structure, const char *name, const int32_t *vals, uint32_t n)
@@ -1084,6 +1144,12 @@ static int m1_preset_put(uint32_t structure, const char *name, const int32_t *va
         return -1;
     rc = ps_put(structure, name, vals, n);
     return rc;
+}
+static int m1_preset_put2(uint32_t structure, const char *name, const int32_t *body, uint32_t nw)
+{
+    if (!flash_ok)
+        return -1;
+    return ps_put2(structure, name, body, nw);
 }
 static int m1_preset_del(uint32_t structure, const char *name)
 {
@@ -1133,6 +1199,9 @@ static __attribute__((noinline)) int m1_slot_info(uint32_t slot, char *name, uin
 }
 
 #include "slot_get.h"                               /* SLOT_GET: a slot's binary for the editor's backup (#1202 P2) */
+/* pages_ui.c dp_load: bank_buf for a preset load's glides (#1545, engine.c eng_preset_begin) while it keeps nothing (no
+ * palette switch waits in it, no SLOT_GET borrow); every other use takes it back first (bank_claim) */
+static void *m1_glide_area(void) { return pal_next == PAL_NONE && !slot_bk ? bank_buf : 0; }
 
 /* The loading screen (splash.c): the logo, then what is being loaded and a bar, from the first LCD write until the patches
  * are up */
@@ -1173,6 +1242,7 @@ static void factory_write(uint32_t s, uint32_t i)
     char name[M1_NAME];
     int32_t len;
     fm1_wdt_feed();
+    bank_claim();
     if (!fc_patch_info(i, name, 0, 0) && (len = fc_patch(i, bank_buf, sizeof bank_buf)) > 0)
         (void)store_write(s, name, bank_buf, (uint32_t)len);
 }
@@ -1235,6 +1305,7 @@ static int bank_add(uint32_t set, char *msg)
 static uint64_t bank_upgrade(void)
 {
     boot_step("FACTORY PATCHES");
+    bank_claim();
     return bu_run(bank_buf, sizeof bank_buf);
 }
 
@@ -1313,6 +1384,7 @@ static const char *bank_patterns(const char **then)
 {
     char name[M1_NAME + 1];
     uint32_t s, len, moved = 0, full = 0;
+    bank_claim();
     if (!pt_on)
         return 0;
     for (s = 0; s < bank_slots; s++) {
@@ -1706,19 +1778,40 @@ static void leds_octave(void)
     fm1_br_step = m >= 3u ? 4u : m == 2u ? 2u : 1u;   /* (the PLAY breath runs at the same speed) */
 }
 
-/* SAVE: the current state (the patch with its edited parameters, the octave, the selected module and preset) to flash */
+/* SAVE: the current state (the patch with its edited parameters, the octave, the selected module and preset) to flash.
+ * The running patch of a slot keeps its changed devices as presets first (fm1_save.h fs_save, Q13 / Q12, D-1692): on a
+ * factory slot that is all, unless something no preset holds changed; the slot is written then, and always on the user's
+ * own. A patch from the editor (in no slot yet) goes into its slot as before */
 static void save_state(void)
 {
+    static const char *const SAVED[] = { "SAVED", "SAVED: PATTERN STORE FULL", "SAVED: PATCH FULL" };
+    char msg[40], name[M1_NAME + 1];
+    uint32_t len = 0;
+    int rc;
     if (!flash_ok || !m1_cur_len) {
         ui_msg("NO FLASH", 1500);
         return;
     }
     ui_msg("SAVING", 5000);
-    {
-        static const char *const SAVED[] = { "SAVED", "SAVED: PATTERN STORE FULL", "SAVED: PATCH FULL" };
-        int rc = m1_store(m1_cur, m1_cur_len);
-        ui_msg(rc < 0 ? "ERROR" : SAVED[rc], rc > 0 ? 3000 : 1500);
+    msg[0] = 0;
+    if (!cur_from_editor && pal_next == PAL_NONE && cur_preset < bank_slots && slot_used(cur_preset)) {   /* (bank_buf: a waiting switch's) */
+        bank_claim();                               /* (a preset load's glides in bank_buf end first, #1545) */
+        if (!sl_read(cur_preset, bank_buf, &len, name)
+            && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX), msg)) {
+            pl_gc();                                /* (the entries a replaced preset pointed at) */
+            settings_store();                       /* (the octave, the selected module and preset, the global tempo) */
+            gt_due = 0;
+            m1_edited = 0;                          /* (the presets hold it now: the slot as it loads, fs_shadows) */
+            dn_rebase();                            /* (what the next SAVE compares with) */
+            ui_msg(msg, 2000);
+            ui_dirty = 2;
+            return;
+        }
     }
+    rc = m1_store(m1_cur, m1_cur_len);
+    if (rc >= 0)
+        dn_rebase();
+    ui_msg(rc < 0 ? "ERROR" : rc == 0 && msg[0] ? msg : SAVED[rc], rc > 0 || str_len(msg) > 5u ? 3000 : 1500);   /* (SAVED alone: as ever) */
 }
 
 static void led_glow(uint32_t id, int on)           /* the HAL's dim glow (~1/30 of lit) for a button's LED */

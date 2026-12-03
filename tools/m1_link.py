@@ -1174,10 +1174,14 @@ def modtime(link, a):
         print(f"raw values: {out}")
 
 
+LOAD_PHASES = ("records", "sections", "copies", "order", "sched", "place", "sums", "lines", "tail", "aot")   # engine.c LM_*
+
+
 def loadtime(link, a):
     """DIAG page 132 (blk_time.h `stopped`: halves the engine did not render): the patch loaded N times in one window. The
     engine stops for each load (main.c m1_apply), so the stopped halves over N loads give a load's mean silence, to a
-    fraction of a half; the uploads between the loads leave it running"""
+    fraction of a half; the uploads between the loads leave it running. Page 203 (#1552): after each load, eng_load's
+    phases in us (engine.c LM_*, modular.c ld_t)"""
     secs, held, patch, out, run = window_args(a)
     n = int(secs) if a else 20
     if not patch:
@@ -1185,17 +1189,31 @@ def loadtime(link, a):
     page = lambda k: diag_words(link, k)
     if len(page(132)) < 8:
         sys.exit("no block-time pages (a firmware from before #802 / #803)")
+
+    def phases():
+        p = link.ask(frame(0x2B, [203]), (0x4B, 203))
+        b = bytes(p[1:])
+        return [int.from_bytes(b[2 * i:2 * i + 2], "little") for i in range(len(b) // 2)]
     load_factory(link, patch)
     page(132)                                          # the window starts here
+    loads = []
     for _ in range(n):
         load_factory(link, patch)
+        loads.append(phases())
     w = page(132)
     print(f"{patch}: {n} loads, {w[1]} of {w[0] + w[1]} halves stopped: {w[1] * 2.902 / n:.2f} ms a load "
           f"({w[1] / n:.2f} halves of 2.902 ms)")
+    full = [x for x in loads if len(x) == len(LOAD_PHASES)]
+    if full:
+        mean = [sum(x[k] for x in full) / len(full) for k in range(len(LOAD_PHASES))]
+        print(f"eng_load {sum(mean) / 1000:.2f} ms a load (mean of {len(full)}): "
+              + ", ".join(f"{p} {v:.0f}" for p, v in zip(LOAD_PHASES, mean)) + " us")
+    else:
+        print("no load phases (page 203: a firmware from before #1552)")
     if out:
         import json
         with open(out, "w") as f:
-            json.dump({"patch": patch, "loads": n, "page132": w}, f, indent=1)
+            json.dump({"patch": patch, "loads": n, "page132": w, "phases": list(LOAD_PHASES), "page203": loads}, f, indent=1)
 
 
 def print_blocktime(w, spans, j, sp, patch, held):

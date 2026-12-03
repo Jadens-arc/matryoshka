@@ -84,6 +84,12 @@ static uint8_t flash_ok = 1;
 #include "../src/slotstore.c"
 #include "../src/patstore.c"
 #include "../src/patlink.c"
+static uint32_t preset_ptr_id;                 /* (the preset store's pointers, presetstore.c: one id, 0 none) */
+static void ps_pointer_ids(void (*each)(uint32_t id, void *ctx), void *ctx)
+{
+    if (preset_ptr_id)
+        each(preset_ptr_id, ctx);
+}
 
 static int fails;
 #define OK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
@@ -589,6 +595,7 @@ static void seq_page(void)
     printf("patlink: the SEQ page's kept copy (never freed, never written over) and load\n");
 }
 
+static void notes_at(uint32_t p, uint32_t n, uint32_t note);
 static void link_frames(void)
 {
     uint8_t b[300], e[40];
@@ -599,7 +606,7 @@ static void link_frames(void)
         return;
     frame(C_HELLO, 0, 0);
     n = reply(0, R_INFO, b, sizeof b);
-    OK(n == 26u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
+    OK(n == 27u && (b[14] & 2u) && b[15] == 48u && rd16(b + 16) > 0u && rd16(b + 18) == pt_total_bytes() && (b[25] & 7u) == 7u && (b[20] & 1u));
     /* PUT in two chunks */
     memset(b, 0, sizeof b);
     b[2] = (uint8_t)PATTERN_CASES[c].payload_len;
@@ -708,6 +715,31 @@ static void link_frames(void)
     OK(inline_has(2) == 1 && pl_link(2) == id);     /* (the running patch keeps it inline; SAVE drops the link) */
     frame(C_PAT_DEL, b, 3);
     OK(reply(0, R_PAT_STORED, e, sizeof e) == 4u && e[2] == S_MISSING);
+    {   /* 1.34 (D-1677): an entry a preset points at is kept by pl_gc and PAT_DEL answers S_USED (counting the preset);
+         * a preset's pattern over one track: its payload, loaded back into another pattern number, plays the same */
+        static uint8_t pp[PT_MAX + 64u], back[PT_MAX + 64u];
+        uint8_t mods[1];
+        uint32_t pid = 0, n, h, n2, h2, len, hs;
+        mods[0] = (uint8_t)eng_steps_module(0);
+        notes_at(3, 4, 60);
+        n = pl_preset_payload(3, mods, 1, 0x1234ABCDu, 0, 0, pp, sizeof pp, &h);
+        OK(n > 7u && n <= sizeof pp && !pl_check(pp, n) && !pt_put(&pid, "PRESET P", pp, n, 0));
+        OK(!pl_entry_stat(pid, &len, &hs) && len == n && hs == h);
+        preset_ptr_id = pid;
+        pl_gc();
+        OK(!pt_stat(pid, &(pt_info_t){0}));
+        b[0] = (uint8_t)pid;
+        b[1] = (uint8_t)(pid >> 8);
+        b[2] = 0;
+        frame(C_PAT_DEL, b, 3);
+        OK(reply(0, R_PAT_STORED, e, sizeof e) == 4u && e[2] == S_USED && e[3] == 1u);
+        OK(pl_preset_load(5, pid, mods, 1, 0x1234ABCDu, 0, 0) == 0);
+        n2 = pl_preset_payload(5, mods, 1, 0x1234ABCDu, 0, 0, back, sizeof back, &h2);
+        OK(n2 == n && !memcmp(back + 6, pp + 6, n - 6u) && pl_link(5) == 0u);   /* (the same notes; no link: the entry stays the preset's) */
+        preset_ptr_id = 0;
+        pl_gc();
+        OK(pt_stat(pid, &(pt_info_t){0}));                /* (no preset, no slot: gone) */
+    }
     printf("patlink: INFO, PATS, PAT_GET, PAT_PUT and PAT_DEL\n");
 }
 
@@ -1256,7 +1288,9 @@ static void legacy(void)
         if (!i) {                                       /* (#1177) a copy of a pattern linked to a legacy one is a plain one: P04
                                                          * does not fit the 808 Kit's bytes, so without a store nothing
                                                          * changes, and with one the patterns the binary holds go there,
-                                                         * linked (#1199); P21 (16 hits) then fits inline, to P26 */
+                                                         * linked (#1199); so does P21 (16 hits, one of its smallest) to
+                                                         * P26 while the binary holds pattern 1's notes, and with pattern 1
+                                                         * cleared it fits inline, to P27 */
             static uint8_t before[M1_PATCH_MAX];
             const uint32_t *w, *x;
             uint32_t m = (uint32_t)eng_steps_module(0), q = 24u, blen;
@@ -1270,9 +1304,17 @@ static void legacy(void)
             nreplies = 0;
             OK(pl_copy(3, q) == 0 && pl_link(q) >= 1u && pl_link(q) <= PT_ID_MAX && (pl_priv >> q & 1u) && inline_has(q) == 0);
             OK(link_told(q, pl_link(q)) && m1_valid(m1_cur, m1_cur_len));
-            OK(pl_copy(20, q + 1u) == 0 && !pl_link(q + 1u) && pl_link(20) != 0u);
+            OK(pl_copy(20, q + 1u) == 0 && pl_link(q + 1u) >= 1u && pl_link(q + 1u) <= PT_ID_MAX && (pl_priv >> (q + 1u) & 1u)
+               && inline_has(q + 1u) == 0 && pl_link(20) != 0u);
             c = eng_pattern_notes(m, 20, &w);
-            OK(c > 0 && c == eng_pattern_notes(m, q + 1u, &x) && !memcmp(w, x, 4u * (uint32_t)c) && inline_has(q + 1u) == 1);
+            OK(c > 0 && c == eng_pattern_notes(m, q + 1u, &x) && !memcmp(w, x, 4u * (uint32_t)c));
+            blen = m1_cur_len;
+            clear(0);
+            pl_rewrite();
+            OK(m1_cur_len < blen && m1_valid(m1_cur, m1_cur_len));
+            OK(pl_copy(20, q + 2u) == 0 && !pl_link(q + 2u) && pl_link(20) != 0u);
+            OK(c == eng_pattern_notes(m, 20, &w) && c == eng_pattern_notes(m, q + 2u, &x) && !memcmp(w, x, 4u * (uint32_t)c)
+               && inline_has(q + 2u) == 1);
         }
         printf("patlink: %s as 1.25 saved it: %u links to the legacy factory patterns, played, its song over them\n", names[i],
                (unsigned)n);
@@ -1335,6 +1377,7 @@ static void legacy(void)
 
 /* SLOT_GET (slot_get.h) with main.c's surroundings stood in */
 static uint8_t bank_buf[M1_PATCH_MAX];
+static void bank_claim(void) { eng_preset_snap(); }   /* (main.c's, #1545) */
 static uint8_t eng_run = 1, snd_muted, sb_on, ui_full, sg_live;
 static uint32_t msg_until, sg_fallbacks;
 static char sg_msg[40];

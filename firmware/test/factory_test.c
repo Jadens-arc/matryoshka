@@ -159,7 +159,7 @@ static int merged_ok(void)
  * has them */
 static int same_as_presets_h(void)
 {
-    static int32_t v[176];
+    static int32_t v[FC_VALUES];
     char pn[FC_PNAME + 1u];
     uint32_t i, k;
     fc_pattern_t p;
@@ -168,7 +168,7 @@ static int same_as_presets_h(void)
     for (k = 0; k < N_FPRESETS; k++) {
         int32_t want[FP_MAX_VALUES];
         if (fc_preset_structure(k) != FPRESET_LIST[k].structure || fc_preset_name(k, pn) != FPRESET_LIST[k].n ||
-            strncmp(pn, FPRESET_LIST[k].name, FC_PNAME) || !fc_preset_values(k, v, 176) || !fp_values(k, want, FP_MAX_VALUES) ||
+            strncmp(pn, FPRESET_LIST[k].name, FC_PNAME) || !fc_preset_values(k, v, FC_VALUES) || !fp_values(k, want, FP_MAX_VALUES) ||
             memcmp(v, want, 4u * FPRESET_LIST[k].n))
             return 0;
     }
@@ -435,6 +435,47 @@ int main(void)
         memcpy(host_fr_flash, whole + FC_BASE, HOST_FR_SIZE);
         fc_scan();
         check("  the firmware then finds the content damaged and plays the firmware tier alone", fc_state == FC_DAMAGED && !fc_region);
+    }
+
+    /* a layout 5 factory preset of more than 255 values (D-1682): its count's high bits in entry byte 14, its values read
+     * 64 bytes at a time into the caller's scratch; a layout 4 image keeps that byte spare. Made by hand in the region's
+     * bytes: one preset of 300 values, 9-bit indexes, a dictionary of 300 */
+    {
+        static int32_t got[FC_VALUES];
+        const uint32_t P = 0x1000u, D = 0x2000u, N = 300u, BITS = 9u, NV = (N * BITS + 7u) / 8u + 2u;
+        uint8_t *f = host_fr_flash, *e = f + P + 4u;
+        char pn[FC_PNAME + 1u];
+        uint32_t i, c, same = 1;
+        memset(f + P, 0, 0x2000u);
+        f[P] = 0x78, f[P + 1u] = 0x56, f[P + 2u] = 0x34, f[P + 3u] = 0x12;   /* the structure column: 0x12345678 */
+        for (i = 0; i < N; i++) {
+            uint32_t at = i * BITS, x = i << (at & 7u), v = i * 1000u - 5000u;
+            f[P + 20u + (at >> 3)] |= (uint8_t)x;
+            f[P + 21u + (at >> 3)] |= (uint8_t)(x >> 8);
+            for (c = 0; c < 4u; c++)
+                f[D + 4u * i + c] = (uint8_t)(v >> (8u * c));
+        }
+        memcpy(f + P + 20u + NV, "LONG", 5);
+        e[0] = 20, e[2] = (uint8_t)NV, e[3] = (uint8_t)(NV >> 8), e[4] = e[5] = 0xFF;
+        e[8] = (uint8_t)(20u + NV), e[9] = (uint8_t)((20u + NV) >> 8), e[10] = (uint8_t)N, e[14] = (uint8_t)(N >> 8);
+        c = fc_crc16(0xFFFFu, f + P + 20u, NV);
+        e[12] = (uint8_t)c, e[13] = (uint8_t)(c >> 8);
+        fc_scanned = 1, fc_region = 1;
+        memset(&fr, 0, sizeof fr);
+        fr.layout = 5, fr.npreset = 1, fr.preset = P, fr.dict = D, fr.ndict = (uint16_t)N, fr.bits = (uint8_t)BITS;
+        for (i = 0; i < N; i++)
+            got[i] = 0x55;
+        check("a layout 5 preset of 300 values: its count and name, read whole",
+              fc_preset_name(0, pn) == (int)N && !strcmp(pn, "LONG") && fc_preset_values(0, got, FC_VALUES) == got);
+        for (i = 0; i < N; i++)
+            same &= got[i] == (int32_t)(i * 1000u - 5000u);
+        check("  every value in its row", same);
+        check("  a scratch of fewer values refuses it", !fc_preset_values(0, got, N - 1u));
+        fr.layout = 4;
+        check("  in a layout 4 image byte 14 is spare: the count is byte 10's alone", fc_preset_name(0, pn) == (int)(N & 0xFFu));
+        fr.layout = 5;
+        f[P + 100u] ^= 0x10;
+        check("  a changed value byte fails its CRC-16: unreadable", !fc_preset_values(0, got, FC_VALUES));
     }
     printf(fails ? "factory region: %d FAILED\n" : "factory region: all passed\n", fails);
     return fails ? 1 : 0;

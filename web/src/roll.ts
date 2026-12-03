@@ -19,6 +19,7 @@
 import { NOTE_NAMES, type ModuleInst } from './patch';
 import { renamedKey } from './storage-key';
 import { COND_ORDER, condName, droneRow, fixNotes, HITS_FLAM, hitsOf, hitsTiming, isDrone, lengthen, MICRO_MAX, MICRO_STEPS, microName, rotateNotes, setTiming, spanOf, STEP_VEL, STEPS_MAX, STEPS_RATES, type StepNote } from './track';
+import { rowMuted, rowSoloed } from './row-mutes';
 
 export interface RollOps {
   /** the track as it is now (null: it is gone) and its label */
@@ -30,6 +31,12 @@ export interface RollOps {
   plays(): string[];
   /** the rows of the Drum map its keys go into (#137: the roll shows them instead of a keyboard), or null */
   drums(): { name: string; note: number }[] | null;
+  /** the track's row mutes as the engine last reported them (#1510, D-1551; row-mutes.ts words; runtime state, not saved) */
+  rows?(): readonly number[];
+  /** a drum row's note muted or not (the row's M) */
+  rowMute?(note: number, on: boolean): void;
+  /** a drum row's solo (the row's S): every other row muted; again, the mutes from before */
+  rowSolo?(note: number): void;
   /** the track's new notes (inside begin / its result: one undo step) */
   notes(n: StepNote[] | undefined): void;
   begin(): () => void;
@@ -347,6 +354,8 @@ export class PianoRoll {
         const no = document.createElement('span');
         no.textContent = NOTE_NAMES[n];
         k.append(nm, no);
+        if (this.ops.rowMute) k.append(this.rowBtn('M', 'roll-rmute', 'mute this row (not saved; on the FM-1: SEQ held + its black key)', n, () => this.ops.rowMute?.(n, !rowMuted(this.ops.rows?.(), n))));
+        if (this.ops.rowSolo) k.append(this.rowBtn('S', 'roll-rsolo', 'solo this row: every other row muted; again: the mutes from before (not saved; on the FM-1: SEQ held + its white key)', n, () => this.ops.rowSolo?.(n)));
       } else {
         k.className = 'roll-key' + (BLACK.has(n % 12) ? ' black' : '');
         if (n % 12 === 0 || list) k.textContent = NOTE_NAMES[n];
@@ -368,6 +377,7 @@ export class PianoRoll {
       const d = document.createElement('div');
       const timed = !isDrone(n);                 // (a drone ignores its ratchet, flam and micro timing)
       d.className = 'roll-note' + (this.sel.has(id(n)) ? ' sel' : '') + (n.at >= this.len ? ' past' : '') + (isDrone(n) && wraps ? ' drone' : '') + (n.cond ? ' cond' : '') + (timed && (n.ratchet ?? 1) > 1 ? ' ratchet' : '') + (timed && n.flam ? ' flam' : '');
+      d.dataset.note = String(n.note);
       d.style.left = `${(n.at + (timed ? (n.micro ?? 0) / MICRO_STEPS : 0)) * sw + 1}px`;   // (micro timing: off its step, #677)
       d.style.setProperty('--ratchet', String(n.ratchet ?? 1));
       d.style.setProperty('--sw', `${sw}px`);
@@ -394,6 +404,40 @@ export class PianoRoll {
       return b;
     }));
     this.placePlayhead();
+    this.showRows();
+  }
+
+  /** a drum row's M / S button (#1510): its press stays off the key (no note plays) */
+  private rowBtn(text: string, cls: string, title: string, note: number, on: () => void): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.textContent = text;
+    b.title = title;
+    b.dataset.note = String(note);
+    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      on();
+      this.el.focus({ preventScroll: true });
+    });
+    return b;
+  }
+
+  /** the drum rows' mutes and solos as the track's row mutes are now (#1510, D-1551): the M / S buttons lit, a muted row's
+   *  key and notes dimmed; only those classes change (the editor calls this when the engine reports other row mutes) */
+  showRows(): void {
+    const drums = this.ops.drums();
+    const rows = drums ? this.ops.rows?.() : undefined;
+    const notes = drums?.map((d) => d.note) ?? [];
+    const lit = (b: HTMLElement, on: boolean): void => {
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    };
+    this.keys.querySelectorAll<HTMLElement>('.roll-key').forEach((k) => k.classList.toggle('muted', rowMuted(rows, Number(k.dataset.note))));
+    this.keys.querySelectorAll<HTMLElement>('.roll-rmute').forEach((b) => lit(b, rowMuted(rows, Number(b.dataset.note))));
+    this.keys.querySelectorAll<HTMLElement>('.roll-rsolo').forEach((b) => lit(b, rowSoloed(rows, notes, Number(b.dataset.note))));
+    this.notesEl.querySelectorAll<HTMLElement>('.roll-note').forEach((d) => d.classList.toggle('muted', rowMuted(rows, Number(d.dataset.note))));
   }
 
   /** the black keys' rows (darker) and a line under every C behind the notes; the step, beat and bar lines as the grid's

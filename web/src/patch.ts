@@ -1,6 +1,7 @@
 import { keyRouteError } from './key-routing';
 // SPDX-License-Identifier: GPL-3.0-only
 import { voiceBytes, voiceHex } from './dx7-voice';
+import { speakBytes, speakText } from './speak';
 import type { AssemblyInst } from './assembly';
 import { migratePatchParts, migrateVoicing, polyOfModule } from './poly';
 import { migrateKnobs } from './knob-migrate';
@@ -118,6 +119,12 @@ export function paramUnit(pd: ParamDef, v: number): number {
 export function paramValue(pd: ParamDef, u: number): number {
   const x = Math.min(1, Math.max(0, u));
   return pd.log ? pd.min * Math.pow(pd.max / pd.min, x) : pd.min + x * (pd.max - pd.min);
+}
+
+/** a row a preset load switches under a short dip instead of gliding (#1545, Q7; engine.c gl_stepped, the same rule): a
+ *  choice, or a row of whole steps with no unit (a count, a position: voices, stages, a length) */
+export function presetStepped(pd: ParamDef): boolean {
+  return !!pd.choices || (pd.step !== undefined && pd.step >= 1 && Number.isInteger(pd.step) && !pd.unit);
 }
 
 /** the most a parameter input's depth (attenuverter) reaches either way: twice the parameter's range (#526) */
@@ -282,6 +289,9 @@ export interface ModuleInst {
   /** a DX7 only (#1338): its voice, the DX7's own 128-byte packed voice (a 32-voice bulk dump's entry) as 256 lower-case
    * hex characters (dx7-voice.ts voiceHex); the binary carries the bytes as the record's data. Absent: the init voice */
   voice?: string;
+  /** a Speak only (#1553): its phrases as ARPAbet text (speak.ts, `HH AH0 L OW1 | ...`); the binary carries them as the
+   * record's data. Absent: speak.ts SPEAK_DEFAULT */
+  phrase?: string;
 }
 
 export interface MainPanel {
@@ -336,7 +346,8 @@ export const MODULE_NAME_MAX = 24;
 export const moduleText = (s: unknown): string => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MODULE_NAME_MAX).trim();
 
 /** a module's Steps data (name, notes) made valid in place, a pattern from before #133 turned into notes, a Drum map's row
- * names, a DX7's voice (every value in the DX7's range); other modules lose those fields but their name (moduleText) */
+ * names, a DX7's voice (every value in the DX7's range), a Speak's phrases (as speak.ts reads them); other modules lose
+ * those fields but their name (moduleText) */
 export function fixTrack(m: ModuleInst): void {
   if (m.type === 'drummap' && Array.isArray(m.names)) {
     const names = Array.from({ length: DRUM_ROWS }, (_, r) => trackName(m.names![r] ?? ''));
@@ -345,6 +356,8 @@ export function fixTrack(m: ModuleInst): void {
   } else delete m.names;
   if (m.type === 'dx7' && m.voice !== undefined) m.voice = voiceHex(voiceBytes(m.voice));
   else delete m.voice;
+  if (m.type === 'speak' && m.phrase !== undefined) m.phrase = speakText(speakBytes(m.phrase).bytes);
+  else delete m.phrase;
   const old = m as ModuleInst & { steps?: unknown; vels?: unknown };
   const legacy = Array.isArray(old.steps) || (Array.isArray(old.notes) && old.notes.some((n) => typeof n !== 'object'));
   const notes = m.type !== 'steps' ? undefined : legacy ? migrateSteps(old.steps, old.notes, old.vels) : fixNotes(m.notes);
@@ -1013,7 +1026,10 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   const tables = fixWavetables(p.wavetables);
   if (tables) p.wavetables = tables;
   else delete p.wavetables;
-  for (const a of p.assemblies ?? []) if (a && a.mutateLockAll !== true) delete a.mutateLockAll;
+  for (const a of p.assemblies ?? []) {
+    if (a && a.mutateLockAll !== true) delete a.mutateLockAll;
+    if (a && !validInstrumentId(a.instrument)) delete a.instrument;
+  }
   if (!hasMorph(p as Patch) || typeof p.morphName !== 'string') delete p.morphName;
   for (const k of SIDE_KEYS) if (!sideSourceOk(p as Patch, k, defs)) delete p[k];
   // stereo mode (#1141): an eligible type outside every poly assembly (C5), else the module runs mono
@@ -1025,3 +1041,7 @@ export function validatePatch(raw: unknown, defs: Record<string, ModuleDef>): Pa
   else delete p.view;
   return p as Patch;
 }
+
+/** an instrument identity's id as a patch or the presets may keep it (instrument.ts): `f:<engine>`, `s:<structure>` or
+ *  `u:<random>` */
+export const validInstrumentId = (s: unknown): s is string => typeof s === 'string' && /^(f:.{1,60}|s:[0-9a-f]{8}|u:[0-9a-z]{4,24})$/.test(s);

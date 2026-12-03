@@ -37,6 +37,8 @@ WASM_IMPORT("track") void js_track(uint32_t mod, const uint32_t *at, uint32_t n,
 WASM_IMPORT("pattern") void js_pattern(uint32_t pat, uint32_t song);
 WASM_IMPORT("song") void js_song(uint32_t s, const uint8_t *at, uint32_t n);
 WASM_IMPORT("mute") void js_mute(uint32_t mod, uint32_t on);
+/* a track's drum rows muted on the page (#1510: SEQ held + a key on a drum-grid track), row-mutes.ts words; after its mute */
+WASM_IMPORT("row_mute") void js_row_mute(uint32_t mod, uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3);
 /* the FM-1 armed or disarmed (#139, #191: REC held + a black key, REC on an environment row): the armed modules as
  * ENG_MSET_WORDS (8) words (w0: modules 0..31, w1 32..63, ..., #721, #1286); the page arms the same devices */
 WASM_IMPORT("arms") void js_arms(uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3, uint32_t w4, uint32_t w5, uint32_t w6, uint32_t w7);
@@ -65,7 +67,13 @@ static void m1_song_now(uint32_t s)
     }
     js_song(s, e, n);
 }
-static void m1_mute_now(uint32_t mod, int on) { js_mute(mod, (uint32_t)on); }
+static void m1_mute_now(uint32_t mod, int on)
+{
+    uint32_t rows[4];
+    js_mute(mod, (uint32_t)on);
+    (void)eng_steps_row_mutes_get(mod, rows);
+    js_row_mute(mod, rows[0], rows[1], rows[2], rows[3]);
+}
 /* the SEQ page edited a track's P-locks (#524): pattern pat's locks, n of 7 bytes at `at` (step, module, parameter, i32 LE
  * value), as the device link's LOCKS_NOW */
 WASM_IMPORT("locks") void js_locks(uint32_t mod, uint32_t pat, const uint8_t *at, uint32_t n);
@@ -397,6 +405,20 @@ WASM_EXPORT("fm1w_mute") void fm1w_mute(uint32_t mod, uint32_t on)
     if ((int)mod >= eng_nmodules())
         return;
     eng_steps_mute(mod, (int)on);
+    if (panel_held >> BTN_SEQ & 1u)
+        seq_held_used = 1;
+    ui_dirty = 2;
+    panel_draw();
+}
+/* a drum track's rows muted on the FM-1 the page follows (its MUTE_NOW with rows, #1510): the row keys' lights follow;
+ * SEQ held here, as fm1w_mute */
+WASM_EXPORT("fm1w_row_mutes") void fm1w_row_mutes(uint32_t mod, uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3)
+{
+    uint32_t rows[4];
+    if ((int)mod >= eng_nmodules())
+        return;
+    rows[0] = w0, rows[1] = w1, rows[2] = w2, rows[3] = w3;
+    eng_steps_row_mutes(mod, rows);
     if (panel_held >> BTN_SEQ & 1u)
         seq_held_used = 1;
     ui_dirty = 2;

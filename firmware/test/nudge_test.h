@@ -198,17 +198,18 @@ static void teach_suite(void)
     loop();
     snprintf(want, sizeof want, "DRUMS and PATTERN armed: key 1 (F3) plays PATTERN's Silver Box (peak %d), no nudge", (int)p);
     check(want, p > 1000 && p > 16 * idle && !strstr(msg_text, MSG_DRUMS_BLACK_KEYS));
-    panel_keys(1u);                                     /* a key held through an arm change still goes quiet (keys_off) */
+    panel_keys(1u);                                     /* a key held through an arm change keeps sounding (#1518, D-1554) */
     loop();
     blocks(40);
     eng_arm_mask(s64((uint64_t)1 << drums));
     blocks(600);
     p = peak_blocks(40u);
+    snprintf(want, sizeof want, "  F3 held, then DRUMS alone armed: the bass the key held keeps sounding (peak %d after 1.7 s), DRUMS shown armed", (int)p);
+    check(want, p > 16 * idle + 64 && m64(eng_arm_mask_get()) == (uint64_t)1 << drums && eng_hears_keys((uint32_t)pat));
     panel_keys(0);
     loop();
     blocks(400);
-    snprintf(want, sizeof want, "  F3 held, then DRUMS alone armed: the bass the key held goes quiet (peak %d after 1.7 s)", (int)p);
-    check(want, p <= 16 * idle + 64);
+    check("  let go: the arm takes (PATTERN no longer hears the keys)", m64(eng_arm_mask_get()) == (uint64_t)1 << drums && !eng_hears_keys((uint32_t)pat));
 
     eng_arm_mask(s64(0));
     loop();

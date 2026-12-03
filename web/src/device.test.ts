@@ -175,7 +175,7 @@ describe('sandbox mode (the FM-1 as a sandbox patch\'s controller)', () => {
 });
 
 describe('syncsWith', () => {
-  const info = (features: number) => ({ version: 1, maxModules: 64, maxCables: 128, flashOk: true, patchLoaded: true, delays: 4, features, features25: 0, midiOut: null });
+  const info = (features: number) => ({ version: 1, maxModules: 64, maxCables: 128, flashOk: true, patchLoaded: true, delays: 4, features, features25: 0, features26: 0, midiOut: null });
   it('holds back firmware that does not report support for current patch format: it refuses every patch the editor sends', () => {
     expect(syncsWith(info(246 | (63 << 8)))).toBe(false); // unreleased format 37 builds
     expect(syncsWith(info(246 | (127 << 8)))).toBe(false); // unreleased format 38 builds

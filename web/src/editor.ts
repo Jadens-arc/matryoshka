@@ -18,7 +18,7 @@ import { arpChoices, arpFree, arpJackless, type ArpChoice } from './arp-button';
 import { showAction, showToast, showUndo } from './toast';
 import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } from './popover';
 import { popMenu, type MenuItem } from './menu';
-import { askName } from './name-prompt';
+import { askName, askNameAndCheck } from './name-prompt';
 import { cableLabel, cableScaleItems, cableTitle, parseScale, scaleEntryText } from './cable-scale';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
 import { parameterMenu } from './parameter-menu';
@@ -39,6 +39,7 @@ import type { OriginUpdate } from './pattern-origin';
 import { ALLOC, allocatorOf, deviceView, copiesOf, makeRoom, MAX_POLY, polyGroups, polyOfModule, setPoly, trackTargets } from './poly';
 import { makeVoices, voicesOffers, type VoicesResult } from './auto-voices';
 import { trackDrumRows } from './drum-rows';
+import { ROWS_NONE, rowSoloed, sameRows, soloRows, withRowMute } from './row-mutes';
 import { dragControl } from './deck';
 import { isPin, PinsInUse, removeRoute } from './parameter-routing';
 import {
@@ -93,7 +94,9 @@ import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, matchesPreset, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, type EffectChange, type Preset, type PresetDiff } from './device-presets';
+import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, forkInstrument, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
+import { engineName } from './sound-names';
+import { recordEdits } from './instrument';
 import type { SavedPreset } from './preset-sync';
 import { engineOf } from './library-presets';
 import { drawerScope } from './fx-preset';
@@ -122,6 +125,8 @@ import { cableSides, runsStereo, setStereo, stereoJack, stereoModule, stereoProb
 import type { Card } from './quick-patch';
 import { Dx7Card } from './dx7-view';
 import { WtCard } from './wt-view';
+import { speakBox } from './speak-view';
+import { SPEAK_DEFAULT } from './speak';
 import type { WaveTable } from './wt-custom';
 import { EXCLUDED_TYPES,
   addChild,
@@ -222,9 +227,13 @@ const FRAME_PAD_X = 32;
 const FRAME_HEAD = 30;
 /** a poly assembly's frame: the settings strip under the header, and the width it needs */
 
+/** a preset's load (#1545): the instrument's assembly and modules (the engines glide its rows and dip its sound for a
+ *  stepped one), the preset's name, and the patch before it (main.ts sends a value-only load to a Live FM-1 as rows) */
+export interface PresetGlide { asm: number; members: number[]; name: string; before: Patch }
+
 export interface EditorEvents {
-  /** structure changed (modules or cables): the engine needs the whole patch */
-  onStructure(p: Patch): void;
+  /** structure changed (modules or cables): the engine needs the whole patch; `glide`: a preset's load (#1545) */
+  onStructure(p: Patch, glide?: PresetGlide): void;
   /** another patch was opened (setPatch), before its onStructure */
   onLoad?(p: Patch): void;
   /** a knob moved: cheap update */
@@ -243,6 +252,8 @@ export interface EditorEvents {
   /** song k's entries changed (0-based k) */
   onSong?(k: number, entries: SongEntry[]): void;
   onMute?(id: number, on: boolean): void;
+  /** a drum track's row mutes changed (#1510, D-1551; row-mutes.ts words; runtime state: not saved, no undo step) */
+  onRowMute?(id: number, rows: number[]): void;
   /** FILL held or let go (#674, a Steps card's fill button) */
   onFill?(on: boolean): void;
   /** the armed Steps track changed (#134; null: none) and what it plays (poly.ts trackTargets), or its cables changed */
@@ -284,8 +295,15 @@ export interface EditorEvents {
   /** presets were saved (Save, Save as…, a card's preset menu) from `since` (Date.now() before): main.ts sends them to a
    *  linked FM-1 and offers Undo (preset-sync.ts presetsSaved) */
   onPresetsSaved?(saved: SavedPreset[], since: number): void;
+  /** an older-version preset's "older version · Update" in a card's preset menu (D-1658): main.ts rewrites it for the
+   *  version it was listed for and sends it on (preset-sync.ts updateOlder), with its line and Undo. The preset stored, or
+   *  null on a name clash without `clash` (the menu then offers Replace "<name>" or Keep both, D-1659) */
+  onUpdatePreset?(pr: ListedPreset, clash?: 'replace' | 'keep'): Preset | null;
   /** Restore factory took user preset `was` out at `since` (it is on the replaced presets' list): main.ts offers Undo */
   onFactoryRestored?(was: Preset, factory: Preset, since: number): void;
+  /** Save as new instrument (owner 2026-12-02, Q21, D-1664) made instrument `name` of a card, `copied` presets copied
+   *  onto it: main.ts says so and offers Undo (`undo` takes the fork's record and copies out and the card back) */
+  onForked?(name: string, copied: number, undo: () => void): void;
   /** "save" on an assembly: put this definition into the library */
   onSaveAssembly(def: AssemblyDef): void;
   /** an assembly's Use as an effect… set `mode` (null: no longer an effect); the library's copy of that name follows (main.ts) */
@@ -958,13 +976,19 @@ export class Editor {
   }
 
   /** one undo step from `before` (a snap) to now, if anything changed; inside an open gesture the gesture's step covers it,
-   *  inside Quick patch's open chain the chain's step does (beginStep) */
+   *  inside Quick patch's open chain the chain's step does (beginStep). A step that changed an instrument's structure
+   *  records it as a new version of that instrument (instrument.ts recordEdits, D-1651) */
   private commit(before: string): boolean {
     if (before === this.snap()) return false;
     if (this.gesture !== null || this.chain !== null) return true;
     this.history.push({ s: before });
     if (this.history.length > HISTORY) this.history.shift();
     this.future = [];
+    try {
+      recordEdits(JSON.parse(before) as Patch, this.patch);
+    } catch {
+      // (a patch the recording cannot read: its instruments' identities are found by their structure)
+    }
     return true;
   }
 
@@ -1088,11 +1112,16 @@ export class Editor {
     this.ev.onStructure(this.patch);
   }
 
+  /** the modules of the instrument a preset is loading into (loadPreset), for the next change's onStructure (#1545) */
+  private glideNext: Omit<PresetGlide, 'before'> | undefined;
+
   /**
    * A structural change: run it, keep the assemblies consistent, remember the previous state for undo, redraw and tell
    * the host. An error undoes the change and goes to the status line. Returns whether something changed.
    */
   private change(fn: () => unknown): boolean {
+    const glide = this.glideNext;
+    this.glideNext = undefined;
     const before = this.mark();
     const inDrawers = (): AssemblyInst[] => drawers(this.patch).flatMap((d) => effectsOf(this.patch, d));
     const had = new Set(inDrawers().map((e) => e.id));
@@ -1109,7 +1138,7 @@ export class Editor {
     syncTied(this.patch, DEFS);   // (what a card row sets follows its first: a cable, a route or a range made on it, #357)
     if (!this.commit(before)) return false;
     this.rebuild();
-    this.ev.onStructure(this.patch);
+    this.ev.onStructure(this.patch, glide && { ...glide, before: this.revive(before) });
     // an effect that came into a drawer and would go silent when switched off says so, with the fix (D-1443)
     for (const e of inDrawers()) {
       const why = had.has(e.id) ? null : passThroughProblem(this.patch, e);
@@ -1612,7 +1641,7 @@ export class Editor {
     if (wt) this.parameterDisplays.push({ id: m.id, update: wt.update });
     const readout = def.type === 'output' ? this.ev.outputReadout?.() : def.type === 'limit' ? this.ev.limitReadout?.(m.id) : def.type === 'dx7' ? this.dx7.element(m) : wt?.el;
     if (def.type === 'dx7') this.dx7.dropOnto(el, m);   // (a .syx dropped onto the card imports it)
-    const extra = def.type === 'fm1' ? [this.morphRow()] : steps ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
+    const extra = def.type === 'fm1' ? [this.morphRow()] : steps || def.type === 'speak' ? def.views!.map((pd) => this.paramRow(m, def, pd, { open })) : readout ? [readout] : [];
     const badge = this.midiBadge(m, ins);
     if (badge) extra.push(badge);
     body.append(...this.edgeLayout(ins, outs, params, extra));
@@ -1664,16 +1693,35 @@ export class Editor {
     else this.ev.onStructure(this.patch);
   }
 
+  /** module id's Speak phrases become `text` (speak.ts text form, the card's box, #1553): one undo step, redrawn, and the
+   *  patch out again (the engines and a Live FM-1 load it) */
+  setPhrase(id: number, text: string): void {
+    const m = this.patch.modules.find((x) => x.id === id && x.type === 'speak');
+    if (!m || (m.phrase ?? SPEAK_DEFAULT) === text) return;
+    const before = this.mark();
+    m.phrase = text;
+    if (!this.commit(before)) return;
+    this.rebuild();
+    this.ev.onStructure(this.patch);
+  }
+
   /** the Steps modules' grids drawn in this rebuild, by module id */
   private stepGrids = new Map<number, StepGrid>();
 
   /** where the Steps modules are (Engine.stepsView through the worklet): their grids' playheads and mute switches; the
    * pattern each plays and the one it waits for, the song entry (Engine.patternView, #375) */
-  showSteps(view: { id: number; pos: number; mute: boolean }[], pats?: PatternView): void {
+  showSteps(view: { id: number; pos: number; mute: boolean; rows?: readonly number[] }[], pats?: PatternView): void {
     for (const v of view) this.mutesShown.set(v.id, v.mute);
     for (const v of view) this.stepGrids.get(v.id)?.show(v.pos, v.mute, view.length > 1 && !v.mute && view.every((o) => o === v || o.mute));
+    let rowsMoved = false;
+    for (const v of view) {
+      if (!v.rows || sameRows(v.rows, this.rowsShown.get(v.id))) continue;
+      this.rowsShown.set(v.id, [...v.rows]);
+      if (v.id === this.roll?.id) rowsMoved = true;
+    }
     const r = this.roll && view.find((v) => v.id === this.roll!.id);
     if (r) this.roll!.view.show(r.pos);
+    if (rowsMoved) this.roll?.view.showRows();
     if (pats) {
       for (const t of pats.tracks) for (const s of this.strips.get(t.id) ?? []) s.show(t.pat, t.queued);
       this.songView?.showLive(pats.song, pats.tracks.map((t) => t.entry));
@@ -1768,6 +1816,51 @@ export class Editor {
         this.ev.onMute?.(x, on);
       }
     }
+  }
+  /** a track's mute as the engine last reported it (or this editor last set it) */
+  trackMuted(id: number): boolean {
+    return this.mutesShown.get(id) ?? false;
+  }
+  /** each drum track's row mutes as the engine last reported them (showSteps) or this editor last set them, by module id
+   *  (#1510, D-1551; row-mutes.ts words) */
+  private rowsShown = new Map<number, number[]>();
+  /** this editor's row solo: the track, the row's note soloed and the track's row mutes before it; null when none is on */
+  private rowSoloWas: { id: number; note: number; rows: number[] } | null = null;
+  /** a track's row mutes (row-mutes.ts words) as shown */
+  trackRows(id: number): readonly number[] {
+    return this.rowsShown.get(id) ?? ROWS_NONE;
+  }
+  /** a drum row muted or not (the roll's M; SEQ held + its black key on the FM-1): ends this editor's row solo on that
+   *  track (its mutes stay) */
+  rowMute(id: number, note: number, on: boolean): void {
+    if (this.rowSoloWas?.id === id) this.rowSoloWas = null;
+    this.setRows(id, withRowMute(this.trackRows(id), note, on));
+  }
+  /** a drum row's solo (the roll's S; SEQ held + its white key on the FM-1), as soloTrack for tracks: every other row of
+   *  the track muted. Again on the row this editor soloed: the row mutes from before back; on a row playing alone that it
+   *  did not solo (the FM-1 soloed it, say), every row plays again */
+  rowSolo(id: number, note: number): void {
+    const cur = this.trackRows(id);
+    const notes = trackDrumRows(this.patch, id).map((r) => r.note);
+    const was = this.rowSoloWas?.id === id ? this.rowSoloWas : null;
+    let want: number[];
+    if (was?.note === note) {
+      want = was.rows;
+      this.rowSoloWas = null;
+    } else if (!was && rowSoloed(cur, notes, note)) {
+      want = notes.reduce<number[]>((w, n) => withRowMute(w, n, false), [...cur]);
+    } else {
+      this.rowSoloWas = { id, note, rows: was?.rows ?? [...cur] };
+      want = soloRows(notes, note);
+    }
+    this.setRows(id, want);
+  }
+  /** a track's row mutes now `rows`: shown at once (the roll), sent on (the engines, a Live FM-1) */
+  private setRows(id: number, rows: number[]): void {
+    if (sameRows(rows, this.trackRows(id))) return;
+    this.rowsShown.set(id, rows);
+    if (this.roll?.id === id) this.roll.view.showRows();
+    this.ev.onRowMute?.(id, rows);
   }
 
   /** the pattern strips drawn (a card's, the roll's), by module id */
@@ -2444,6 +2537,9 @@ export class Editor {
         const rows = trackDrumRows(this.patch, id);
         return rows.length ? rows.map(({ name, note }) => ({ name, note })) : null;
       },
+      rows: () => this.trackRows(id),
+      rowMute: (note, on) => this.rowMute(id, note, on),
+      rowSolo: (note) => this.rowSolo(id, note),
       notes: (n) => {
         const t = found();
         if (!t) return;
@@ -2535,9 +2631,9 @@ export class Editor {
     const open = o.open;
     const row = document.createElement('div');
     row.className = 'param screen';
-    if (m.type === 'steps') {                 // a Steps module's grid (step-grid.ts)
-      row.className = 'param screen steps';
-      row.append(this.stepsRow(m).el);
+    if (m.type === 'steps' || m.type === 'speak') {   // a Steps module's grid (step-grid.ts), a Speak's words (speak-view.ts)
+      row.className = `param screen ${m.type}`;
+      row.append(m.type === 'steps' ? this.stepsRow(m).el : speakBox(m, (text) => this.setPhrase(m.id, text)));
       if (open) {
         const on = isPromoted(open, m.id, pd.name);
         row.classList.toggle('shown', on);
@@ -4383,6 +4479,7 @@ export class Editor {
         : [{ text: a.fxMode ? `Use as an effect: ${CHAIN_MODE_LABELS[a.fxMode]}…` : 'Use as an effect…', run: () => this.effectModeMenu(a, at) }]),
       ...(!parentOf(this.patch, a.id) && !childrenOf(this.patch, a).some((c) => c.drawer) && typeof effectModes(this.patch, a) !== 'string' ? this.passFixItems(a) : []),
       ...(parentOf(this.patch, a.id) ? [] : this.presetItems(a)),
+      ...(parentOf(this.patch, a.id) || a.drawer || a.chain ? [] : [{ text: 'Save as new instrument…', run: () => void this.forkAs(a.id, at) }]),
       { text: 'Ungroup', run: () => this.change(() => ungroup(this.patch, a.id)) },
       { text: 'Delete with its modules', danger: true, rule: true, run: () => this.change(() => deleteAssembly(this.patch, a.id)) },
     ], at);
@@ -5018,6 +5115,7 @@ export class Editor {
     this.endPass();
     this.syncShown();
     const s = this.snaps.take(this.patch, `copy:${this.snaps.current}`, this.snaps.list.indexOf(this.snaps.shown) + 1);
+    if (this.snaps.shown.grown) s.grown = this.snaps.shown.grown;
     this.swapStacks(s.letter);
     this.snaps.current = s.letter;
     this.madeNow = null;
@@ -5082,10 +5180,17 @@ export class Editor {
 
   /** Save preset (owner 2026-11-30, D-1232) on engines `ids` of the patch heard: each one edited (it holds no preset's
    *  values, heldPreset) is saved over the preset it remembers (a factory one: a user preset of its name takes its place,
-   *  D-1229), one step; an edited one that remembers none opens Save as… instead. False when none was edited ("Saved") */
+   *  D-1229), one step; an edited one that remembers none opens Save as… instead. A Mutate, Generate or Randomize result
+   *  (Snapshot.grown) always asks for each edited engine's name instead, the preset's name filled in (owner 2026-12-02,
+   *  N5), so saving several never overwrites one with another. False when none was edited ("Saved") */
   savePresets(ids: readonly number[]): boolean {
     const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
     if (!edited.length) return false;
+    if (this.snaps.shown.grown) {
+      const ask = (i: number): void => { if (edited[i]) this.storePresetDialog(edited[i], { grown: true, then: () => ask(i + 1) }); };
+      ask(0);
+      return true;
+    }
     const over = edited.filter((a) => a.preset);
     if (over.length) this.storePresets(over.map((a) => ({ a, name: rememberedPreset(this.patch, a)?.name ?? a.preset! })));
     const unnamed = edited.find((a) => !a.preset);
@@ -5096,7 +5201,7 @@ export class Editor {
   /** Save as… on engine `asmId` of the patch heard: the Save dialog (a new name, or one in use to replace that preset) */
   savePresetAs(asmId: number): void {
     const a = assemblyById(this.patch, asmId);
-    if (a) this.storePresetDialog(a);
+    if (a) this.storePresetDialog(a, { grown: !!this.snaps.shown.grown });
   }
 
   /** Add to palette's edited sound (D-1233): each of engines `ids` edited since its preset is saved as preset `name`,
@@ -5105,6 +5210,51 @@ export class Editor {
   savePresetsNamed(ids: readonly number[], name: string): { saved: SavedPreset[]; since: number } | null {
     const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
     return edited.length ? this.storePresets(edited.map((a) => ({ a, name })), false) : null;
+  }
+
+  /** the sidebar's Save (owner 2026-12-02, Q10, D-1660): engines `list` (ids) saved as one step, each over the preset it
+   *  had loaded (`name`; a factory one: a user preset of its name takes its place, D-1229), or as a new preset of the name
+   *  the user gave. What it saved and from when, for main.ts to send on and to undo; null when the store failed */
+  savePresetsOver(list: readonly { id: number; name: string }[]): { saved: SavedPreset[]; since: number } | null {
+    const found = list.flatMap(({ id, name }) => { const a = assemblyById(this.patch, id); return a ? [{ a, name }] : []; });
+    return found.length ? this.storePresets(found, false) : null;
+  }
+
+  /** Save as new instrument on card `asmId` (owner 2026-12-02, Q21, D-1664): its name asked, with "Copy presets too?"
+   *  ticked, then forkInstrument */
+  private async forkAs(asmId: number, at: MenuAt): Promise<void> {
+    const a = assemblyById(this.patch, asmId);
+    if (!a) return;
+    const r = await askNameAndCheck({ title: 'Save as new instrument', initial: a.label || a.name, anchor: at.from ?? null, at, ok: 'Save', check: { label: 'Copy presets too?', checked: true } });
+    if (r) this.fork(asmId, r.name, r.checked);
+  }
+
+  /** card `asmId` becomes new instrument `name` (forkInstrument: a new identity, version 1, its presets copied onto it
+   *  when `copy`), one undo step, its card labelled `name`; main.ts says so and offers Undo (onForked). False when the
+   *  card is gone */
+  fork(asmId: number, name: string, copy: boolean): boolean {
+    const a = assemblyById(this.patch, asmId);
+    if (!a) return false;
+    const was = { instrument: a.instrument, label: a.label };
+    const made: { copied: readonly Preset[]; undo(): void }[] = [];
+    this.change(() => {
+      made.push(forkInstrument(this.patch, a, name, { copyPresets: copy }));
+      a.label = name;
+    });
+    const fork = made.at(0);
+    if (!fork) return false;
+    this.chipsSoon();
+    this.ev.onForked?.(name, fork.copied.length, () => {
+      fork.undo();
+      const now = assemblyById(this.patch, asmId);
+      if (!now) return;
+      this.change(() => {
+        if (was.instrument) now.instrument = was.instrument;
+        else delete now.instrument;
+        now.label = was.label;
+      });
+    });
+    return true;
   }
 
   /** store each assembly's values as its preset `name`, one undo step (a store that fails takes back the presets this one
@@ -5126,6 +5276,8 @@ export class Editor {
       }
     });
     if (threw || !saved.length) return null;
+    // (named now: the candidate is the user's sound, no longer a result to tell apart, N5)
+    delete this.snaps.shown.grown;
     this.chipsSoon();
     if (tell) this.ev.onPresetsSaved?.(saved, since);
     return { saved, since };
@@ -5200,7 +5352,7 @@ export class Editor {
     // (a Mutate moves few rows, and a row chosen at the end of its range may stay: one that moved nothing is made again)
     for (let tries = 0; made.length < n && tries < n * MUTATE_TRIES; tries++) {
       const patch = round.next();
-      if (patch) made.push(this.snaps.take(patch, round.from));
+      if (patch) made.push(Object.assign(this.snaps.take(patch, round.from), { grown: 'mutate' as const }));
     }
     if (!made.length) return this.ev.onError(`Generate: nothing to move there (${NOTHING_TO_MOVE})`), [];
     this.endCandidates(made);
@@ -5231,6 +5383,7 @@ export class Editor {
   /** a candidate of a round into the list (endCandidates ends the round); `aim`: its category and whether it passed */
   takeCandidate(patch: Patch, from: string, aim?: Snapshot['aim']): Snapshot {
     const s = this.snaps.take(patch, from);
+    s.grown = 'mutate';
     if (aim) s.aim = aim;
     this.ev.onSnapshots?.();
     return s;
@@ -5325,6 +5478,7 @@ export class Editor {
     for (let tries = 1; !moved && tries < MUTATE_TRIES; tries++) ({ patch, moved, roles } = mutatePatch(this.patch, scope, mode, this.mutateAmount, DEFS, Math.random, opts));
     if (!moved) return this.ev.onError(`${verb}: nothing to move there (${NOTHING_TO_MOVE})`), 0;
     this.applyLive(patch);
+    this.snaps.shown.grown = mode;
     this.mutateRun = run();
     const amount = mode === 'mutate' ? ` by up to ±${Math.round(this.mutateAmount * 100)} %` : '';
     const aim = this.mutateCategory === 'any' ? '' : `, aimed at ${this.mutateCategory}: ${roles ? `${roles} envelope, cutoff or glide row${roles === 1 ? '' : 's'} in its ranges` : 'no envelope, cutoff or glide row on these cards'}`;
@@ -6178,14 +6332,14 @@ export class Editor {
     // (an instrument with a drawer: the list ends under the chip, over the card, so the tab beside it shows the preview)
     const name = this.button('', '', () => this.popMenu(this.presetItems(a), { x: 0, y: 0, from: name, end: !!drawerScope(this.patch, a) }), 'sm preset-name');
     const show = (): void => {
-      const edited = !!a.preset && !matchesPreset(this.patch, a);
-      // (the preset's own spelling: the FM-1 names it in capitals)
-      const shown = a.preset && (presetsOf(this.patch, a).find((x) => sameName(x.name, a.preset))?.name ?? a.preset);
+      // (the live asterisk, N2/N3/N7: sound-names.ts engineName, the preset's own spelling, as the FM-1 names it in capitals;
+      // with none loaded, a preset whose values it holds exactly, N4)
+      const n = engineName(this.patch, a);
       // (the star outside the cut text: a long name ends in "…" and keeps its star)
       const text = document.createElement('span');
-      text.textContent = shown || `${list.length} preset${list.length === 1 ? '' : 's'}`;
-      name.replaceChildren(text, ...(edited ? ['*'] : []));
-      name.title = a.preset ? `Preset ${shown}${edited ? ' (edited since)' : ''}: click for the list` : 'Presets of this assembly: click for the list';
+      text.textContent = n?.name || `${list.length} preset${list.length === 1 ? '' : 's'}`;
+      name.replaceChildren(text, ...(n?.star ? ['*'] : []));
+      name.title = n ? `Preset ${n.name}${n.star ? ' (edited since)' : a.preset ? '' : ' (its values)'}: click for the list` : 'Presets of this assembly: click for the list';
     };
     show();
     this.chips.set(a.id, show);
@@ -6213,18 +6367,22 @@ export class Editor {
   /** load the selected preset into an assembly: one undo step (an FX drawer preset rebuilds the drawer to match first).
    *  An instrument with a drawer then shows a note of what changed, with Undo, and marks the changes on its drawer
    *  (fxsound design D, owner 2026-11-24) */
-  private loadPreset(a: AssemblyInst, pr: Preset): void {
+  private loadPreset(a: AssemblyInst, pr: ListedPreset): void {
     const missing = shortBy(this.patch, a, pr);
     const scope = drawerScope(this.patch, a);
     const diff = scope && presetDiff(this.patch, a, pr, scope);
     this.dropNote();
+    this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: pr.name };   // (the engines hide the seam, #1545)
     if (!this.change(() => applyPreset(this.patch, a, pr, true))) return;
     const step = this.history[this.history.length - 1];
     if (missing) this.ev.onError(shortPresetText(engineOf(pr.structure) || a.label, missing, pr.values.length + missing));
+    // (one made on another version: which of its rows the translation dropped or defaulted, Q5)
+    const made = pr.older ? `; ${olderLoadText(pr.older)}` : '';
     if (!scope || !diff) {
-      if (!missing) this.ev.onError(`${a.label}: preset "${pr.name}"`);
+      if (!missing) this.ev.onError(`${a.label}: preset "${pr.name}"${made}`);
       return;
     }
+    if (made) this.ev.onError(`${a.label}: preset "${pr.name}"${made}`);
     // the changes on the effects as they are after the load (the chain in the preset's order)
     const chain = effectsOf(this.patch, scope.drawer);
     let k = 0;
@@ -6332,10 +6490,26 @@ export class Editor {
     }
   }
 
+  /** "older version · Update" on preset `pr` in `a`'s menu (D-1658): main.ts updates it (onUpdatePreset); the card keeps
+   *  naming it when the update renamed it. On a name clash, the choice that takes the badge's row (D-1659) */
+  private updateOlder(a: AssemblyInst, pr: ListedPreset, clash?: 'replace' | 'keep'): MenuItem[] | void {
+    const put = this.ev.onUpdatePreset?.(pr, clash);
+    if (put === null) {
+      const name = pr.older?.original.name ?? pr.name;
+      return [
+        { text: `Replace "${name}"`, run: () => this.updateOlder(a, pr, 'replace') },
+        { text: 'Keep both', run: () => this.updateOlder(a, pr, 'keep') },
+      ];
+    }
+    if (put && a.preset && sameName(a.preset, pr.name) && !sameName(put.name, a.preset)) this.change(() => (a.preset = put.name));
+    this.chipsSoon();
+  }
+
   /** the presets menu of an assembly device: load one, Save over the one it remembers, Save as…, rename, delete (or
    *  Restore factory for a user preset in a factory one's place, D-1229). An instrument with an FX drawer lists its
    *  presets with the chain each holds and what loading it adds to or removes from the drawer; instrument-only ones are
-   *  tagged "no FX"; one whose effects cannot be found says why and is not loaded. */
+   *  tagged "no FX"; one whose effects cannot be found says why and is not loaded. One made on an older version of the
+   *  instrument carries its tag and "older version · Update" (D-1658). */
   private presetItems(a: AssemblyInst): MenuItem[] {
     const { list, unloadable } = presetChoices(this.patch, a);
     const cur = rememberedPreset(this.patch, a, list);
@@ -6347,28 +6521,35 @@ export class Editor {
       const tail = !view ? '' : view.noFx ? ' · no FX · instrument only, your drawer stays'
         : ` · ${!view.chain.length ? 'empty drawer' : lit.length ? lit.join(', ') : 'all effects off'}${change ? ` · ${change}` : ''}`;
       // ("(factory)" only for a current factory set's: an archived Community instrument's are an earlier engine's, owner
-      // 2026-12-02)
+      // 2026-12-02; one made on another version of the instrument loads translated, D-1650, and its marker is the button
+      // that updates it, Q8, D-1658)
+      const older = pr.older;
       return { text: `${pr === cur ? '● ' : ''}${pr.name}${pr.factory && !pr.community ? ' (factory)' : ''}${tail}`, run: () => this.loadPreset(a, pr),
-        ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}) };
+        ...(scope ? { hover: (on: boolean) => this.previewPreset(a, on ? pr : null) } : {}),
+        ...(older ? { badge: { tag: older.tag, text: 'older version · Update', run: () => this.updateOlder(a, pr),
+          title: `Made on ${a.label} ${older.tag}: it loads translated and may sound different. Update rewrites it for this version at once (you can undo it)` } } : {}) };
     });
     for (const u of unloadable) items.push({ text: `${u.preset.name} · cannot be loaded`, run: () => this.ev.onError(`${a.label}: preset "${u.preset.name}" cannot be loaded. ${u.reason}.`) });
     const edited = !heldPreset(this.patch, a);
     if (cur && edited) items.push({ text: `Save over "${cur.name}"`, rule: list.length + unloadable.length > 0, run: () => this.storePresets([{ a, name: cur.name }]) });
     items.push({ text: 'Save as…', rule: !(cur && edited) && list.length + unloadable.length > 0, run: () => this.storePresetDialog(a) });
-    if (cur && !cur.factory) {
+    // (one made on another version: renamed or deleted as it is stored)
+    const stored = cur?.older?.original ?? cur;
+    if (cur && stored && !cur.factory) {
       items.push({ text: 'Rename preset…', run: () => {
-        const n = window.prompt('Rename the preset', cur.name)?.trim();
-        if (n && n !== cur.name && renamePreset(cur.structure, cur.name, n)) this.change(() => (a.preset = n));
+        const n = window.prompt('Rename the preset', stored.name)?.trim();
+        if (n && n !== stored.name && renamePreset(stored.structure, stored.name, n, stored.instrument)) this.change(() => (a.preset = n));
       } });
-      const factory = factoryShadowed(cur);
+      const factory = factoryShadowed(stored);
       if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
         const since = Date.now();
-        if (!restoreFactory(cur)) return;
+        if (!restoreFactory(stored)) return;
+        this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: factory.name };   // (#1545)
         this.change(() => applyPreset(this.patch, a, factory, true));
-        this.ev.onFactoryRestored?.(cur, factory, since);
+        this.ev.onFactoryRestored?.(stored, factory, since);
       } });
       else items.push({ text: `Delete preset "${cur.name}"`, danger: true, run: () => {
-        if (deletePreset(cur.structure, cur.name)) this.change(() => delete a.preset);
+        if (deletePreset(stored.structure, stored.name, stored.instrument)) this.change(() => delete a.preset);
       } });
     }
     return items;
@@ -6378,8 +6559,21 @@ export class Editor {
    *  name in use replaces that preset, with Undo; a factory one's takes its place, D-1229), and what it holds. An
    *  instrument with an FX drawer: the instrument and its chain as one sound, with the count of values against the 176 a
    *  preset holds; the Output drawer belongs to the patch and is not stored. An effect: its own controls, loadable onto
-   *  any copy of it. */
-  storePresetDialog(a: AssemblyInst): void {
+   *  any copy of it. `grown`: the prompt for a Mutate, Generate or Randomize result (owner 2026-12-02, N5, N6): a name in
+   *  use says "Replaces <name>" and its button reads Replace. `then`: after it saved (the next engine's prompt) */
+  storePresetDialog(a: AssemblyInst, o: { grown?: boolean; then?: () => void } = {}): void {
+    this.presetNameDialog(a, o, (name) => { if (name && this.storePresets([{ a, name }])) o.then?.(); });
+  }
+
+  /** the Save dialog's question alone: the name given for engine `a`'s preset, the preset it remembers filled in, or null
+   *  when cancelled. The sidebar's Save asks it for each device of a Mutate, Generate or Randomize result (`grown`, N5),
+   *  and stores them as one step itself */
+  askPresetName(a: AssemblyInst, o: { grown?: boolean } = {}): Promise<string | null> {
+    return new Promise((resolve) => this.presetNameDialog(a, o, resolve));
+  }
+
+  /** the Save dialog (storePresetDialog, askPresetName): `done` gets the name given as it closes, or null */
+  private presetNameDialog(a: AssemblyInst, o: { grown?: boolean }, done: (name: string | null) => void): void {
     const p = this.patch;
     const scope = drawerScope(p, a);
     const values = capturePreset(p, a, a.label).values.length;
@@ -6418,11 +6612,21 @@ export class Editor {
     store.value = 'store';
     store.disabled = tooMany;
     const note = el('p', '', 'muted preset-store-note');
-    /** the button and the note follow the name: a new preset, or the one of that name it replaces */
+    /** the button and the note follow the name: a new preset, or the one of that name it replaces (one made on an older
+     *  version of the instrument with its version, "Velour Bass (v1.13)", D-1654) */
     const follow = (): void => {
       const n = input.value.trim();
-      const mine = [...list, ...unloadable.map((u) => u.preset)].find((x) => !x.factory && sameName(x.name, n));
+      const all: ListedPreset[] = [...list, ...unloadable.map((u) => u.preset)];
+      const found = all.find((x) => !x.factory && sameName(x.name, n));
+      const mine = found && { name: found.older ? taggedName(found.older.original.name, found.older.tag) : found.name };
       const factory = list.find((x) => x.factory && sameName(x.name, n));
+      if (o.grown) {
+        const over = mine ?? factory;
+        store.textContent = over ? 'Replace' : 'Save';
+        note.textContent = !over ? '' : mine ? `Replaces ${mine.name}. Undo is offered, and Library › Presets keeps the one replaced.`
+          : `Replaces ${over.name} in the lists: its menu then has Restore factory.`;
+        return;
+      }
       store.textContent = mine ? `Replace "${mine.name}"` : 'Save';
       note.textContent = mine ? `Saves over your preset "${mine.name}": Undo is offered, and Library › Presets keeps the one replaced.`
         : factory ? `Takes the factory "${factory.name}"’s place in the lists: its menu then has Restore factory.` : '';
@@ -6439,7 +6643,7 @@ export class Editor {
     dlg.addEventListener('close', () => {
       const name = input.value.trim();
       dlg.remove();
-      if (dlg.returnValue === 'store' && name) this.storePresets([{ a, name }]);
+      done(dlg.returnValue === 'store' && name ? name : null);
     }, { once: true });
     dlg.showModal();
     input.select();

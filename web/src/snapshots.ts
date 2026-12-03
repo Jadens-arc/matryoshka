@@ -7,6 +7,7 @@
 // switches the patch on screen with ab.ts's in-place rules, and candidate-store.ts keeps the sets per patch.
 
 import type { Patch } from './patch';
+import type { Grown } from './result-icons';
 
 /** the most candidates a set holds (an open may go past it: nothing is thrown away) */
 export const CANDIDATE_LIMIT = 32;
@@ -26,6 +27,9 @@ export interface Snapshot {
   from?: string;
   /** a Generate round with a Mutate category (#1033): the category and whether it passed its test or only came nearest */
   aim?: { kind: string; fits: boolean };
+  /** the last of Mutate or Generate ('mutate') and Randomize to make or change it, until a save stores it (N5): its name
+   *  shows that icon while the sound differs from what it is named after, and saving it asks for a name */
+  grown?: Grown;
 }
 
 /** a candidate deleted, with its place in the list then (Recently deleted, this session only) */

@@ -4,7 +4,7 @@
 // The editor moves them; the FM-1 no longer does from 1.29.
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { entryOf, lineageText, migrationsOf, migrationsText, readLineage, todaysEngines, LINEAGE_FILE, MIGRATIONS_FILE, type LineageEntry } from '../scripts/lineage-lib';
+import { entryOf, fillSince, firstRelease, lineageText, migrationsOf, migrationsText, readLineage, todaysEngines, LINEAGE_FILE, MIGRATIONS_FILE, type LineageEntry } from '../scripts/lineage-lib';
 import { addUserPreset, applyPreset, importPresets, migrateUserPresets, presetsFor, presetsOf, PRESETS_FORMAT, userPresets, currentValues } from './device-presets';
 import { factoryPresets } from './factory-presets';
 import { renderPlay, ways } from './headroom';
@@ -60,6 +60,19 @@ describe('the lineage (#627)', () => {
       expect(m.rows.length, from).toBe(today[today.length - 1].rows.length);
     }
   });
+
+  it('gives every structure a release shipped the first release that shipped it, as `since` (its version\'s tag)', () => {
+    const first = firstRelease();
+    for (const [engine, list] of Object.entries(lineage.engines)) for (const e of list) {
+      const want = first(e.structure);
+      if (want === null) return;   // (a checkout without the release tags)
+      expect(e.since, `${engine} ${e.structure}`).toBe(want);
+    }
+    // (an entry no release shipped yet keeps none; one with a since keeps it)
+    const e = entry('d34140e9');
+    expect(fillSince({ ...lineage, engines: { x: [{ ...e, since: undefined }] } }, () => undefined).engines.x[0].since).toBeUndefined();
+    expect(fillSince({ ...lineage, engines: { x: [e] } }, () => '9.9.9').engines.x[0].since).toBe('1.5.0');
+  });
 });
 
 /** a preset of an earlier structure with real values: each row the value of today's Init on the row it becomes, moved a
@@ -84,7 +97,7 @@ function factoryWith(structure: string): { name: string; p: Patch; a: AssemblyIn
   throw new Error(`no patch has ${structure}`);
 }
 
-describe('a 1.9.0 preset on today\'s factory patch (#627 done-when)', () => {
+describe('a 1.9.0 preset on today\'s factory patch (#627 done-when; D-1654: kept as made, translated as it loads)', () => {
   for (const [engine, from] of [['Cassia 1', '2b89b424'], ['basic poly', '77fdb539'], ['Oracle V', 'ca47b1a9']] as const) {
     it(`${engine}: it shows, with the same values on its old rows and Init's on the new one, and plays`, () => {
       const old = earlierPreset(from);
@@ -94,7 +107,8 @@ describe('a 1.9.0 preset on today\'s factory patch (#627 done-when)', () => {
       const { name, p, a } = factoryWith(m.to);
       const mine = presetsOf(p, a).find((x) => x.name === 'My Sound');
       expect(mine, `${engine} on the factory patch ${name}`).toBeDefined();
-      expect(userPresets().filter((x) => x.name === 'My Sound')).toHaveLength(1);   // (its old copy is gone)
+      expect(mine!.older?.from).toBe(from);
+      expect(userPresets().filter((x) => x.name === 'My Sound').map((x) => [x.structure, x.values])).toEqual([[from, old]]);   // (stored as made)
       // each old row's value is on the row of the same module and parameter today; the new row has Init's value
       const before = entry(from).rows, now = entry(m.to).rows;
       const init = initOf(m.to)!;
@@ -178,39 +192,42 @@ describe('moving presets (D-865)', () => {
     expect(holdsNow).toEqual(holdsBefore);
   });
 
-  it('the newer structure\'s preset wins a name; one named as a factory preset of today stays as it is', () => {
+  it('a preset of an older structure is listed beside a newer one of its name: merged when the values agree, else tagged with its version (D-1656)', () => {
     const lire = earlierPreset('15c37cee');
+    const to = PRESET_MIGRATIONS['15c37cee'].to;
+    const moved = migrateValues(PRESET_MIGRATIONS['15c37cee'], lire, initOf(to)!);
     mem.set('matryoshka.presets', JSON.stringify([
       { structure: '15c37cee', name: 'Drone', values: lire },
-      { structure: 'd34140e9', name: 'drone', values: lire.map(() => 0) },
+      { structure: to, name: 'drone', values: moved },
+      { structure: '15c37cee', name: 'Pad', values: lire },
+      { structure: to, name: 'Pad', values: moved.map((v) => v + 0.01) },
       { structure: '77fdb539', name: 'Fat Bass', values: earlierPreset('77fdb539') },
     ]));
     migrateUserPresets();
-    const to = PRESET_MIGRATIONS['15c37cee'].to;
-    const drone = userPresets().filter((x) => x.structure === to);
-    expect(drone).toHaveLength(1);
-    expect(drone[0].values).toEqual(migrateValues(PRESET_MIGRATIONS['15c37cee'], lire, initOf(to)!));
-    expect(presetsFor(PRESET_MIGRATIONS['77fdb539'].to).some((x) => x.name === 'Fat Bass' && x.factory)).toBe(true);
+    const lirePresets = presetsFor('f:8 Lire', to);
+    expect(lirePresets.filter((x) => x.name.toLowerCase() === 'drone').map((x) => [x.name, !!x.older])).toEqual([['drone', false]]);
+    expect(lirePresets.filter((x) => x.name.startsWith('Pad')).map((x) => [x.name, !!x.older])).toEqual([['Pad', false], ['Pad (v1.7)', true]]);
+    const basic = presetsFor('f:basic poly', PRESET_MIGRATIONS['77fdb539'].to).filter((x) => x.name.startsWith('Fat Bass'));
+    expect(basic.map((x) => [x.name, !!x.factory, !!x.older])).toEqual([['Fat Bass', true, false], ['Fat Bass (v1.2)', false, true]]);
     expect(userPresets().find((x) => x.name === 'Fat Bass')?.structure).toBe('77fdb539');
     expect(migrateUserPresets()).toBe(0);
   });
 
-  it('a preset from an FM-1 that has not moved them, and a library file, move as they come in', () => {
+  it('a preset from an FM-1 and from a library file stay as they were made (D-1654), with their identity (D-1655)', () => {
     const v = earlierPreset('ca47b1a9');
-    const to = PRESET_MIGRATIONS['ca47b1a9'].to;
     expect(addUserPreset('ca47b1a9', 'FROM FM1', v)).toBe('From Fm1');
-    expect(userPresets().find((x) => x.name === 'From Fm1')?.structure).toBe(to);
+    expect(userPresets().find((x) => x.name === 'From Fm1')).toMatchObject({ structure: 'ca47b1a9', instrument: 'f:Oracle V' });
     expect(importPresets({ format: PRESETS_FORMAT, presets: [{ structure: '77fdb539', name: 'Filed', values: earlierPreset('77fdb539') }] })).toBe(1);
-    expect(userPresets().find((x) => x.name === 'Filed')?.structure).toBe(PRESET_MIGRATIONS['77fdb539'].to);
+    expect(userPresets().find((x) => x.name === 'Filed')).toMatchObject({ structure: '77fdb539', instrument: 'f:basic poly' });
   });
 
-  it('a preset of a structure that does not move, or too long for its structure, stays', () => {
+  it('a preset of a structure no factory engine had, or too long for its structure, stays and is not listed elsewhere', () => {
     mem.set('matryoshka.presets', JSON.stringify([
       { structure: '0badf00d', name: 'Other', values: [1, 2, 3] },
       { structure: '77fdb539', name: 'Long', values: Array(20).fill(0) },
-      { structure: '06ea3383', name: 'Rebuilt', values: Array(22).fill(0) },
     ]));
-    expect(migrateUserPresets()).toBe(0);
-    expect(userPresets().map((x) => x.structure)).toEqual(['0badf00d', '77fdb539', '06ea3383']);
+    expect(migrateUserPresets()).toBe(2);
+    expect(userPresets().map((x) => [x.structure, x.instrument])).toEqual([['0badf00d', 's:0badf00d'], ['77fdb539', 'f:basic poly']]);
+    expect(presetsFor('f:basic poly', PRESET_MIGRATIONS['77fdb539'].to).some((x) => x.name === 'Long')).toBe(false);
   });
 });

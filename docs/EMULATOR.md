@@ -7,7 +7,7 @@ on fm1-emu's `fm1-core` / `fm1-soc`, pinned to commit `7ca5b96` in `tools/emu/Ca
 of fm1-emu is copied into this repository). Two changes are applied to it at build time: `tools/emu/isa_fix.sh` copies
 fm1-emu's `fm1-isa` crate from cargo's checkout into `tools/emu/target/fm1-isa` and corrects its decoder entries, and
 copies `fm1-core` into `tools/emu/target/fm1-core` with the hook the timing model needs (`tools/emu/core_timing_patch.py`,
-below) and the semantics of the fourth fix's shifts and the sixth fix (`tools/emu/core_isa_patch.py`). It writes a cargo config file that patches both in and prints its path for `--config` (`emu_smoke.sh` and `npm run emu` do this for m1emu). fm1-live cannot take that patch (inside fm1-emu's workspace fm1-isa is a path dependency: cargo says "patch was not used"), so `tools/emu/live_build.sh` builds it from a copy of the pinned checkout with the fixed fm1-isa swapped in and `core_isa_patch.py` applied (`tools/emu/target/fm1-emu-src`); fm1-live builds without all seven fixes (markers `.isa-fixed` to `.isa-fixed-7`, not `.isa-fixed-8`) are rebuilt. The first entry: the
+below) and the semantics of the fourth fix's shifts and the sixth fix (`tools/emu/core_isa_patch.py`). It writes a cargo config file that patches both in and prints its path for `--config` (`emu_smoke.sh` and `npm run emu` do this for m1emu). fm1-live cannot take that patch (inside fm1-emu's workspace fm1-isa is a path dependency: cargo says "patch was not used"), so `tools/emu/live_build.sh` builds it from a copy of the pinned checkout with the fixed fm1-isa swapped in and `core_isa_patch.py` applied (`tools/emu/target/fm1-emu-src`); fm1-live builds without all eight fixes (markers `.isa-fixed` to `.isa-fixed-8`, not `.isa-fixed-9`) are rebuilt. The first entry: the
 forward `if ((R & #h) == #i) goto #i` (6 bytes, `..ff60`) had a 13-bit offset field (bits 32..44, learned from
 samples with short jumps) while its `!=` sibling has 15 (bits 32..46). A JieLi build that jumps 8 KB or more forward
 with it stopped the emulator at boot with UnknownInstruction (every build from the cpu-opt work on, 2026-10-18: pc
@@ -47,8 +47,15 @@ is the other) and no call inside a then-part that has an else (`cargo test` in `
 1.27.0's `dev_preset_step` (the PRESET encoder on a device page) has `r6 = sp #` (`64 f0 00 6e`), so smoke step 4 and
 the `hats909` scenario stopped at it with UnknownInstruction; `panel_edges` has `r4 = sp #`. It takes the register
 from bits 28..31 now, as `R = sp` (`64 e0`) does; fm1-core already ran it (`cargo test` in `tools/emu`:
-`sp_to_register_pair_head`). The test rig ran the same build's PRESET on a device page without a fault. The firmware CI
-keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tracing such faults to a function.
+`sp_to_register_pair_head`). The test rig ran the same build's PRESET on a device page without a fault. The eighth
+(2026-12-03) is the rotate right `R = R <> #i` (`c4 e1`): its entry was fitted to 13 corpus samples, with a mask that
+pins bits 20, 25..27 and 31 and slots that read even source registers and r0..r7 only. 1.34's `ps_scan` (inlined in
+`ps_ensure`) switches over the four preset slot magics `PRS1`..`PRS4`, which differ in their top byte only; the compiler
+subtracts `PRS1` and rotates right by 24 (`r1 = r1 <> 24`, `c4 e1 18 11`), so the four magics give 0..3 and any other
+word a value above 3 for the `tbb` jump table. Every boot stopped at it with UnknownInstruction. It takes the layout of
+its siblings `R = R << #i` / `>>` / `>>>` (`c0 e1`: destination bits 28..31, source 20..23, count 16..19 and 24) now;
+fm1-core already ran it as a rotate right from those bits (`cargo test` in `tools/emu`: `rotate_right_immediate`). The
+firmware CI keeps the ELF and its disassembly (artifact `matryoshka-elf`) for tracing such faults to a function.
 
 ## Choosing checks
 
@@ -187,6 +194,11 @@ command; deployment neither downloads arbitrary reports nor reruns tests.
   bank with the patches FILE lists (`NAME<TAB>PATCH.m1p`, slot 0 first, at most 48) instead of the factory bank:
   `npm run cpu-costs-emu` makes a CPU cost table this way (`web/scripts/cpu-costs-emu.ts` through `cpu-emu.ts`,
   [D-1107](ledger/engine.md#D-1107), [D-981](ledger/editor.md#D-981)). The editor's estimate does not use that table yet.
+  `--loadtime N` (with `--no-survey` to skip the survey) loads each slot N times and reads `eng_load`'s phases from
+  the firmware's own marks (`ld_t`, #1552: the records, the other sections, the copies, the order, the schedule, the
+  buffers, the input sums, the lines, the tail, the compiled assemblies), in device µs under the timing model; with
+  `M1EMU_PROF=DIR` the loads' profile by function goes to `DIR/load-SLOT.tsv`. On the FM-1, `tools/m1_link.py loadtime
+  N --patch NAME` reads the same phases (DIAG page 203) after each of its loads.
 
 ## The editor link: `m1emu serve` and the scenarios
 
@@ -210,6 +222,12 @@ editor, the reconnect) run against a firmware built for it ([D-119](ledger/relea
   10 s), so the editor heard no answer to the ORDER or to the click while playing. A real FM-1 is a driver's endpoint,
   which the guard leaves alone. What the limit holds back waits in the mailbox and the firmware's rings, as behind a
   slow USB host. The guard counts bytes for each source on its own, so `--shards` runs are not affected.
+- **Long SysEx as macOS's USB-MIDI driver sends it:** the emulator turns the editor's bytes into USB-MIDI events the
+  way the rig showed macOS does (1.34, DIAG 118's event counts): a SysEx of more than 750 bytes after its F0 goes in
+  pieces of 750 (125 sysex7 UMPs), and the byte a piece leaves over its 3-byte events goes as a single-byte event
+  (CIN F). The FM-1 dropped that byte before `midi_in_event` took CIN F into a SysEx, so every editor frame over 752
+  bytes (652 decoded: PRESET_PUT2's 700-byte chunks, PRESET_PUT of 158 to 176 values) arrived one short and was
+  refused on hardware while the emulator, packing whole messages, took it (`ToPackets` in `tools/emu/src/serve.rs`).
 - **`cd web && npm run emu:scenarios [-- BIN] [--only NAME,..] [--shards N] [--list] [--headed]`:** builds m1emu and the panel WebAssembly,
   starts this checkout's dev server on a free port (with `MATRYOSHKA_BUNDLED_FIRMWARE=1`, so its Flash tab starts no
   `emu:smoke` of its own beside the run, issue #521; the rig scripts' and `demo.ts`'s dev servers do the same), starts `m1emu serve`, and drives the editor in Chrome (playwright-core

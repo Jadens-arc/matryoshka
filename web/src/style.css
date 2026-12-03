@@ -299,7 +299,7 @@ dialog.about .floating-chat-kofi-popup-iframe { left: auto !important; right: 16
 .ai-source code { font-size: 10.5px; }
 .credit { padding: 4px 0; }
 .credit + .credit { border-top: 1px dashed color-mix(in srgb, var(--line) 70%, transparent); }
-.credit-links { font-size: 12px; }
+.credit-links, .credit-icons { font-size: 12px; }
 .about-foot { margin-top: 6px !important; font-size: 11px; }
 /* the card's section headings (Slop Disclosure, Built on) at twice the size of the help dialog's */
 dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .06em; color: var(--ink); }
@@ -411,7 +411,11 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
 .snap-let { position: relative; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--snap-tile); color: var(--ink);
   font: 700 15px/1 'Barlow Condensed', system-ui, sans-serif; }
 .snap-body { min-width: 0; }
-.snap-name { font: 500 14px/1.15 var(--snap-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snap-name { font: 500 14px/1.15 var(--snap-body); display: flex; align-items: center; gap: 5px; min-width: 0; }
+.snap-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* the Mutate / Generate (seedling) and Randomize (dice) icon beside a result's name (result-icons.ts, N5, N8): one line
+   of text high, in the text's colour */
+.result-icon { width: 0.95em; height: 0.95em; flex: none; fill: currentColor; vertical-align: -0.125em; }
 .snap-name.dim { color: var(--muted); font-style: italic; }
 .snap-meta { margin-top: 2px; font: 400 12px/1.2 var(--snap-body); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .snap-meta .src { color: var(--secondary); }
@@ -486,18 +490,22 @@ dialog.about .hsec h3 { margin-bottom: 10px; font-size: 22px; letter-spacing: .0
 .palette-keys { margin-left: auto; font: 400 11px/1 'Barlow', system-ui, sans-serif; color: var(--muted); opacity: .8; }
 /* after Send to FM-1, the saved palette it came from; Save as a palette (#1236) */
 .palette-from { font: 400 11px/1 'Barlow', system-ui, sans-serif; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.palette-from[hidden], .palette-save[hidden], .palette-consolidate[hidden], .palette-keys[hidden] { display: none; }
-.palette-save, .palette-consolidate { margin-left: auto; flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--ink);
+.palette-from[hidden], .palette-save[hidden], .palette-update[hidden], .palette-keys[hidden], .palette-older[hidden] { display: none; }
+.palette-save, .palette-update { margin-left: auto; flex: none; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--ink);
   font: 500 11px/1 'Barlow', system-ui, sans-serif; cursor: pointer; }
-.palette-save:hover, .palette-consolidate:hover { border-color: var(--secondary); color: var(--secondary); }
-/* Consolidate… before Save as a palette (D-1441): the first shown takes the push to the right */
-.palette-consolidate:not([hidden]) + .palette-save { margin-left: 4px; }
+.palette-save:hover, .palette-update:hover { border-color: var(--secondary); color: var(--secondary); }
+/* Update palette… before Save as a palette (Q15): the first shown takes the push to the right */
+.palette-update:not([hidden]) + .palette-save { margin-left: 4px; }
+/* "3 entries use older versions · Update palette" under the head (Q15) */
+.palette-older { margin: 0 0 6px; font: 400 11px/1.3 'Barlow', system-ui, sans-serif; color: var(--muted); }
+.palette-older-go { padding: 0; border: 0; background: none; color: var(--secondary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 /* the name a sound goes into a palette under (name-prompt.ts): a small popover by what the add came from */
 .name-prompt { position: fixed; inset: auto; margin: 0; display: flex; flex-direction: column; gap: 8px; width: 260px; padding: 10px; border: 1px solid var(--muted); border-radius: 8px;
   background: var(--panel); color: var(--ink); box-shadow: 0 6px 18px var(--shadow); font: 400 12px/1.3 'Barlow', system-ui, sans-serif; }
 .name-prompt-title { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .name-prompt-input { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: 500 13px/1 'Barlow', system-ui, sans-serif; }
 .name-prompt-input:focus { outline: none; border-color: var(--secondary); }
+.name-prompt-check { display: flex; gap: 6px; align-items: center; }
 .name-prompt-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .name-prompt-actions button { height: 26px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer; }
 .name-prompt-actions .primary { border-color: var(--secondary); background: var(--secondary); color: var(--accent-ink); }
@@ -1470,6 +1478,12 @@ svg.button-traces path { fill: none; stroke: var(--gate); stroke-width: 2; strok
 /* the patch menu (menu.ts, #152): the same menu, fixed to the window under its button */
 .ctx.ctx-fixed { position: fixed; z-index: 70; }
 .ctx button:focus-visible { outline-offset: -2px; }
+/* an item with a badge (menu.ts MenuBadge: an older-version preset's "older version · Update", D-1658) */
+.ctx .ctx-row { display: flex; align-items: center; gap: 4px; }
+.ctx .ctx-row.rule { margin-top: 3px; border-top: 1px solid var(--line); }
+.ctx .ctx-row > button:first-child { flex: 1; }
+.ctx button.ctx-badge { flex: none; gap: 6px; padding: 2px 8px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; white-space: nowrap; }
+.ctx .ctx-badge-tag { font-weight: 600; }
 /* a card is as wide as its labels need: input labels + a bar of at least 120 px + output labels, from 236 to 300 px; the
    title, the bars and the poly settings take the width they are given, they do not set it. The header's buttons and tags
    always fit (D-1500): a card whose header needs more than 300 px widens to it (min-content: the header's fixed parts and
@@ -1651,8 +1665,10 @@ input#patch-name:focus { border-color: var(--secondary); background: var(--bar);
 .toast button.toast-close { border-color: transparent; color: var(--muted); padding: 0 6px; }
 /* a toast about the palette, just above its chips (toast.ts place sets bottom and right) */
 .toast.toast-near { left: auto; transform: none; }
-/* the banner pinned at the top (pinned-banner.ts, D-1503): the factory sounds' offer, above toasts, until the user chooses */
-.pinned-banner { position: fixed; z-index: 70; top: 56px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+/* the banners pinned at the top (pinned-banner.ts, D-1503): the factory sounds' offer and the FM-1's older presets' (Q16),
+   above toasts, until the user chooses; stacked one under the other when both show */
+.pinned-stack { position: fixed; z-index: 70; top: 56px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: calc(100vw - 32px); }
+.pinned-banner { display: flex; align-items: center; gap: 10px;
   max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; border: 2px solid var(--secondary); border-radius: 6px; background: var(--panel); color: var(--ink);
   box-shadow: 0 8px 28px color-mix(in srgb, #000 30%, transparent); font-size: 14px; font-weight: 600; }
 .pinned-banner[hidden] { display: none; }
@@ -1758,6 +1774,11 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 #tab-library .lib-count, #tab-library .lib-status, #tab-library .lib-note { margin: 8px 0 0; font-size: 12px; }
 /* Library › Presets: a preset saved here only (D-1231), and the presets saves replaced (D-1230) */
 #tab-library .lib-away { padding: 1px 6px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; white-space: nowrap; }
+/* an older-version preset's "older version · Update" and the choice a name clash needs (D-1658, D-1659) */
+#tab-library .bank-row button.lib-older { min-height: 18px; padding: 0 7px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+#tab-library .bank-row button.lib-older:hover:not(:disabled) { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#tab-library .bank-row button.lib-older b { font: inherit; font-weight: 600; text-transform: none; }
+#tab-library .toolbar[hidden] { display: none; }
 #tab-library .lib-sub { margin: 14px 0 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 #tab-library .lib-sub[hidden], #tab-library .bank-list[hidden] { display: none; }
 #tab-library .lib-status:empty, #tab-library .lib-count:empty { display: none; }
@@ -1772,7 +1793,7 @@ html.panning, html.panning * { cursor: grabbing !important; user-select: none; }
 #tab-library .lpal-list { padding-top: 12px; }
 .lpal-list[hidden] { display: none; }
 #tab-library .lpal-row { cursor: pointer; }
-#tab-library .lpal-row .lpal-count { flex: none; white-space: nowrap; }
+#tab-library .lpal-row .lpal-count, #tab-library .lpal-row .lpal-older { flex: none; white-space: nowrap; }
 #tab-library .lpal-row .lpal-pname, #tab-library .lpal-row-deleted .lpal-pname { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lpal-empty { margin: 4px 0 0; font-size: 13px; }
 .lpal-empty[hidden], .lpal-rows[hidden], .lpal-deleted[hidden] { display: none; }
@@ -2091,12 +2112,21 @@ svg.slack-cable .cable.pending { pointer-events: none; }
  * steps lane: a cell fills from the bottom by its chance, accented ones in the accent colour; note lane: a tick at the
  * note's height and its pitch class; vel lane: the fill is the velocity; the step playing outlined, beats a shade darker */
 .steps-screen { padding: 5px; border-radius: 5px; background: var(--bar); }
-.module .mbody > .param.screen.steps { margin: 6px 10px 8px; }
+.module .mbody > .param.screen:is(.steps, .speak) { margin: 6px 10px 8px; }
 .steps-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 5px; }
 .steps-acts { display: flex; gap: 4px; margin-left: auto; }
 .steps-name { flex: 1 1 72px; min-width: 72px; height: 20px; box-sizing: border-box; padding: 0 5px; line-height: 18px; font: var(--cap); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
   color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .steps-name::placeholder { color: var(--muted); }
+/* a Speak card's phrases (#1553, speak-view.ts): ARPAbet text, and why a phrase was not taken */
+.speak-box { display: grid; gap: 3px; pointer-events: auto; }
+.speak-phrase { width: 100%; box-sizing: border-box; padding: 3px 5px; resize: vertical; font: 500 11px/1.35 ui-monospace, Menlo, monospace;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.speak-words { width: 100%; box-sizing: border-box; height: 22px; padding: 0 5px; font: 500 11px/1 'Barlow', system-ui, sans-serif;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.speak-words::placeholder { color: var(--muted); }
+.speak-why { font: var(--cap); font-size: 10px; color: var(--danger); }
+.speak-why:empty { display: none; }
 .steps-mute, .steps-solo, .steps-fill, .steps-shift { padding: 2px 7px; font: var(--cap); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
   background: transparent; border: 1px solid var(--line); border-radius: 4px; }
 .steps-shift { padding: 2px 4px; }
@@ -2431,6 +2461,9 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .statusline .sl-tag:empty { display: none; }
 .statusline .sl-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .statusline .sl-text.idle { color: var(--muted); }
+/* the open patch's catch-up offer (statusline.ts offerStatus): its own place after the text, kept while hovering or armed */
+.statusline .sl-offer { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.statusline .sl-offer[hidden] { display: none; }
 /* what the last action did (#audio-status, #166): after the hover text, which gives way first */
 .statusline .sl-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .statusline .sl-status:empty { display: none; }
@@ -2560,7 +2593,7 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 /* the ruler (the #136 follow-up): bar numbers, beats, the track's length (drag) */
 .roll-ruler-row { flex: none; height: 20px; display: flex; border-bottom: 1px solid var(--line); }
 .roll-corner { width: 56px; flex: none; border-right: 1px solid var(--line); }
-.roll.drums .roll-corner { width: 120px; }
+.roll.drums .roll-corner { width: 156px; }
 .roll-ruler { flex: 1; position: relative; cursor: ew-resize; overflow: hidden; }
 .roll-ruler span { position: absolute; top: 0; bottom: 0; }
 .roll-bar-no, .roll-beat-no { padding: 3px 0 0 3px; border-left: 1px solid var(--roll-bar); font: var(--cap); font-size: 10px; color: var(--ink); pointer-events: none; }
@@ -2583,11 +2616,17 @@ svg.slack-cable .cable.pending { pointer-events: none; }
 .roll-key.hover:not(.held) { filter: brightness(.93); }
 .roll.listed .roll-key:not(.drum) { right: 0; line-height: var(--rh, 12px); }
 /* a Drum map's rows (#137): the row's name and note instead of a key */
-.roll.drums .roll-keys { width: 120px; }
-.roll.drums .roll-vel-name { width: 120px; }
+.roll.drums .roll-keys { width: 156px; }
+.roll.drums .roll-vel-name { width: 156px; }
 .roll-key.drum { display: flex; align-items: center; gap: 6px; padding: 0 8px; text-align: left; background: var(--panel); color: var(--ink); border-bottom-color: var(--line); }
 .roll-key.drum b { flex: 1; font-size: 12px; letter-spacing: .06em; }
 .roll-key.drum span { color: var(--muted); }
+/* a drum row's mute and solo (#1510, D-1551; not saved): lit while on; a muted row's key and notes dimmed */
+.roll-rmute, .roll-rsolo { flex: none; width: 16px; height: 14px; padding: 0; font: var(--cap); font-size: 9px; line-height: 12px; color: var(--muted);
+  background: transparent; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
+.roll-rmute.on, .roll-rsolo.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+.roll-key.drum.muted b, .roll-key.drum.muted span { opacity: .45; }
+.roll-note.muted { opacity: .35; }
 .roll-grid { flex: 1; position: relative; overflow: hidden; cursor: cell; }
 .roll-row { position: absolute; left: 0; right: 0; height: 12px; pointer-events: none; }
 .roll-row.black { background: var(--roll-black); }
@@ -2819,7 +2858,7 @@ dialog.commands li.cmd-also kbd { margin-left: auto; color: var(--muted); font: 
 dialog.commands li.cmd-also:hover { background: var(--surface-tint); color: var(--ink); }
 @media (max-width: 700px) { dialog.commands li.cmd-also { padding-left: 24px; } }
 .commands-filters[hidden] { display: none; }
-/* Consolidate the FM-1's palette (consolidate-view.ts): one confirmation listing every change, each ticked */
+/* Update palette (update-palette-view.ts): one confirmation listing every entry's change, each ticked */
 .consolidate { position: fixed; inset: auto; margin: 0; display: flex; flex-direction: column; gap: 8px; width: min(440px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 12px;
   border: 1px solid var(--muted); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 6px 18px var(--shadow); font: 400 12px/1.3 'Barlow', system-ui, sans-serif; }
 .consolidate-title { margin: 0; font-size: 14px; font-weight: 600; }

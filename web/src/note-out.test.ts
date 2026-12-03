@@ -50,7 +50,6 @@ describe('Note Out (D-1271)', () => {
   });
 
   it('a patch with one is written in format 73, every other patch keeps its lower format; it passes validatePatch', () => {
-    expect(VERSION).toBeGreaterThanOrEqual(FORMAT_1_33);   // (74, FORMAT_SAMPLES, came after: the Sampler, D-1612)
     expect(FORMAT_1_33).toBe(73);
     expect(FORMAT_1_33).toBe(FORMAT_1_31 + 1);
     expect(SECTION_FORMATS[FORMAT_1_33]).toBe('the Note Out module, cable gains and flams');

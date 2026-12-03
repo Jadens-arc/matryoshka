@@ -56,6 +56,7 @@ static const struct { const char *name; const uint8_t *lz; uint16_t lz_len, len;
  {"INIT", new_lz, sizeof new_lz, sizeof new_patch}, {"NEW FACTORY", new_lz, sizeof new_lz, sizeof new_patch}
 };
 static uint8_t bank_buf[3840];
+static void bank_claim(void) {}         /* (main.c's: a preset load's glides in bank_buf end first, #1545; no engine here) */
 static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[] = {{1u, 1u}};
 /* factory.c as main.c and bank_new.h use it (#915): the two patches above, a valid factory region, today's set */
 #define FC_PATCHES 64u

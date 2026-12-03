@@ -2,18 +2,18 @@
 // The stored samples over the link (docs/ledger/samples.md D-1614; firmware/src/smp_link.c the other end). A piece goes up
 // as the patch upload does (CHUNK into the FM-1's upload buffer), then SMP_PUT stores it in a slot; the first piece begins
 // the write and the last ends it. SMP_INFO lists a sample, SMP_GET reads a piece back, SMP_DEL deletes a sample.
-//   04 SMP_PUT   num u8, index u8, count u8, slot u8, name[20]            -> ACK (seq: index, aux: num)
-//   05 SMP_DEL   num u8                                                  -> ACK (seq: num)
-//   06 SMP_INFO  num u8                                                  -> SMP
-//   07 SMP_GET   num u8, index u8, offset u16                            -> SMP_DATA
-//   6B SMP       num, whole, count, root, flags, name[20], frames, start, loop start, loop end, release (u32), slots[count]
-//   6C SMP_DATA  num, index, offset u16, total u16, up to 256 bytes of the piece's record data (total 0: none)
+//   08 SMP_PUT   num u8, index u8, count u8, slot u8, name[20]            -> ACK (seq: index, aux: num)
+//   09 SMP_DEL   num u8                                                  -> ACK (seq: num)
+//   0A SMP_INFO  num u8                                                  -> SMP
+//   0B SMP_GET   num u8, index u8, offset u16                            -> SMP_DATA
+//   6D SMP       num, whole, count, root, flags, name[20], frames, start, loop start, loop end, release (u32), slots[count]
+//   6E SMP_DATA  num, index, offset u16, total u16, up to 256 bytes of the piece's record data (total 0: none)
 import { NAME_LEN, nameBytes, SAMPLE_MAX } from './adpcm';
 import { chunkFrames, frame, type Parsed } from './protocol';
 
-export const SMP = { put: 0x04, del: 0x05, info: 0x06, get: 0x07, reply: 0x6b, data: 0x6c } as const;
-/** INFO byte 25 bit 7 (Info.features25): the FM-1 keeps stored samples and takes these commands (D-1614) */
-export const FEATURE25_SAMPLES = 128;
+export const SMP = { put: 0x08, del: 0x09, info: 0x0a, get: 0x0b, reply: 0x6d, data: 0x6e } as const;
+/** INFO byte 26 bit 7 (Info.features26, feature bit 47): the FM-1 keeps stored samples and takes these commands (D-1614) */
+export const FEATURE26_SAMPLES = 128;
 /** SMP_DATA's record bytes at most */
 export const SMP_DATA_MAX = 256;
 const INFO_LEN = 45;

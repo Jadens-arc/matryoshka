@@ -26,7 +26,7 @@ function make(): { side: SnapSidebar; root: HTMLElement; menu: HTMLElement[] } {
 
 const cand = (letter: string, more: Partial<Snapshot> = {}): Snapshot => ({ letter, patch: '{}', original: '{}', ...more });
 const view = (list: Snapshot[], current: string, more: Partial<SideView> = {}): SideView => ({
-  list, current, tweaked: () => false, changes: () => 3, picks: [], deleted: [], engines: 2, saved: false, round: null, count: 4, playing: false, ...more,
+  list, current, tweaked: () => false, changes: () => 3, label: () => ({ text: 'Velour Bass', star: false, presets: true }), picks: [], deleted: [], engines: 2, saved: false, round: null, count: 4, playing: false, ...more,
 });
 function actions(): SideActions & { calls: string[] } {
   const calls: string[] = [];
@@ -100,9 +100,9 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     renderList(s, view(list, 'C', { changes: (x) => (x.letter === 'D' ? 0 : 3) }), act);
     const rows = rowsOf(s);
     expect(rows.map((r) => r.querySelector('.snap-let')!.textContent)).toEqual(['A', 'B', 'C', 'D']);
-    expect(rows.map((r) => r.querySelector('.snap-name')!.textContent)).toEqual(['as opened', 'Warm swell', 'bred from A × B', 'copy of B']);
-    expect(rows.map((r) => r.querySelector('.snap-name')!.classList.contains('dim'))).toEqual([true, false, true, true]);
-    expect(rows.map((r) => r.querySelector('.snap-meta')!.textContent)).toEqual(['', 'from A', 'sounds like a pad', 'kind of sounds like a pad']);
+    // (named after its engine's preset, N1; a name the user gave wins; the origin always on the second line)
+    expect(rows.map((r) => r.querySelector('.snap-name')!.textContent)).toEqual(['Velour Bass', 'Warm swell', 'Velour Bass', 'Velour Bass']);
+    expect(rows.map((r) => r.querySelector('.snap-meta')!.textContent)).toEqual(['as opened', 'from A', 'bred from A × B · sounds like a pad', 'copy of B · kind of sounds like a pad']);
     expect(rows[1].querySelector('.snap-meta .src')!.textContent).toBe('from A');
     expect(rows.map((r) => r.classList.contains('shown'))).toEqual([false, false, true, false]);
     expect(s.querySelector('.current')).toBeNull();   // (no special row)
@@ -144,6 +144,24 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     expect(s.querySelector<HTMLButtonElement>('.snap-remove')!.disabled).toBe(true);
   });
 
+  it('names: the live asterisk; a Mutate or Generate result shows the seedling, a Randomize result the dice, as inline SVG, only while it differs (owner 2026-12-02, D-1505, D-1508, D-1509)', () => {
+    const s = strip();
+    const list = [cand('A', { from: 'opened' }), cand('B', { from: 'A', grown: 'mutate' }), cand('C', { from: 'A', grown: 'randomize' }), cand('D', { from: 'A', grown: 'mutate' })];
+    const label = (x: Snapshot) => (x.letter === 'D' ? { text: 'Velour Bass', star: false, presets: true } : { text: 'Velour Bass*', star: true, presets: true });
+    renderList(s, view(list, 'A', { label }), actions());
+    const rows = rowsOf(s);
+    expect(rows.map((r) => r.querySelector('.snap-name-text')!.textContent)).toEqual(['Velour Bass*', 'Velour Bass*', 'Velour Bass*', 'Velour Bass']);
+    expect(rows.map((r) => r.querySelector<SVGElement>('.snap-name svg.result-icon')?.dataset.grown ?? null)).toEqual([null, 'mutate', 'randomize', null]);
+    const icon = rows[1].querySelector('svg.result-icon')!;
+    expect(icon.getAttribute('viewBox')).toBe('0 0 512 512');
+    expect(icon.querySelector('path')!.getAttribute('d')).toMatch(/^M512 32c0 113\.6/);
+    expect(rows[2].querySelector('svg.result-icon')!.getAttribute('viewBox')).toBe('0 0 448 512');
+    expect(rows[1].title).toMatch(/^B Velour Bass\*, mutated: saving it asks for a name/);
+    expect(rows[2].title).toMatch(/^C Velour Bass\*, randomized/);
+    // (no emoji anywhere in a name)
+    for (const r of rows) expect(r.querySelector('.snap-name')!.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+
   it('⌘, Ctrl or Shift-click picks a row as a parent (a coral ring) without switching to it', () => {
     const s = strip();
     const act = actions();
@@ -164,7 +182,7 @@ describe('Sound design sidebar (#1040, #1048)', () => {
     const list = [cand('A', { from: 'opened' }), cand('B', { name: 'Glass', from: 'A' }), cand('C', { from: 'A' })];
     renderList(s, view(list, 'C', { tweaked: (x) => x.letter !== 'A' }), act);
     const rows = rowsOf(s);
-    expect(rows.map((r) => r.querySelector('.snap-meta')!.textContent)).toEqual(['', 'from A · tweaked revert', 'tweaked revert']);
+    expect(rows.map((r) => r.querySelector('.snap-meta')!.textContent)).toEqual(['as opened', 'from A · tweaked revert', 'from A · tweaked revert']);
     const revert = rows[1].querySelector<HTMLButtonElement>('.snap-revert')!;
     expect(revert.title).toBe('Back to how it was made (Ctrl/Cmd+Z undoes it)');
     revert.click();

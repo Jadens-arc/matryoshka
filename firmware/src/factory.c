@@ -31,8 +31,9 @@
  *     u16 CRC-16 of the packed bytes, u16 the slot FACTORY RESET puts it in, u16 revision, u16 spare;
  *   presets: u32 structure each (one column, for the scans), then 16 bytes each: u16 offset of its values (dictionary
  *     indexes, low bits first, 2 spare bytes after), u16 their bytes, u16 the preset whose values it changes (0xFFFF
- *     none: complete), u16 offset of its changed rows (one byte each), u16 offset of its name (NUL ended), u8 values,
- *     u8 changed rows, u16 CRC-16 of the values' and rows' bytes, u16 spare; offsets from the presets' start;
+ *     none: complete), u16 offset of its changed rows (one byte each), u16 offset of its name (NUL ended), u8 values (the
+ *     count's low bits), u8 changed rows, u16 CRC-16 of the values' and rows' bytes, u8 the values' count's high bits
+ *     (layout 5; spare, 0, before), u8 spare; offsets from the presets' start;
  *   dictionary: i32 each;
  *   patterns: 24 bytes each: u32 identity, u32 structure, u16 offset of its note words (u32 each), u8 notes, u8 len,
  *     u8 rate, u8 swing, u8 dir, u8 spare, i32 gate, u16 offset of its name, u16 CRC-16 of the note words; offsets from
@@ -44,8 +45,10 @@
  *     a slot that still holds one gets today's patch (bank_upgrade.h, D-887);
  * This firmware reads layouts FC_LAYOUT_MIN..FC_LAYOUT. Layout 4 is for firmware whose kit cards hold their DRUMS track
  * (#1202 K2, D-1062: the kits' presets and preset patterns are made for those cards) and that has no demo sets (#1202
- * G8); layouts 2 and 3 end the body with the demo sets (#1179), skipped here. 1.25 reads layouts 1 and 2 and 1.24.x
- * layout 1 alone; the editor keeps an image of each for them (web/public/firmware/factory/, D-1020).
+ * G8); layouts 2 and 3 end the body with the demo sets (#1179), skipped here. Layout 5 (1.34, D-1682) is layout 4 whose
+ * factory presets hold up to FC_VALUES values (Cassia 1's with DUCK: 186); 1.30 .. 1.33 read layout 4 alone. 1.25 reads
+ * layouts 1 and 2 and 1.24.x layout 1 alone; the editor keeps an image of each for them (web/public/firmware/factory/,
+ * D-1020).
  * The update loader erases a sector of this region whose last 256 bytes look like an update record
  * (firmware/loader/ldr_record.h); the image's writer keeps every sector clear of that, and FACT_WRITE refuses such a page.
  *
@@ -64,7 +67,7 @@
 #define FC_SECTORS 18u
 #define FC_SIZE (FC_SECTORS * 0x1000u)
 #define FC_MAGIC 0x3143464Du            /* "MFC1" */
-#define FC_LAYOUT 4u
+#define FC_LAYOUT 5u
 #define FC_LAYOUT_MIN 1u                /* the oldest layout this firmware reads */
 #define FC_HDR 64u
 #define FC_REC 36u                      /* a patch record */
@@ -74,6 +77,7 @@
 #define FC_NOTES 32u                    /* a pattern's note words at most */
 #define FC_PNAME 16u                    /* a preset's or pattern's name */
 #define FC_STRUCT_PRESETS 32u           /* factory presets of one structure at most (pages_ui.c pr_list; factory-region.ts refuses more) */
+#define FC_VALUES 351u                  /* a factory preset's values at most (presetstore.c PS_MAXV; factory-region.ts PRESET_VALUES) */
 #define FC_TIER_SET 0xFFFFFFu           /* the factory set of a bank written from the firmware tier alone */
 #define FC_IN_REGION 0x80u              /* fc_pmap: the record is the region's */
 #define FC_NOIDX 0xFFu
@@ -417,6 +421,9 @@ static uint32_t fc_preset_structure(uint32_t k)
     return k < fc_npresets() && !fc_rd(1, fr.preset + 4u * k, b, 4u) ? fc_u32(b) : 0u;
 }
 
+/* the values' count of the preset entry e (layout 5: its high bits in byte 14) */
+static uint32_t fc_preset_n(const uint8_t *e) { return e[10] | (fr.layout >= 5u ? (uint32_t)e[14] << 8 : 0u); }
+
 /* preset k's name (FC_PNAME + 1 bytes, NUL ended) and its values' count: the count, -1 none */
 static int fc_preset_name(uint32_t k, char *name)
 {
@@ -428,55 +435,63 @@ static int fc_preset_name(uint32_t k, char *name)
         ;
     for (; i <= FC_PNAME; i++)
         name[i] = 0;
-    return e[10];
+    return (int)fc_preset_n(e);
 }
 
-/* dictionary index i of the packed values p (fr.bits each, low bits first: export-defs packs them so, with 2 spare bytes) */
-static uint32_t fc_index(const uint8_t *p, uint32_t i)
+/* the n dictionary indexes packed at off of the presets (len bytes; fr.bits each, low bits first) into out: out[i], or
+ * out[rows[i]] given rows; and the CRC-16 of the len bytes from *crc given crc: 0 ok. Read 64 bytes at a time */
+static int fc_unpack(uint32_t off, uint32_t len, uint32_t n, const uint8_t *rows, int32_t *out, uint32_t *crc)
 {
-    uint32_t bit = i * fr.bits, at = bit >> 3;
-    return ((p[at] | (uint32_t)p[at + 1u] << 8 | (uint32_t)p[at + 2u] << 16) >> (bit & 7u)) & ((1u << fr.bits) - 1u);
+    uint8_t b[64];
+    uint32_t at, k, i = 0, acc = 0, have = 0, mask = (1u << fr.bits) - 1u;
+    for (at = 0; at < len; at += sizeof b) {
+        uint32_t m = len - at < sizeof b ? len - at : sizeof b;
+        if (fc_rd(1, fr.preset + off + at, b, m))
+            return -1;
+        if (crc)
+            *crc = fc_crc16(*crc, b, m);
+        for (k = 0; k < m; k++) {                       /* (have < fr.bits <= 16 before a byte: acc stays in 24 bits) */
+            acc |= (uint32_t)b[k] << have;
+            for (have += 8u; i < n && have >= fr.bits; i++, have -= fr.bits, acc >>= fr.bits)
+                out[rows ? rows[i] : i] = (int32_t)(acc & mask);
+        }
+    }
+    return i < n ? -1 : 0;
 }
 
 /* preset k's Q16 values into scratch (cap values): scratch, 0 unreadable. A preset that changes another's values reads
  * that one first, then its changed rows; the dictionary is read 64 values at a time */
 static const int32_t *fc_preset_values(uint32_t k, int32_t *scratch, uint32_t cap)
 {
-    uint8_t e[16], v[256], r[256];
-    uint32_t n, c, i, w, done[256u / 32u];
-    if (fc_preset_entry(k, e) || (n = e[10]) > cap || n > 256u || (c = e[11]) > n || fc_u16(e + 2) > sizeof v)
+    uint8_t e[16], r[256];
+    uint32_t n, c, i, w, crc = 0xFFFFu, done[(FC_VALUES + 31u) / 32u];
+    if (fc_preset_entry(k, e) || (n = fc_preset_n(e)) > cap || n > FC_VALUES || (c = e[11]) > n ||
+        (c && fc_rd(1, fr.preset + fc_u16(e + 6), r, c)))
         return 0;
-    if (fc_rd(1, fr.preset + fc_u16(e), v, fc_u16(e + 2)) || (c && fc_rd(1, fr.preset + fc_u16(e + 6), r, c)))
-        return 0;
-    if (fc_crc16(fc_crc16(0xFFFFu, v, fc_u16(e + 2)), r, c) != fc_u16(e + 12))   /* (over the values, then the rows) */
-        return 0;
-    if (fc_u16(e + 4) != 0xFFFFu) {                     /* the base's values, then the changed rows */
-        uint8_t be[16], bv[256];
-        if (fc_preset_entry(fc_u16(e + 4), be) || be[10] != n || fc_u16(be + 2) > sizeof bv ||
-            fc_rd(1, fr.preset + fc_u16(be), bv, fc_u16(be + 2)))
+    for (i = 0; i < c; i++)
+        if (r[i] >= n)
             return 0;
-        for (i = 0; i < n; i++)
-            scratch[i] = (int32_t)fc_index(bv, i);
-        for (i = 0; i < c; i++) {
-            if (r[i] >= n)
-                return 0;
-            scratch[r[i]] = (int32_t)fc_index(v, i);
-        }
-    } else
-        for (i = 0; i < n; i++)
-            scratch[i] = (int32_t)fc_index(v, i);
+    if (fc_u16(e + 4) != 0xFFFFu) {                     /* the base's values, then the changed rows */
+        uint8_t be[16];
+        if (fc_preset_entry(fc_u16(e + 4), be) || fc_preset_n(be) != n ||
+            fc_unpack(fc_u16(be), fc_u16(be + 2), n, 0, scratch, 0) || fc_unpack(fc_u16(e), fc_u16(e + 2), c, r, scratch, &crc))
+            return 0;
+    } else if (fc_unpack(fc_u16(e), fc_u16(e + 2), n, 0, scratch, &crc))
+        return 0;
+    if (fc_crc16(crc, r, c) != fc_u16(e + 12))         /* (over the values, then the rows) */
+        return 0;
     for (i = 0; i < n; i++)
         if ((uint32_t)scratch[i] >= fr.ndict)
             return 0;
     for (i = 0; i < sizeof done / sizeof *done; i++)
         done[i] = 0;
-    for (w = 0; w < fr.ndict; w += 64u) {               /* indexes to values, a window of the dictionary at a time */
+    for (w = 0; w < fr.ndict; w += 64u) {               /* indexes to values, a window of the dictionary at a time (in r) */
         uint32_t m = fr.ndict - w < 64u ? fr.ndict - w : 64u;
-        if (fc_rd(1, fr.dict + 4u * w, v, 4u * m))
+        if (fc_rd(1, fr.dict + 4u * w, r, 4u * m))
             return 0;
         for (i = 0; i < n; i++)
             if (!(done[i >> 5] >> (i & 31u) & 1u) && (uint32_t)scratch[i] - w < m) {
-                scratch[i] = (int32_t)fc_u32(v + 4u * ((uint32_t)scratch[i] - w));
+                scratch[i] = (int32_t)fc_u32(r + 4u * ((uint32_t)scratch[i] - w));
                 done[i >> 5] |= 1u << (i & 31u);
             }
     }

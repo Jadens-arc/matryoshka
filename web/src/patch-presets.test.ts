@@ -29,7 +29,7 @@ it('sends only user presets for this patch’s devices, once per structure, afte
   expect(patchPresets(patch).map((p) => p.name)).toEqual(['My Stack']);
   const result = await sendPatchPresets(patch, device, confirm);
   expect(result).toContain('1 preset sent');
-  expect(device.putPreset).toHaveBeenCalledExactlyOnceWith(userPresets()[0].structure, 'My Stack', userPresets()[0].values);
+  expect(device.putPreset).toHaveBeenCalledExactlyOnceWith(userPresets()[0].structure, 'My Stack', userPresets()[0].values, expect.objectContaining({ name: 'My Stack' }));
   expect(confirm).not.toHaveBeenCalled();
 });
 
@@ -45,7 +45,7 @@ it('transfers distinct parent and nested child presets once each after save/load
   expect(new Set(selected.map((p) => p.structure)).size).toBe(2);
   expect(parent.children).toContain(child.id);
   expect(await sendPatchPresets(saved, device, () => true)).toBe('2 presets sent to the FM-1’s preset store. PRESET selects presets for matching device pages. Nested assemblies have no separate device page in this patch.');
-  expect(device.putPreset.mock.calls).toEqual(selected.map((p) => [p.structure, p.name, p.values]));
+  expect(device.putPreset.mock.calls).toEqual(selected.map((p) => [p.structure, p.name, p.values, expect.objectContaining({ name: p.name })]));
 });
 
 it.each([
@@ -63,7 +63,7 @@ it.each([
 
   expect(patchPresets(saved).map((p) => [p.name, p.values])).toEqual([['My setting', [value]]]);
   expect(await sendPatchPresets(saved, device, () => true)).toContain('1 preset sent');
-  expect(device.putPreset).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'My setting', [value]);
+  expect(device.putPreset).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'My setting', [value], expect.objectContaining({ name: 'My setting' }));
 
   // Adding another card row changes the structure, even though the assembly keeps its name.
   const copy = saved.assemblies![0];

@@ -7,7 +7,7 @@ import { DeviceLink, PRESET_NEEDS_UPDATE } from './device';
 import { instIsEngine } from './engines';
 import './factory-presets';
 import type { Patch } from './patch';
-import { CMD, FEATURE_LONG_PRESETS, parse, parsePresetData, presetPutFrame } from './protocol';
+import { CMD, FEATURE26_PRESET_V2, FEATURE_LONG_PRESETS, parse, parsePresetData, presetPutFrame, PRESET_VALUES_MAC_OLD } from './protocol';
 import { relocatedPatches } from './community-factory';
 
 const cassia = (): Patch => relocatedPatches['Cassia 1']();
@@ -39,8 +39,26 @@ describe('presets longer than 88 values (#485)', () => {
     await expect(link.putPreset('12345678', 'Long', new Array(119).fill(0))).rejects.toThrow(PRESET_NEEDS_UPDATE);
     expect(sent.length).toBe(0);
     l.info = { features: 128 | FEATURE_LONG_PRESETS };
+    link.macHost = false;
     expect(link.presetFits(176)).toBe(true);
     expect(link.presetFits(177)).toBe(false);
+  });
+
+  it('from a Mac, firmware before 1.34 is refused a preset of more than 157 values before anything is sent (a frame over 752 bytes lost a byte there)', async () => {
+    const sent: Uint8Array[] = [];
+    const link = new DeviceLink();
+    const l = link as unknown as { info: { features: number; features26?: number }; out: { send(f: Uint8Array): void } };
+    l.info = { features: 128 | FEATURE_LONG_PRESETS };
+    l.out = { send: (f) => void sent.push(f) };
+    link.macHost = true;
+    expect(link.presetFits(157)).toBe(true);
+    expect(link.presetFits(158)).toBe(false);
+    await expect(link.putPreset('12345678', 'Long', new Array(158).fill(0))).rejects.toThrow(PRESET_NEEDS_UPDATE);
+    expect(sent.length).toBe(0);
+    expect(presetPutFrame('12345678', 'Long', new Array(PRESET_VALUES_MAC_OLD).fill(0)).length).toBe(748);   // (F0 .. F7: 649 decoded)
+    expect(presetPutFrame('12345678', 'Long', new Array(PRESET_VALUES_MAC_OLD + 1).fill(0)).length).toBe(753);   // (653: one over)
+    l.info = { features: 128 | FEATURE_LONG_PRESETS, features26: FEATURE26_PRESET_V2 };   // (1.34 takes the byte: usb.c)
+    expect(link.presetFits(176)).toBe(true);
   });
 
   it('a preset stored with 88 of its values loads those rows in order; the other rows keep theirs', () => {

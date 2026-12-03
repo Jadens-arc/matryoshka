@@ -17,7 +17,7 @@ import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KIN
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { patchPresets } from './patch-presets';
-import { CMD, FEATURE5_FX_DRAWERS, parse, parseInfo, parsePresetData, presetPutFrame, PRESET_VALUES_MAX } from './protocol';
+import { CMD, FEATURE5_FX_DRAWERS, parse, parseInfo, parsePresetData, presetPutFrame, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 import { drawerPresetStructure, rowOrder, structureOf } from './structure';
 import { DUCK_NAME, duckPresetEffect } from './factory-duck';
 
@@ -103,7 +103,7 @@ describe('an instrument with its FX drawer, as one sound (FXD1)', () => {
     }
   });
 
-  it('refuses to store a sound above 176 values, saying so, and never loads one', () => {
+  it('refuses to store a sound above 176 values, saying so; loads one up to 351 (D-1682), never above', () => {
     const { patch, a } = instrument('Cassia 1');
     insertEffect(patch, drawerScope(patch, a)!.drawer, { type: 'reverb' });
     const snapshot = capturePreset(patch, a, 'Too Big');
@@ -111,8 +111,10 @@ describe('an instrument with its FX drawer, as one sound (FXD1)', () => {
     const before = copy(patch);
     expect(() => storePreset(patch, a, 'Too Big')).toThrow(/176/);
     expect(userPresets()).toEqual([]);
-    expect(applyPreset(patch, a, snapshot, true)).toBe(false);
+    const over = { ...snapshot, values: [...snapshot.values, ...new Array(PRESET_VALUES_V2_MAX + 1 - snapshot.values.length).fill(0)] };
+    expect(applyPreset(patch, a, over, true)).toBe(false);
     expect(patch).toEqual(before);
+    expect(applyPreset(patch, a, snapshot, true)).toBe(true);
   });
 
   it('keeps unsigned structure words through the signed Q16 wire form', () => {
@@ -147,8 +149,9 @@ describe('loading rebuilds the drawer (one undo step in the editor)', () => {
     const reverb = effect(patch, a, 'Reverb');
     moveEffect(patch, scope.drawer, reverb.id, 0);
     const view = presetView(patch, a, presetsOf(patch, a).find(p => p.name === 'Full')!)!;
-    // (DUCK last and off, as every factory preset holds it: D-1244)
-    expect(view).toEqual({ noFx: false, chain: ['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck'], on: [...[true, true, true, true].map((_, i) => full.values[rowOrder(patch, a).length + [0, 5, 9, 16][i]] === 1), false], adds: ['Chorus'], removes: [] });
+    // (DUCK last and off, as every factory preset holds it: D-1244; each effect's on/off after the one before and its rows,
+    // the Drive's five with its dc row, #1513)
+    expect(view).toEqual({ noFx: false, chain: ['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck'], on: [...[true, true, true, true].map((_, i) => full.values[rowOrder(patch, a).length + [0, 6, 10, 17][i]] === 1), false], adds: ['Chorus'], removes: [] });
     expect(applyPreset(patch, a, full)).toBe(false);   // (as the FM-1: never a partial load)
     expect(applyPreset(patch, a, full, true)).toBe(true);
     expect(drawerScope(patch, a)!.structure).toBe(full.structure);
@@ -278,7 +281,8 @@ describe('old "+ FX" presets (FXP1) become FX drawer presets wherever they are r
     expect(addUserPreset(old.structure, old.name, old.values)).toBe('Old');
     const got = userPresets()[0];
     expect(got.structure).toBe(drawerScope(patch, a)!.structure);
-    expect(got.values).toHaveLength(old.values.length + 1 + duckPresetEffect().values.length);
+    // (DUCK's on/off and rows, and the Drive's dc row, off as the bus's Drive played: #1513)
+    expect(got.values).toHaveLength(old.values.length + 1 + duckPresetEffect().values.length + 1);
     expect(applyPreset(patch, a, got)).toBe(true);
     expectLoaded(patch, a, old.controls);
   });
@@ -299,10 +303,11 @@ describe('old "+ FX" presets (FXP1) become FX drawer presets wherever they are r
 });
 
 describe('factory presets of the converted factory drawers', () => {
-  it('are 130 FX drawer presets of at most 176 values, each loading on its factory patch as it is', () => {
+  it('are 130 FX drawer presets of at most 351 values (Cassia 1\'s 187 with DUCK and its Drive\'s dc row, D-1682, #1513), each loading on its factory patch as it is', () => {
     const fx = factoryRackPresets().filter(p => drawerPresetInfo(p));
     expect(fx).toHaveLength(130);
-    expect(Math.max(...fx.map(p => p.values.length))).toBeLessThanOrEqual(PRESET_VALUES_MAX);
+    expect(Math.max(...fx.map(p => p.values.length))).toBe(187);
+    expect(Math.max(...fx.map(p => p.values.length))).toBeLessThanOrEqual(PRESET_VALUES_V2_MAX);
     const scopes = bank.flatMap(entry => {
       const patch = validatePatch(copy(entry.patch), DEFS);
       return (patch.assemblies ?? []).flatMap(a => { const s = drawerScope(patch, a); return s ? [{ patch, a, s }] : []; });

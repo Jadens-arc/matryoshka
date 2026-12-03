@@ -83,8 +83,13 @@ static void ct_take(ct_snap_t *s)
         for (k = 0; eng_type(i) == T_DRUMMAP && k < ENG_DRUM_ROWS; k++)
             s->rowoff_sum += eng_get_param(i, DRUMMAP_P_OFF1 + k);
     s->arms = eng_arm_mask_get();
-    for (i = 0; (int)i < eng_steps_count(); i++)
+    for (i = 0; (int)i < eng_steps_count(); i++) {      /* (a track's mute, and its drum rows', #1510: mixed in) */
+        uint32_t rw[4], q;
         s->mutes |= (uint32_t)(eng_steps_muted((uint32_t)eng_steps_module(i)) != 0) << i;
+        if (eng_steps_row_mutes_get((uint32_t)eng_steps_module(i), rw))
+            for (q = 0; q < 4u; q++)
+                s->mutes ^= (rw[q] * 0x9e3779b9u + q + i) & ~0xFFFFu;
+    }
     s->trk = seq_trk;
     s->row = seq_row;
     s->roll_lo = seq_roll_lo;

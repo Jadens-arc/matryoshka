@@ -45,10 +45,12 @@ import {
   type Target,
   uniqueLabel,
 } from './assembly';
+import { addDcRow, defWithDcRow, defWithoutDcRow } from './fx-dc';
 import { convertLegacyBus as convertBus, fxBusOf, LEGACY_STAGE_ROWS, type FxStageKind } from './fx-legacy';
 import { DEFS, RIGHT_IN } from './modules';
 import { addModule, connect, disconnect, sameEnd, SIDE_KEYS, thruInput, type Cable, type Endpoint, type ModuleInst, type Patch } from './patch';
 import { PAIR_LEFT, stereoModule } from './stereo';
+import { defStructure, structureOf } from './structure';
 
 // (the drawers' read side lives in assembly.ts, so the engine and the binary read it without the catalog)
 export {
@@ -69,11 +71,12 @@ export type WetForm = 'helpers' | 'stereo-dry';
 export const WET_DRAWER_FORM: WetForm = 'stereo-dry';
 /** how wrapEffect makes an effect: `legacy`: the 1.26 forms (an in-line effect as an L/R pair, a Reverb with the helpers:
  *  what convertLegacyBus made, so presets of converted patches key on it); else the 1.27 ones, a Reverb's by `wet`
- *  (default WET_DRAWER_FORM), a Drive's and an Overdrive's Waveshaper with its DC filter on (`dc`, #1469) */
+ *  (default WET_DRAWER_FORM), a Drive's and an Overdrive's Waveshaper with its DC filter on (`dc`, #1469) and their card
+ *  with the dc row (fx-dc.ts, #1513) */
 export interface WrapForm { legacy?: boolean; wet?: WetForm }
 
 /** an effect the Library offers: a module type or a factory assembly (the plain card the canvas gets); `dc`: its 1.27
- *  drawer form turns its Waveshapers' DC filter on (#1469) */
+ *  drawer form turns its Waveshapers' DC filter on (#1469) and has the dc row (fx-dc.ts, #1513) */
 export interface EffectEntry {
   name: string;
   mode: ChainMode;
@@ -87,7 +90,7 @@ export type EffectSource = { module: number } | { assembly: number } | { def: As
 // ---- the effects there are ----
 
 /** module types that are audio effects: their mode, the Library name when it is not the type's label, a blurb, and `dc`
- *  when the drawer form turns the Waveshaper's DC filter on */
+ *  when the 1.27 drawer form turns the Waveshaper's DC filter on and has the dc row */
 const MODULE_EFFECTS: Record<string, { mode: ChainMode; name?: string; blurb: string; dc?: true }> = {
   shape: { mode: 'pair', name: 'Drive', blurb: 'Pushes the sound into distortion, from warm to harsh.', dc: true },
   filter: { mode: 'pair', blurb: 'Cuts lows or highs; sweep it for movement.' },
@@ -183,6 +186,44 @@ export function catalogEffectDef(entry: EffectEntry, form: WrapForm = {}): Assem
 export function legacyEffectDef(kind: FxStageKind): AssemblyDef {
   const type = kind === 'drive' ? 'shape' : kind;
   return catalogEffectDef(EFFECT_CATALOG.find((e) => 'type' in e.source && e.source.type === type)!, { legacy: true });
+}
+
+/** a Drive's or an Overdrive's drawer form (#1513): its name, `legacy` for the 1.26 one, its definition with the dc row
+ *  and as cards made before the row have it (`before`: the 1.26 form as catalogEffectDef and convertLegacyBus make it) */
+export interface DcForm { name: string; legacy: boolean; def: AssemblyDef; before: AssemblyDef }
+let dcForms: DcForm[] | undefined;
+/** the drawer forms of the catalog's effects with `dc`, each in its 1.27 and its 1.26 form */
+export function dcEffectForms(): DcForm[] {
+  dcForms ??= EFFECT_CATALOG.filter((e) => e.dc).flatMap((e) => [false, true].map((legacy): DcForm => {
+    const made = catalogEffectDef(e, { legacy });
+    return legacy ? { name: e.name, legacy, def: defWithDcRow(made)!, before: made } : { name: e.name, legacy, def: made, before: defWithoutDcRow(made)! };
+  }));
+  return dcForms;
+}
+
+/**
+ * Give `p`'s drawer Drives and Overdrives made before the dc row (#1513: each the structure of a dcEffectForms `before`)
+ * the row, every switch as it was, so it plays as before; whether it gave any. The factory build does it to the drawers
+ * it converts from the master FX bus (factory-bank.ts), so every factory drawer Drive has the row.
+ */
+export function addDcRows(p: Patch): boolean {
+  const before = new Set(dcEffectForms().map((f) => defStructure(f.before)));
+  let added = false;
+  for (const d of drawers(p)) for (const e of effectsOf(p, d)) if (before.has(structureOf(p, e))) added = addDcRow(p, e) || added;
+  return added;
+}
+
+/** a copy of `p` with addDcRows' rows; null when it has no card for them. What a sound saved with a drawer Drive from
+ *  before the row takes to meet a factory slot whose Drive has it (preset-fit.ts bringToSlot) */
+export function withDcRows(p: Patch): Patch | null {
+  const out = structuredClone(p);
+  return addDcRows(out) ? out : null;
+}
+
+/** structure `now` is structure `was` given addDcRows' row: a drawer Drive or Overdrive from before the row, as a binary
+ *  it was read back from keeps it, that withDcRows has given the row since (preset-fit.ts deviceStructures) */
+export function dcRowAdded(was: string, now: string): boolean {
+  return dcEffectForms().some((f) => defStructure(f.before) === was && defStructure(f.def) === now);
 }
 
 /** a 1.26 drawer Reverb (the helper form: dry at unity, the wet × Mix added), unlike a new one that crossfades: its card
@@ -784,7 +825,9 @@ export function wrapEffect(p: Patch, target: { module: number } | { assembly: nu
     const info = MODULE_EFFECTS[m.type];
     const ports = audioPorts(p, { module: m });
     if (!info || !ports) throw new Error(`A ${DEFS[m.type]?.label ?? m.type} is no audio effect: it cannot go in an FX drawer.`);
-    return wrapModule(p, m, mode ?? info.mode, name ?? info.name ?? DEFS[m.type].label, ports, form, !!info.dc);
+    const e = wrapModule(p, m, mode ?? info.mode, name ?? info.name ?? DEFS[m.type].label, ports, form, !!info.dc);
+    if (info.dc && !form.legacy) addDcRow(p, e);
+    return e;
   }
   const a = assemblyById(p, target.assembly);
   if (!a) throw new Error(`No assembly ${target.assembly}.`);
@@ -799,7 +842,9 @@ export function wrapEffect(p: Patch, target: { module: number } | { assembly: nu
   }
   const ports = audioPorts(p, { assembly: a });
   if (!ports) throw new Error(`"${a.label}" has no audio input and output: it cannot go in an FX drawer.`);
-  return wrapAssembly(p, a, chosen, name ?? known?.name ?? ownName(a), ports, form, !!known?.dc);
+  const e = wrapAssembly(p, a, chosen, name ?? known?.name ?? ownName(a), ports, form, !!known?.dc);
+  if (known?.dc && !form.legacy) addDcRow(p, e);
+  return e;
 }
 
 /** the user's stereo assembly as an effect as it is: its first two audio inputs and outputs become the chain's L / R

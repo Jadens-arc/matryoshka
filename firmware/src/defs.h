@@ -3,7 +3,7 @@
 #pragma once
 #include <stdint.h>
 
-#define N_TYPES 63
+#define N_TYPES 64
 enum {
     T_FM1,
     T_OSC,
@@ -67,6 +67,7 @@ enum {
     T_DX7,
     T_STUTIL,
     T_NOUT,
+    T_SPEAK,
     T_SAMPLER,
 };
 
@@ -1278,6 +1279,32 @@ enum {
 #define NOUT_CVBASE 2
 #define NOUT_NDATA 0
 
+/* speak: Speak */
+#define SPEAK_I_GATE 0
+#define SPEAK_I_P1 1
+#define SPEAK_I_P2 2
+#define SPEAK_O_F1 0
+#define SPEAK_O_F2 1
+#define SPEAK_O_F3 2
+#define SPEAK_O_FF 3
+#define SPEAK_O_PITCH 4
+#define SPEAK_O_AV 5
+#define SPEAK_O_AH 6
+#define SPEAK_O_AF 7
+#define SPEAK_O_AB 8
+#define SPEAK_O_AN 9
+#define SPEAK_O_BUSY 10
+#define SPEAK_O_WORD 11
+#define SPEAK_P_PHRASE 0
+#define SPEAK_P_RATE 1
+#define SPEAK_P_INTON 2
+#define SPEAK_P_MODE 3
+#define SPEAK_NIN 3
+#define SPEAK_NOUT 12
+#define SPEAK_NPAR 4
+#define SPEAK_CVBASE 1
+#define SPEAK_NDATA 64
+
 /* sampler: Sampler */
 #define SAMPLER_I_PITCH 0
 #define SAMPLER_I_GATE 1
@@ -1371,6 +1398,46 @@ static const uint8_t EUCLID_RATE_TICKS[7] = {24, 16, 12, 8, 6, 4, 3};   /* its r
 #define STU_DELAY_MAX 45   /* the Stereo utility's longest delay, ms (#1324) */
 #define NOUT_VEL_DEFAULT 100u   /* Note Out's velocity with nothing in vel (D-1271) */
 #define NOUT_CC_VALUE_DEFAULT 127u   /* the value a Note Out's rise sends as a CC with nothing in vel (D-1368) */
+#define SPK_NPH 41   /* Speak's phonemes (speak.ts PHONEMES; a data byte's bits 0..5 are one's index + 1) */
+#define SPK_SEP 63u   /* a data byte that ends a phrase and starts the next */
+#define SPK_STRESS 64u   /* a data byte's stressed-vowel bit */
+#define SPK_WORD 128u   /* a data byte's bit for the first phoneme of a word */
+#define SPK_STOP 40   /* the sentence end's phoneme index */
+#define SPK_LINE 260u   /* a copy's line: its phrase and its state (speak_t) */
+#define SPK_K_VOWEL 0
+#define SPK_K_DIPHTHONG 1
+#define SPK_K_GLIDE 2
+#define SPK_K_NASAL 3
+#define SPK_K_FRICATIVE 4
+#define SPK_K_STOP 5
+#define SPK_K_AFFRICATE 6
+#define SPK_K_ASPIRATE 7
+#define SPK_K_PAUSE 8
+#define SPK_MS_TF 45.0f   /* ms */
+#define SPK_MS_TP 70.0f   /* ms */
+#define SPK_MS_TA 12.0f   /* ms */
+#define SPK_MS_BURST 10.0f   /* ms */
+#define SPK_MS_ASP 40.0f   /* ms */
+#define SPK_MS_CLOSURE 30.0f   /* ms */
+#define SPK_MS_ACLOSURE 40.0f   /* ms */
+#define SPK_MS_REL 60.0f   /* ms */
+#define SPK_UNSTRESSED 0.6f   /* an unstressed vowel's length factor */
+#define SPK_FINAL 1.4f   /* a sentence's last vowel's length factor */
+#define SPK_FALL 0.8f   /* that vowel's pitch falls to -this x inton */
+#define SPK_DECL 0.1f   /* the pitch's decline, octaves a second since the last pause */
+#define SPK_ASP 0.5f   /* an aspirated stop's aspiration level */
+static const uint8_t SPK_KIND[41] = {0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 5, 6, 5, 4, 4, 5, 7, 6, 5, 2, 3, 3, 3, 5, 2, 4, 4, 5, 4, 4, 2, 2, 4, 4, 8, 8};
+static const uint16_t SPK_MSI[41] = {240, 230, 140, 240, 260, 250, 150, 180, 190, 135, 155, 220, 280, 160, 210, 85, 70, 75, 50, 100, 80, 80, 70, 80, 70, 70, 60, 95, 85, 80, 105, 105, 75, 90, 60, 80, 80, 75, 70, 150, 300};   /* inherent durations, ms */
+static const uint8_t SPK_LV[41][5] = {{100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {100, 0, 0, 0, 0}, {20, 0, 0, 50, 0}, {0, 0, 80, 0, 0}, {20, 0, 50, 0, 0}, {50, 0, 0, 30, 0}, {0, 0, 0, 60, 0}, {20, 0, 50, 0, 0}, {0, 60, 0, 0, 0}, {40, 0, 60, 0, 0}, {0, 0, 70, 0, 0}, {80, 0, 0, 0, 0}, {80, 0, 0, 0, 100}, {80, 0, 0, 0, 100}, {80, 0, 0, 0, 100}, {0, 0, 0, 70, 0}, {80, 0, 0, 0, 0}, {0, 0, 80, 0, 0}, {0, 0, 90, 0, 0}, {0, 0, 70, 0, 0}, {0, 0, 0, 40, 0}, {60, 0, 0, 30, 0}, {80, 0, 0, 0, 0}, {80, 0, 0, 0, 0}, {50, 0, 50, 0, 0}, {50, 0, 50, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}};   /* av ah af ab an, percent */
+static const uint8_t SPK_HASFF[41] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0};
+static const float SPK_FFOCT[41] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.37851162f, 2.0f, 0.0f, 0.0f, 1.13750352f, 0.0f, 1.37851162f, 1.13750352f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.45943162f, 1.37851162f, 2.169925f, 0.0f, 0.0f, 0.0f, 0.0f, 2.45943162f, 1.37851162f, 0.0f, 0.0f};   /* the band pass, octaves from 1 kHz */
+#define SPK_NV 15   /* the vowels and diphthongs: phonemes 0 .. SPK_NV - 1 */
+#define SPK_OCT_Q 8192.0f   /* the formant tables' steps an octave */
+static const int16_t SPK_OCT[41][3] = {{-4215, 2350, 11293}, {-5650, 5990, 10494}, {-5650, 2350, 11063}, {-6037, -119, 11156}, {-5274, 2447, 11063}, {-4911, 2155, 11063}, {-7503, 6131, 10829}, {-8923, 2825, 5103}, {-8674, 6409, 10923}, {-10829, 6947, 11607}, {-13842, 9318, 12825}, {-7282, 1126, 9844}, {-7066, -482, 10347}, {-9437, 1126, 10098}, {-12407, 2637, 9318}, {-19021, 1126, 9047}, {-12407, 6947, 12253}, {-19021, 5555, 11293}, {-15474, 3010, 11017}, {-12750, 1126, 8656}, {-19021, 8133, 12378}, {-8192, 4792, 10829}, {-15920, 6947, 12253}, {-14229, 8133, 12378}, {-13842, 577, 12502}, {-8674, 2825, 8936}, {-8674, 3459, 10687}, {-8674, 8192, 12583}, {-10829, 1126, 9047}, {-13842, 689, 3807}, {-13466, 3892, 10970}, {-14229, 7207, 11956}, {-10829, 5555, 11293}, {-13466, 3010, 11017}, {-17895, 1126, 8656}, {-14630, -5842, 9047}, {-15920, 8599, 13063}, {-16866, 3892, 10970}, {-14229, 7207, 11956}, {-8192, 4792, 10829}, {-8192, 4792, 10829}};   /* speak.ts SPEAK_OCT: F1 F2 F3, octaves from 1 kHz x SPK_OCT_Q */
+static const int16_t SPK_GOCT[15][3] = {{-4215, 2350, 11293}, {-5650, 5990, 10494}, {-5650, 2350, 11063}, {-6037, -119, 11156}, {-10253, -731, 10098}, {-10829, 7461, 10829}, {-7503, 6131, 10829}, {-8923, 2825, 5103}, {-13103, 9318, 12583}, {-10829, 6947, 11607}, {-13842, 9318, 12825}, {-9437, -1245, 9844}, {-12074, 7077, 10590}, {-9437, 1126, 10098}, {-12407, 2637, 9318}};   /* speak.ts SPEAK_GOCT: F1 F2 F3, octaves from 1 kHz x SPK_OCT_Q */
+static const int16_t SPK_OCTU[15][3] = {{-5274, 3137, 11156}, {-6357, 5643, 10595}, {-6357, 3137, 10994}, {-6643, 1580, 11059}, {-6077, 3200, 10994}, {-5803, 3010, 10994}, {-7706, 5745, 10829}, {-8699, 3450, 7129}, {-8528, 5947, 10895}, {-9975, 6341, 11379}, {-11847, 8133, 12261}, {-7548, 2350, 10148}, {-7392, 1360, 10494}, {-9050, 2350, 10322}, {-10978, 3326, 9792}};   /* speak.ts SPEAK_OCTU: F1 F2 F3, octaves from 1 kHz x SPK_OCT_Q */
+static const int16_t SPK_GOCTU[15][3] = {{-5274, 3137, 11156}, {-6357, 5643, 10595}, {-6357, 3137, 10994}, {-6643, 1580, 11059}, {-9596, 1212, 10322}, {-9975, 6721, 10829}, {-7706, 5745, 10829}, {-8699, 3450, 7129}, {-11404, 8133, 12084}, {-9975, 6341, 11379}, {-11847, 8133, 12261}, {-9050, 910, 10148}, {-10770, 6437, 10663}, {-9050, 2350, 10322}, {-10978, 3326, 9792}};   /* speak.ts SPEAK_GOCTU: F1 F2 F3, octaves from 1 kHz x SPK_OCT_Q */
+static const float SPK_REST[10] = {-1.0f, 0.584962501f, 1.32192809f, 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};   /* each track before anything plays */
 #define EQ_LIM 67108864.0f   /* the EQ's states and output are held to +-this, in steps of Q16 (#1107) */
 #define EQ_SHELF_Q 2.0f   /* a shelf's q is held to this */
 #define EQ_SHELF_TOP 2.19911486f   /* a shelf's third matched level is where its zeros are, at most this (radians a sample) */
@@ -2136,6 +2203,17 @@ static const uint8_t NOUT_LOG[] = {0, 0, 0, 0};
 static const char *const NOUT_UNIT[] = {"", "", "", ""};
 static const char *const NOUT_CH2[] = {"NOTE", "CC", 0};
 static const char *const *const NOUT_CH[] = {0, ALLOC_CH6, NOUT_CH2, 0};
+static const char *const SPEAK_INNAMES[] = {"GATE", "P1", "P2"};
+static const int32_t SPEAK_MIN[] = {65536, 16384, 0, 0};
+static const int32_t SPEAK_MAX[] = {524288, 262144, 786432, 65536};
+static const int32_t SPEAK_DEF[] = {65536, 65536, 262144, 0};
+static const int32_t SPEAK_INC[] = {65536, 2458, 7864, 65536};
+static const int32_t SPEAK_STEP[] = {65536, 655, 6554, 65536};
+static const char *const SPEAK_PN[] = {"PHRASE", "RATE", "INTON", "MODE"};
+static const uint8_t SPEAK_LOG[] = {0, 1, 0, 0};
+static const char *const SPEAK_UNIT[] = {"", "", "ST", ""};
+static const char *const SPEAK_CH3[] = {"PHRASE", "WORD", 0};
+static const char *const *const SPEAK_CH[] = {0, 0, 0, SPEAK_CH3};
 static const char *const SAMPLER_INNAMES[] = {"PITCH", "GATE", "P1", "P2"};
 static const int32_t SAMPLER_MIN[] = {0, -1572864, 0};
 static const int32_t SAMPLER_MAX[] = {524288, 1572864, 65536};
@@ -2211,16 +2289,17 @@ static const def_t DEFS[N_TYPES] = {
     {DX7_NIN, DX7_NOUT, DX7_NPAR, 0, DX7_CVBASE, -1, DX7_NDATA, 1, DX7_MIN, DX7_MAX, DX7_DEF, DX7_INC, "DX7", DX7_PN, DX7_INNAMES, DX7_LOG, DX7_UNIT, DX7_CH, 0, 0, DX7_STEP},   /* dx7 */
     {STUTIL_NIN, STUTIL_NOUT, STUTIL_NPAR, 0, STUTIL_CVBASE, 0, STUTIL_NDATA, 7, STUTIL_MIN, STUTIL_MAX, STUTIL_DEF, STUTIL_INC, "STEREO UTIL", STUTIL_PN, STUTIL_INNAMES, STUTIL_LOG, STUTIL_UNIT, STUTIL_CH, 0, 0, STUTIL_STEP},   /* stutil */
     {NOUT_NIN, NOUT_NOUT, NOUT_NPAR, 0, NOUT_CVBASE, -1, NOUT_NDATA, 0, NOUT_MIN, NOUT_MAX, NOUT_DEF, NOUT_INC, "NOTE OUT", NOUT_PN, NOUT_INNAMES, NOUT_LOG, NOUT_UNIT, NOUT_CH, 0, 0, NOUT_STEP},   /* nout */
+    {SPEAK_NIN, SPEAK_NOUT, SPEAK_NPAR, 0, SPEAK_CVBASE, -1, SPEAK_NDATA, 0, SPEAK_MIN, SPEAK_MAX, SPEAK_DEF, SPEAK_INC, "SPEAK", SPEAK_PN, SPEAK_INNAMES, SPEAK_LOG, SPEAK_UNIT, SPEAK_CH, 0, 0, SPEAK_STEP},   /* speak */
     {SAMPLER_NIN, SAMPLER_NOUT, SAMPLER_NPAR, 0, SAMPLER_CVBASE, -1, SAMPLER_NDATA, 1, SAMPLER_MIN, SAMPLER_MAX, SAMPLER_DEF, SAMPLER_INC, "SAMPLER", SAMPLER_PN, SAMPLER_INNAMES, SAMPLER_LOG, SAMPLER_UNIT, SAMPLER_CH, 0, 0, SAMPLER_STEP},   /* sampler */
 };
 /* one copy of each type, a block: what the two-core plan balances (engine.c sched_build, #802), in 64 cycles: its median
  * time measured on the test rig (web/src/plan-costs.json; cpu.ts planCosts rig) */
-static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25, 54};
+static const uint16_t DEF_COST[N_TYPES] = {84, 147, 110, 56, 10, 20, 63, 30, 241, 51, 145, 939, 31, 59, 80, 38, 413, 141, 273, 177, 110, 36, 40, 29, 49, 43, 242, 163, 43, 234, 130, 54, 46, 585, 393, 441, 834, 32, 9, 1, 14, 125, 10, 47, 211, 36, 20, 220, 10, 236, 16, 83, 116, 39, 4, 224, 223, 38, 135, 114, 116, 25, 57, 54};
 /* a module bypassed when the patch loads, in the same units: passing an input through (D-1104) */
 #define DEF_COST_BYPASS 23u
 /* the same from web/src/cpu-costs.json: its run and parameter inputs, and its bypass (cpu.ts planCosts table) */
-static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25, 54};
+static const uint16_t DEF_TCOST[N_TYPES] = {14, 77, 33, 51, 7, 8, 31, 7, 320, 8, 109, 1216, 2, 38, 94, 36, 328, 184, 325, 153, 87, 34, 34, 39, 47, 59, 273, 219, 52, 161, 103, 44, 27, 465, 275, 446, 682, 10, 13, 1, 11, 52, 7, 15, 131, 32, 12, 174, 8, 10, 11, 64, 92, 11, 2, 177, 176, 29, 135, 114, 116, 25, 57, 54};
 #define DEF_TCOST_BYPASS 18u
 /* Gate-port kinds for pattern authorization, independent of environment grouping (bit n: port n is a gate) */
-static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u,2u};
-static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u,0u};
+static const uint32_t PRESET_GATE_IN[] = {0u,4u,3u,0u,0u,0u,9u,0u,0u,0u,2u,0u,0u,0u,0u,1u,2u,4u,0u,3u,3u,2u,0u,1u,0u,0u,0u,0u,0u,0u,0u,0u,3u,2u,0u,0u,0u,0u,4u,0u,2u,3u,0u,0u,8u,1u,0u,5u,0u,0u,7u,0u,0u,0u,0u,4u,0u,3u,0u,2u,0u,1u,1u,2u};
+static const uint32_t PRESET_GATE_OUT[] = {65290u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,0u,2u,15u,0u,0u,1u,0u,0u,0u,0u,0u,0u,0u,64u,15u,0u,0u,0u,0u,978u,0u,978u,0u,1u,0u,21845u,0u,0u,510u,0u,0u,16u,767u,7u,0u,0u,0u,0u,0u,7u,0u,0u,0u,0u,3072u,0u};

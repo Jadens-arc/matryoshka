@@ -641,6 +641,78 @@ asm('vowel voice', 'Voices', (b) => {
   b.param('release', env, 'r');
 });
 
+// a formant speech voice after Dennis Klatt's cascade / parallel synthesizer (MITalk, DECtalk; #1553, D-1275). A Speak
+// module plays its phrases as the control tracks. The sources: a saw for voicing (its -6 dB per octave stands in for the
+// glottal pulse plus the lips' radiation) at the played pitch plus Speak's intonation, and one white noise for aspiration
+// and frication. Cascade: voicing (AV) and aspiration (AH) through formant resonators in series, Multimode filters on lp12
+// (unity gain below the cutoff, a peak at it: the shape of Klatt's resonator), F1..F3 moved by Speak, F4 fixed. Nasals: a
+// Crossfader (AN) brings in the same signal through the nasal pole (lp12 at 270 Hz) and the nasal zero (notch at 450 Hz)
+// ahead of F1. Parallel: frication through one band pass whose frequency FF moves (AF: s, sh, the bursts of t, d, k, g)
+// and frication with no resonance (AB: f, th, v, the bursts of p, b), added after the cascade. Speak's frequencies are
+// octaves from 1 kHz: each moving filter sits at 1000 Hz with cvamt 1.
+const KLATT_RES = [0.85, 0.9, 0.9];
+/** the phrases it says as made: `phrase` 1 "hello", 2 "my name is Matryoshka" */
+const KLATT_PHRASES = '{HH AH0 L OW1} | {M AY1} {N EY1 M} {IH0 Z} {M AE1 T R IY0 OW1 SH K AH0} .';
+asm('klatt voice', 'Voices', (b) => {
+  const sp = b.add('speak', 0, 0);
+  b.module(sp).phrase = KLATT_PHRASES;
+  const pitch = b.add('math', 1, 0);
+  const osc = b.add('osc', 2, 0, { wave: 2, coarse: -12, level: 1 });
+  const nz = b.add('noise', 3, 0, { level: 1 });
+  const av = b.add('vca', 4, 0, { gain: 1 });
+  const ah = b.add('vca', 5, 0, { gain: 1 });
+  const mix = b.add('mixer', 6, 0, { l1: 0.25, l2: 0.25, l3: 0, l4: 0 }); // the resonances' peaks are loud
+  const nasal = b.add('xfade', 0, 1, { mix: 0 });
+  const np = b.add('filter', 1, 1, { cutoff: 270, res: 0.7 });
+  const nzr = b.add('filter', 2, 1, { cutoff: 450, res: 0.5 });
+  const fs = KLATT_RES.map((res, k) => b.add('filter', 3 + k, 1, { cutoff: 1000, cvamt: 1, res }));
+  const f4 = b.add('filter', 6, 1, { cutoff: 3500, res: 0.8 });
+  const af = b.add('vca', 0, 2, { gain: 1 });
+  const ab = b.add('vca', 1, 2, { gain: 1 });
+  const ffr = b.add('filter', 2, 2, { cutoff: 1000, cvamt: 1, res: 0.75 });
+  const out = b.add('mixer', 3, 2, { l1: 1, l2: 0.3, l3: 0.15, l4: 0 });
+  b.wire(sp, 'pitch', pitch, 'b');
+  b.wire(pitch, 'add', osc, 'pitch');
+  b.wire(osc, 'out', av, 'in');
+  for (const v of [ah, af, ab]) b.wire(nz, 'out', v, 'in');
+  b.wire(sp, 'av', av, 'cv');
+  b.wire(sp, 'ah', ah, 'cv');
+  b.wire(sp, 'af', af, 'cv');
+  b.wire(sp, 'ab', ab, 'cv');
+  b.wire(av, 'out', mix, 'in1');
+  b.wire(ah, 'out', mix, 'in2');
+  b.wire(mix, 'out', nasal, 'a');
+  b.wire(mix, 'out', np, 'in');
+  b.wire(np, 'lp12', nzr, 'in');
+  b.wire(nzr, 'notch', nasal, 'b');
+  b.wire(sp, 'an', nasal, 'pos');
+  b.wire(nasal, 'out', fs[0], 'in');
+  fs.forEach((f, k) => {
+    b.wire(sp, `f${k + 1}`, f, 'cv');
+    b.wire(f, 'lp12', k + 1 < fs.length ? fs[k + 1] : f4, 'in');
+  });
+  b.wire(af, 'out', ffr, 'in');
+  b.wire(sp, 'ff', ffr, 'cv');
+  b.wire(f4, 'lp12', out, 'in1');
+  b.wire(ffr, 'bp', out, 'in2');
+  b.wire(ab, 'out', out, 'in3');
+  b.input('pitch', pitch, 'a');
+  b.input('gate', sp, 'gate');
+  b.output('out', out, 'out');
+  b.output('busy', sp, 'busy');
+  b.output('word', sp, 'word');
+  b.param('phrase', sp, 'phrase');
+  b.param('rate', sp, 'rate');
+  b.param('inton', sp, 'inton');
+  b.param('mode', sp, 'mode');
+  b.param('tune', osc, 'coarse');
+  b.param('voice', av, 'gain', { col: true });
+  b.param('breath', ah, 'gain');
+  b.param('hiss', af, 'gain');
+  b.param('F4', f4, 'cutoff');
+  b.param('words', sp, 'words', { col: true, span: 2 });
+});
+
 // ---- the recipes of the factory patches (presets.ts voice() / toOut()), so a patch opens as a few cards
 
 // one oscillator through a filter into a VCA with one ADSR (the filter's cv is exposed for an envelope or LFO)

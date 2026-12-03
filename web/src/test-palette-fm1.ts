@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // A stand-in FM-1 that keeps a palette (#1196) as build/palette/spec.md §5 says the firmware does, for the editor's
-// tests: HELLO (INFO with feature bit 31, the presets' bits 7 and 17, and byte 25's SLOT_GET and FX drawer presets), the bank (SLOT_INFO, CHUNK,
+// tests: HELLO (INFO with feature bit 31, the presets' bits 7 and 17, byte 25's SLOT_GET and FX drawer presets, and byte 26's
+// v2 presets and palette tempo), the bank (SLOT_INFO, CHUNK,
 // SLOT, SLOT_ERASE, SLOT_GET of the bytes stored), a Live upload (CHUNK, COMMIT: `playing`), the user preset store
-// (PRESETS, PRESET_GET, PRESET_PUT, PRESET_DEL; a room of `presetRoom` presets, then the store is full), and PALETTE's six
+// (PRESETS, PRESET_GET, PRESET_PUT, PRESET_PUT2, PRESET_GET2, PRESET_DEL; a room of `presetRoom` presets, then the store
+// is full), and PALETTE's six
 // ops with their ACKs, PALETTE_NOW (unasked only after a GET) and PALETTE_ENTRY; and the panel's switch (`tap`) and
 // hold-save (`holdSave`). It answers on a fake Web MIDI input, a millisecond later.
-import { CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET_NAME_BYTES, type PaletteEntry, type SlotInfo } from './protocol';
+import { bytesToWords, CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_V2, PRESET_GET2, PRESET_NAME_BYTES, PRESET_PUT2, type PaletteEntry, type SlotInfo } from './protocol';
 import { FORMAT_1_33 } from './patchbin';
 
-/** a user preset as the stand-in keeps it: its structure (8 hex digits), its name as sent, its values in Q16 */
-export interface StoredPreset { structure: string; name: string; q16: number[] }
+/** a user preset as the stand-in keeps it: its structure (8 hex digits), its name as sent, its values in Q16; `words` the
+ *  v2 record's payload words when PRESET_PUT2 stored it */
+export interface StoredPreset { structure: string; name: string; q16: number[]; words?: number[] }
 
 /** the PRESET_PUT status of a full store, and of a refused PALETTE PUT (protocol.ts STATUS_TEXT) */
 const S_FULL = 7, S_MISSING = 8;
@@ -35,6 +38,11 @@ const pkey = (p: { structure: string; name: string }): number[] => {
   const h = parseInt(p.structure, 16) >>> 0;
   return [h & 0xff, (h >>> 8) & 0xff, (h >>> 16) & 0xff, h >>> 24, ...Array.from({ length: PRESET_NAME_BYTES }, (_, i) => p.name.charCodeAt(i) || 0)];
 };
+/** a frame's preset key read back */
+const keyOf = (b: number[]): { structure: string; name: string } => ({
+  structure: ((b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0).toString(16).padStart(8, '0'),
+  name: String.fromCharCode(...b.slice(4, 4 + PRESET_NAME_BYTES).filter((c) => c)),
+});
 
 export class PaletteFm1 {
   readonly i: PalettePort;
@@ -68,8 +76,12 @@ export class PaletteFm1 {
   private pending = 0;
   /** its INFO, the answer to HELLO */
   private readonly info: Uint8Array;
+  /** it takes v2 preset records (INFO byte 26 bit 0: PRESET_PUT2 / GET2, PRESET's two extra bytes) */
+  private readonly v2: boolean;
+  /** the PRESET_PUT2 chunks so far */
+  private put2Bytes: number[] = [];
 
-  constructor(o: { features?: number; features25?: number; slots?: SlotInfo[]; presetRoom?: number } = {}) {
+  constructor(o: { features?: number; features25?: number; features26?: number; slots?: SlotInfo[]; presetRoom?: number } = {}) {
     const port = (id: string): PalettePort => {
       const p: PalettePort = { id, name: 'Matryoshka', manufacturer: '', state: 'connected', onmidimessage: null, sent: [], send: (d) => void p.sent.push(Uint8Array.from(d)) };
       return p;
@@ -80,9 +92,11 @@ export class PaletteFm1 {
     this.bins = this.slots.map(() => null);
     this.presetRoom = o.presetRoom ?? 32;
     const features = o.features ?? PALETTE_FM1_FEATURES, features25 = (o.features25 ?? FEATURE25_SLOT_GET | FEATURE5_FX_DRAWERS) | FEATURE5_FORMAT_67;
+    const features26 = o.features26 ?? FEATURE26_PALETTE_TEMPO;
+    this.v2 = !!(features26 & FEATURE26_PRESET_V2);
     // (it reads patch formats 48 to 73, FX drawers included, and stores FX drawer presets, as firmware 1.33 does: the
     // factory patches with SC OUT or DUCK are format 73, D-1246)
-    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, 1, 33, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25]);
+    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, 1, 33, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26]);
     this.o.send = (d) => {
       const bytes = Uint8Array.from(d);
       this.o.sent.push(bytes);
@@ -119,6 +133,8 @@ export class PaletteFm1 {
         const total = bin ? bin.length : 0xffff;
         this.reply(frame(CMD.slotData, [slot, total & 0xff, total >> 8, p.payload[1], p.payload[2], ...(bin ? bin.subarray(off, off + 256) : [])]));
       } else if (features & 0x80 && p.cmd >= CMD.presets && p.cmd <= CMD.presetDel) this.preset(p.cmd, p.payload);
+      else if (this.v2 && p.cmd === PRESET_PUT2) this.put2(p.payload);
+      else if (this.v2 && p.cmd === PRESET_GET2) this.get2(p.payload);
       else if (p.cmd === PALETTE.cmd && (features >>> 31) & 1) this.palette(p.payload);
     };
   }
@@ -132,20 +148,16 @@ export class PaletteFm1 {
     if (cmd === CMD.presets) {
       const n = this.presets.length;
       if (!n) return this.reply(frame(CMD.preset, [0, 0, ...Array<number>(21).fill(0)]));
-      this.presets.forEach((x, k) => this.reply(frame(CMD.preset, [k, n, ...pkey(x), x.q16.length])));
+      this.presets.forEach((x, k) => this.reply(frame(CMD.preset, [k, n, ...pkey(x), x.q16.length & 0xff, ...(this.v2 ? [x.q16.length >> 8, x.words ? PRESET_FLAG_V2 : 0] : [])])));
       return;
     }
-    const key = {
-      structure: ((b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0).toString(16).padStart(8, '0'),
-      name: String.fromCharCode(...b.slice(4, 4 + PRESET_NAME_BYTES).filter((c) => c)),
-    };
-    const have = this.findPreset(key.structure, key.name);
+    const key = keyOf(b), have = this.findPreset(key.structure, key.name);
     if (cmd === CMD.presetGet) {
       const values = have ? have.q16.flatMap((v) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]) : [];
       this.reply(frame(CMD.presetData, have ? [...pkey(key), have.q16.length, ...values] : [...pkey(key), 0xff]));
     } else if (cmd === CMD.presetPut) {
       const at = 5 + PRESET_NAME_BYTES, q16 = Array.from({ length: b[at - 1] }, (_, i) => b[at + 4 * i] | (b[at + 4 * i + 1] << 8) | (b[at + 4 * i + 2] << 16) | (b[at + 4 * i + 3] << 24));
-      if (have) have.q16 = q16;
+      if (have) Object.assign(have, { q16, words: undefined });
       else if (this.presets.length >= this.presetRoom) return this.ack(CMD.presetPut, 0, S_FULL);
       else this.presets.push({ ...key, q16 });
       this.ack(CMD.presetPut, 0, 0);
@@ -153,6 +165,31 @@ export class PaletteFm1 {
       this.presets = this.presets.filter((x) => x !== have);
       this.ack(CMD.presetDel, 0, have ? 0 : S_MISSING);
     }
+  }
+
+  /** PRESET_PUT2's chunks: the record is stored with its last chunk, each chunk ACKed with its k */
+  private put2(b: number[]): void {
+    const k = b[20], count = b[21], total = b[22] | (b[23] << 8);
+    if (!k) this.put2Bytes = [];
+    this.put2Bytes.push(...b.slice(24));
+    if (k === count - 1) {
+      if (this.put2Bytes.length !== total) return this.ack(PRESET_PUT2, k, S_MISSING);
+      const key = keyOf(b), have = this.findPreset(key.structure, key.name), words = bytesToWords(this.put2Bytes);
+      const q16 = words.slice(1, 1 + (words[0] & 0x3ff));
+      if (have) Object.assign(have, { q16, words });
+      else if (this.presets.length >= this.presetRoom) return this.ack(PRESET_PUT2, k, S_FULL);
+      else this.presets.push({ ...key, q16, words });
+    }
+    this.ack(PRESET_PUT2, k, 0);
+  }
+
+  /** PRESET_GET2: chunk k of the record (a v1 record answers as v2, layout 2 with no sections) */
+  private get2(b: number[]): void {
+    const key = keyOf(b), have = this.findPreset(key.structure, key.name), k = b[20];
+    if (!have) return this.reply(frame(PRESET_DATA2, [...pkey(key), k, 0, 0xff, 0xff]));
+    const words = have.words ?? [have.q16.length | (2 << 24), ...have.q16];
+    const bytes = words.flatMap((v) => [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff]);
+    this.reply(frame(PRESET_DATA2, [...pkey(key), k, Math.ceil(bytes.length / PRESET2_CHUNK), bytes.length & 0xff, bytes.length >> 8, ...bytes.slice(k * PRESET2_CHUNK, (k + 1) * PRESET2_CHUNK)]));
   }
 
   private reply(f: Uint8Array): void {
