@@ -18,7 +18,7 @@ import { arpChoices, arpFree, arpJackless, type ArpChoice } from './arp-button';
 import { showAction, showToast, showUndo } from './toast';
 import { closeFloat, closeOrphanFloat, floatOpen, openFloat, positionPopover } from './popover';
 import { popMenu, type MenuItem } from './menu';
-import { askName } from './name-prompt';
+import { askName, askNameAndCheck } from './name-prompt';
 import { cableLabel, cableScaleItems, cableTitle, parseScale, scaleEntryText } from './cable-scale';
 import { parameterInputs, connectParameter, setInputRoute } from './parameter-routing';
 import { parameterMenu } from './parameter-menu';
@@ -93,7 +93,7 @@ import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
+import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, forkInstrument, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
 import { engineName } from './sound-names';
 import { recordEdits } from './instrument';
 import type { SavedPreset } from './preset-sync';
@@ -292,6 +292,9 @@ export interface EditorEvents {
   onUpdatePreset?(pr: ListedPreset, clash?: 'replace' | 'keep'): Preset | null;
   /** Restore factory took user preset `was` out at `since` (it is on the replaced presets' list): main.ts offers Undo */
   onFactoryRestored?(was: Preset, factory: Preset, since: number): void;
+  /** Save as new instrument (owner 2026-12-02, Q21, D-1664) made instrument `name` of a card, `copied` presets copied
+   *  onto it: main.ts says so and offers Undo (`undo` takes the fork's record and copies out and the card back) */
+  onForked?(name: string, copied: number, undo: () => void): void;
   /** "save" on an assembly: put this definition into the library */
   onSaveAssembly(def: AssemblyDef): void;
   /** an assembly's Use as an effect… set `mode` (null: no longer an effect); the library's copy of that name follows (main.ts) */
@@ -4395,6 +4398,7 @@ export class Editor {
         : [{ text: a.fxMode ? `Use as an effect: ${CHAIN_MODE_LABELS[a.fxMode]}…` : 'Use as an effect…', run: () => this.effectModeMenu(a, at) }]),
       ...(!parentOf(this.patch, a.id) && !childrenOf(this.patch, a).some((c) => c.drawer) && typeof effectModes(this.patch, a) !== 'string' ? this.passFixItems(a) : []),
       ...(parentOf(this.patch, a.id) ? [] : this.presetItems(a)),
+      ...(parentOf(this.patch, a.id) || a.drawer || a.chain ? [] : [{ text: 'Save as new instrument…', run: () => void this.forkAs(a.id, at) }]),
       { text: 'Ungroup', run: () => this.change(() => ungroup(this.patch, a.id)) },
       { text: 'Delete with its modules', danger: true, rule: true, run: () => this.change(() => deleteAssembly(this.patch, a.id)) },
     ], at);
@@ -5125,6 +5129,51 @@ export class Editor {
   savePresetsNamed(ids: readonly number[], name: string): { saved: SavedPreset[]; since: number } | null {
     const edited = ids.map((id) => assemblyById(this.patch, id)).filter((a): a is AssemblyInst => !!a && !heldPreset(this.patch, a));
     return edited.length ? this.storePresets(edited.map((a) => ({ a, name })), false) : null;
+  }
+
+  /** the sidebar's Save (owner 2026-12-02, Q10, D-1660): engines `list` (ids) saved as one step, each over the preset it
+   *  had loaded (`name`; a factory one: a user preset of its name takes its place, D-1229), or as a new preset of the name
+   *  the user gave. What it saved and from when, for main.ts to send on and to undo; null when the store failed */
+  savePresetsOver(list: readonly { id: number; name: string }[]): { saved: SavedPreset[]; since: number } | null {
+    const found = list.flatMap(({ id, name }) => { const a = assemblyById(this.patch, id); return a ? [{ a, name }] : []; });
+    return found.length ? this.storePresets(found, false) : null;
+  }
+
+  /** Save as new instrument on card `asmId` (owner 2026-12-02, Q21, D-1664): its name asked, with "Copy presets too?"
+   *  ticked, then forkInstrument */
+  private async forkAs(asmId: number, at: MenuAt): Promise<void> {
+    const a = assemblyById(this.patch, asmId);
+    if (!a) return;
+    const r = await askNameAndCheck({ title: 'Save as new instrument', initial: a.label || a.name, anchor: at.from ?? null, at, ok: 'Save', check: { label: 'Copy presets too?', checked: true } });
+    if (r) this.fork(asmId, r.name, r.checked);
+  }
+
+  /** card `asmId` becomes new instrument `name` (forkInstrument: a new identity, version 1, its presets copied onto it
+   *  when `copy`), one undo step, its card labelled `name`; main.ts says so and offers Undo (onForked). False when the
+   *  card is gone */
+  fork(asmId: number, name: string, copy: boolean): boolean {
+    const a = assemblyById(this.patch, asmId);
+    if (!a) return false;
+    const was = { instrument: a.instrument, label: a.label };
+    const made: { copied: readonly Preset[]; undo(): void }[] = [];
+    this.change(() => {
+      made.push(forkInstrument(this.patch, a, name, { copyPresets: copy }));
+      a.label = name;
+    });
+    const fork = made.at(0);
+    if (!fork) return false;
+    this.chipsSoon();
+    this.ev.onForked?.(name, fork.copied.length, () => {
+      fork.undo();
+      const now = assemblyById(this.patch, asmId);
+      if (!now) return;
+      this.change(() => {
+        if (was.instrument) now.instrument = was.instrument;
+        else delete now.instrument;
+        now.label = was.label;
+      });
+    });
+    return true;
   }
 
   /** store each assembly's values as its preset `name`, one undo step (a store that fails takes back the presets this one

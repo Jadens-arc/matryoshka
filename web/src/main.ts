@@ -49,6 +49,7 @@ import { askConsolidate } from './consolidate-view';
 import { Palette, type Chip as PaletteChip } from './palette';
 import { fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
+import { saveBase, saveOpenPatch } from './patch-save';
 import { ON_THE_FM1, PaletteView, renderPaletteRail, type PaletteActions, type PaletteMode } from './palette-view';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { idbBackend as paletteBackend, isPaletteFile, memoryBackend as paletteMemory, paletteFile, paletteFileName, readPaletteFile, SavedPaletteStore, soundChip, soundOf, type PaletteSound, type SavedPalette } from './saved-palettes';
@@ -1002,7 +1003,7 @@ const emu = new Fm1View($('fm1-view'), `${import.meta.env.BASE_URL}fm1-ui.wasm`,
   focus: (d, g) => fm1Event({ kind: 'focus', device: d, page: g }, 'emu'),
   param: (m, p, v) => fm1Event({ kind: 'param', module: m, param: p, value: v / 65536 }, 'emu'),
   preset: (d) => stepOpenList(d),
-  save: () => saveCurrent(),
+  save: () => void saveCurrent(),
   transport: (run) => {
     if (run === editor.playing) return;      // (the editor's own transport, passed to the copy: nothing new)
     // following a connected FM-1 (#549, D-457): the copy replays its panel and can guess wrong (SEL + a key on the SEQ
@@ -1331,6 +1332,16 @@ const editor = new Editor($('canvas'), firstPatch, {
     void showPresetChange(r.sent);
     return r.put;
   },
+  onForked(name, copied, undo) {
+    const line = `${name} is a new instrument${copied ? ` with ${copied} preset${copied === 1 ? '' : 's'} copied from the one it came from` : ''}: what you save on it from now on is its own`;
+    status.textContent = line;
+    libraryPanes.presets?.refresh();
+    showUndo(line, () => {
+      undo();
+      status.textContent = `${name} is the instrument it came from again`;
+      libraryPanes.presets?.refresh();
+    });
+  },
   onFactoryRestored(was, factory, since) {
     status.textContent = `Preset ${factory.name} is the factory one again (your ${was.name} is under Replaced in Library › Presets)`;
     showUndo(status.textContent, () => {
@@ -1534,8 +1545,9 @@ nameInput.oninput = () => {
 };
 const saveBtn = $<HTMLButtonElement>('save-patch-btn');
 /** keep the open patch in Your patches (saved.ts) under its name, over the copy of that name (the one it was opened from,
- *  or another), always with Undo (owner 2026-11-30, D-1234) */
-const saveCurrent = (): void => {
+ *  or another), always with Undo (owner 2026-11-30, D-1234): Save as…, and Save on a patch that is no factory patch and
+ *  not yet the user's */
+const keepCurrent = (): void => {
   if (!editor.patch.name.trim()) {
     nameInput.focus();
     status.textContent = 'name the patch first, then save';
@@ -1551,8 +1563,44 @@ const saveCurrent = (): void => {
     });
   }
   if (ok) openedFrom = editor.patch.name.trim();
+  flashSaved();
+};
+const flashSaved = (): void => {
   saveBtn.classList.add('saved');
   setTimeout(() => saveBtn.classList.remove('saved'), 900);
+};
+/**
+ * The sidebar's Save (owner 2026-12-02, Q10, Q11a, Q12; patch-save.ts): on a factory patch, each device changed since it
+ * opened is saved over the preset it had loaded, and a device that had none takes a new preset of a name asked once; a
+ * patch of the user's is made only for what no preset holds (D-1661). On the user's own patch the devices are saved over
+ * their presets and the patch is saved over too (D-1662). The tempo and the selected pattern stay out (D-1663). One
+ * status line says what was saved, with one Undo; with nothing to keep it says so and saves nothing.
+ */
+const saveCurrent = async (): Promise<void> => {
+  const base = editor.patch.name.trim() ? saveBase(editor.patch, openedFrom, savedPatches()) : null;
+  if (!base) return keepCurrent();
+  const before = openedFrom;
+  const r = await saveOpenPatch(base, {
+    patch: () => editor.patch,
+    ask: (labels, initial) => askName({ title: `Name the new preset of ${labels.join(', ')}`, initial, anchor: saveBtn, ok: 'Save' }),
+    savePresets: (list) => editor.savePresetsOver(list),
+    sync: (saved, since) => syncSaved(saved, device, since),
+    keep: keepPatch, saved: savedPatches, putBack: putBackSaved, remove: removeSaved,
+  });
+  status.textContent = r.line;
+  if (r.keptAs) openedFrom = r.keptAs;
+  const undo = r.undo;
+  if (!undo) return;
+  showUndo(r.line, () => void undo().then((said) => {
+    if (r.keptAs) openedFrom = before;
+    status.textContent = said;
+    editor.rebuild();
+    renderSnapshots();
+    libraryPanes.presets?.refresh();
+  }));
+  renderSnapshots();
+  libraryPanes.presets?.refresh();
+  flashSaved();
 };
 /** Save as… (the patch menu): the open patch under a name the user gives, a new patch in Your patches (a name in use
  *  replaces that patch, with Undo, D-1234) */
@@ -1562,9 +1610,9 @@ async function saveCurrentAs(anchor: HTMLElement): Promise<void> {
   editor.patch.name = name;
   nameInput.value = name;
   queueSave(editor.patch);
-  saveCurrent();
+  keepCurrent();
 }
-saveBtn.onclick = saveCurrent;
+saveBtn.onclick = () => void saveCurrent();
 $('share-patch-btn').onclick = () => shareSheet.open();
 // the patch menu (#152): the PATCH panel's ⋯ (beside New patch) and the mobile bar's Patch ⋯ reach what moves a patch in or out of the
 // browser without Commands. Its results also show in a toast: the status line is narrow on a phone, and the FM-1
@@ -2668,7 +2716,7 @@ const commands = (): Command[] => {
   const learnRow = editor.learnTarget();
   const learned = learnRow && bindingOfRow(editor.patch, learnRow);
   return [
-    { kind: 'command', label: 'Save patch', keywords: 'keep store your patches', run: saveCurrent },
+    { kind: 'command', label: 'Save patch', keywords: 'keep store your patches preset', run: () => void saveCurrent() },
     { kind: 'command', label: 'Save patch as .json', keywords: 'export download file', run: savePatch },
     { kind: 'command', label: 'Load patch from .json', keywords: 'import open file', run: () => $('load-file').click() },
     { kind: 'command', label: 'Export presets as .json', detail: 'your presets library', keywords: 'download file backup library device', run: () => {
@@ -2989,7 +3037,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault(); e.stopImmediatePropagation(); toggleSidebarCollapsed(); return;
   }
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's' && currentTab === 'patch' && !document.querySelector('dialog[open]')) {
-    e.preventDefault(); e.stopImmediatePropagation(); saveCurrent(); return;
+    e.preventDefault(); e.stopImmediatePropagation(); void saveCurrent(); return;
   }
   if (currentTab !== 'patch' || installOpen()) return;   // (not over the Install panel)
   const t = e.target as HTMLElement | null;
