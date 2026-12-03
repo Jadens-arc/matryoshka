@@ -928,6 +928,13 @@ export function presetFit(sound: Patch, slot: Patch, name: string, encode: (p: P
     const mine = [...known, ...extra.filter((p) => p.structure === want.structure && !known.some((x) => x.structure === p.structure && sameName(x.name, p.name)))];
     const theirs = onFm1.filter((p) => usable(p) && !mine.some((x) => x.structure === p.structure && sameName(x.name, p.name)));
     const found = mine.filter((p) => usable(p) && sameValues(p.values, want.values));
+    // (an instrument with an FX drawer that is as the slot has it: a preset of the instrument alone holds the sound too,
+    // one made on an older version of it among them, D-1654; the FM-1 loads it and leaves the drawer as it is. Compared
+    // in Q16, as the FM-1 keeps values)
+    const alone = drawerScope(named, a) && want.structure === was.structure ? { structure: structureOf(named, a), values: currentValues(named, a) } : null;
+    const q16Same = (x: readonly number[], y: readonly number[]): boolean => x.length === y.length && x.every((v, i) => q16(v) === q16(y[i]));
+    if (!found.length && alone && q16Same(want.values.slice(alone.values.length), was.values.slice(alone.values.length)))
+      found.push(...mine.filter((p) => p.structure === alone.structure && !samePreset(h.preset, p.name) && q16Same(p.values, alone.values)));
     const own = found.find((p) => recalled(p) && sameName(p.name, a.preset)) ?? found.find(recalled);
     // (a user preset in a factory one's place this FM-1 would not recall: the factory one when it has these values)
     const stand = own ? undefined : found.find((p) => !recalled(p));

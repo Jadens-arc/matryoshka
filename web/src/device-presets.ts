@@ -12,7 +12,7 @@ import { DEFS } from './modules';
 import { topOf, validInstrumentId, type Patch } from './patch';
 import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
 import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
-import { currentVersion, exportInstruments, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
+import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withFactoryDuck, type DrawerScope } from './fx-preset';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
@@ -928,6 +928,29 @@ export function olderPresets(id?: InstrumentId): ListedPreset[] {
     out.push(...(shown ? [shown] : listedOlder(p, pid, cur.structure)));
   }
   return out;
+}
+
+/** what an FM-1 gets for a preset (D-1654, D-1231): `stored`, the preset as this browser keeps it (a listed one's original),
+ *  which markSent marks once it is there; `send`, it translated for the version the FM-1 holds (instrument.ts
+ *  fm1Version) under its stored name, or null with `why` when it cannot be carried there, or when that version lists it
+ *  under its version's tag (D-1656: another preset there has its name until the user chooses with its Update) */
+export interface Fm1Copy { stored: Preset; send: Preset | null; why?: string }
+
+/** the FM-1 copy of `p`, a stored preset or one a card lists (its original is meant); `onDevice` as fm1Version's, by
+ *  default a listed one's own version (the card's device) */
+export function fm1Copy(p: Preset | ListedPreset, onDevice?: VersionId): Fm1Copy {
+  const listed = (p as ListedPreset).older;
+  const stored = listed?.original ?? p;
+  const id = presetInstrument(stored), made = presetVersion(stored);
+  const to = fm1Version(id, made, onDevice ?? (listed ? presetVersion(p) : undefined));
+  if (to === made) return { stored, send: stored };
+  const tag = versionOf(id, to)?.tag ?? to;
+  const t = translatePreset(stored, to, id);
+  if (!t) return { stored, send: null, why: `it cannot be carried to its instrument's ${tag}` };
+  const list = drawerPresetInfo(stored) ? drawerPresetsFor(id, to) : presetsFor(id, to);
+  const shown = list.find((x) => x.older?.original === stored || (x.older?.original.structure === stored.structure && sameName(x.older.original.name, stored.name)));
+  if (shown && !sameName(shown.name, stored.name)) return { stored, send: null, why: `its instrument's ${tag} has another preset named ${stored.name}: Update it to choose` };
+  return { stored, send: t.preset };
 }
 
 /**

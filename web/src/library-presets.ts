@@ -10,7 +10,7 @@
 // presets of <instrument>" (D-1659); a name clash offers Replace "<name>" or Keep both on the preset's row (Q20).
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { FACTORY } from './assemblies';
-import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, forgetReplaced, importPresets, olderPresets, presetsOfStructure, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type ListedPreset, type Preset } from './device-presets';
+import { addUserPreset, deletePreset, factoryDrawerPresets, factoryShadowed, fm1Copy, forgetReplaced, importPresets, olderPresets, presetsOfStructure, PRESETS_FORMAT, renamePreset, REPLACED_MAX, replacedPresets, replaceUserPresets, restoreFactory, sameName, shortPresetText, userPresets, type ListedPreset, type Preset } from './device-presets';
 import { instrument, presetInstrument } from './instrument';
 import { devicePresetName, type DevicePresetEntry } from './protocol';
 import { defStructure, structureOf } from './structure';
@@ -93,11 +93,15 @@ export function buildPresetsSection(root: HTMLElement, device: DeviceLink, ev: P
   const instrumentName = (l: ListedPreset): string => instrument(presetInstrument(l.older!.original))?.name ?? 'your assembly';
 
   const ready = (): boolean => device.connected && device.hasPresets && !busy && !!onFm1;
-  const onDevice = (p: Preset): DevicePresetEntry | undefined => onFm1?.find((e) => e.structure === p.structure && sameName(e.name, devicePresetName(p.name)));
+  /** the FM-1's preset of `p`: of its FM-1 copy (fm1Copy: one made on an older version, as its translation) */
+  const onDevice = (p: Preset): DevicePresetEntry | undefined => {
+    const c = fm1Copy(p).send ?? p;
+    return onFm1?.find((e) => e.structure === c.structure && sameName(e.name, devicePresetName(c.name)));
+  };
   /** the instrument a preset is of: its factory patch's name, else its instrument identity's (a preset of an older version
    *  of Hera 4 is Hera 4's, D-1658), else "your assembly" */
-  const label = (structure: string, values: number[] = []): string => {
-    const id = presetInstrument({ structure, values });
+  const label = (structure: string, values: readonly number[] = []): string => {
+    const id = presetInstrument({ structure, values: [...values] });
     return engineOf(structure, values) || (id.startsWith('s:') ? '' : instrument(id)?.name ?? '') || 'your assembly';
   };
   /** a mark on one of the FM-1's presets with fewer values than its engine has rows (stored before 1.8.2, D-858) */

@@ -5,9 +5,10 @@
 // nothing syncs by itself when an FM-1 connects: the editor says what differs and the user sends it. A user preset that
 // takes a factory preset's place (D-1235) stays in this browser while the FM-1's firmware plays its factory preset by
 // that name (no INFO byte 25 bit 6). An older-version preset rewritten by Update (D-1658) or Update all (D-1659) goes the
-// same way as a save.
-import { factoryShadowed, fm1Refusal, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, updatePreset, updatePresets, type ListedPreset, type Preset, type PresetUpdate, type StoredPreset } from './device-presets';
-import { versionOf, type Translation } from './instrument';
+// same way as a save. A preset made on an older version of its instrument goes as its translation for the version the
+// FM-1 holds, under its stored name (D-1654: device-presets.ts fm1Copy).
+import { factoryShadowed, fm1Copy, fm1Refusal, forgetReplaced, markSent, rememberFm1Replaced, replaceUserPresets, restoreReplaced, sameName, updatePreset, updatePresets, type ListedPreset, type Preset, type PresetUpdate, type StoredPreset } from './device-presets';
+import { versionOf, type Translation, type VersionId } from './instrument';
 import { PRESET_NEEDS_UPDATE, type DeviceLink } from './device';
 import { devicePresetName } from './protocol';
 import { q16 } from './preset-fit';
@@ -21,21 +22,23 @@ export type SavedPreset = StoredPreset & { loaded?: string };
 /** what a save or a send did: its status line, and its Undo (which says what it put back) */
 export interface PresetChange { line: string; undo: () => Promise<string> }
 
-/** the FM-1 linked can hold `p` as the editor plays it: not a user preset in a factory preset's place on firmware that
- *  plays the factory one by that name */
-export const fm1Takes = (p: Preset, d: Pick<PresetLink, 'presetsOverFactory'>): boolean => d.presetsOverFactory || !factoryShadowed(p);
+/** the FM-1 linked can hold `p` as the editor plays it: the copy it gets (fm1Copy; `onDevice` as fm1Version's) is not a
+ *  user preset in a factory preset's place on firmware that plays the factory one by that name */
+export const fm1Takes = (p: Preset, d: Pick<PresetLink, 'presetsOverFactory'>, onDevice?: VersionId): boolean => d.presetsOverFactory || !factoryShadowed(fm1Copy(p, onDevice).send ?? p);
 
 /** the FM-1 holds no preset of `p`'s, or with other values (compared in Q16, as it keeps them) */
 const sameOnFm1 = (old: readonly number[] | null, p: Preset): boolean => !!old && old.length === p.values.length && old.every((v, i) => q16(v) === q16(p.values[i]));
 
-/** put each of `list` on the FM-1 over its preset of that name; each one replaced with other values goes onto the history
- *  from `since` (rememberFm1Replaced), and its undo onto `undo`. Those sent, those updated, those it could not (why) */
-async function putAll(list: readonly Preset[], d: PresetLink, since: number, undo: (() => Promise<unknown>)[]): Promise<{ sent: string[]; updated: string[]; lost: string[] }> {
-  const out = { sent: [] as string[], updated: [] as string[], lost: [] as string[] };
+/** put the FM-1 copy (fm1Copy) of each of `list` on the FM-1 over its preset of that name; each one replaced with other
+ *  values goes onto the history from `since` (rememberFm1Replaced), and its undo onto `undo`; the stored preset is marked
+ *  sent. Those sent, those updated, those it could not (why), and the copies it wrote (the history keeps them by these) */
+async function putAll(list: readonly Preset[], d: PresetLink, since: number, undo: (() => Promise<unknown>)[]): Promise<{ sent: string[]; updated: string[]; lost: string[]; went: Preset[] }> {
+  const out = { sent: [] as string[], updated: [] as string[], lost: [] as string[], went: [] as Preset[] };
   if (!list.length) return out;
   const on = await d.listPresets();
   const has = (structure: string, name: string): boolean => on.some((e) => e.structure === structure && sameName(devicePresetName(e.name), devicePresetName(name)));
-  for (const p of list) {
+  for (const { stored, send: p, why } of list.map((x) => fm1Copy(x))) {
+    if (!p) { out.lost.push(`${stored.name} (${why})`); continue; }
     if (!d.presetFits(p.values.length, p)) { out.lost.push(`${p.name} (${PRESET_NEEDS_UPDATE.toLowerCase()})`); continue; }
     // (a fork's preset the FM-1 would file over its original's, B1)
     const refused = fm1Refusal(p, has);
@@ -48,8 +51,9 @@ async function putAll(list: readonly Preset[], d: PresetLink, since: number, und
         undo.push(old ? () => d.putPreset(p.structure, p.name, old) : () => d.deletePreset(p.structure, p.name));
         if (old) rememberFm1Replaced(p.structure, p.name, old, since);
         (old ? out.updated : out.sent).push(p.name);
+        out.went.push(p);
       }
-      markSent(p.structure, p.name, p.instrument);
+      markSent(stored.structure, stored.name, stored.instrument);
     } catch (e) {
       out.lost.push(`${p.name} (${(e as Error).message})`);
     }
@@ -87,24 +91,25 @@ export async function presetsSaved(saved: readonly SavedPreset[], d: PresetLink,
     if (others.length && !sameName(n, s.loaded)) parts[parts.length - 1] += `, replaced ${n}`;
     if (s.factory && !s.replaced.length) parts[parts.length - 1] += ` in place of the factory ${s.factory.name} (Restore factory is in its menu)`;
   }
-  const where = await toFm1(saved.map((s) => s.put), d, since, undo);
+  const { where, went } = await toFm1(saved.map((s) => s.put), d, since, undo);
   const line = `${parts.join('. ')}${where.length ? `; ${where.join('; ')}` : ''}`;
   return {
     line,
     undo: async () => {
       for (const s of [...saved].reverse()) replaceUserPresets([s.put, ...s.replaced], s.replaced);
-      forgetReplaced(saved.flatMap((s) => [s.put, ...s.replaced]), since);
+      forgetReplaced([...saved.flatMap((s) => [s.put, ...s.replaced]), ...went], since);
       return `${listed(saved.map((s) => s.put.name))} back as before${await takeBack(undo, d)}`;
     },
   };
 }
 
 /** presets just stored in this browser (from `since`) sent on to the linked FM-1 over its presets of those names, or left
- *  marked "not on the FM-1" (D-1231); the FM-1 writes' undo onto `undo`. What the line says of the FM-1 */
-async function toFm1(puts: readonly Preset[], d: PresetLink, since: number, undo: (() => Promise<unknown>)[]): Promise<string[]> {
+ *  marked "not on the FM-1" (D-1231); the FM-1 writes' undo onto `undo`. What the line says of the FM-1, and the FM-1
+ *  copies written (putAll's `went`) */
+async function toFm1(puts: readonly Preset[], d: PresetLink, since: number, undo: (() => Promise<unknown>)[]): Promise<{ where: string[]; went: Preset[] }> {
   const linked = d.connected && d.hasPresets;
   const kept: string[] = [], factoryKept: string[] = [];
-  let fm1 = { sent: [] as string[], updated: [] as string[], lost: [] as string[] };
+  let fm1 = { sent: [] as string[], updated: [] as string[], lost: [] as string[], went: [] as Preset[] };
   if (linked) {
     const go = puts.filter((p) => fm1Takes(p, d));
     factoryKept.push(...puts.filter((p) => !go.includes(p)).map((p) => p.name));
@@ -114,13 +119,14 @@ async function toFm1(puts: readonly Preset[], d: PresetLink, since: number, undo
       fm1.lost.push(...go.map((p) => `${p.name} (${(e as Error).message})`));
     }
   } else kept.push(...puts.map((p) => p.name));
-  return [
+  const where = [
     ...(fm1.sent.length || fm1.updated.length ? [`on the FM-1 too${fm1.updated.length ? ` (replaced its ${listed(fm1.updated)})` : ''}`] : []),
     ...(linked && puts.length && !fm1.sent.length && !fm1.updated.length && !fm1.lost.length && !factoryKept.length ? ['the FM-1 has it already'] : []),
     ...(kept.length ? [`not on the FM-1: no FM-1 linked (${listed(kept)} ${kept.length > 1 ? 'are' : 'is'} sent when you choose, Library › Presets)`] : []),
     ...(fm1.lost.length ? [`not on the FM-1: ${listed(fm1.lost)}`] : []),
     ...(factoryKept.length ? [`in this browser only: the FM-1 keeps its factory ${listed(factoryKept)} until its firmware lets a user preset take a factory preset's place`] : []),
   ];
+  return { where, went: fm1.went };
 }
 
 /** the rows a translation could not carry as they were, said by kind: "not carried: Drive, Body · at the default: Tone ·
@@ -150,7 +156,7 @@ export function updateOlder(listed: ListedPreset, d: PresetLink, clash?: 'replac
   const u = updatePreset(listed, clash ? { clash } : undefined);
   if (!u) return null;
   const undo: (() => Promise<unknown>)[] = [];
-  const sent = toFm1([u.put], d, since, undo).then((where) => ({
+  const sent = toFm1([u.put], d, since, undo).then(({ where }) => ({
     line: `Updated preset ${updatedText(u, listed)}${where.length ? `; ${where.join('; ')}` : ''}`,
     undo: async () => {
       u.undo();
@@ -173,7 +179,7 @@ export async function updateAllOlder(list: readonly ListedPreset[], what: string
   const since = Date.now();
   const r = updatePresets([...list]);
   const undo: (() => Promise<unknown>)[] = [];
-  const where = await toFm1(r.done.map((u) => u.put), d, since, undo);
+  const { where } = await toFm1(r.done.map((u) => u.put), d, since, undo);
   const notes = r.done.flatMap((u) => { const rows = notCarried(u.translation); return rows ? [`${u.put.name} (${rows})`] : []; });
   const n = r.done.length;
   const line = [
@@ -212,7 +218,7 @@ export async function sendToFm1(list: readonly Preset[], d: PresetLink): Promise
     line,
     undo: async () => {
       for (const p of unsent) replaceUserPresets([p], [p]);
-      forgetReplaced(go, since);
+      forgetReplaced([...go, ...r.went], since);
       return `The FM-1's presets are back as before${await takeBack(undo, d)}`;
     },
   };

@@ -324,6 +324,15 @@ export const isOlder = (id: InstrumentId, structure: VersionId): boolean => {
   return !!v && !v.current && !(v.kind === 'user' && id.startsWith('f:'));
 };
 
+/** the version of identity `id` an FM-1 holds for a preset made on version `made` (D-1654, D-1231: "sending it to an FM-1
+ *  sends the translation for that FM-1's version"): with `onDevice`, that device's structure on the FM-1's slot or patch
+ *  in question; else, sending library-wide, the identity's current version for a preset made on an older one (firmware
+ *  1.33.0 with factory v28 holds today's factory versions; a user identity's FM-1 has its newest), and `made` itself for
+ *  any other (the current version, or the user's own version of a factory instrument, which only the patch that has it
+ *  holds) */
+export const fm1Version = (id: InstrumentId, made: VersionId, onDevice?: VersionId): VersionId =>
+  onDevice ?? (isOlder(id, made) ? currentVersion(id)?.structure ?? made : made);
+
 /** an identity with its name and versions; null for one that has none */
 export function instrument(id: InstrumentId): Instrument | null {
   const versions = versionsOf(id);

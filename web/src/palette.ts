@@ -18,7 +18,8 @@
 import { assemblyById } from './assembly';
 import { binLength, deviceName, knownCopy, readFm1Bin, readFm1Slot, type Candidate, type KnownCopy } from './bank';
 import { readLabel } from './patch-reader';
-import { fm1Refusal, forgetReplaced, keepUserPresets, markSent, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
+import { fm1Copy, fm1Refusal, forgetReplaced, keepUserPresets, markSent, rememberedPreset, rememberFm1Replaced, replaceUserPresets, sameName, userPresets, type Preset } from './device-presets';
+import { presetVersion } from './instrument';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
@@ -44,8 +45,9 @@ export const PALETTE_FROM = 'matryoshka.palette-from';
 export const PALETTE_WIDENED = 'matryoshka.palette-widened';
 /** the user presets the entry of `patch` names, as this browser keeps them, each under the name the entry gives it: the
  *  ones the FM-1 needs to be sent (a factory preset is on it already; a name this browser has no preset of has nothing
- *  to send, and the device plays the slot's own values on the FM-1). `extra`: a saved sound's own presets, looked up
- *  after this browser's (a sound from another browser sends its presets by their names) */
+ *  to send, and the device plays the slot's own values on the FM-1). One made on another version of the device's
+ *  instrument is the card's listed one (its original goes, translated, sendPresets). `extra`: a saved sound's own
+ *  presets, looked up after this browser's (a sound from another browser sends its presets by their names) */
 export function entryPresets(patch: Patch, extra: readonly Preset[] = []): { name: string; preset: Preset }[] {
   const devs = layout(patch).devs;
   return paletteDevices(patch).flatMap((d) => {
@@ -53,6 +55,7 @@ export function entryPresets(patch: Patch, extra: readonly Preset[] = []): { nam
     if (!a) return [];
     const known = rememberedPreset(patch, a);
     if (known?.factory) return [];
+    if (known?.older && !known.older.original.factory) return [{ name: d.name, preset: known }];
     const own = known && userPresets().find((x) => x.structure === known.structure && sameName(x.name, known.name));
     if (own) return [{ name: d.name, preset: own }];
     const mine = [structureAndRows(patch, a).structure, drawerScope(patch, a)?.structure];
@@ -772,19 +775,25 @@ export class Palette {
 
   /** send the FM-1 the user presets `want` (each under the name the entry gives it) that it has not got, or has with
    *  other values (compared in Q16, as it keeps them): each one it replaces there goes onto the replaced presets (D-1230),
-   *  and each write's undo onto `undo`. A preset the FM-1 cannot take (its store full, firmware without presets or too old
-   *  for it) is `lost`, with why; a user preset in a factory one's place its firmware would not recall stays in this
-   *  browser (the entry's slot carries its values, D-1229); any other failure throws */
+   *  and each write's undo onto `undo`. A preset made on another version of its instrument goes as its stored original
+   *  translated for the device's version, under its stored name, and the original is marked sent (fm1Copy, Q6). A preset
+   *  the FM-1 cannot take (its store full, firmware without presets or too old for it, one that version lists under its
+   *  version's tag) is `lost`, with why; a user preset in a factory one's place its firmware would not recall stays in
+   *  this browser (the entry's slot carries its values, D-1229); any other failure throws */
   private async sendPresets(want: { name: string; preset: Preset }[], undo: (() => Promise<unknown>)[], back: (() => Promise<unknown>)[] = []): Promise<{ sent: string[]; updated: string[]; lost: { name: string; why: string }[] }> {
     const d = this.ports.device;
     const out = { sent: [] as string[], updated: [] as string[], lost: [] as { name: string; why: string }[] };
-    want = want.filter((w) => fm1Takes(w.preset, d));
-    if (!want.length) return out;
-    if (!d.hasPresets) return { ...out, lost: want.map((w) => ({ name: w.name, why: 'update the FM-1 to store presets on it' })) };
+    const copies = want.filter((w) => fm1Takes(w.preset, d, presetVersion(w.preset))).map((w) => ({ name: w.name, ...fm1Copy(w.preset, presetVersion(w.preset)) }));
+    if (!copies.length) return out;
+    if (!d.hasPresets) return { ...out, lost: copies.map((w) => ({ name: w.name, why: 'update the FM-1 to store presets on it' })) };
     const on = await d.listPresets();
     const done = new Set<string>();
     const since = Date.now();
-    for (const { name, preset } of want) {
+    for (const { name, stored, send: preset, why } of copies) {
+      if (!preset) {
+        out.lost.push({ name, why: why! });
+        continue;
+      }
       const key = `${preset.structure}/${devicePresetName(preset.name).toLowerCase()}`;
       if (done.has(key)) continue;
       done.add(key);
@@ -802,7 +811,7 @@ export class Palette {
       const there = has(preset.structure, preset.name);
       const old = there ? await d.getPreset(preset.structure, preset.name) : null;
       if (old && old.length === preset.values.length && old.every((v, i) => q16(v) === q16(preset.values[i]))) {
-        markSent(preset.structure, preset.name, preset.instrument);
+        markSent(stored.structure, stored.name, stored.instrument);
         continue;
       }
       try {
@@ -812,7 +821,7 @@ export class Palette {
         out.lost.push({ name, why: 'its preset store is full' });
         continue;
       }
-      markSent(preset.structure, preset.name, preset.instrument);
+      markSent(stored.structure, stored.name, stored.instrument);
       if (old) rememberFm1Replaced(preset.structure, preset.name, old, since);
       const restore = old ? () => d.putPreset(preset.structure, preset.name, old) : () => d.deletePreset(preset.structure, preset.name);
       undo.push(restore);

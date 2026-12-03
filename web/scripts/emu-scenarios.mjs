@@ -5018,6 +5018,101 @@ async function main() {
       }
       await openSynced('Init');
     },
+    async olderPresetSends() {   // owner 2026-12-02, Q6 (D-1654, D-1231): a preset made on Community's Algo Four v1.13 reaches the FM-1 as its translation for today's Algo Four, under its stored name, by Send all, Add to palette and Send this patch's presets
+      const SUF = Date.now() % 1000, NAME = `Velour Old ${SUF}`;   // (a name no earlier run left on the FM-1)
+      const pal = async () => (await T()).palette;
+      const statusText = () => page.evaluate(() => document.getElementById('audio-status')?.textContent ?? '');
+      const sentSince = (t) => page.evaluate((t0) => window.__sent.filter((s) => s[0] >= t0).map((s) => s[1]), t);
+      const now = () => page.evaluate(() => Math.round(performance.now()));
+      const slots = () => page.evaluate(() => window.__m1test.slots());
+      const onFm1 = (structure, name) => page.evaluate(([s, n]) => window.__m1test.fm1Preset(s, n), [structure, name]);
+      const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-3);
+      const clear = async () => {
+        for (let p = 0; p < 8; p++) {
+          if ((await pal()).chips[p]?.state === 'empty') continue;
+          await page.evaluate((x) => document.querySelector(`#snap-column .pal-chip[data-pos="${x}"] .pal-x`)?.click(), p);
+          await until(async () => (await pal()).chips[p]?.state === 'empty', 4000);
+        }
+      };
+      /** NAME made on Community's Algo Four v1.13 (its first row moved off Init), stored as made and marked not on the
+       *  FM-1; how today's Algo Four card lists it, and that card's label */
+      const make = () => page.evaluate(async (n) => {
+        const { archivedOriginals } = await import('/src/community-factory.ts');
+        const { identityOf, instrumentOf } = await import('/src/instrument.ts');
+        const { rowOrder, structureOf } = await import('/src/structure.ts');
+        const { setRows } = await import('/src/fx-preset.ts');
+        const { DEFS } = await import('/src/modules.ts');
+        const m = await import('/src/device-presets.ts');
+        const old = archivedOriginals().find((o) => o.title === 'Algo Four v1.13').patch();
+        const oa = old.assemblies.find((x) => !x.drawer && identityOf(structureOf(old, x)).startsWith('f:'));
+        const rows = rowOrder(old, oa), values = m.currentValues(old, oa);
+        const pd = DEFS[old.modules.find((x) => x.id === rows[0].module).type].params.find((d) => d.name === rows[0].param);
+        values[0] = pd.min + (pd.max - pd.min) * 0.37;
+        setRows(old, rows, values);
+        m.storePresetOf(old, oa, n);
+        const p = JSON.parse(window.__m1test.patchJson());
+        const a = p.assemblies.find((x) => instrumentOf(p, x) === 'f:Algo Four');
+        const listed = a && m.presetsOf(p, a).find((x) => x.name === n);
+        const stored = m.userPresets().find((x) => x.name === n && x.structure === structureOf(old, oa));
+        return { made: stored?.structure, unsent: !!stored?.unsent, label: a?.label ?? '', listed: listed ? { structure: listed.structure, values: listed.values, tag: listed.older?.tag } : null };
+      }, NAME);
+      /** the stored NAME is no longer marked not on the FM-1 */
+      const sent = (made) => page.evaluate(([s, n]) => import('/src/device-presets.ts').then((m) => { const p = m.userPresets().find((x) => x.structure === s && x.name === n); return !!p && !p.unsent; }), [made, NAME]);
+      /** NAME taken off the FM-1 (today's Algo Four's), and made again here, unsent */
+      const again = async (label) => {
+        await page.evaluate(([l, n]) => window.__m1test.presetOnFm1(l, n, n, true), [label, NAME]);
+        return make();
+      };
+      await check('older preset sends: the factory Algo Four opens, synced', await openSynced('Algo Four', (n) => page.evaluate((x) => window.__m1test.openFactory(x), n)));
+      const v = await make();
+      await check(`older preset sends: ${NAME} made on v1.13 is listed on today's Algo Four as made on v1.13, not on the FM-1`, !!v.listed && v.listed.tag === 'v1.13' && v.listed.structure !== v.made && v.unsent && !(await onFm1(v.listed.structure, NAME)), JSON.stringify(v));
+      if (!v.listed) return;
+      /** the FM-1 lists NAME on today's Algo Four with the values that card loads, and none for v1.13 */
+      const lists = async () => !!(await until(async () => same(await onFm1(v.listed.structure, NAME), v.listed.values), 8000)) && !(await onFm1(v.made, NAME)) && (await sent(v.made));
+      try {
+        // Library › Presets, Send all
+        await page.click('#view-switch [data-view="library"]');
+        await page.click('#library-tabs [data-section="presets"]');
+        await page.locator('button', { hasText: /^Send all to FM-1$/ }).click({ timeout: 3000 });
+        await check(`older preset sends: Send all puts ${NAME} on today's Algo Four, under its stored name, translated; no longer marked not on the FM-1`, await lists(), await statusText());
+        await shot('older-preset-send-all');
+        await page.click('#view-switch [data-view="patch"]');
+        // Add to palette: the card loads NAME (made on v1.13), the sound goes in as a preset on slot ALGO FOUR
+        await check(`older preset sends: ${NAME} off the FM-1 again, made again here`, !(await onFm1((await again(v.label)).listed.structure, NAME)));
+        await check('older preset sends: the chips are live', !!(await until(async () => (await pal())?.linked, 4000)));
+        await clear();
+        await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Algo Four'))?.click());
+        const item = page.locator('.ctx-fixed [role="menuitem"]', { hasText: new RegExp(`^${NAME} · made on v1\\.13, may sound different`) }).first();
+        await check(`older preset sends: the card's menu lists ${NAME} · made on v1.13`, await item.click({ timeout: 3000 }).then(() => true, () => false));
+        await until(async () => JSON.parse(await patchJson()).assemblies.find((x) => x.label === v.label)?.preset === NAME, 3000);
+        const before = await slots(), t0 = await now();
+        await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+        await page.waitForSelector('#commands[open]', { timeout: 3000 }).catch(() => {});
+        await page.fill('#commands-input', 'add to palette');
+        await page.keyboard.press('Enter');
+        const asked = !!(await page.waitForSelector('.name-prompt input', { timeout: 1500 }).catch(() => null));
+        if (asked) await page.keyboard.press('Enter');
+        const chip = await until(async () => (await pal()).chips.find((x) => x.state !== 'empty') ?? null, 30000);
+        await until(async () => /palette \d/.test(await statusText()), 10000);
+        const stored = (await slots()).filter((s) => s.used && !before[s.slot]?.used);
+        const a = { asked, chip, sent: await sentSince(t0), stored, line: await statusText() };
+        await check(`older preset sends: Add to palette asks nothing, puts ${NAME} on slot ALGO FOUR (no SLOT), and sends it translated under its stored name`,
+          !a.asked && a.chip?.name === 'ALGO FOUR' && a.chip.presets.includes(NAME) && !a.sent.includes(0x13) && !a.stored.length && (await lists()), JSON.stringify(a));
+        await shot('older-preset-add-to-palette');
+        for (const s of stored) await page.evaluate((n) => window.__m1test.eraseSlot(n), s.slot).catch(() => {});
+        await clear();
+        // FM-1 & MIDI, Send this patch's presets
+        await check(`older preset sends: ${NAME} off the FM-1 again, made again here (2)`, !(await onFm1((await again(v.label)).listed.structure, NAME)));
+        page.once('dialog', (d) => void d.accept());
+        await page.evaluate(() => document.getElementById('dev-presets')?.click());
+        await check(`older preset sends: Send this patch's presets sends ${NAME} translated under its stored name`, await lists(), await statusText());
+      } finally {
+        await page.evaluate(([l, n]) => window.__m1test.presetOnFm1(l, n, n, true), [v.label, NAME]).catch(() => {});
+        await page.evaluate(([s, n]) => import('/src/device-presets.ts').then((m) => m.deletePreset(s, n)), [v.made, NAME]).catch(() => {});
+        await clear().catch(() => {});
+      }
+      await openSynced('Init');
+    },
     async factoryOffer() {   // D-1503 (owner 2026-12-01: "factory sounds aren't always offered"): an FM-1 on an older set gets
       // the banner pinned at the top on connect, which Connect FM-1's toast of the last status line, Sync and the follow
       // no longer replace; FM-1 & MIDI's Factory sounds line says the version against the newest, and Update brings it
