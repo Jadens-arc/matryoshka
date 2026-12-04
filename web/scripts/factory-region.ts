@@ -14,17 +14,23 @@
 // whose preset entries keep the high bits of their values' count in byte 14 (spare, 0, before): a factory preset holds up
 // to PRESET_VALUES; 1.30 .. 1.33 read layout 4 alone and keep v1.33.0's v28 image. A layout 5 image may end with the
 // boot logo (1.35: tools/gen_splash.py's web/scripts/splash-logo.bin, after the 16 zero bytes; header bytes 60..61 its
-// length, 0 none), which firmware before 1.35 never reads (firmware/src/factory.c fc_logo, splash.c).
+// length, 0 none), which firmware before 1.35 never reads (firmware/src/factory.c fc_logo, splash.c). Layout 6 (1.36,
+// D-1703) is layout 5 whose patches are coded with factory-coder.ts (firmware/src/mc_unpack.h) instead of LZ and whose
+// patch records grow to 40 bytes: bytes 36..39 hold the CRC-32 of what a factory slot keeps of the patch (restCrc), which
+// a load compares instead of decoding (firmware/src/fm1_save.h fs_factory); 1.34 and 1.35 read layout 5 alone, refuse a
+// layout 6 region as newer and keep v1.35.0's v30 image. The built-in effects stay LZ.
+import { sectionCuts } from '../src/bin-parse';
 import { lzPack, lzUnpack } from './factory-lz';
+import { mcCheckInPlace, mcPack } from './factory-coder';
 
 export const REGION_SIZE = 18 * 0x1000;
 export const HEADER = 64;
 export const MAGIC = 0x3143464d;            // "MFC1"
-export const LAYOUT = 5;
+export const LAYOUT = 6;
 export const PRESET_VALUES = 351;           // a factory preset's values at most (factory.c FC_VALUES, presetstore.c PS_MAXV)
 export const TIER_SET = 0xffffff;           // the factory set of a bank written from the firmware tier alone (factory.c FC_TIER_SET)
 export const UNPACK_CAP = 3840;             // the buffer the FM-1 unpacks a patch into in place (proto.c M1_PATCH_MAX)
-export const PATCH_REC = 36;                // a patch record's bytes
+export const PATCH_REC = 40;                // a patch record's bytes (layouts 1..5: 36, patchRec)
 export const KIND_REGION = 0, KIND_TIER = 1; // header byte 57: what the image is for (factory.c FC_KIND_*)
 export const STRUCT_PRESETS = 32;           // presets of one structure at most (factory.c FC_STRUCT_PRESETS, pages_ui.c pr_list)
 export const PATTERN_NOTES = 32;            // a pattern's note words at most (factory.c FC_NOTES)
@@ -91,6 +97,22 @@ export function copyFingerprint(b: Uint8Array): { len: number; fnv: string; crc:
   return { len: b.length, fnv: fnv32(b).toString(16).padStart(8, '0'), crc: crc32(b).toString(16).padStart(8, '0') };
 }
 
+/** a patch record's bytes in an image of `layout` (factory.c fc_recsz) */
+export const patchRec = (layout: number): number => layout >= 6 ? PATCH_REC : 36;
+
+/** the CRC-32 of the bytes of factory patch `b` a factory slot holds as the patch does (firmware/src/fm1_save.h
+ *  fs_rest_crc, which hashes what fs_same_rest compares): the header, its Steps sections' and pattern origins' flags
+ *  cleared (byte 6 bit 4; byte 7 bits 2, 3, 5, 7), the bytes before the notes, from the device pages to the pattern
+ *  origins, from the rack to the end; then those three lengths, u16 each */
+export function restCrc(b: Uint8Array): number {
+  const c = sectionCuts(b);
+  if (!c || c[0] < 8 || c[0] > c[1] || c[1] > c[2] || c[2] > c[3] || c[3] > b.length) throw new Error('restCrc: a binary the editor does not read');
+  const n = b.length, lens = [c[0], c[2] - c[1], n - c[3]];
+  if (lens.some((x) => x > 0xffff)) throw new Error('restCrc: a section over 16 bits');
+  return crc32([...b.subarray(0, 6), b[6] & ~16 & 255, b[7] & ~0xac & 255, ...b.subarray(8, c[0]), ...b.subarray(c[1], c[2]), ...b.subarray(c[3], n),
+    ...lens.flatMap((x) => [x & 255, x >> 8])]);
+}
+
 /** an image's released copies (firmware/src/bank_upgrade.h, D-887): for each of its patches, every copy of that name a
  *  release wrote whose bytes differ from today's, in patch order. An FM-1 gives a slot that still holds one, under that
  *  name, today's patch */
@@ -126,26 +148,6 @@ export function looksLikeRecord(r: ArrayLike<number>): boolean {
   }
   const crc = r[0] | r[1] << 8;
   return (r[6] | r[7] << 8) === 0x5441 && crc !== 0 && crc === c;
-}
-
-/** lz_unpack.h run in place: the packed bytes at the end of a buffer of `cap` bytes, unpacked from its start. Throws when
- *  a write would reach a packed byte not read yet */
-export function checkInPlace(z: Uint8Array, cap: number): void {
-  const base = cap - z.length;
-  let i = 0, o = 0;
-  const put = (): void => { if (i < z.length && o >= base + i) throw new Error(`unpacking in place overruns at ${o}`); o++; };
-  const more = (len: number): number => { for (let d = 255; d === 255; len += d) d = z[i++]; return len; };
-  while (i < z.length) {
-    const t = z[i++];
-    let len = t >> 4;
-    if (len === 15) len = more(len);
-    for (; len; len--) { i++; put(); }
-    if (i === z.length) break;
-    i += 2;
-    len = (t & 15) + 4;
-    if (len === 19) len = more(len);
-    for (; len; len--) put();
-  }
 }
 
 class Writer {
@@ -255,9 +257,8 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   w.raw(new Array(pad).fill(0));
   let format = input.minFormat ?? 0;
   input.patches.forEach((p, i) => {
-    const z = lzPack(p.binary);
-    if (lzUnpack(z, UNPACK_CAP).length !== p.binary.length) throw new Error(`${p.name}: packing does not round-trip`);
-    checkInPlace(z, UNPACK_CAP);
+    const z = mcPack(p.binary);
+    mcCheckInPlace(z, p.binary, UNPACK_CAP);
     // (the region's format is its newest patch's, or minFormat when higher, and firmware older than it refuses the whole
     // region, factory.c FC_NEWER: each binary keeps its lowest format, D-281, so the patches alone keep the set at 66)
     format = Math.max(format, p.binary[1]);
@@ -305,6 +306,9 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   const logo = input.logo ?? new Uint8Array(0);
   if (logo.length > 0xffff) throw new Error(`the boot logo takes ${logo.length} bytes, its length 16 bits`);
   w.raw(logo);
+  if (w.at > REGION_SIZE) throw new Error(`the factory content takes ${w.at} bytes, the region ${REGION_SIZE}`);
+  // (each record's bytes 36..39, layout 6: once the content fits, so content over the region is refused as that)
+  input.patches.forEach((p, i) => w.set32(patchDir + PATCH_REC * i + 36, restCrc(p.binary)));
   const out = Uint8Array.from(w.bytes);
   const len = out.length - HEADER;
   const h = new DataView(out.buffer);
@@ -330,7 +334,6 @@ function layout(input: RegionInput, pad: number): Uint8Array {
 export function buildRegion(input: RegionInput): Uint8Array {
   for (let pad = 0; pad < 256; pad++) {
     const img = layout(input, pad);
-    if (img.length > REGION_SIZE) throw new Error(`the factory content takes ${img.length} bytes, the region ${REGION_SIZE}`);
     let clear = true;
     for (let s = 0xf00; s + 80 <= img.length; s += 0x1000) if (looksLikeRecord(img.subarray(s, s + 80))) clear = false;
     if (clear) return img;
@@ -359,12 +362,13 @@ export function readCopies(img: Uint8Array): ImageCopy[] {
   });
 }
 
-/** the patch records' names and revisions, for the tools and tests */
-export function readPatches(img: Uint8Array): { name: string; slot: number; revision: number }[] {
+/** the patch records' names, slots, revisions and (layout 6 on) rest CRCs (restCrc; 0 before), for the tools and tests */
+export function readPatches(img: Uint8Array): { name: string; slot: number; revision: number; rest: number }[] {
   const h = new DataView(img.buffer, img.byteOffset, img.length);
-  const at = h.getUint32(32, true);
+  const at = h.getUint32(32, true), rec = patchRec(img[4]);
   return Array.from({ length: h.getUint16(20, true) }, (_, i) => {
-    const e = at + PATCH_REC * i;
-    return { name: String.fromCharCode(...img.subarray(e, e + NAME)).replace(/\0+$/, ''), slot: h.getUint16(e + 30, true), revision: h.getUint16(e + 32, true) };
+    const e = at + rec * i;
+    return { name: String.fromCharCode(...img.subarray(e, e + NAME)).replace(/\0+$/, ''), slot: h.getUint16(e + 30, true), revision: h.getUint16(e + 32, true),
+      rest: rec > 36 ? h.getUint32(e + 36, true) : 0 };
   });
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The factory patches' packing in presets.h: export-defs.ts (and golden.ts's panel fixtures) store each factory patch
-// packed, firmware/src/lz_unpack.h unpacks one right before the FM-1 writes it into its bank. The format, after LZ4's block
-// format, is described in lz_unpack.h; lzUnpack here is the same decoder, for the scripts and tests that read presets.h.
+// The LZ packing: export-defs.ts (and golden.ts's panel fixtures) store each factory patch packed in presets.h, and
+// factory-region.ts the region's built-in effects; firmware/src/lz_unpack.h unpacks (the firmware tier's and the region's
+// patches are coded with factory-coder.ts from layout 6, D-1703). The format, after LZ4's block format, is described in
+// lz_unpack.h; lzUnpack here is the same decoder, for the scripts and tests that read presets.h and the older images.
 
 const MIN_MATCH = 4;
 const MAX_DIST = 0xffff;
