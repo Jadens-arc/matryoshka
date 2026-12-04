@@ -65,7 +65,7 @@ import { PATTERNS_MAX, READ_ONLY_ID, type PatternLink } from './track';
 import { bindPatchPresetTransfer } from './patch-presets';
 import { buildCommunitySection, migrateArchivedTitles } from './library-community';
 import { differsFromSaved, isSaved, onSavedChange, putBackSaved, removeSaved, restoreSaved, savedPatches, savePatch as keepPatch, unsavedChanges, type SavedPatch } from './saved';
-import { catchUpOffer, convertOpen, convertSaved, updateOpen, type CatchUpPorts } from './catch-up';
+import { catchUpOffer, convertOpen, convertSaved, drawerOpen, updateOpen, type CatchUpPorts } from './catch-up';
 import { showAction, showToast, showUndo } from './toast';
 import { popMenu, type MenuItem } from './menu';
 import type { CapabilityInspector } from './capability-inspector';
@@ -1896,15 +1896,16 @@ function showSandbox(b: ReturnType<typeof deviceBudget>): void {
   if (!b.fits && sandboxCardDue()) setTimeout(() => { if (sandboxCardDue() && !document.querySelector('.tutorial-offer')) sandboxCard(); });
   showCatchUp();
 }
-// catching up an old patch (D-1665..D-1669): the status line offers Update instrument on a patch with an older factory
-// instrument, else Convert on one that is a factory patch plus presets; never done on its own. In the line's own place for
+// catching up an old patch (D-1665..D-1669, D-1238): the status line offers Update instrument on a patch with an older
+// factory instrument, else Update FX drawer on one with an older factory FX drawer, else Convert on one that is a factory
+// patch plus presets; never done on its own. In the line's own place for
 // it (statusline.ts offerStatus), so the armed track's words patches open with do not hide it, nor it them. Worked out a
 // moment after the last change (a knob turned does not compare on every step)
 function showCatchUp(): void {
   clearTimeout(catchUpTimer);
   catchUpTimer = window.setTimeout(() => {
     const offer = catchUpOffer(editor.patch);
-    offerStatus(offer && { text: offer.text, more: { label: offer.label, run: () => offer.kind === 'update' ? updateOpen(catchUpPorts()) : void convertOpen(catchUpPorts()) } });
+    offerStatus(offer && { text: offer.text, more: { label: offer.label, run: () => offer.kind === 'update' ? updateOpen(catchUpPorts()) : offer.kind === 'drawer' ? drawerOpen(catchUpPorts()) : void convertOpen(catchUpPorts()) } });
   }, 400);
 }
 /** what the catch-up steps (catch-up.ts) need of the editor, the Library, the palettes and the FM-1 */

@@ -2,8 +2,8 @@
 // The status line under the keyboard (design: status line): on the left what the pointer is over and what it does, as
 // Ableton's info view; the FM-1 budget on the right (main.ts). The text comes from what is already there: an element's
 // data-help (data-help-tag names it), else its title or an SVG <title> (a cable). "NAME: text" splits into tag and text.
-// After it, the open patch's catch-up offer (Update instrument, Convert: offerStatus) keeps a place of its own, so neither
-// hovering, an armed track nor a sandbox patch's words hide it, and it hides none of them.
+// After it, the open patch's catch-up offer (Update instrument, Update FX drawer, Convert: offerStatus) keeps a place of
+// its own, so neither hovering, an armed track nor a sandbox patch's words hide it, and it hides none of them.
 
 const IDLE = 'Hover over anything to see what it does.';
 

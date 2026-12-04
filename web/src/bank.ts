@@ -31,7 +31,8 @@ import { addCommunity, addedCommunity, onAddedChange, openCommunity, removeCommu
 import { relocatedPatches } from './community-factory';
 import { chipEl } from './sandbox';
 import { isSaved, onSavedChange, putBackSaved, renameSaved, replacedPatches, REPLACED_PATCHES_MAX, restoreReplacedPatch, savedPatches, savePatch } from './saved';
-import { convertible, convertText, olderInstruments, updateAllLine, updateAllSaved } from './patch-update';
+import { convertible, convertText, drawerUpdateRefusal, olderFxDrawers, olderInstruments, updateAllDrawersLine, updateAllLine, updateAllSaved, updateAllSavedDrawers } from './patch-update';
+import { runningVersion } from './fm1-version';
 import { showToast, showUndo } from './toast';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
 import { linkedIds, readFromFm1, readLabel, type FromFm1 } from './patch-reader';
@@ -339,6 +340,17 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     status.textContent = line;
     showUndo(line, () => { r.undo(); status.textContent = 'Your patches are back as before'; });
   } });
+  /** Update FX drawers in all patches (D-1238): every saved patch whose FX drawer is a factory drawer as an older release
+   *  built it, one Undo; refused while linked to an FM-1 older than 1.34.1 (its presets of the older drawers would stop) */
+  const updateDrawers = el('button', { textContent: 'Update FX drawers in all patches', title: 'Each of Your patches whose FX drawer is a factory drawer as an older release built it gets today’s: the effects added since go in, off, and every setting stays (you can undo it)', onclick: () => {
+    const refused = device.connected ? drawerUpdateRefusal(runningVersion(device.info)) : null;
+    if (refused) return say(refused);
+    const r = updateAllSavedDrawers();
+    if (!r) return say('None of Your patches has an older factory FX drawer');
+    const line = updateAllDrawersLine(r.done);
+    status.textContent = line;
+    showUndo(line, () => { r.undo(); status.textContent = 'Your patches are back as before'; });
+  } });
   const replacedHead = el('h3', { class: 'lib-sub' });
   const replacedEl = el('div', { class: 'bank-list' });
   const bar = el('progress', { max: 100, value: 0 });
@@ -467,6 +479,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
           dragName(el('span', { class: 'grow', textContent: e.name }), { name: e.name, patch: () => e.patch }),
           ...(ok ? [] : [sandbox()]),
           ...olderInstruments(e.patch).map((o) => el('span', { class: 'muted', textContent: `older ${o.name}`, title: `Uses ${o.name} ${o.fromTag}; the current version is ${o.toTag}. Update instruments in all patches (below) brings it up to date.` })),
+          ...olderFxDrawers(e.patch).map((o) => el('span', { class: 'muted', textContent: `older FX drawer (${o.label})`, title: `${o.label}’s FX drawer is the factory one as ${o.release} built it. Update FX drawers in all patches (below) brings it up to date, every setting kept.` })),
           ...(c ? [el('button', { textContent: 'Convert', title: `${convertText(c)}: saves the preset, points palette entries at the factory patch, and moves "${e.name}" to Replaced (you can undo it)`, onclick: () => ev.convert?.(e.name, e.patch) })] : []),
           el('span', { class: 'muted', textContent: e.saved ? new Date(e.saved).toLocaleDateString() : '' }),
           el('button', { textContent: 'Rename', title: `rename "${e.name}"`, onclick: () => {
@@ -493,6 +506,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       })] : [el('p', { class: 'muted', textContent: 'None yet. Save (beside New patch, or Ctrl/Cmd+S) keeps the open patch here.' })]),
     );
     updateAll.disabled = !mine.some((e) => olderInstruments(e.patch).length);
+    updateDrawers.disabled = !mine.some((e) => olderFxDrawers(e.patch).length);
     // (the saved patches Convert replaced, D-1667: restorable, newest first)
     const gone = replacedPatches();
     replacedHead.hidden = replacedEl.hidden = !gone.length;
@@ -681,7 +695,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
         el('h2', {}, el('span', { class: 'mtag src', textContent: 'MINE' }), 'In this browser', mineCount),
         el('p', { class: 'muted', textContent: 'Your patches, kept in this browser. → adds one to the FM-1’s bank; one marked SANDBOX is too big for the FM-1 and plays here in the browser.' }),
         mineEl,
-        el('div', { class: 'toolbar lib-foot' }, factorySel, updateAll),
+        el('div', { class: 'toolbar lib-foot' }, factorySel, updateAll, updateDrawers),
         replacedHead,
         replacedEl,
       ),

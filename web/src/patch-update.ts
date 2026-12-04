@@ -1,22 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Catching up old patches (1.33.1, owner 2026-12-02; docs/ledger/patches-and-presets.md D-1665..D-1669). Two steps, never
-// automatic, each pure here (the editor, Library › Your patches and Update palette do them, with Undo):
+// Catching up old patches (1.33.1, owner 2026-12-02; docs/ledger/patches-and-presets.md D-1665..D-1669, D-1238). Three
+// steps, never automatic, each pure here (the editor, Library › Your patches and Update palette do them, with Undo):
 // - Update instrument (Q14): a patch whose instrument is an older version of a factory instrument (instrument.ts:
 //   isOlder) gets today's factory instrument in its place: the same card place, label, cables to and from its ports
 //   (matched by port name), FX drawer, switch and preset name, with its card values carried by translation (Q4/Q5:
 //   rows today's version lacks are dropped, new ones take their default). What could not be carried is listed.
+// - Update FX drawer (1.35.1, D-1238): a patch whose instrument is today's but whose FX drawer is that instrument's
+//   factory drawer as an older release built it (older-drawer.ts olderDrawers, the form firmware 1.34.1 translates
+//   presets of: 1.32, before DUCK; 1.33, a Drive or Overdrive before its dc row) gets today's factory drawer: each such
+//   Drive and Overdrive gains its dc row in place (fx-dc.ts addDcRow, the switch as it was: off), the effects the
+//   factory added since go in (fx-preset.ts rebuildDrawer, D-1236: every effect that stays keeps its modules, id and
+//   every setting), off as the factory has them. Nothing else in the patch changes.
 // - Convert (Q19): a patch that is exactly a factory patch plus what presets hold (in 1.33.1 card values and FX drawers,
 //   whose effects the factory patch's drawer holds in that order, the others then switched off: preset-fit.ts
 //   bringToSlot) becomes that factory patch with presets: each device whose values differ takes a preset of them (one
 //   this browser has, else a new one under a name). A tempo, pattern or song change needs presets that carry them
 //   (firmware 1.34): such a patch is no Convert.
-import { allModules, assemblyById, assembliesOf, bypassAssembly, deviceModules, drawerOf, insertAssembly, parentOf, targetsOf, type AssemblyDef, type PortRef } from './assembly';
+import { allModules, assemblyById, assembliesOf, bypassAssembly, deviceModules, drawerOf, insertAssembly, parentOf, targetsOf, type AssemblyDef, type AssemblyInst, type PortRef } from './assembly';
 import { FACTORY } from './assemblies';
 import { kitCardDefs } from './factory-presets';
 import { addPresetOf, applyPreset, currentValues, forgetReplaced, replaceUserPresets, type Preset, type StoredPreset } from './device-presets';
+import { factoryOlderDrawers } from './fm1-older-presets';
+import { runsBefore, versionText, type FirmwareVersion, type Running } from './fm1-version';
+import { addDcRow } from './fx-dc';
+import { drawerScope, rebuildDrawer, setEffectEnabled } from './fx-preset';
 import { currentVersion, instrument, instrumentOf, isOlder, translate, versionOf, type InstrumentId, type RowNote, type VersionId } from './instrument';
 import { DEFS } from './modules';
 import { removeModule, type Patch } from './patch';
+import { olderDrawers, type OlderDrawer, type TodayDrawer } from './older-drawer';
 import { encodePatch } from './patchbin';
 import { bringToSlot, patchPattern, presetFit, slotPlays, type Brought, type PresetFit } from './preset-fit';
 import { FM1_PRESETS } from './presets';
@@ -193,6 +204,92 @@ export function updateLine(u: InstrumentUpdate): string {
   return `${u.name} ${u.fromTag} → ${u.toTag}${notes.length ? `: ${notes.join('; ')}` : ', every row carried'}`;
 }
 
+/** an instrument of `p` (a top-level card, today's version) whose FX drawer is its factory drawer as an older release built
+ *  it (D-1238): its card and label, the release ("1.32": before DUCK; "1.33": a Drive or Overdrive before its dc row),
+ *  today's factory drawer and the older form it is (older-drawer.ts) */
+export interface OlderFxDrawer { asm: number; label: string; release: string; today: TodayDrawer; form: OlderDrawer }
+
+/** the instruments of `p` whose FX drawer is an older form of today's factory drawer for them: one the FM-1 from 1.34.1
+ *  loads the presets of onto today's drawer (fm1-older-presets.ts factoryOlderDrawers), so updating it loses none */
+export function olderFxDrawers(p: Patch): OlderFxDrawer[] {
+  return assembliesOf(p).flatMap((a) => {
+    const scope = drawerScope(p, a);
+    const today = scope && factoryOlderDrawers().get(scope.structure);
+    const form = today && olderDrawers(today.base, today.effects).find((f) => f.key === scope.structure);
+    return form ? [{ asm: a.id, label: a.label || a.name, release: form.duck ? '1.32' : '1.33', today, form }] : [];
+  });
+}
+
+/** what Update FX drawer did to one instrument: its card and label, the release its drawer was from, the effects that
+ *  gained the dc row and the effects added (their labels), all off */
+export interface DrawerUpdate { asm: number; label: string; release: string; dc: string[]; added: string[] }
+
+/** Update FX drawer on `older` in `p`, in place: what it did, or null when the drawer did not become today's factory drawer
+ *  with every effect it held kept (`p` may then be part done: updateFxDrawer tries a copy first) */
+function drawerUpdate(p: Patch, older: OlderFxDrawer): DrawerUpdate | null {
+  const a = assemblyById(p, older.asm);
+  const scope = a && drawerScope(p, a);
+  if (!a || !scope) return null;
+  // (a drawer that is off stays off, each effect coming back as it was and the new ones off: fx-preset.ts applyDrawerValues)
+  const off = !!scope.drawer.bypass;
+  if (off) bypassAssembly(p, scope.drawer, false);
+  const dc = older.form.dc.map((i) => scope.effects[i]).filter((e) => addDcRow(p, e)).map((e) => e.label || e.name);
+  const now = drawerScope(p, a)!;
+  const had = new Set(now.effects.map((e) => e.id));
+  const fx = rebuildDrawer(p, now, older.today.fx.map((f) => ({ structure: f.structure, rows: f.def!.params.length, name: f.name, def: f.def! })));
+  const added: AssemblyInst[] = [];
+  fx.forEach((e, k) => {
+    if (had.has(e.id)) return;
+    e.label = older.today.fx[k].name;
+    setEffectEnabled(p, e, false);
+    added.push(e);
+  });
+  if (off) bypassAssembly(p, now.drawer, true);
+  const kept = fx.filter((e) => had.has(e.id)).length === had.size;
+  return kept && drawerScope(p, a)?.structure === older.today.key
+    ? { asm: a.id, label: older.label, release: older.release, dc, added: added.map((e) => e.label || e.name) }
+    : null;
+}
+
+/**
+ * Update FX drawer (D-1238) on card `asmId` of `p`, in place: its drawer becomes today's factory drawer for it (see the
+ * top of this file). Null when its drawer is no older form of one, or would not become it keeping every effect; `p` is
+ * then as it was.
+ */
+export function updateFxDrawer(p: Patch, asmId: number): DrawerUpdate | null {
+  const older = olderFxDrawers(p).find((o) => o.asm === asmId);
+  if (!older || !drawerUpdate(structuredClone(p), older)) return null;
+  return drawerUpdate(p, older);
+}
+
+/** Update FX drawer on every instrument of `p` with an older factory drawer (olderFxDrawers): a copy, with what each update
+ *  did; null when `p` has none */
+export function updateFxDrawersIn(p: Patch): { patch: Patch; updated: DrawerUpdate[] } | null {
+  const out = structuredClone(p);
+  const updated = olderFxDrawers(out).flatMap((o) => updateFxDrawer(out, o.asm) ?? []);
+  return updated.length ? { patch: out, updated } : null;
+}
+
+/** what a drawer update did, in a sentence: "Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off;
+ *  every setting kept" */
+export function drawerUpdateLine(u: DrawerUpdate): string {
+  const notes = [
+    ...(u.added.length ? [`${u.added.join(', ')} added, off`] : []),
+    ...u.dc.map((e) => `${e}'s dc row added, off`),
+  ];
+  return `${u.label}'s FX drawer ${u.release} → today's: ${[...notes, 'every setting kept'].join('; ')}`;
+}
+
+/** the first Matryoshka that plays a drawer preset made for an older form of a drawer on today's form of it (D-1684) */
+const OLDER_DRAWER_PRESETS: FirmwareVersion = { major: 1, minor: 34, patch: 1 };
+
+/** why Update FX drawer is refused while linked to an FM-1 that runs `running`: one older than 1.34.1 would no longer play
+ *  the presets saved with the older drawer on the updated one. Null: it may go ahead (also a dev build, or none linked) */
+export function drawerUpdateRefusal(running: Running): string | null {
+  if (!running || running === 'dev' || !runsBefore(running, OLDER_DRAWER_PRESETS)) return null;
+  return `Update the FM-1 first: it runs Matryoshka ${versionText(running)}, and only ${versionText(OLDER_DRAWER_PRESETS)} or later plays the presets saved with an older FX drawer on the updated one`;
+}
+
 /** a preset Convert names for a device (`asm`, its card's id in `base`): one this browser has (`fresh` false: a factory
  *  preset or the user's, with exactly its values), or a new one (`fresh`), under the name Convert was given */
 export interface ConvertPreset { asm: number; preset: Preset; fresh: boolean }
@@ -274,13 +371,13 @@ export function convertText(c: Convertible): string {
   return `Can become ${c.factory} + preset${names.length > 1 ? 's' : ''} ${names.map((n) => `"${n}"`).join(', ')}`;
 }
 
-/** Update instruments in all patches (Q14): every saved patch with an older factory instrument updated where it is
- *  (its date kept). Each patch updated with what each update did, and one undo; null when none has one */
-export function updateAllSaved(): { done: { name: string; updated: InstrumentUpdate[] }[]; undo: () => void } | null {
-  const done: { name: string; updated: InstrumentUpdate[] }[] = [];
+/** every saved patch `each` updates (a copy and what it did, null nothing) rewritten where it is (its date kept): each
+ *  patch updated with what was done, and one undo; null when none was */
+function updateSaved<T>(each: (p: Patch) => { patch: Patch; updated: T[] } | null): { done: { name: string; updated: T[] }[]; undo: () => void } | null {
+  const done: { name: string; updated: T[] }[] = [];
   const entries: SavedPatch[] = [];
   for (const e of savedPatches()) {
-    const r = updateInstrumentsIn(e.patch);
+    const r = each(e.patch);
     if (!r) continue;
     done.push({ name: e.name, updated: r.updated });
     entries.push({ ...e, patch: r.patch });
@@ -291,10 +388,23 @@ export function updateAllSaved(): { done: { name: string; updated: InstrumentUpd
   return { done, undo: () => void rewriteSaved(was) };
 }
 
+/** Update instruments in all patches (Q14): every saved patch with an older factory instrument updated where it is
+ *  (its date kept). Each patch updated with what each update did, and one undo; null when none has one */
+export const updateAllSaved = (): { done: { name: string; updated: InstrumentUpdate[] }[]; undo: () => void } | null => updateSaved(updateInstrumentsIn);
+
+/** Update FX drawers in all patches (D-1238): every saved patch with an older factory FX drawer updated where it is (its
+ *  date kept), with one undo; null when none has one */
+export const updateAllSavedDrawers = (): { done: { name: string; updated: DrawerUpdate[] }[]; undo: () => void } | null => updateSaved(updateFxDrawersIn);
+
 /** the summary of Update instruments in all patches: "Updated 2 patches: Pad (Algo Four v1.13 → v1.33, every row
  *  carried); Lead (…)" */
 export const updateAllLine = (done: readonly { name: string; updated: readonly InstrumentUpdate[] }[]): string =>
   `Updated ${done.length} patch${done.length > 1 ? 'es' : ''}: ${done.map((d) => `${d.name} (${d.updated.map(updateLine).join('; ')})`).join('; ')}`;
+
+/** the summary of Update FX drawers in all patches: "Updated the FX drawers of 2 patches: Pad (Hera 6's FX drawer 1.32 →
+ *  today's: …); Lead (…)" */
+export const updateAllDrawersLine = (done: readonly { name: string; updated: readonly DrawerUpdate[] }[]): string =>
+  `Updated the FX drawers of ${done.length} patch${done.length > 1 ? 'es' : ''}: ${done.map((d) => `${d.name} (${d.updated.map(drawerUpdateLine).join('; ')})`).join('; ')}`;
 
 /** what Convert did in this browser (convertKeep): its line, the presets it stored (a linked FM-1 is sent them, D-1231),
  *  and its undo */
