@@ -3626,18 +3626,41 @@ async function main() {
     // the editor's focus must end on the FM-1's device and page, never one further
     async focusTurns() {
       await check('focus turns: the 808 Kit opens, synced', await openSynced('808 Kit'));
-      const same = async () => {
-        await emu.elapse(700);
+      // (#1044) the editor sends the FM-1 its focus as FOCUS when the upload ends (main.ts sendPatch), just after it says
+      // "patch on the FM-1". One that lands after the first turn puts the FM-1 back on the 808 kit with no FOCUS_NOW, and
+      // the editor stays on Drive. The editor's FOCUS commands reach the FM-1 in the order sent, so once the FM-1 shows
+      // Drive and then the 808 kit as the editor focuses them, that FOCUS has landed
+      const via = async (name) => (await page.evaluate((x) => window.__m1test.focus(x), name)) && (await emu.waitText(name.toUpperCase(), 3000));
+      const ready = (await via('Drive')) && (await via('808 kit'));
+      const where = async () => {
         const x = await T();
         const mirror = await page.evaluate(() => window.__m1test.emu());
-        return { ok: !!x.focusName && (await emu.text(x.focusName.toUpperCase().slice(0, 8))), at: `editor ${x.focusName} page ${x.focus?.page}, mirror ${mirror.device}/${mirror.page}` };
+        return `editor ${x.focusName} page ${x.focus?.page}, mirror ${mirror.device}/${mirror.page}`;
+      };
+      await check('focus turns: the FM-1 shows the pages the editor focuses (Drive, then the 808 kit page 0)', ready, ready ? '' : await where());
+      const at = (x) => `${x.focus?.device}/${x.focus?.page}`;
+      /** the editor's focus once it has left `from` and stayed on one page for 700 emulated ms (a second move, #504,
+       *  comes within that: the mirror's replay of the turn), or the last one read after 3 s (times SLACK) without */
+      const settled = async (from) => {
+        const end = (await emu.now()) + 3000 * SLACK;
+        let x = await T(), since = await emu.now();
+        for (;;) {
+          await emu.elapse(100);
+          const y = await T(), now = await emu.now();
+          if (at(y) !== at(x)) [x, since] = [y, now];
+          else if (at(x) !== from && now - since >= 700) return { x, ok: true };
+          if (now >= end) return { x: y, ok: false };
+        }
       };
       let k = 0;
       for (const [enc, n] of [[ENC.select, 1], [ENC.select, 1], [ENC.algo, 1], [ENC.select, -1], [ENC.algo, -1], [ENC.select, 1]]) {
+        const from = at(await T());
         await emu.turn(enc, n);
-        const r = await same();
+        const s = await settled(from);
+        const ok = s.ok && !!s.x.focusName && (await emu.text(s.x.focusName.toUpperCase().slice(0, 8)));
         await emu.snap(`focus-turn-${k++}`);
-        await check(`focus turns: ${enc === ENC.select ? 'SELECT' : 'ALGO'} ${n > 0 ? '+1' : '-1'}: the editor shows the FM-1's device`, r.ok, r.at);
+        await check(`focus turns: ${enc === ENC.select ? 'SELECT' : 'ALGO'} ${n > 0 ? '+1' : '-1'}: the editor shows the FM-1's device`, ok,
+          `${await where()}${s.ok ? '' : `, not settled off ${from}`}`);
       }
     },
     // #1124 (D-635, D-1055): the 909 Kit's hihat LEVEL also sets the open hat's level VCA, which sits in the sibling open
