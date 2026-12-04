@@ -1954,7 +1954,7 @@ static void save_state(void)
     if (!cur_from_editor && pal_next == PAL_NONE && !drw_len && cur_preset < bank_slots && slot_used(cur_preset)) {   /* (bank_buf: a waiting switch's) */
         bank_claim();                               /* (a preset load's glides in bank_buf end first, #1545) */
         if (!sl_read(cur_preset, bank_buf, &len, name)
-            && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX), msg)) {
+            && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX, 1), msg)) {
             pl_gc();                                /* (the entries a replaced preset pointed at) */
             settings_store();                       /* (the octave, the selected module and preset, the global tempo) */
             gt_due = 0;

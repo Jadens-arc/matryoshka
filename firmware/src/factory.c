@@ -28,8 +28,10 @@
  *   copies, u16 (layouts 2 and 3: the length of the demo sets at the body's end, which this firmware ignores; layout 5
  *   on: the boot logo's, below; else spare), u16
  *   CRC-16 (m1_crc16) of bytes 4..61;
- *   patches: 36 bytes each: name[20], u32 offset of the packed bytes (lz_unpack.h), u16 packed length, u16 length,
- *     u16 CRC-16 of the packed bytes, u16 the slot FACTORY RESET puts it in, u16 revision, u16 spare;
+ *   patches: 36 bytes each (layout 6 on: 40, fc_recsz): name[20], u32 offset of the packed bytes (layout 6 on:
+ *     mc_unpack.h's coder; before: lz_unpack.h), u16 packed length, u16 length, u16 CRC-16 of the packed bytes, u16 the
+ *     slot FACTORY RESET puts it in, u16 revision, u16 spare; layout 6 on: u32 the CRC-32 of what a factory slot keeps of
+ *     the patch (fm1_save.h fs_rest_crc, factory-region.ts restCrc), which a load compares instead of decoding (D-1703);
  *   presets: u32 structure each (one column, for the scans), then 16 bytes each: u16 offset of its values (dictionary
  *     indexes, low bits first, 2 spare bytes after), u16 their bytes, u16 the preset whose values it changes (0xFFFF
  *     none: complete), u16 offset of its changed rows (one byte each), u16 offset of its name (NUL ended), u8 values (the
@@ -49,9 +51,13 @@
  * This firmware reads layouts FC_LAYOUT_MIN..FC_LAYOUT. Layout 4 is for firmware whose kit cards hold their DRUMS track
  * (#1202 K2, D-1062: the kits' presets and preset patterns are made for those cards) and that has no demo sets (#1202
  * G8); layouts 2 and 3 end the body with the demo sets (#1179), skipped here. Layout 5 (1.34, D-1682) is layout 4 whose
- * factory presets hold up to FC_VALUES values (Cassia 1's with DUCK: 186); 1.30 .. 1.33 read layout 4 alone. 1.25 reads
- * layouts 1 and 2 and 1.24.x layout 1 alone; the editor keeps an image of each for them (web/public/firmware/factory/,
- * D-1020).
+ * factory presets hold up to FC_VALUES values (Cassia 1's with DUCK: 186); 1.30 .. 1.33 read layout 4 alone. Layout 6
+ * (1.36, D-1703) is layout 5 whose patches are coded with mc_unpack.h's coder (about a quarter smaller than LZ) and
+ * whose patch records carry the CRC-32 a load compares a factory slot by (fc_patch_crc): decoding a patch takes
+ * milliseconds. 1.34 and 1.35 read layout 5 alone and refuse a layout 6 region as newer (the tier alone plays, never a
+ * patch unpacked wrong), and the editor keeps v1.35.0's v30 image for them. The firmware tier is an image of the same
+ * layout. 1.25 reads layouts 1 and 2 and 1.24.x layout 1 alone; the editor keeps an image of each for them
+ * (web/public/firmware/factory/, D-1020).
  * The update loader erases a sector of this region whose last 256 bytes look like an update record
  * (firmware/loader/ldr_record.h); the image's writer keeps every sector clear of that, and FACT_WRITE refuses such a page.
  *
@@ -60,9 +66,10 @@
  * keeps bytes 0..63 for the header), FACT_COMMIT checks the header and the body's CRC-32 against the flash, programs the
  * header without its magic, then the magic. A cut before the magic leaves no content (the tier alone); the editor runs
  * the install again and skips the sectors whose FACT_SUM already matches. Needs st_read / st_erase / st_prog
- * (storage_hw.c), m1_crc16, M1_NAME (proto.c), lz_unpack.h, ldr_record.h, factory_tier.h. Host tests:
+ * (storage_hw.c), m1_crc16, M1_NAME (proto.c), lz_unpack.h, mc_unpack.h, ldr_record.h, factory_tier.h. Host tests:
  * tools/factory_test.sh. */
 #include "lz_unpack.h"
+#include "mc_unpack.h"
 #include "../loader/ldr_record.h"
 #include "factory_tier.h"
 
@@ -70,10 +77,11 @@
 #define FC_SECTORS 18u
 #define FC_SIZE (FC_SECTORS * 0x1000u)
 #define FC_MAGIC 0x3143464Du            /* "MFC1" */
-#define FC_LAYOUT 5u
+#define FC_LAYOUT 6u
 #define FC_LAYOUT_MIN 1u                /* the oldest layout this firmware reads */
+#define FC_LAYOUT_MC 6u                 /* the first whose patches are coded with mc_unpack.h's coder (LZ before) */
 #define FC_HDR 64u
-#define FC_REC 36u                      /* a patch record */
+#define FC_REC 40u                      /* a patch record, layout 6 on (fc_recsz; 36 before) */
 #define FC_KIND_REGION 0u               /* header byte 57: an image for the region */
 #define FC_KIND_TIER 1u                 /* ... the firmware tier (FC_TIER) */
 #define FC_PATCHES 64u                  /* patches at most, in each image and merged (the bank's masks are 64 bits) */
@@ -125,6 +133,7 @@ static uint8_t fc_ridx[FC_PATCHES] FC_MEM;   /* the region's record r: its merge
 
 static uint32_t fc_u16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t fc_u32(const uint8_t *p) { return fc_u16(p) | fc_u16(p + 2) << 16; }
+static uint32_t fc_recsz(const fc_hdr_t *h) { return h->layout >= FC_LAYOUT_MC ? FC_REC : 36u; }   /* a patch record's bytes */
 
 /* bytes of the region (st_read) or of the tier (compiled in): 0 ok */
 static int fc_rd(int region, uint32_t off, void *dst, uint32_t n)
@@ -153,11 +162,13 @@ static uint32_t fc_crc16(uint32_t c, const uint8_t *p, uint32_t n)   /* CRC-16/C
 
 static uint32_t fc_crc32(uint32_t c, const uint8_t *p, uint32_t n)   /* CRC-32 (IEEE), c from ~0, inverted at the end */
 {
-    uint32_t k;
+    static const uint32_t T[16] = {                     /* (a nibble at a time: 64 bytes of table, about 4x the bitwise loop) */
+        0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
+        0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu };
     while (n--) {
         c ^= *p++;
-        for (k = 0; k < 8u; k++)
-            c = c & 1u ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        c = (c >> 4) ^ T[c & 15u];
+        c = (c >> 4) ^ T[c & 15u];
     }
     return c;
 }
@@ -223,10 +234,10 @@ static void fc_merge(void)
     fc_np = (uint8_t)ft.npatch;
     for (r = 0; fc_region && r < fr.npatch; r++) {
         fc_ridx[r] = FC_NOIDX;
-        if (fc_rd(1, fr.patch + FC_REC * r, a, FC_REC))
+        if (fc_rd(1, fr.patch + fc_recsz(&fr) * r, a, fc_recsz(&fr)))
             continue;
         for (t = 0; t < ft.npatch; t++) {
-            if (fc_rd(0, ft.patch + FC_REC * t, b, FC_REC))
+            if (fc_rd(0, ft.patch + fc_recsz(&ft) * t, b, fc_recsz(&ft)))
                 continue;
             for (k = 0; k < M1_NAME && a[k] == b[k]; k++)
                 ;
@@ -277,18 +288,30 @@ static uint32_t fc_set(void)
 
 static uint32_t fc_npatches(void) { fc_ready(); return fc_np; }
 
-/* merged patch i's record into e: 0 ok */
+/* merged patch i's record into e (FC_REC bytes; fc_recsz of its image read): 0 ok */
 static int fc_rec(uint32_t i, uint8_t *e)
 {
     uint32_t m;
     if (i >= fc_npatches())
         return -1;
     m = fc_pmap[i];
-    return m & FC_IN_REGION ? fc_rd(1, fr.patch + FC_REC * (m & 0x7Fu), e, FC_REC) : fc_rd(0, ft.patch + FC_REC * m, e, FC_REC);
+    return m & FC_IN_REGION ? fc_rd(1, fr.patch + fc_recsz(&fr) * (m & 0x7Fu), e, fc_recsz(&fr))
+        : fc_rd(0, ft.patch + fc_recsz(&ft) * m, e, fc_recsz(&ft));
 }
 
 /* 1 when merged patch i is read from the region */
 static int fc_patch_region(uint32_t i) { return i < fc_npatches() && (fc_pmap[i] & FC_IN_REGION); }
+
+/* the CRC-32 of what a factory slot keeps of patch i (its record's bytes 36..39, fm1_save.h fs_rest_crc) into *crc: 0 ok,
+ * -1 none (an image before layout 6: decode the patch to compare) */
+static int fc_patch_crc(uint32_t i, uint32_t *crc)
+{
+    uint8_t e[FC_REC];
+    if (fc_rec(i, e) || (fc_patch_region(i) ? fr.layout : ft.layout) < FC_LAYOUT_MC)
+        return -1;
+    *crc = fc_u32(e + 36);
+    return 0;
+}
 
 /* patch i's name (M1_NAME bytes, NUL padded), length and slot: 0 ok */
 static int fc_patch_info(uint32_t i, char *name, uint32_t *len, uint32_t *slot)
@@ -306,19 +329,30 @@ static int fc_patch_info(uint32_t i, char *name, uint32_t *len, uint32_t *slot)
     return 0;
 }
 
+/* src[0..n) decoded into dst[0..len) with mc_unpack.h (src may be dst's end): 0 ok. Not inlined: the decoder's 1.5 KB of
+ * scratch is on the stack only while one patch decodes */
+static __attribute__((noinline)) int fc_mc(const uint8_t *src, uint32_t n, uint8_t *dst, uint32_t len)
+{
+    mc_scratch_t s;
+    return mc_unpack(src, n, dst, len, &s);
+}
+
 /* patch i unpacked into buf (cap bytes): its length, -1 unreadable. The packed bytes are read into buf's end and unpacked
  * in place (the image's writer checks that the output never reaches input not yet read, for cap M1_PATCH_MAX) */
 static int32_t fc_patch(uint32_t i, uint8_t *buf, uint32_t cap)
 {
     uint8_t e[FC_REC];
-    uint32_t lz, len;
+    uint32_t lz, len, region;
     if (fc_rec(i, e))
         return -1;
     lz = fc_u16(e + 24);
     len = fc_u16(e + 26);
-    if (!lz || lz > cap || len > cap || fc_rd(fc_patch_region(i), fc_u32(e + 20), buf + cap - lz, lz) ||
+    region = (uint32_t)fc_patch_region(i);
+    if (!lz || lz > cap || len > cap || fc_rd((int)region, fc_u32(e + 20), buf + cap - lz, lz) ||
         m1_crc16(buf + cap - lz, lz) != fc_u16(e + 28))
         return -1;
+    if ((region ? fr.layout : ft.layout) >= FC_LAYOUT_MC)
+        return fc_mc(buf + cap - lz, lz, buf, len) ? -1 : (int32_t)len;
     return lz_unpack(buf + cap - lz, lz, buf, cap) == (int32_t)len ? (int32_t)len : -1;
 }
 
