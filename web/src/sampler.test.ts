@@ -69,6 +69,24 @@ describe('the Sampler', () => {
     expect(run(600, () => 1, () => 2)).toEqual(out);   // (two octaves up is the cap already)
   });
 
+  it('plays a half-rate sample an octave lower than the same frames at the usual rate, so it sounds at its root (D-1623)', () => {
+    const d = store({ half: true });
+    const half = run(800, () => 1);
+    for (let k = 0; k < 190; k++) expect(half[4 * k]).toBe(q(d[k]));   // (a quarter of a frame a sample at its root)
+    const halfUp = run(800, () => 1, () => 1, { tune: 5 });
+    store();
+    expect(half).toEqual(run(800, () => 1, () => 0, { tune: -12 }));
+    expect(halfUp).toEqual(run(800, () => 1, () => 0, { tune: 5 }));
+  });
+
+  it('a half-rate sample reads at most a frame a sample, the same two octaves above its root (D-1623)', () => {
+    const d = store({ half: true });
+    const out = run(600, () => 1, () => 6);
+    for (let k = 0; k < 600; k++) expect(out[k]).toBe(q(d[k]));
+    expect(run(600, () => 1, () => 2)).toEqual(out);
+    expect(run(600, () => 1, () => 1.5)).not.toEqual(out);   // (below the cap it is slower)
+  });
+
   it('the root note moves where it plays at its own speed', () => {
     store({ root: 48 });
     const atRoot48 = run(300, () => 1);

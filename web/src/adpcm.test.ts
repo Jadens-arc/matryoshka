@@ -2,8 +2,8 @@
 // The stored samples' codec and pieces (src/adpcm.ts, docs/ledger/samples.md D-1602, D-1609, D-1611).
 import { describe, expect, it } from 'vitest';
 import {
-  AUDIO, AUDIO0, INFO_LEN, PIECE_HDR, PIECE_MAX, SAMPLE_RATE, adpcmDecode, adpcmEncode, nameBytes, packSample, piecesFor,
-  sampleProblem, type SampleSpec,
+  AUDIO, AUDIO0, HALF_RATE, INFO_LEN, PIECE_HDR, PIECE_MAX, SAMPLE_RATE, adpcmDecode, adpcmEncode, nameBytes, packSample, piecesFor,
+  readSample, sampleProblem, type SampleSpec,
 } from './adpcm';
 
 function sine(n: number, hz: number, amp = 20000): Int16Array {
@@ -141,6 +141,18 @@ describe('a sample\'s pieces (D-1609)', () => {
     expect(sampleProblem(spec(pcm, { root: 128 }))).toMatch(/root/);
     expect(sampleProblem(spec(sine(2 * AUDIO0 + 1, 440)), 1)).toMatch(/2 slots/);
     expect(() => packSample(spec(pcm, { num: 0 }))).toThrow(RangeError);
+  });
+
+  it('marks a half-rate sample in its flags and reads it back; refuses a flag it does not know (D-1623)', () => {
+    const pcm = sine(1000, 440, 10000);
+    const plain = packSample(spec(pcm)), half = packSample(spec(pcm, { half: true }));
+    expect(half[0][PIECE_HDR + 21]).toBe(plain[0][PIECE_HDR + 21] | 4);
+    expect(readSample(plain)!.half).toBe(false);
+    expect(readSample(half)!.half).toBe(true);
+    expect(HALF_RATE).toBe(SAMPLE_RATE / 2);
+    const later = half.map((p) => p.slice());
+    later[0][PIECE_HDR + 21] |= 8;
+    expect(readSample(later)).toBeNull();
   });
 
   it('writes names as 20 printable bytes', () => {

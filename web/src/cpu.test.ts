@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost } from './cpu';
+import { cardCosts, cardCostText, CPU, CPU_MARGIN, cpuEstimate, runCost, SAMPLER_HALF_ROW } from './cpu';
+import { packSample, setStoredSample } from './adpcm';
 import { allModules, assembliesOf, assemblyById, bypassAssembly, deviceModules, drawers, ownerOf, rackOf, type AssemblyInst } from './assembly';
 import { cpuChecks, looseModel } from './cpu-checks';
 import { DEFS } from './modules';
@@ -67,6 +68,24 @@ describe('CPU estimate', () => {
     expect(cost(['gate'])).toBe(cost(['gate', 'pitch']));   // (the survey's highest tune point plays at the cap)
     m.params.tune = -24;
     expect(cost(['gate', 'pitch'])).toBe(cost(['gate'], ['tune']));
+  });
+  it('counts a Sampler whose sample is half rate on the survey\'s half-rate row, cheaper at the cap (D-1623)', () => {
+    const p = emptyPatch();
+    const m = addModule(p, DEFS.sampler, 0, 0);
+    m.params.sample = 3;
+    const t = CPU.types.sampler;
+    const cost = (): number => runCost(m, t, new Set(['gate', 'pitch']), new Set(['out']));
+    const full = cost();
+    try {
+      expect(setStoredSample(3, packSample({ num: 3, name: 'H', pcm: new Int16Array(4000), root: 60, start: 0, loopStart: 0, loopEnd: 4000,
+        release: 0, loop: true, releaseOn: false, half: true }))).toBe(true);
+      expect(cost()).toBeLessThan(full * 0.8);
+      m.params.sample = SAMPLER_HALF_ROW;
+      setStoredSample(3, null);
+      expect(cost()).toBe(full);   // (a sample number the editor holds no half-rate copy of: the usual rate)
+    } finally {
+      setStoredSample(3, null);
+    }
   });
   it('has a cost for every module type (npm run cpu-costs after adding one)', () => {
     expect(Object.keys(CPU.types).sort()).toEqual(Object.keys(DEFS).filter((t) => !EDITOR_ONLY.has(t)).sort()); // the Scope never runs

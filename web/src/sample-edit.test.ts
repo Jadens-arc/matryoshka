@@ -93,6 +93,28 @@ describe('the kept part', () => {
 
   it('says what it costs', () => {
     expect(costOf(2 * SAMPLE_RATE)).toEqual({ slots: 6, seconds: 2, bytes: SAMPLE_RATE });
+    expect(costOf(SAMPLE_RATE, true)).toEqual({ slots: 3, seconds: 2, bytes: (SAMPLE_RATE + 1) / 2 });   // (D-1623)
+  });
+
+  it('at half rate: resampled to half the stored rate, its points halved, a tone kept at its level (D-1623)', () => {
+    const s = specOf({ ...e, half: true });
+    expect(s.half).toBe(true);
+    expect(s.pcm.length).toBe(7000);
+    expect([s.start, s.loopStart, s.loopEnd, s.release]).toEqual([100, 2000, 4000, 5500]);
+    expect(Math.abs(rms(s.pcm, 500, 6500) / rms(pcm, 2000, 14000) - 1)).toBeLessThan(0.05);
+    expect(specOf(e).half).toBeUndefined();   // (off as made)
+  });
+
+  it('a half-rate sample packs with its flag and comes back as an edit at the stored rate, its points doubled', () => {
+    const { spec, pieces } = packEdit({ ...e, half: true });
+    expect(readSample(pieces)!.half).toBe(true);
+    expect(pieces.length).toBe(costOf(7000, true).slots);
+    const back = editOf(3, 'T', pieces)!;
+    expect(back.half).toBe(true);
+    expect(back.pcm.length).toBe(14000);
+    expect([back.start, back.loopStart, back.loopEnd, back.release]).toEqual([spec.start, spec.loopStart, spec.loopEnd, spec.release].map((v) => 2 * v));
+    const again = specOf(back);
+    expect([again.start, again.loopStart, again.loopEnd, again.release, again.pcm.length]).toEqual([spec.start, spec.loopStart, spec.loopEnd, spec.release, 7000]);
   });
 });
 

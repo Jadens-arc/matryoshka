@@ -85,8 +85,9 @@ int64_t __moddi3(int64_t a, int64_t b)
 #ifndef OLD_PRESET
 /* a stored sample under every number for the Sampler's cost (D-1612): three whole pieces of noisy audio (each value a
  * decode, as any sound's), its loop over most of it and the release on, root C4; cpu-costs.ts plays it at C5, a frame a
- * sample */
-static uint8_t smp_piece[3][3840];
+ * sample. Number PROF_HALF holds the same sample at half rate (D-1623; cpu.ts SAMPLER_HALF_ROW): half a frame a sample */
+#define PROF_HALF 8u
+static uint8_t smp_piece[3][3840], smp_half0[3840];
 static void prof_samples(void)
 {
     static const uint32_t nb[3] = {3776u, 3824u, 3824u};
@@ -120,8 +121,13 @@ static void prof_samples(void)
         in[21] = 3;                                           /* (the loop and the release on) */
         in[26] = in[30] = in[34] = 40;
     }
-    for (k = 1; k <= 8u; k++)
+    for (i = 0; i < 3840u; i++)
+        smp_half0[i] = smp_piece[0][i];
+    smp_half0[16 + 21] |= 4u;                                 /* (SMP_HALF) */
+    for (k = 1; k <= 8u; k++) {
+        pieces[0] = k == PROF_HALF ? smp_half0 : smp_piece[0];
         (void)eng_sample_set(k, pieces, lens, 3u);
+    }
 }
 #endif
 

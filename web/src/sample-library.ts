@@ -5,7 +5,7 @@
 // will store it, then Save keeps it in this browser (the editor's engine plays it) and Send to FM-1 stores it in free slots.
 // "Samples" lists numbers 1..8 in this browser and on the FM-1: Edit opens one, Copy from FM-1 takes the FM-1's into this
 // browser, Delete removes it from one or the other. sample-edit.ts holds the workings.
-import { adpcmDecode, adpcmEncode, SAMPLE_MAX, SAMPLE_RATE } from './adpcm';
+import { adpcmDecode, adpcmEncode, HALF_RATE, readSample, SAMPLE_MAX, SAMPLE_RATE } from './adpcm';
 import type { LibrarySection } from './bank';
 import type { DeviceLink } from './device';
 import { NOTE_NAMES } from './patch';
@@ -62,6 +62,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
   const rootSel = el('select', { title: 'The note at which it plays at its own speed' }, ...NOTE_NAMES.map((n, i) => el('option', { value: String(i), textContent: n })));
   const loopChk = el('input', { type: 'checkbox', title: 'While the key is held, go back to loop start at loop end' });
   const relChk = el('input', { type: 'checkbox', title: 'When the key is let go, jump to the release point and play to the end' });
+  const halfChk = el('input', { type: 'checkbox', title: 'Store it at 11,029 Hz, half the usual rate: twice the seconds a slot and about half the CPU, with nothing above about 5 kHz' });
   const snapChk = el('input', { type: 'checkbox', checked: true, title: 'Put start, loop and release points where the sound crosses zero, so the loop does not click' });
   const placeBtns = MARKS.map((m) => el('button', { type: 'button', textContent: MARK_TEXT[m], title: `Click the waveform to put ${MARK_TEXT[m].toLowerCase()} there` }));
   const canvas = el('canvas', { class: 'sample-wave', width: 900, height: 140, title: 'Click to place the chosen point' });
@@ -95,7 +96,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
 
   // ---------------------------------------------------------------- the edit
 
-  const ms = (frames: number): string => `${((frames * 1000) / SAMPLE_RATE).toFixed(0)} ms`;
+  const ms = (frames: number, half = false): string => `${((frames * 1000) / (half ? HALF_RATE : SAMPLE_RATE)).toFixed(0)} ms`;
   const setEdit = (e: SampleEdit | null): void => {
     edit = e;
     if (e) {
@@ -104,6 +105,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
       rootSel.value = String(e.root);
       loopChk.checked = e.loop;
       relChk.checked = e.releaseOn;
+      halfChk.checked = !!e.half;
     }
     suggestSlots();
     refresh();
@@ -116,6 +118,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     edit.root = Number(rootSel.value);
     edit.loop = loopChk.checked;
     edit.releaseOn = relChk.checked;
+    edit.half = halfChk.checked;
   };
   /** an audio file opened: decoded by the browser, mixed to mono, resampled; its points where a sustained sound has them */
   const openAudio = async (data: ArrayBuffer, name: string): Promise<void> => {
@@ -191,29 +194,30 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     try { playing?.stop(); } catch { /* (already over) */ }
     playing = null;
   };
-  const play = (pcm: ArrayLike<number>): void => {
+  const play = (pcm: ArrayLike<number>, rate = SAMPLE_RATE): void => {
     stop();
     ctx ??= new AudioContext();
     void ctx.resume();
-    const b = ctx.createBuffer(1, Math.max(1, pcm.length), SAMPLE_RATE);
+    const b = ctx.createBuffer(1, Math.max(1, pcm.length), rate);
     b.getChannelData(0).set(Float32Array.from(pcm, (v: number) => v / 32768));
     playing = ctx.createBufferSource();
     playing.buffer = b;
     playing.connect(ctx.destination);
     playing.start();
   };
-  /** the kept part compressed and decoded again, played as the Sampler plays a held note let go after two seconds */
-  const asStored = (): Int16Array | null => {
+  /** the kept part compressed and decoded again, played as the Sampler plays a held note let go after two seconds; at
+   *  its stored rate */
+  const asStored = (): { pcm: Int16Array; rate: number } | null => {
     if (!edit) return null;
-    const s = specOf(edit), d = adpcmDecode(adpcmEncode(s.pcm).bytes, s.pcm.length);
+    const s = specOf(edit), rate = s.half ? HALF_RATE : SAMPLE_RATE, d = adpcmDecode(adpcmEncode(s.pcm).bytes, s.pcm.length);
     const parts: Int16Array[] = [d.subarray(s.start, s.loop ? s.loopEnd : d.length)];
     if (s.loop) {
-      for (let held = s.loopEnd - s.start; held < 2 * SAMPLE_RATE; held += s.loopEnd - s.loopStart) parts.push(d.subarray(s.loopStart, s.loopEnd));
+      for (let held = s.loopEnd - s.start; held < 2 * rate; held += s.loopEnd - s.loopStart) parts.push(d.subarray(s.loopStart, s.loopEnd));
       if (s.releaseOn) parts.push(d.subarray(s.release));
     }
     const out = new Int16Array(parts.reduce((a, p) => a + p.length, 0));
     parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
-    return out;
+    return { pcm: out, rate };
   };
 
   // ---------------------------------------------------------------- saving and sending
@@ -234,7 +238,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     const used = new Set<number>(onFm1.filter((s) => s.whole && s.num !== edit!.num).flatMap((s) => s.slots));
     for (const s of slotsUsed) used.add(s);
     const own = onFm1.find((s) => s.num === edit!.num && s.whole)?.slots ?? [];
-    const need = costOf(specOf(edit).pcm.length).slots;
+    const need = costOf(specOf(edit).pcm.length).slots;   // (piecesFor counts stored values: a half-rate spec's are halved)
     const pick = freeSlots(new Set([...used, ...own]), slotCount(device.info), need) ?? freeSlots(used, slotCount(device.info), need);
     slotsIn.value = pick ? pick.map((s) => s + 1).join(' ') : '';
   };
@@ -276,13 +280,13 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
 
   const row = (num: number): HTMLElement => {
     const mine = local.find((s) => s.num === num), there = onFm1?.find((s) => s.num === num && s.whole);
-    const desc = (frames: number): string => { const c = costOf(frames); return `${c.seconds.toFixed(2)} s · ${c.slots} slot${c.slots === 1 ? '' : 's'}`; };
-    const mineEdit = mine ? editOf(num, mine.name, mine.pieces) : null;
+    const desc = (frames: number, half: boolean): string => { const c = costOf(frames, half); return `${c.seconds.toFixed(2)} s${half ? ' at half rate' : ''} · ${c.slots} slot${c.slots === 1 ? '' : 's'}`; };
+    const mineSmp = mine ? readSample(mine.pieces) : null;
     return el('div', { class: 'bank-row sample-row' },
       el('span', { class: 'mtag src', textContent: String(num) }),
-      el('span', { class: 'grow', textContent: mine ? `${mine.name} (${desc(mineEdit?.pcm.length ?? 0)})` : '—', title: 'In this browser: what the editor’s Sampler plays' }),
-      ...(connected() ? [el('span', { class: 'grow muted', textContent: !onFm1 ? 'FM-1: not read' : there ? `FM-1: ${there.name} (${desc(there.frames)}), slots ${there.slots.map(slotLabel).join(' ')}` : 'FM-1: —' })] : []),
-      el('button', { textContent: 'Edit', disabled: !mine || !ready(), title: 'Open this browser’s copy in the editor above', onclick: () => mineEdit && setEdit(mineEdit) }),
+      el('span', { class: 'grow', textContent: mine ? `${mine.name} (${desc(mineSmp?.frames ?? 0, !!mineSmp?.half)})` : '—', title: 'In this browser: what the editor’s Sampler plays' }),
+      ...(connected() ? [el('span', { class: 'grow muted', textContent: !onFm1 ? 'FM-1: not read' : there ? `FM-1: ${there.name} (${desc(there.frames, there.half)}), slots ${there.slots.map(slotLabel).join(' ')}` : 'FM-1: —' })] : []),
+      el('button', { textContent: 'Edit', disabled: !mineSmp || !ready(), title: 'Open this browser’s copy in the editor above', onclick: () => { const e = mine && editOf(num, mine.name, mine.pieces); if (e) setEdit(e); } }),
       el('button', { textContent: 'From FM-1', disabled: !there || !ready(), title: 'Read the FM-1’s sample into this browser (the editor’s Sampler then plays it too)', onclick: () => void run('Reading the sample', async () => {
         const pieces = await device.readSample(num, there!.slots.length);
         keepLocal({ num, name: there!.name, pieces });
@@ -310,9 +314,9 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     sendBtn.disabled = !edit || !connected() || !ready();
     readBtn.disabled = !connected() || !ready();
     if (edit) {
-      const s = specOf(edit), c = costOf(s.pcm.length);
-      pointsEl.textContent = `Kept ${ms(s.pcm.length)} · start ${ms(s.start)} · loop ${edit.loop ? `${ms(s.loopStart)} to ${ms(s.loopEnd)}` : 'off'} · release ${edit.releaseOn ? ms(s.release) : 'off'}`;
-      costEl.textContent = `${c.seconds.toFixed(2)} s at ${SAMPLE_RATE} Hz, compressed to ${(c.bytes / 1024).toFixed(1)} KB: ${c.slots} slot${c.slots === 1 ? '' : 's'} on the FM-1 (about 0.35 s a slot)`;
+      const s = specOf(edit), c = costOf(s.pcm.length, !!s.half), rate = s.half ? HALF_RATE : SAMPLE_RATE;
+      pointsEl.textContent = `Kept ${ms(s.pcm.length, s.half)} · start ${ms(s.start, s.half)} · loop ${edit.loop ? `${ms(s.loopStart, s.half)} to ${ms(s.loopEnd, s.half)}` : 'off'} · release ${edit.releaseOn ? ms(s.release, s.half) : 'off'}`;
+      costEl.textContent = `${c.seconds.toFixed(2)} s at ${Math.round(rate)} Hz, compressed to ${(c.bytes / 1024).toFixed(1)} KB: ${c.slots} slot${c.slots === 1 ? '' : 's'} on the FM-1 (about ${s.half ? '0.7' : '0.35'} s a slot)`;
     } else {
       pointsEl.textContent = '';
       costEl.textContent = '';
@@ -337,7 +341,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
       status.textContent = `${b.label}: ${b.source}`;
     });
   };
-  for (const c of [numSel, nameIn, rootSel, loopChk, relChk]) c.addEventListener('change', () => { fromForm(); suggestSlots(); refresh(); });
+  for (const c of [numSel, nameIn, rootSel, loopChk, relChk, halfChk]) c.addEventListener('change', () => { fromForm(); suggestSlots(); refresh(); });
   placeBtns.forEach((b, i) => (b.onclick = () => { place = MARKS[i]; refresh(); }));
   canvas.onclick = (e) => {
     if (!edit) return;
@@ -345,8 +349,8 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     placeAt(place, ((e.clientX - r.left) / r.width) * edit.pcm.length);
     suggestSlots();
   };
-  playOrig.onclick = () => edit && play(specOf(edit).pcm);
-  playComp.onclick = () => { const p = asStored(); if (p) play(p); };
+  playOrig.onclick = () => edit && play(edit.pcm.subarray(Math.round(edit.from), Math.round(edit.to)));
+  playComp.onclick = () => { const p = asStored(); if (p) play(p.pcm, p.rate); };
   stopBtn.onclick = stop;
   saveBtn.onclick = save;
   sendBtn.onclick = send;
@@ -357,12 +361,12 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     el('div', { class: 'lib-cols' },
       el('section', { class: 'card lib-col sample-editor', ariaLabel: 'Edit a sample' },
         el('h2', {}, el('span', { class: 'mtag src', textContent: 'SAMPLE' }), 'Edit'),
-        el('p', { class: 'muted', textContent: 'Open an audio file or a bundled sample. Click a point’s button, then the waveform, to place it. The Sampler plays from Start; with the loop on it goes round Loop start to Loop end while the key is held, and with the release on it jumps to Release when the key is let go. The FM-1 stores samples at 22,059 Hz in 4 bits a value (a quarter of 16-bit size), about 0.35 s a slot.' }),
+        el('p', { class: 'muted', textContent: 'Open an audio file or a bundled sample. Click a point’s button, then the waveform, to place it. The Sampler plays from Start; with the loop on it goes round Loop start to Loop end while the key is held, and with the release on it jumps to Release when the key is let go. The FM-1 stores samples at 22,059 Hz in 4 bits a value (a quarter of 16-bit size), about 0.35 s a slot; at half rate, 11,029 Hz, about 0.7 s a slot, with nothing above about 5 kHz.' }),
         el('div', { class: 'toolbar' }, openBtn, file, bundled, lab('normalize', normalize)),
         canvas,
         el('div', { class: 'toolbar' }, ...placeBtns, lab('snap to zero', snapChk)),
         pointsEl,
-        el('div', { class: 'toolbar' }, numSel, nameIn, lab('root', rootSel), lab('loop', loopChk), lab('release', relChk)),
+        el('div', { class: 'toolbar' }, numSel, nameIn, lab('root', rootSel), lab('loop', loopChk), lab('release', relChk), lab('half rate', halfChk)),
         el('div', { class: 'toolbar' }, playOrig, playComp, stopBtn),
         costEl,
         el('div', { class: 'toolbar lib-foot' }, saveBtn, slotsIn, sendBtn),

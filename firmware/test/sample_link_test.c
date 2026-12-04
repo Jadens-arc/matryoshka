@@ -121,11 +121,16 @@ static void boot(void)
     smp_to_engine();
 }
 
+/* flags OR-ed into piece 0's settings as uploaded (smp_info_t flags: 4 half rate, D-1623; 8 one no firmware knows yet) */
+static uint8_t put_or;
+
 /* piece k of the editor's sample uploaded (as CHUNK leaves it), then SMP_PUT into `slot` as sample num; the ACK's status */
 static uint32_t put(uint32_t num, uint32_t k, uint32_t count, uint32_t slot)
 {
     uint8_t d[4 + M1_NAME] = {0};
     memcpy(m1_up, adpcm_pieces[k], adpcm_piece_len[k]);
+    if (k == 0u)
+        m1_up[16 + 21] |= put_or;
     m1_up[0] = (uint8_t)num;                     /* (the editor packs each piece with the sample's number) */
     m1_up_total = m1_up_got = adpcm_piece_len[k];
     d[0] = (uint8_t)num;
@@ -154,10 +159,11 @@ static void info(uint32_t num)
 
 static uint32_t u32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-/* piece k of sample num read back with SMP_GET, 256 bytes a frame, against the editor's (its uid set by the FM-1) */
+/* piece k of sample num read back with SMP_GET, 256 bytes a frame, against the editor's (its uid set by the FM-1; put_or
+ * in piece 0's flags) */
 static int read_back(uint32_t num, uint32_t k)
 {
-    uint8_t got[M1_PATCH_MAX], d[4];
+    uint8_t got[M1_PATCH_MAX], want[M1_PATCH_MAX], d[4];
     uint32_t off = 0, total = 0;
     do {
         d[0] = (uint8_t)num;
@@ -173,8 +179,11 @@ static int read_back(uint32_t num, uint32_t k)
         memcpy(got + off, reply + 6, reply_len - 6u);
         off += reply_len - 6u;
     } while (off < total);
-    return total == adpcm_piece_len[k] && !memcmp(got + 16, adpcm_pieces[k] + 16, total - 16u) && got[0] == num
-           && !memcmp(got + 1, adpcm_pieces[k] + 1, 11);
+    memcpy(want, adpcm_pieces[k], adpcm_piece_len[k]);
+    if (k == 0u)
+        want[16 + 21] |= put_or;
+    return total == adpcm_piece_len[k] && !memcmp(got + 16, want + 16, total - 16u) && got[0] == num
+           && !memcmp(got + 1, want + 1, 11);
 }
 
 int main(void)
@@ -259,6 +268,23 @@ int main(void)
     m1_smp_cmd(C_SMP_DEL, d, 1);
     CHECK(ack_status == S_RANGE, "SMP_DEL of number 0: S_RANGE");
     CHECK(!erased_live, "no sector was erased while the engine read from it");
+
+    /* a half-rate sample (D-1623): stored, listed with its flag, read back as sent; a flag this firmware does not know is
+     * refused at piece 0 with nothing written, and the sample that stands plays on */
+    put_or = 4;
+    CHECK(send_all(6, slots_b) == S_OK && eng_has(6), "a half-rate sample 6 stored; the engine plays it");
+    info(6);
+    CHECK(reply_cmd == R_SMP && reply[1] == 1 && reply[4] == 7, "SMP_INFO: the half-rate flag beside the loop and the release");
+    for (k = 0; k < ADPCM_NPIECES; k++)
+        CHECK(read_back(6, k), "SMP_GET gives the half-rate sample's piece %u back as sent", k);
+    put_or = 8;
+    CHECK(put(6, 0, ADPCM_NPIECES, 40) == S_RANGE && eng_has(6) && !(smp_mask >> 40 & 1u) && smp_w_num == 0,
+          "piece 0 with an unknown flag (8): S_RANGE, nothing written, no write begun, sample 6 plays on");
+    put_or = 0;
+    d[0] = 6;
+    m1_smp_cmd(C_SMP_DEL, d, 1);
+    CHECK(ack_status == S_OK && !smp_mask && !eng_has(6), "sample 6 deleted");
+    CHECK(!erased_live, "no sector was erased while the engine read from it (the half-rate sample)");
 
     /* FACTORY RESET (main.c defaults_now): sl_clear_all, then smp_reset. Nothing stale is left: a later SMP_DEL of the
      * old number erases nothing, and the engine plays nothing */

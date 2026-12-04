@@ -97,7 +97,8 @@ export function adpcmDecode(bytes: Uint8Array, frames: number, first = 0, from: 
   return out;
 }
 
-/** a sample as the editor sends it: its audio at SAMPLE_RATE and its settings (D-1603). Points are frames. */
+/** a sample as the editor sends it: its audio at SAMPLE_RATE (half: at HALF_RATE) and its settings (D-1603). Points are
+ *  frames. */
 export interface SampleSpec {
   num: number;                 // 1 .. SAMPLE_MAX
   name: string;
@@ -109,6 +110,7 @@ export interface SampleSpec {
   release: number;
   loop: boolean;
   releaseOn: boolean;
+  half?: boolean;              // stored at HALF_RATE: twice the seconds a slot, about half the decoding (D-1623)
 }
 
 /** the slots a sample of `frames` values takes */
@@ -134,7 +136,10 @@ export function sampleProblem(s: SampleSpec, slots = 48): string | null {
   return null;
 }
 
-const LOOP = 1, RELEASE = 2;
+/** smp_info_t flags (samplestore.c SMP_LOOP, SMP_RELEASE, SMP_HALF); any other bit: a sample this firmware refuses */
+const LOOP = 1, RELEASE = 2, HALF = 4, FLAGS = 7;
+/** a half-rate sample's rate (D-1623): a quarter of the FM-1's */
+export const HALF_RATE = SAMPLE_RATE / 2;
 
 /** the name's bytes as the FM-1 stores them: NAME_LEN bytes, zero padded, printable ASCII */
 export function nameBytes(name: string): Uint8Array {
@@ -173,7 +178,7 @@ export function packSample(s: SampleSpec, slots = 48): Uint8Array[] {
       v.setUint32(o + 12, s.loopEnd, true);
       v.setUint32(o + 16, s.release, true);
       p[o + 20] = s.root;
-      p[o + 21] = (s.loop ? LOOP : 0) | (s.releaseOn ? RELEASE : 0);
+      p[o + 21] = (s.loop ? LOOP : 0) | (s.releaseOn ? RELEASE : 0) | (s.half ? HALF : 0);
       [states[count], states[count + 1], states[count + 2]].forEach((st, i) => {
         v.setInt16(o + 24 + 4 * i, st.pred, true);
         p[o + 26 + 4 * i] = st.step;
@@ -196,6 +201,7 @@ export interface StoredSample {
   root: number;
   loop: boolean;
   releaseOn: boolean;
+  half: boolean;
   atStart: AdpcmState;
   atLoop: AdpcmState;
   atRelease: AdpcmState;
@@ -227,11 +233,11 @@ export function readSample(pieces: Uint8Array[]): StoredSample | null {
   const s: StoredSample = {
     frames: v.getUint32(o, true), start: v.getUint32(o + 4, true), loopStart: v.getUint32(o + 8, true),
     loopEnd: v.getUint32(o + 12, true), release: v.getUint32(o + 16, true), root: pieces[0][o + 20],
-    loop: !!(pieces[0][o + 21] & LOOP), releaseOn: !!(pieces[0][o + 21] & RELEASE),
+    loop: !!(pieces[0][o + 21] & LOOP), releaseOn: !!(pieces[0][o + 21] & RELEASE), half: !!(pieces[0][o + 21] & HALF),
     atStart: st(24), atLoop: st(28), atRelease: st(32), audio,
   };
   if (s.frames < 1 || s.frames > 2 * bytes || s.frames + 1 < 2 * bytes || s.start >= s.frames || s.loopStart < s.start
-    || s.loopEnd <= s.loopStart || s.loopEnd > s.frames || s.release > s.frames || s.root > 127
+    || s.loopEnd <= s.loopStart || s.loopEnd > s.frames || s.release > s.frames || s.root > 127 || (pieces[0][o + 21] & ~FLAGS)
     || [s.atStart, s.atLoop, s.atRelease].some((x) => x.step > 88)) return null;
   return s;
 }
