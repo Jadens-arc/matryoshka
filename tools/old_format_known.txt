@@ -175,3 +175,71 @@ v1.33.0 steps-arm-dir-3
 
 # v1.4.1: 1.34.0's #1572 (#1518, D-1554, arming waits for held keys) reaches one more golden kit.
 v1.4.1 arm-set
+
+# v1.34.1: 1.35.0 changed the engine on purpose, and the change reaches these 63 golden kits (21 kits, each also -counted
+# and -slim).
+#   #1604 (#1519): a macro range's top end (255) reads as exactly 1, not one Q16 step short. These kits (808 Kit, Elvira 2,
+#   Scrounge) have a range reaching the top.
+v1.34.1 808-kit
+v1.34.1 808-kit-counted
+v1.34.1 808-kit-slim
+v1.34.1 elvira-2
+v1.34.1 elvira-2-counted
+v1.34.1 elvira-2-slim
+v1.34.1 elvira-filter-2
+v1.34.1 elvira-filter-2-counted
+v1.34.1 elvira-filter-2-slim
+v1.34.1 elvira-filter-3
+v1.34.1 elvira-filter-3-counted
+v1.34.1 elvira-filter-3-slim
+v1.34.1 elvira-filter-4
+v1.34.1 elvira-filter-4-counted
+v1.34.1 elvira-filter-4-slim
+v1.34.1 elvira-filter-5
+v1.34.1 elvira-filter-5-counted
+v1.34.1 elvira-filter-5-slim
+v1.34.1 elvira-filter-6
+v1.34.1 elvira-filter-6-counted
+v1.34.1 elvira-filter-6-slim
+v1.34.1 elvira-filter-7
+v1.34.1 elvira-filter-7-counted
+v1.34.1 elvira-filter-7-slim
+v1.34.1 elvira-lfo-audio
+v1.34.1 elvira-lfo-audio-counted
+v1.34.1 elvira-lfo-audio-slim
+v1.34.1 elvira-lfo-sh
+v1.34.1 elvira-lfo-sh-counted
+v1.34.1 elvira-lfo-sh-slim
+v1.34.1 elvira-lfo-sync
+v1.34.1 elvira-lfo-sync-counted
+v1.34.1 elvira-lfo-sync-slim
+v1.34.1 elvira-other-1
+v1.34.1 elvira-other-1-counted
+v1.34.1 elvira-other-1-slim
+v1.34.1 elvira-other-2
+v1.34.1 elvira-other-2-counted
+v1.34.1 elvira-other-2-slim
+v1.34.1 elvira-other-3
+v1.34.1 elvira-other-3-counted
+v1.34.1 elvira-other-3-slim
+v1.34.1 elvira-other-4
+v1.34.1 elvira-other-4-counted
+v1.34.1 elvira-other-4-slim
+v1.34.1 elvira-other-5
+v1.34.1 elvira-other-5-counted
+v1.34.1 elvira-other-5-slim
+v1.34.1 elvira-ouch
+v1.34.1 elvira-ouch-counted
+v1.34.1 elvira-ouch-slim
+v1.34.1 elvira-routing-reverb
+v1.34.1 elvira-routing-reverb-counted
+v1.34.1 elvira-routing-reverb-slim
+v1.34.1 elvira-seq
+v1.34.1 elvira-seq-counted
+v1.34.1 elvira-seq-slim
+v1.34.1 scrounge
+v1.34.1 scrounge-armed
+v1.34.1 scrounge-armed-counted
+v1.34.1 scrounge-armed-slim
+v1.34.1 scrounge-counted
+v1.34.1 scrounge-slim
