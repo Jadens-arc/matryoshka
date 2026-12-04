@@ -88,12 +88,44 @@ int main(void)
     check("8 LIRE: an engine set to a preset", d < pg_ndev);
     if (d >= pg_ndev)
         return 1;
-    check("fs_factory: the slot holding the factory patch of its name is a factory slot",
-          fs_factory(slot, slot_len, slot_name, sl_buf, M1_PATCH_MAX));
-    check("  under another name it is not", !fs_factory(slot, slot_len, "ORACLE X", sl_buf, M1_PATCH_MAX));
+    check("fs_factory: the slot holding the factory patch of its name is a factory slot (SAVE: decoded; a load: the CRC)",
+          fs_factory(slot, slot_len, slot_name, sl_buf, M1_PATCH_MAX, 1) && fs_factory(slot, slot_len, slot_name, sl_buf, M1_PATCH_MAX, 0));
+    check("  under another name it is not", !fs_factory(slot, slot_len, "ORACLE X", sl_buf, M1_PATCH_MAX, 1)
+          && !fs_factory(slot, slot_len, "ORACLE X", sl_buf, M1_PATCH_MAX, 0));
     memcpy(work, slot, slot_len);
     work[slot_len - 1u] ^= 1u;
-    check("  nor with a byte outside its patterns changed", !fs_factory(work, slot_len, slot_name, sl_buf, M1_PATCH_MAX));
+    check("  nor with a byte outside its patterns changed", !fs_factory(work, slot_len, slot_name, sl_buf, M1_PATCH_MAX, 1)
+          && !fs_factory(work, slot_len, slot_name, sl_buf, M1_PATCH_MAX, 0));
+    {                                                   /* D-1703: the CRC each record carries, what a load compares */
+        uint32_t i, c, want, nt = 0, nr = 0, c4[4];
+        int32_t m;
+        int same = 1, steps = 0, found = 0;
+        char fn[M1_NAME + 1u];
+        for (i = 0; i < fc_npatches(); i++) {
+            if ((m = fc_patch(i, work, M1_PATCH_MAX)) <= 0 || fc_patch_crc(i, &want) || fs_rest_crc(work, (uint32_t)m, &c) || c != want)
+                same = 0;
+            *(fc_patch_region(i) ? &nr : &nt) += 1u;
+            /* a patch with notes: a byte of a note word changed is a change outside what fs_same_rest compares */
+            if (!found && m > 0 && (work[6] & FS_FLAGS6) && fs_cuts(work, (uint32_t)m, c4) && c4[1] > c4[0] + 3u
+                && work[c4[0]] && !fc_patch_info(i, fn, 0, 0)) {
+                fn[M1_NAME] = 0;
+                memcpy(slot, work, (uint32_t)m);
+                slot[c4[0] + 3u] ^= 0x5Au;                /* (the count, the module and the note count before it) */
+                steps = fs_same_rest(slot, (uint32_t)m, work, (uint32_t)m) && fs_factory(slot, (uint32_t)m, fn, sl_buf, M1_PATCH_MAX, 0)
+                    && fs_factory(slot, (uint32_t)m, fn, sl_buf, M1_PATCH_MAX, 1);
+                slot[c4[2] - 1u] ^= 1u;                   /* (the last byte before the pattern origins: a compared one) */
+                steps = steps && !fs_rest_crc(slot, (uint32_t)m, &c) && c != want   /* (still well formed: its CRC differs) */
+                    && !fs_factory(slot, (uint32_t)m, fn, sl_buf, M1_PATCH_MAX, 0) && !fs_factory(slot, (uint32_t)m, fn, sl_buf, M1_PATCH_MAX, 1);
+                found = 1;
+            }
+        }
+        printf("      (%u firmware-tier and %u region patches)\n", (unsigned)nt, (unsigned)nr);
+        check("  each tier and region patch record's CRC is the CRC of its decoded bytes outside the Steps sections (fs_rest_crc)",
+              same && nt && nr);
+        check("  a slot whose notes differ from the factory patch's is still factory, by the CRC and decoded; a byte of its "
+              "device pages changed too, by neither", found && steps);
+        d = run("8 LIRE");                              /* (slot as the tests below have it) */
+    }
 
     /* N7: the name and the live asterisk */
     caps(want, pg_pname[d], str_len(pg_pname[d]), 16);

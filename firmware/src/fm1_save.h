@@ -19,7 +19,8 @@
  * Loading a factory slot (main.c preset_load) or switching to a palette entry on one (palette.c pal_prepare) writes into
  * its bytes the values of the user presets that take the place of the factory presets its devices name (fs_shadows), so
  * what SAVE kept in presets plays again although the slot stayed factory; preset_load then brings their saved patterns
- * (pages_ui.c dp_pointers_apply).
+ * (pages_ui.c dp_pointers_apply). A load knows a factory slot by the CRC its factory patch's record carries (fs_rest_crc:
+ * no decode, D-1703); SAVE decodes the patch and compares byte for byte.
  *
  * Included by main.c after pages_ui.c and palette.c' callers' declarations; needs factory.c (fc_patch, fc_patch_info),
  * pages_ui.c, presetstore.c, engine.h's section walkers, messages.h. Host-tested by firmware/test/fm1_save_test.c (the
@@ -59,6 +60,29 @@ static int fs_same_rest(const uint8_t *a, uint32_t an, const uint8_t *b, uint32_
     return !memcmp(a + 8, b + 8, ca[0] - 8u) && !memcmp(a + ca[1], b + cb[1], ca[2] - ca[1])
         && !memcmp(a + ca[3], b + cb[3], an - ca[3]);
 }
+/* the CRC-32 (factory.c fc_crc32) of what fs_same_rest compares of (p, len) into *crc: the header with the Steps sections'
+ * and pattern origins' flags cleared, the bytes before the notes, from the device pages to the pattern origins, from the
+ * rack to the end, then those three lengths (u16 each). A factory patch's is in its record (factory.c fc_patch_crc,
+ * factory-region.ts restCrc, D-1703). 0 ok, -1 malformed */
+static int fs_rest_crc(const uint8_t *p, uint32_t len, uint32_t *crc)
+{
+    uint32_t c[4], i, x;
+    uint8_t b[8];
+    if (len < 8u || !fs_cuts(p, len, c))
+        return -1;
+    for (i = 0; i < 8u; i++)
+        b[i] = (uint8_t)(p[i] & ~(i == 6u ? FS_FLAGS6 : i == 7u ? FS_FLAGS7 : 0u));
+    x = fc_crc32(fc_crc32(0xFFFFFFFFu, b, 8u), p + 8, c[0] - 8u);
+    x = fc_crc32(fc_crc32(x, p + c[1], c[2] - c[1]), p + c[3], len - c[3]);
+    b[0] = (uint8_t)c[0];
+    b[1] = (uint8_t)(c[0] >> 8);
+    b[2] = (uint8_t)(c[2] - c[1]);
+    b[3] = (uint8_t)((c[2] - c[1]) >> 8);
+    b[4] = (uint8_t)(len - c[3]);
+    b[5] = (uint8_t)((len - c[3]) >> 8);
+    *crc = ~fc_crc32(x, b, 6u);
+    return 0;
+}
 /* the Steps sections of (a, an) and (b, bn) are the same, the selected pattern and song apart (Q11a: never saved) */
 static int fs_same_steps(const uint8_t *a, uint32_t an, const uint8_t *b, uint32_t bn)
 {
@@ -79,12 +103,15 @@ static int fs_same_steps(const uint8_t *a, uint32_t an, const uint8_t *b, uint32
 }
 
 /* 1 when the slot's bytes (s, n), named `name` (M1_NAME characters at most), are today's factory patch of that name
- * outside its Steps sections (fs_same_rest); scratch: cap bytes for the factory patch (main.c: slotstore.c's sl_buf) */
-static int fs_factory(const uint8_t *s, uint32_t n, const char *name, uint8_t *scratch, uint32_t cap)
+ * outside its Steps sections (fs_same_rest). decode: 1 decodes the factory patch into scratch (cap bytes; main.c:
+ * slotstore.c's sl_buf) and compares byte for byte (SAVE); 0 compares the CRCs instead where the patch's record has one
+ * (fs_rest_crc, fc_patch_crc: a load, which a decode would hold up by milliseconds, D-1703) */
+static int fs_factory(const uint8_t *s, uint32_t n, const char *name, uint8_t *scratch, uint32_t cap, int decode)
 {
     char fn[M1_NAME + 1u];
-    uint32_t i, k;
+    uint32_t i, k, want, have = 0;
     int32_t m;
+    int got = 0;                                        /* the slot's CRC: 1 in have, -1 malformed, 0 not yet */
     for (i = 0; i < fc_npatches(); i++) {
         if (fc_patch_info(i, fn, 0, 0))
             continue;
@@ -92,7 +119,12 @@ static int fs_factory(const uint8_t *s, uint32_t n, const char *name, uint8_t *s
             ;
         if (!(k == M1_NAME || fn[k] == name[k]))
             continue;
-        if ((m = fc_patch(i, scratch, cap)) > 0 && fs_same_rest(s, n, scratch, (uint32_t)m))
+        if (!decode && !fc_patch_crc(i, &want)) {
+            if (!got)
+                got = fs_rest_crc(s, n, &have) ? -1 : 1;
+            if (got > 0 && have == want)
+                return 1;
+        } else if ((m = fc_patch(i, scratch, cap)) > 0 && fs_same_rest(s, n, scratch, (uint32_t)m))
             return 1;
     }
     return 0;
@@ -189,7 +221,7 @@ static uint32_t fs_shadows(uint8_t *buf, uint32_t *len, uint32_t cap)
  * scratch: M1_PATCH_MAX bytes free (slotstore.c's sl_buf once sl_read copied it). The devices written (fs_shadows) */
 static uint32_t fs_slot_presets(uint8_t *buf, uint32_t *len, const char *name, uint8_t *scratch)
 {
-    return ps_list(0, 0, 0) && fs_factory(buf, *len, name, scratch, M1_PATCH_MAX) ? fs_shadows(buf, len, M1_PATCH_MAX) : 0u;
+    return ps_list(0, 0, 0) && fs_factory(buf, *len, name, scratch, M1_PATCH_MAX, 0) ? fs_shadows(buf, len, M1_PATCH_MAX) : 0u;
 }
 /* what one SAVE kept, for the bar */
 typedef struct {

@@ -363,6 +363,8 @@ def factory_info(link):
          "len": u32(10), "patches": u16(14), "writing": bool(p[16] & 1), "tier_only": bool(p[16] & 2), "size": u32(17)}
     if len(p) >= 26:                    # (the firmware's newest patch format, its tier's version and patches, the merged list)
         i.update({"plays": p[21], "tier_version": u16(22), "tier_patches": p[24], "merged": p[25]})
+    if len(p) >= 31:                    # (1.36, D-1466: the HELP section the firmware reads, and whether the region has it)
+        i.update({"help_sig": u32(26), "help_ok": bool(p[30] & 1)})
     return i
 
 
@@ -370,6 +372,8 @@ def factory_info_text(i):
     s = FACTORY_STATE[i["state"]] if i["state"] < len(FACTORY_STATE) else str(i["state"])
     tier = (f"; the firmware tier: version {i['tier_version']}, {i['tier_patches']} patches; {i['merged']} factory patches in all"
             if "merged" in i else "")
+    if "help_sig" in i:
+        tier += f"; help text {i['help_sig']:08x}: {'in the region' if i['help_ok'] else 'missing'}"
     if not i["layout"]:
         return f"factory region: {s}{tier}"
     return (f"factory region: {s}; layout {i['layout']} (the firmware reads {i['reads']}), format {i['format']}, "

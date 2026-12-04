@@ -22,6 +22,15 @@ export function runningVersion(info: Pick<Info, 'firmware'> | null, identity?: s
 /** "1.8.0", or "1.7" when the patch is not known */
 export const versionText = (v: FirmwareVersion): string => [v.major, v.minor, ...(v.patch === null ? [] : [v.patch])].join('.');
 
+/** `running` is a Matryoshka older than `v` (with only major and minor known, the same major and minor is not older); a
+ *  dev build or one not known is not */
+export function runsBefore(running: Running, v: FirmwareVersion): boolean {
+  if (!running || running === 'dev') return false;
+  return running.major !== v.major ? running.major < v.major
+    : running.minor !== v.minor ? running.minor < v.minor
+    : running.patch !== null && running.patch < (v.patch ?? 0);
+}
+
 /** a package's version string ("v1.8.0", "1.8.0", "v1.8.0-RC1") as a version; null for a dev build ("v1.8.0-DEV") or
  *  anything else */
 export function bundledVersion(s: string | null | undefined): FirmwareVersion | null {
@@ -35,8 +44,5 @@ export function bundledVersion(s: string | null | undefined): FirmwareVersion | 
 export function updateOffer(running: Running, bundled: string | null | undefined): string | null {
   const b = bundledVersion(bundled);
   if (!b || !running || running === 'dev') return null;
-  const older = running.major !== b.major ? running.major < b.major
-    : running.minor !== b.minor ? running.minor < b.minor
-    : running.patch !== null && running.patch < (b.patch ?? 0);
-  return older ? `This FM-1 runs Matryoshka ${versionText(running)}. This site comes with ${versionText(b)}.` : null;
+  return runsBefore(running, b) ? `This FM-1 runs Matryoshka ${versionText(running)}. This site comes with ${versionText(b)}.` : null;
 }

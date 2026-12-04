@@ -82,7 +82,8 @@ export class PaletteFm1 {
   /** the PRESET_PUT2 chunks so far */
   private put2Bytes: number[] = [];
 
-  constructor(o: { features?: number; features25?: number; features26?: number; slots?: SlotInfo[]; presetRoom?: number } = {}) {
+  /** `firmware`: the Matryoshka version its INFO reports (bytes 9..11), 1.33.0 when not given */
+  constructor(o: { features?: number; features25?: number; features26?: number; slots?: SlotInfo[]; presetRoom?: number; firmware?: readonly [number, number, number] } = {}) {
     const port = (id: string): PalettePort => {
       const p: PalettePort = { id, name: 'Matryoshka', manufacturer: '', state: 'connected', onmidimessage: null, sent: [], send: (d) => void p.sent.push(Uint8Array.from(d)) };
       return p;
@@ -97,7 +98,8 @@ export class PaletteFm1 {
     this.v2 = !!(features26 & FEATURE26_PRESET_V2);
     // (it reads patch formats 48 to 73, FX drawers included, and stores FX drawer presets, as firmware 1.33 does: the
     // factory patches with SC OUT or DUCK are format 73, D-1246)
-    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, 1, 33, 0, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26]);
+    const [major, minor, patch] = o.firmware ?? [1, 33, 0];
+    this.info = frame(CMD.info, [1, 64, 255, 3, 1, features & 0xff, (features >> 8) & 0xff, 48, FORMAT_1_33, major, minor, patch, (features >> 16) & 0xff, 1, (features >>> 24) & 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, features25, features26]);
     this.o.send = (d) => {
       const bytes = Uint8Array.from(d);
       this.o.sent.push(bytes);

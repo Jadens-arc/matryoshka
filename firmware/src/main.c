@@ -942,7 +942,7 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
 
 static uint8_t patches_up;                      /* patch_boot has run (host_poll may reload the current patch) */
 
-static uint8_t boot_safe;
+/* (boot_safe, safe mode, is factory.c's: the help text is not read in it, D-1466) */
 #include "device_settings.c"
 
 /* Read only the settings header before USB attaches. No bank migration,
@@ -1964,7 +1964,7 @@ static void save_state(void)
     if (!cur_from_editor && pal_next == PAL_NONE && !drw_len && cur_preset < bank_slots && slot_used(cur_preset)) {   /* (bank_buf: a waiting switch's) */
         bank_claim();                               /* (a preset load's glides in bank_buf end first, #1545) */
         if (!sl_read(cur_preset, bank_buf, &len, name)
-            && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX), msg)) {
+            && !fs_save(bank_buf, len, M1_PATCH_MAX, fs_factory(bank_buf, len, name, sl_buf, M1_PATCH_MAX, 1), msg)) {
             pl_gc();                                /* (the entries a replaced preset pointed at) */
             settings_store();                       /* (the octave, the selected module and preset, the global tempo) */
             gt_due = 0;

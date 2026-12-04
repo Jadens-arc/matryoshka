@@ -115,7 +115,19 @@ export function parseBinary(bin: ArrayLike<number>): BinPatch | null {
   }
 }
 
-function parse(bin: ArrayLike<number>): BinPatch | null {
+/** where the notes, the device pages, the pattern origins and the rack (flag bit 14's section) start, each whether the
+ *  binary has the section or not (engine.c eng_section_at: ENG_SEC_NOTES, _DEVICES, _ORIGINS, _FX); null when this editor
+ *  does not read the binary */
+export function sectionCuts(bin: ArrayLike<number>): [number, number, number, number] | null {
+  const cuts: [number, number, number, number] = [0, 0, 0, 0];
+  try {
+    return parse(bin, cuts) ? cuts : null;
+  } catch {
+    return null;
+  }
+}
+
+function parse(bin: ArrayLike<number>, cuts?: number[]): BinPatch | null {
   const r = new Reader(bin);
   if (r.u8() !== 0xa1) return null;
   const v = r.u8();
@@ -218,6 +230,7 @@ function parse(bin: ArrayLike<number>): BinPatch | null {
     routes.push({ module, input, mask: r.mask(maskBytes(modules[module].type)) });
   }
   const wide = v >= FORMAT_1_27;
+  if (cuts) cuts[0] = r.at;
   const notes = new Map<number, number[]>();
   if (flags & FLAG_NOTES) for (let k = r.u8(); k > 0; k--) {
     const module = r.u8(), n = r.count(wide);
@@ -261,6 +274,7 @@ function parse(bin: ArrayLike<number>): BinPatch | null {
   }
   const links: [number, number][] = [];
   if (flags & FLAG_LINKS) for (let k = r.u8(); k > 0; k--) links.push([r.u8(), r.u16()]);
+  if (cuts) cuts[1] = r.at;
   const devices: BinDevice[] = [];
   if (flags & FLAG_DEVICES) for (let k = r.u8(); k > 0; k--) {
     const kind = r.u8();
@@ -324,8 +338,10 @@ function parse(bin: ArrayLike<number>): BinPatch | null {
       drumNames.set(module, Array.from({ length: DRUM_ROWS }, (_, row) => (named & (1 << row) ? r.text() : undefined)));
     } else drumNames.set(module, Array.from({ length: DRUM_ROWS }, () => r.fixed(TRACK_NAME_MAX)));
   }
+  if (cuts) cuts[2] = r.at;
   const origins: BinPatch['origins'] = [];
   if (flags & FLAG_PATTERN_ORIGINS) for (let k = r.u16(); k > 0; k--) origins.push({ module: r.u8(), pattern: r.u8(), id: r.u32() });
+  if (cuts) cuts[3] = r.at;
   let rack: BinPatch['rack'];
   let bus: BinPatch['bus'];
   if (flags & FLAG_RACK) {

@@ -146,7 +146,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc > 8) {                                         /* .. and the first line of the manual */
-        int t = atoi(argv[8]), max = (int)MAN_N - (int)MAN_VIS;
+        int t = atoi(argv[8]), max = (int)man_n() - (int)MAN_VIS;
         man_top = (uint32_t)(t < 0 ? 0 : t > max ? max : t);
     }
     patch_label = PRESET_LIST[p].name;

@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "version": "1.35.1",
+  "kind": "web-only release (D-1160), cut from release/1.35.1 off v1.35.0 (D-1198, as D-1193)",
+  "firmware_product": "FM-1_7013500",
+  "source_commit": "2d69f4ea5dcbca928f1bc64521fa8cb53fea31ca",
+  "source_branch": "release/1.35.1",
+  "source_tree": "ce0a836d3e926e46a653c41348abac0a6bc8de26",
+  "tag_branch": "release/1.35.1: v1.35.0 + PR #1632 (Update FX drawer, D-1238) + the freeze (PR #1635: version, CHANGELOG 1.35.1, What's new, D-1198, from #1629 only released-factory.json and presets.h's v1.35.0 row; the frozen commit) + this record and its coverage (D-1198, D-1163). main's #1629 rebuilt the factory tier and region image, which this release does not ship",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\" (D-1198)",
+    "scope": "Publication of v1.35.1 on 2d69f4ea + this record and its coverage, with v1.35.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1198 (freeze PR #1635 = 2d69f4ea)",
+  "contents": [
+    "Update FX drawer: a patch whose factory instrument is today's but whose FX drawer is the 1.32 or 1.33 form gets today's drawer in one click, Duck and the Drive/Overdrive dc row added off, every other setting kept; Library › Your patches updates all; refused while linked to an FM-1 older than 1.34.1 (PR #1632, D-1238)",
+    "freeze: version 1.35.1, CHANGELOG 1.35.1, What's new card 1.35.1, D-1198; v1.35.0 listed among the released factory sets (web/scripts/released-factory.json and presets.h's row only, from PR #1629) (PR #1635, into release/1.35.1)"
+  ],
+  "bundled_firmware": {
+    "release": "v1.35.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610603,
+      "sha256": "6fc3017b2b37a327ca4846191cabdfa4377e3925d8e5e64c679fbd7e0108fa09"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of the frozen commit is byte-identical to the v1.35.0 tag's; firmware/ equals v1.35.0's but for presets.h's v1.35.0 released-set row (no firmware source includes presets.h) and the -DEV version default in modular.c / test/host_ui.h (a release build passes its own); tools/ only CI's ci_checks.json",
+    "rebuild": "D-144: release run 47390525259 (package mode, version 1.35.0) on the probe 7cac8390 (F with presets.h, released-factory.json and the -DEV default at v1.35.0's) built 6fc3017b2b37a327ca4846191cabdfa4377e3925d8e5e64c679fbd7e0108fa09 byte for byte; matryoshka-1.35.0-app.bin = 1.35.0's; bridge = 1.35.0's. The firmware workflow's generated-headers step and tools/factory_test.sh fail on F by design (the row vs 1.35.0's tier)"
+  },
+  "factory_content": "unchanged from v1.35.0 (version 30, set c8ed42, layout 5, header format 73): byte-identical",
+  "ci_runs": {
+    "release_probe": 47390525259,
+    "web_rc": 47390534231,
+    "freeze_pr": 1635
+  },
+  "full_web": {
+    "rc_run": 47390534231,
+    "result": "web release-candidate run 47390534231 exited 0 (0 = passed) on 2d69f4ea",
+    "coverage_record": "release/coverage/v1.35.1: current, measured on 2d69f4ea (D-147); coverage record: current, measured 2d69f4ea, fingerprint matches the frozen commit"
+  },
+  "install_panel_tests": "Tests  351 passed (351)",
+  "old_format": "against v1.35.0: older format ok: 792 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 355 differ, 432 too big to upgrade, 5 already in today's format; 2419 records grown to all their parameters render the same; 786 raised to format 74 render the same; 0 over a slot skipped",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.1 s emulated in 128.4 s; snapshots in /Users/mg/projects/music/fm1/wt/rel1351/build",
+  "full_scenarios": {
+    "result": "898 of 900 checks passed; failed: [1] open from FM-1: HOME + black key 2: the FM-1 plays T1327 READ (HERA 6, its sound named INIT); [2] presetSaves: ran to the end",
+    "smoke": [
+      "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 540.3 s emulated in 809.4 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1351/build/emu/smoke.log)"
+    ],
+    "reruns_alone": {
+      "openFromFm1": "18 of 18 checks passed",
+      "presetSaves": "16 of 16 checks passed"
+    },
+    "note": "the full emu:scenarios + smoke once on v1.35.0's release bytes (app + bridge) with F's editor, the new scenario fxDrawerUpdate included; a scenario failing in the full run was rerun alone once (flake rule), each passing alone"
+  },
+  "rig_scenarios": {
+    "result": "7 of 7 verdicts pass (build/release-1.35.1/qual/rig/, prep/rig1351.sh, criteria fixed in README.md before the run)",
+    "verdicts": {
+      "u1": "updexpect: all six replica slots offered; each update keeps every byte but Duck + the dc row (off), round trip byte for byte [carried over from run 5]",
+      "f1": "refusal on a simulated older FM-1 (INFO rewritten to 1.34.0 in the page): Update the FM-1 first, patch and slot unchanged [carried over from run 5]",
+      "f2": "Update FX drawer offered, one click, Live, Store on FM-1 on all six slots; each stored slot = the editor's binary = updexpect's byte for byte [carried over from run 5]",
+      "s1": "only slots 4 6 7 8 11 22 changed by the editor (run 5's snapshots; no preset, no palette entry byte; the runtime position and the rows' slot lengths aside)",
+      "a1": "replica A before the update: every entry plays its preset (footer, pages, audio)",
+      "a2": "replica A after the update: every entry plays its preset (footer, pages, audio), every slot as updated",
+      "h1": "restored: rigsnap = snap-normal135, link reads = before, state (1.35.0, c8ed42) (this run; run 5's h1 passed too)"
+    },
+    "note": "on the test rig's 1.35.0 (no install): the owner's 30 Nov palette replica; F's editor headless ran Update FX drawer and Store on FM-1 on each of his six slots; each stored slot equals the editor's expected patch byte for byte (only Duck + the dc row added, off); every palette entry still plays its preset; the refusal on a simulated 1.34.0 FM-1 (INFO rewritten in the page only); the rig restored byte for byte. Runs: 1 stopped on a harness wait, 2 not in its normal state (an earlier upload still sounding), 3 interrupted with the session, 4 and 6 stopped in their read-only step 0 to resume as asked; run 5 (resume mode: run 3's off-rig expectations, same tree and snapshot) gave f1, f2 and h1, its a1/a2 takes digital zeros (the session's host app had no Microphone permission) and s1 a harness parse of rigsnap's rows; runs 7 and 8 zeros again; run 9 (prep/rig1351-a.sh in Terminal, owner's choice) a1, a2, s1 (from run 5's snapshots) and h1 again; u1, f1, f2 carried over from run 5"
+  },
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03)"
+  }
+}

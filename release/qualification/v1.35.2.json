@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "version": "1.35.2",
+  "kind": "web-only release (D-1160), cut from release/1.35.2 off v1.35.1 (D-1199, as D-1198)",
+  "firmware_product": "FM-1_7013500",
+  "source_commit": "2540eb593e9189ab54248471be2c29aac14c1f6c",
+  "source_branch": "release/1.35.2",
+  "source_tree": "f2655dfa9ef8022820d6c15d5d7ddc65aacbdb0d",
+  "tag_branch": "release/1.35.2: v1.35.1 + PR #1640 (Update FX drawer writes the FM-1 slot, D-1238 amended) + PR #1642 (preset/pattern lists re-asked) + the freeze (PR #1644: version, CHANGELOG 1.35.2, What's new, D-1199) + PR #1646 (the slot of the patch on screen only; a switch reported twice followed: found by the first rig run) + the re-freeze (PR #1648: D-1199 names #1646; the frozen commit) + this record and its coverage (D-1199, D-1163)",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"if all of them can be automated, you have my permission to deploy\" (D-1199)",
+    "scope": "Publication of v1.35.2 on 2540eb59 + this record and its coverage, with v1.35.0's firmware package, screen font and factory region."
+  },
+  "plan": "D-1199 (freeze PR #1644, re-freeze PR #1648 = 2540eb59)",
+  "contents": [
+    "Update FX drawer on a patch opened from an FM-1 slot writes that slot in the same click (refused when the slot changed on the FM-1 since; Undo puts back the editor's drawer and the slot); Library › Patches › Update FX drawers on the FM-1 updates every older-drawer slot with one Undo (PR #1640, D-1238 amended)",
+    "the preset and pattern lists wait per entry and are asked again when a list never starts or stops short: one lost frame no longer ends Update palette with \"no answer from the FM-1\" (PR #1642; the firmware list cost: issue #1643)",
+    "Update FX drawer writes only the slot of the patch on screen and stops when the open patch changed while the slot was read; the editor follows a palette switch the FM-1 reports twice (PR #1646: the first rig run on the first freeze 555358e9 wrote the previous slot when clicking during a switch, and palette 1 was not followed)",
+    "freeze: version 1.35.2, CHANGELOG 1.35.2, What's new card 1.35.2, D-1199 (PR #1644); re-freeze: D-1199 names #1646 (PR #1648), into release/1.35.2"
+  ],
+  "bundled_firmware": {
+    "release": "v1.35.0",
+    "package": {
+      "name": "web/public/firmware/matryoshka.fwsc",
+      "size": 610603,
+      "sha256": "6fc3017b2b37a327ca4846191cabdfa4377e3925d8e5e64c679fbd7e0108fa09"
+    },
+    "check": "D-1160 check 1: web/public/firmware/ of the frozen commit is byte-identical to the v1.35.0 tag's; firmware/ equals v1.35.1's but for the -DEV version default in modular.c / test/host_ui.h (a release build passes its own); tools/ only CI's ci_checks.json",
+    "rebuild": "D-144: release run 47436616940 (package mode, version 1.35.0) on the probe 6bd1ddf1 (F with presets.h, released-factory.json and the -DEV default at v1.35.0's) built 6fc3017b2b37a327ca4846191cabdfa4377e3925d8e5e64c679fbd7e0108fa09 byte for byte; matryoshka-1.35.0-app.bin = 1.35.0's; bridge = 1.35.0's. The firmware workflow's generated-headers step fails on F by design (as on v1.35.1)"
+  },
+  "factory_content": "unchanged from v1.35.0 (version 30, set c8ed42, layout 5, header format 73): byte-identical",
+  "ci_runs": {
+    "release_probe": 47436616940,
+    "web_rc": 47436622992,
+    "freeze_pr": 1648
+  },
+  "full_web": {
+    "rc_run": 47436622992,
+    "result": "web release-candidate run 47436622992 exited 0 (0 = passed) on 2540eb59",
+    "coverage_record": "release/coverage/v1.35.2: current, measured on 2540eb59 (D-147); coverage record: current, measured 2540eb59, fingerprint matches the frozen commit"
+  },
+  "install_panel_tests": "Tests  363 passed (363)",
+  "old_format": "against v1.35.1: older format ok: 792 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 355 differ, 432 too big to upgrade, 5 already in today's format; 2419 records grown to all their parameters render the same; 786 raised to format 74 render the same; 0 over a slot skipped",
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.1 s emulated in 71.4 s; snapshots in /Users/mg/projects/music/fm1/wt/rel1352q/build",
+  "full_scenarios": {
+    "result": "948 of 949 checks passed; failed: [3] fxDrawerUpdate: ran to the end",
+    "smoke": [
+      "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 540.3 s emulated in 332.7 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1352q/build/emu/smoke.log)"
+    ],
+    "reruns_alone": {
+      "fxDrawerEntries": "48 of 48 checks passed",
+      "fxDrawerUpdate": "30 of 30 checks passed",
+      "presetSaves": "16 of 16 checks passed"
+    },
+    "note": "the full emu:scenarios + smoke once on v1.35.0's release bytes (app + bridge) with F's editor, fxDrawerUpdate and the new fxDrawerEntries included; a scenario failing in the full run was rerun alone once (flake rule), and fxDrawerUpdate, fxDrawerEntries and presetSaves were each run alone once as well. The first freeze's full run (555358e9) failed fxDrawerUpdate at its Undo, the bug #1646 fixes"
+  },
+  "rig_scenarios": {
+    "result": "11 of 11 verdicts pass (build/release-1.35.2/qual/rig/, prep/rig1352.sh, criteria fixed in README.md before the run)",
+    "verdicts": {
+      "u1": "updexpect (F): all six replica slots offered; each update keeps every byte but Duck + the dc row (off), round trip byte for byte",
+      "a1": "replica A before the update: every entry plays its preset (footer, pages, audio)",
+      "p1": "per slot 4 6 7 8 11 22, palette-opened under Live: offered; one click wrote the slot (SLOT_GET = updexpect byte for byte, no Store); Undo put the replica's bytes back byte for byte",
+      "r1": "refusal: slot 4 changed on the FM-1 behind the editor: \"no longer holds … Nothing was updated\", slot and patch unchanged",
+      "b1": "Update FX drawers on the FM-1: 6 slots updated in one go, each = updexpect byte for byte",
+      "s1": "only slots 4 6 7 8 11 22 changed (no preset, no palette entry byte; runtime position and rows' slot lengths aside)",
+      "a2": "replica A after the update: every entry plays its preset (footer, pages, audio), every slot as updated",
+      "pl1": "Update palette on the owner's 12-04 store (57 records, 14 v2, his entries): plans without error",
+      "pl2": "forced loss: one PRESET entry of the first list withheld from the editor: PRESETS asked again, plans without error",
+      "pl3": "forced loss: the first list withheld entirely (never starts): PRESETS asked again, plans without error",
+      "h1": "restored: rigsnap = snap-normal135, link reads = before, state (1.35.0, c8ed42)"
+    },
+    "note": "on the test rig's 1.35.0 (no install), run in Terminal (audio needs Microphone permission): the owner's 30 Nov palette replica; F's editor headless under Live followed each palette entry and one click of Update FX drawer wrote each of his six slots, byte for byte the expected patch, Undo put the old bytes back; the refusal when the slot changed behind the editor; the FM-1 batch updated all six; every palette entry still plays its preset; the owner's 12-04 store (57 records, 14 v2) planned Update palette without error, also with one list entry and with a whole first list withheld from the editor by a test proxy (the editor asked again); the rig restored byte for byte. This is run 2, on the re-frozen commit. Run 1 on the first freeze 555358e9 (qual/rig-run1-fxpersist-bug) passed 8 of 11 and failed p1, r1 and b1: a click during a palette switch wrote the previous slot, and palette 1 was not followed; PR #1646 fixed both. Its harness now also waits for the offer naming the followed slot's instrument before clicking"
+  },
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03)"
+  }
+}

@@ -511,6 +511,17 @@ static int marks_ok(int mod)
     return ok;
 }
 
+/* the rows of tab t as text, as the sheet would draw them (help_ui.c reads only the rows it draws: help_lines, help_text):
+ * r[i] row i's words, valid until the next call */
+static uint32_t help_rows(uint32_t t, const char **r)
+{
+    static char text[HC_ROWS][HELP_LINE];
+    uint32_t n = help_lines(t), i;
+    for (i = 0; i < n; i++)
+        r[i] = help_text(i, text[i]);
+    return n;
+}
+
 #include "help_test.h"                              /* #450: OCT on release, the controls sheet, the quick start */
 #include "nudge_test.h"                             /* #450: the nudges (D-249), ENV in the menu */
 #include "steprec_test.h"                           /* #532: step record on the SEQ page */
@@ -2171,8 +2182,9 @@ int main(void)
         check("ALGO again: GUIDE (D-248), a text, not a page", menu_tab == MT_GUIDE && !menu_page());
         check("  the tab chip and the title say GUIDE, its first lines point at the controls sheet", on_screen("GUIDE")
               && on_screen("Guide") && on_screen("PRESS OCT- + OCT+") && on_screen("TO SEE CONTROLS FOR CURRENT"));
-        {                                                   /* the GUIDE's lines (D-200, D-248): at most 35 characters after
-                                                             * the style marker, capitals, no ';'; it explains ideas, so no
+        {                                                   /* the GUIDE's lines (D-200, D-248), as the factory region's HELP
+                                                             * section has them (D-1466): at most 35 characters after the
+                                                             * style marker, capitals, no ';'; it explains ideas, so no
                                                              * line names a control (a whole word) but its first two. PRESET
                                                              * is an idea as well as a knob */
             static const char *const CTRL[] = {"SELECT", "ALGO", "HOME", "GLO", "SAVE", "PLAY", "REC", "SEL", "ENV", "SEQ",
@@ -2180,9 +2192,11 @@ int main(void)
                                                "LFO", "EDIT", "ARP"};
             static const char *const IDEA[] = {"#PATCH", "#PRESET", "#DEVICE", "#ASSEMBLY", "#MODULE", "#ENGINE", "#PAGE",
                                                "#TRACK", "#PATTERN", "#P-LOCK", "#SONG", "#ARMING", "#THE ENVIRONMENT", "#SANDBOX MODE", "#LIVE"};
-            uint32_t i, k, bad = 0, ctrl = 0, vocab = 0;
-            for (i = 0; i < MAN_N; i++) {
-                const char *l = MANUAL[i];
+            uint32_t i, k, bad = 0, ctrl = 0, vocab = 0, n = fc_help_guide(fc_help());
+            check("  the GUIDE's lines come from the factory region's HELP section", n > 2u);
+            for (i = 0; i < n; i++) {
+                char lb[64];
+                const char *l = fc_help_str(fc_help(), CTL_NLINES + i, 1u, lb, sizeof lb) >= 0 ? lb : ";";
                 bad += strlen(l) > MAN_COLS + 1u || strchr(l, ';') != 0 || (l[0] && l[0] != '#' && l[0] != ' ' && l[0] != '~');
                 for (k = 0; l[k]; k++)
                     bad += l[k] >= 'a' && l[k] <= 'z';
@@ -6984,6 +6998,7 @@ int main(void)
         }
     }
     help_suite();
+    help_region_suite();                                /* D-1466: the help text from the factory region, the note without it */
     out35_suite();
     {                                                       /* the global tempo (D-907, tempo_glo.h) */
         uint8_t rec[16], old[16];

@@ -182,3 +182,35 @@ describe('putPreset to older firmware', () => {
     expect(await link.getPreset(hash, 'Warm')).toEqual(drawerValues);
   });
 });
+
+// (owner 2026-12-04, 1.35.2: "Update palette failed: no answer from the FM-1". The FM-1 holds one frame from the editor
+// until its handler returns and drops one that arrives meanwhile (usb.c), and its PRESETS handler holds it while it sends
+// the whole list (0.5 to 1.4 s for 57 presets on the test rig); listPresets gave the list 2.1 s in all and never asked again)
+describe('listPresets when a frame is lost', () => {
+  const fill = (fm1: ReturnType<typeof standIn>, n: number): void => {
+    for (let i = 0; i < n; i++) fm1.store.set(`00c0ffee/P${String(i).padStart(2, '0')}`, { v2: false, words: [65536, 0] });
+  };
+
+  it('asks again for a list that stopped short', async () => {
+    const fm1 = standIn(true);
+    fill(fm1, 57);
+    const link = await linked(fm1);
+    fm1.lose.push(CMD.preset);
+    expect((await link.listPresets()).map((e) => e.name)).toEqual([...fm1.store.keys()].map((k) => k.split('/')[1]));
+    expect(cmds(fm1)).toEqual([CMD.presets, CMD.presets]);
+  });
+
+  it('asks again when the FM-1 never heard the ask, and says no answer after three', async () => {
+    const fm1 = standIn(true);
+    fill(fm1, 3);
+    const link = await linked(fm1);
+    const send = fm1.out.send;
+    let lost = 1;   // (the asks the FM-1 does not hear from now on)
+    fm1.out.send = (d) => { if (parse(d)?.cmd === CMD.presets && lost > 0) lost--; else send(d); };
+    expect(await link.listPresets()).toHaveLength(3);
+    expect(cmds(fm1)).toEqual([CMD.presets]);   // (the second ask, the one it heard)
+    lost = Infinity;
+    fm1.sent.length = 0;
+    await expect(link.listPresets()).rejects.toThrow('no answer from the FM-1');
+  }, 20_000);
+});
