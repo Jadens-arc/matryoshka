@@ -30,8 +30,8 @@ export function translatedPresets(presets: readonly Preset[], updated: readonly 
 /**
  * Update palette for one saved sound: when it is a factory patch plus what presets hold (convertible, a later factory
  * revision of it or an older version of its instruments brought up first, `takes`, or devices its factory patch added
- * around its instruments since, `around`, #1563) and not that factory patch already, it is folded: that factory patch
- * with those presets (new ones named after the sound), keeping the sound's tempo and
+ * around its instruments since, `around`, #1563; never one that would lose a setting no preset holds, owner 2026-12-03)
+ * and not that factory patch already, it is folded: that factory patch
  * patterns (they go with the palette entry). Else its older instruments are updated (olderInstruments,
  * updateInstrumentsIn) and the presets it carries translated for them. Otherwise it is left as it is, `says` saying so.
  */
@@ -46,7 +46,6 @@ export function updateSound(s: PaletteSound): SoundUpdate {
       ...(c.takes.length ? [`takes ${c.takes.join(', ')}`] : []),
       ...(c.off.length ? [`${c.off.join(', ')} switched off`] : []),
       ...(c.around.length ? [c.around.join(', ')] : []),
-      ...(c.differs.length ? [`unlike this sound: ${c.differs.join(', ')}`] : []),
     ];
     const presetsSaid = names.length ? ` with preset${names.length > 1 ? 's' : ''} ${names.join(', ')}` : '';
     return {

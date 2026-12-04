@@ -257,14 +257,15 @@ export function fxp1ToFxd1(preset: Preset): Preset {
   };
 }
 
-let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } | undefined;
+let factoryDrawers: { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number>; older: Set<string> } | undefined;
 /** each factory instrument's FX drawer presets by structure: the effects they hold, its converted bus stages
  *  (FACTORY_FX_MASKS) as from 1.26.3 to 1.32 and, today, DUCK last (D-1241; Cassia 1's from 1.34, D-1682), each also with
  *  its Drive as 1.33 and before made it, without the dc row (#1513); each structure from before DUCK to the one with DUCK;
- *  and how many effects each of those with DUCK held before it */
-function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number> } {
+ *  how many effects each of those with DUCK held before it; and the structures of the drawers as an older release built
+ *  them (`older`: before DUCK, or with the Drive from before the dc row), whose v1 records today's drawer refuses */
+function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string, PresetEffect[]>; before: Map<string, number>; older: Set<string> } {
   if (!factoryDrawers) {
-    const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>(), before = new Map<string, number>();
+    const moves = new Map<string, string>(), chains = new Map<string, PresetEffect[]>(), before = new Map<string, number>(), older = new Set<string>();
     const duck = duckPresetEffect().effect;
     const drive = legacyEffects(['drive'])[0], old = defWithoutDcRow(drive.def)!;
     const oldDrive: PresetEffect = { ...drive, structure: defStructureAndOrder(old).structure, def: old };
@@ -282,12 +283,19 @@ function factoryDrawerChains(): { moves: Map<string, string>; chains: Map<string
         chains.set(today, ducked);
         moves.set(then, today);
         before.set(today, was.length);
+        older.add(then);
+        if (was !== now) older.add(today);
       }
     }
-    factoryDrawers = { moves, chains, before };
+    factoryDrawers = { moves, chains, before, older };
   }
   return factoryDrawers;
 }
+
+/** structure `s` is a factory instrument's FX drawer as today's factory builds it, the one its factory FXD1 presets are
+ *  keyed to (factory-fx-presets.ts): not one as an older release built it (factoryDrawerChains `older`). Only such a
+ *  drawer gained DUCK since (D-1241), so only its older records lack it (older-drawer.ts, the 1.34.1 translation) */
+export const factoryPresetDrawer = (s: string): boolean => factoryDrawerChains().before.has(s) && !factoryDrawerChains().older.has(s);
 
 /** FX drawer preset `preset` (FXD1) with its effects' copies (Preset.fx) from the factory drawer of its structure when
  *  it has none (one read back from an FM-1; factoryDrawerChains), so they are known where only copies tell them

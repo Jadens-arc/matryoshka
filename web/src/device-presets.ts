@@ -16,6 +16,7 @@ import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord
 import { rowOrder, structureOf } from './structure';
 import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryDuck, type DrawerScope } from './fx-preset';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
+import { rebuiltRecord } from './older-drawer';
 import { devicePresetName, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 import { deviceSection } from './patchbin';
 import { deviceView } from './poly';
@@ -578,8 +579,9 @@ function applyDrawerPreset(p: Patch, a: AssemblyInst, preset: Preset, base: stri
 /** EFFECT DRAWER_NOW (FEATURE26_DRAWER_REBUILD, Q1): the FM-1 rebuilt device `device`'s drawer (its index in the patch's
  *  device pages section) loading the drawer preset keyed `key` (the instrument's base structure) named `name`. The editor
  *  does the same to its copy: that preset found in the instrument's list (`record`, the FM-1's own, when the list has not
- *  got it), loaded as the editor's menu loads one, the drawer rebuilt to hold its effects. The instrument it loaded into;
- *  null when there is none, or the preset is not found or does not fit (nothing changed) */
+ *  got it), an effect in its form from before the dc row made today's first as the FM-1 does (older-drawer.ts
+ *  rebuiltRecord, D-1684), loaded as the editor's menu loads one, the drawer rebuilt to hold its effects. The instrument
+ *  it loaded into; null when there is none, or the preset is not found or does not fit (nothing changed) */
 export function applyDrawerNow(p: Patch, device: number, key: string, name: string, record?: Preset): AssemblyInst | null {
   const asm = deviceSection(p, deviceView(p, true).patch)[device]?.asm;
   const a = asm === undefined ? undefined : (p.assemblies ?? []).find((x) => x.id === asm);
@@ -589,7 +591,7 @@ export function applyDrawerNow(p: Patch, device: number, key: string, name: stri
     return !!info && parseInt(info.baseStructure, 16) === parseInt(key, 16) && sameName(devicePresetName(pr.name), devicePresetName(name));
   };
   const pr = presetsOf(p, a).find(keyed) ?? (record && keyed(record) ? record : undefined);
-  return pr && applyPreset(p, a, pr, true) ? a : null;
+  return pr && applyPreset(p, a, rebuiltRecord(p, a, pr), true) ? a : null;
 }
 
 /** how many of the assembly's card rows a preset leaves as they are (it has fewer values than rows); 0 a whole one */

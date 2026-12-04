@@ -199,10 +199,10 @@ export interface ConvertPreset { asm: number; preset: Preset; fresh: boolean }
 
 /** a patch Convert (Q19) makes into factory patch `factory` with `presets`: `base` is that factory patch with the
  *  presets loaded, which plays as the patch did; `off`: its drawer effects the patch lacked, switched off; `takes`: with
- *  `revisions`, what the factory revisions it was brought up to gave it (preset-fit.ts upgradeToSlot); `around` and
- *  `differs`: with `revisions`, the devices the factory patch added around its instruments as it plays them and what
- *  the factory patch plays otherwise (preset-fit.ts aroundEngines, #1563) */
-export interface Convertible { factory: string; base: Patch; presets: ConvertPreset[]; off: string[]; takes: string[]; around: string[]; differs: string[] }
+ *  `revisions`, what the factory revisions it was brought up to gave it (preset-fit.ts upgradeToSlot); `around`: with
+ *  `revisions`, the devices the factory patch added around its instruments as it plays them (preset-fit.ts aroundEngines,
+ *  #1563) */
+export interface Convertible { factory: string; base: Patch; presets: ConvertPreset[]; off: string[]; takes: string[]; around: string[] }
 
 /** `p`'s instruments as Convert compares them first: its top-level cards' structures (FX drawers aside: a drawer's
  *  effects differ between a patch and its factory patch Convert may still take), in no order; `revisions`: an older
@@ -228,8 +228,10 @@ function factoryKey(name: string, make: () => Patch): string {
  * patterns or songs (presets hold those from firmware 1.34). `encode`: the binary the comparison uses. `o.revisions`
  * (Update palette, D-1669): a patch that needs a later factory revision of an instrument first counts too, brought up to
  * it (`takes` says what it gained), and so does one whose factory patch added devices around its instruments since
- * (`around`, `differs`: Community's "Monolith D v1.13", #1563; then with no preset of its own when the factory patch's
- * presets hold it); per patch Convert leaves both to Update instrument and Update palette.
+ * (`around`: Community's "Monolith D v1.13", #1563; then with no preset of its own when the factory patch's presets hold
+ * it), unless the factory patch then plays anything otherwise outside every card (a setting, a moved button): that would
+ * be lost, and a conversion never loses a setting (owner 2026-12-03); per patch Convert leaves both to Update instrument
+ * and Update palette.
  */
 export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8Array = (q) => encodePatch(q, true), o: { revisions?: boolean } = {}): Convertible | null {
   const key = instrumentsKey(p, o.revisions);
@@ -253,13 +255,15 @@ export function convertible(p: Patch, name = p.name, encode: (q: Patch) => Uint8
     if ('why' in fit || slotPlays(sound, slot) || patchPattern(sound) !== patchPattern(slot)) continue;
     const presets = fit.picks.filter((x) => x.from === 'browser' || x.from === 'factory' || x.from === 'new').map((x) => ({ asm: x.asm, preset: x.preset, fresh: x.from === 'new' }));
     const kept = sound === p ? null : brought;
-    if (!presets.length && !kept?.around) continue;
+    // (a factory patch that plays anything otherwise outside every card would lose that setting: never a Convert, owner
+    // 2026-12-03, "conversions never lose settings")
+    if (kept?.differs?.length || (!presets.length && !kept?.around)) continue;
     const base = structuredClone(slot);
     for (const x of presets) {
       const a = assemblyById(base, x.asm);
       if (!a || !applyPreset(base, a, x.preset, true)) return null;
     }
-    return { factory, base, presets, off: brought?.off ?? [], takes: kept?.takes ?? [], around: kept?.around ?? [], differs: kept?.differs ?? [] };
+    return { factory, base, presets, off: brought?.off ?? [], takes: kept?.takes ?? [], around: kept?.around ?? [] };
   }
   return null;
 }

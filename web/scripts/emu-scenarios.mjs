@@ -88,7 +88,7 @@ const RIG_SCENARIOS = {
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
  *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette'];
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette', 'olderDrawer'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar) */
@@ -4364,8 +4364,9 @@ async function main() {
     // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, DUCK off) as a v2
     // record naming the 1.33 Hera 6 drawer, on a Hera 6 whose drawer is another chain (a variant holding only its first
     // effect, loaded first: the drawerRebuild path). PRESET loads it: the FM-1 rebuilds the drawer with today's Drive, its
-    // rows moved over and the dc row off, not the old Drive. Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the
-    // device as it now is, and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
+    // rows moved over and the dc row off, not the old Drive, and the editor's copy follows it the same way (DRAWER_NOW:
+    // older-drawer.ts rebuiltRecord). Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the device as it now is,
+    // and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
     async olderDrawerRebuild() {
       const BASE = 0x24fe2e10, NOW = 'a83a1500', OLD = '5966904f', NAME = 'HERA 6 2', VARIANT = 'ZZ DRAWER';
       const DRAWER = ['9b7858ac', 'a2d9b7f9', '97d6e60c', '402119ae'];   // (1.33: the 1.26 Drive before its dc row, D-1127)
@@ -4414,6 +4415,9 @@ async function main() {
         await check('older drawer rebuild: PRESET left loads HERA 6 2', loaded);
         if (!loaded) return;
         await check('older drawer rebuild: no EFFECT MISSING, no FX DRAWER NOT REBUILT', !(await emu.waitText('EFFECT MISSING', 800)) && !(await emu.text('NOT REBUILT')));
+        const follow = await until(async () => { const x = await page.evaluate(() => window.__m1test.drawerNow('Hera 6')); return x?.structure === NOW ? x : null; }, 5000);
+        await check('older drawer rebuild: DRAWER_NOW: the editor\'s Hera 6 drawer is today\'s too (the Drive with its dc row)', !!follow,
+          JSON.stringify(await page.evaluate(() => window.__m1test.drawerNow('Hera 6'))));
         await emu.snap('older-drawer-rebuild');
         await emu.elapse(1200);
         await check('older drawer rebuild: Live off', await live(false));
@@ -5840,6 +5844,57 @@ async function main() {
       await check('update palette: the summary says palette 1 folded onto slot 7, its slot freed', !!line && line.includes('1 · ALGO FOUR T: folded onto slot 7 · ALGO FOUR') && line.includes(`slot ${free + 1} freed`), String(line));
       await check('update palette: the extra slot is free and palette 1 still plays its sound', !slots.find((s) => s.slot === free)?.used && !!after && after.state === 'ok', JSON.stringify(after));
       await shot('update-palette-done');
+    },
+    async olderDrawer() {   // 1.34.1 (build/drawerloss/report.md; owner 2026-12-03 "yes, do it"): a palette entry naming an FX
+      // drawer preset the FM-1 keeps for the drawer as 1.33 built it (a v1 record under the 808 Kit's 1.33 hash, its Drive
+      // from before the dc row) is counted older, and Update palette writes its translation under its own name and points
+      // the entry at it
+      if (DEVICE) return skip('older drawer: a 1.33 drawer preset translated and its entry pointed at it', 'it writes presets and the palette: the emulator only');
+      const slots = await page.evaluate(() => window.__m1test.slots());
+      const kit = slots.find((s) => s.used && s.name === '808 KIT');
+      if (!kit) return skip('older drawer: a 1.33 drawer preset translated and its entry pointed at it', 'no 808 KIT slot on this FM-1');
+      // (today's factory 808 Kit as the slot holds it, its drawer instrument, the record its factory values make, and the
+      // same as the 1.33 drawer kept it: the dc row left out, under the 1.33 hash)
+      const made = await page.evaluate(async (slot) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { layout } = await import('/src/patchbin.ts');
+        const { capturePreset } = await import('/src/device-presets.ts');
+        const { olderDrawers, todayDrawer, drawerRecordUpdate } = await import('/src/older-drawer.ts');
+        const p = FM1_PRESETS['808 Kit']();
+        const same = JSON.stringify(window.__m1test.binFor(JSON.stringify(p))) === JSON.stringify(await window.__m1test.slotBin(slot));
+        const dev = layout(p).devs.findIndex((d) => d.asm !== undefined && todayDrawer(p, p.assemblies.find((a) => a.id === d.asm)));
+        const a = p.assemblies.find((x) => x.id === layout(p).devs[dev].asm), d = todayDrawer(p, a), today = capturePreset(p, a, 'x').values;
+        const form = olderDrawers(d.base, d.effects)[0];
+        // (the 1.33 record: every row but one of each dc effect's, the one whose translation gives today's back)
+        const old = (() => { for (let i = 0; i < today.length - 4; i++) { const v = [...today.slice(0, i), ...today.slice(i + 1, -4), ...today.slice(-4)]; v[v.length - 2] = form.effects.length; if (JSON.stringify(drawerRecordUpdate(form.key, v, d.base, d.effects)) === JSON.stringify(today)) return v; } return null; })();
+        return { same, dev, base: d.base, key: d.key, from: form.key, old };
+      }, kit.slot);
+      await check('older drawer: the 808 KIT slot holds today\'s factory 808 Kit and its 1.33 record is made', made.same && !!made.old && made.from === 'e705ffba', JSON.stringify({ ...made, old: made.old?.length }));
+      if (!made.same || !made.old) return;
+      await page.evaluate(async (m) => {
+        await window.__m1test.putPreset(m.from, 'KIT DUSTY', m.old);
+        await window.__m1test.putPaletteEntry(1, { slot: m.slot, name: '808 KIT', pattern: 0, devices: [{ dev: m.dev, structure: parseInt(m.base, 16) >>> 0, pstructure: parseInt(m.from, 16) >>> 0, name: 'KIT DUSTY' }] });
+      }, { ...made, slot: kit.slot });
+      const listed = (await page.evaluate(() => window.__m1test.presets())).filter((p) => p.name === 'KIT DUSTY');
+      await check('older drawer: the FM-1 holds KIT DUSTY as a v1 record under the 1.33 hash', listed.length === 1 && listed[0].structure === made.from && !listed[0].flags, JSON.stringify(listed));
+      await page.evaluate(() => document.getElementById('dev-btn').click());   // (Reconnect: the palette read again)
+      // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
+      await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[1]?.name === '808 KIT' && p.chips[1].fromFm1; }, 15000);
+      const banner = (await until(async () => { const b = (await T()).olderPresets?.banner ?? ''; return /made on older versions/.test(b) ? b : null; }, 15000)) ?? '';
+      await check('older drawer: on connect the banner counts it among the presets made on older versions', /made on older versions/.test(banner), banner);
+      await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
+      // (the confirmation comes after Update palette has read the slots and presets: an empty list is no answer yet)
+      const rows = await until(() => page.evaluate(() => { const r = [...document.querySelectorAll('form.consolidate .consolidate-step')].map((x) => x.textContent); return r.length ? r : null; }), 60000);
+      const row = rows?.find((r) => r.startsWith('2 · 808 KIT'));
+      await check('older drawer: Update palette lists palette 2: KIT DUSTY from the 1.33 FX drawer, translated and sent', !!row && row.includes('preset KIT DUSTY from the 1.33 FX drawer'), JSON.stringify(rows));
+      await shot('older-drawer-confirm');
+      await page.evaluate(() => document.querySelector('form.consolidate button.primary')?.click());
+      const line = await until(async () => { const l = (await T()).line ?? ''; return /^Updated the FM-1’s palette/.test(l) ? l : null; }, 60000);
+      const after = await page.evaluate(async () => ({ presets: (await window.__m1test.presets()).filter((p) => p.name === 'KIT DUSTY'), entry: await window.__m1test.paletteEntry(1) }));
+      const v2 = after.presets.find((p) => p.structure === made.key);
+      await check('older drawer: the FM-1 holds KIT DUSTY for today\'s drawer (v2, under its own name) and keeps the 1.33 one', !!line && !!v2 && after.presets.some((p) => p.structure === made.from), JSON.stringify({ line, presets: after.presets }));
+      await check('older drawer: palette 2 names it now, under the 808 Kit\'s structure', after.entry?.devices[0]?.pstructure === (parseInt(made.base, 16) >>> 0) && after.entry.devices[0].name === 'KIT DUSTY', JSON.stringify(after.entry));
+      await shot('older-drawer-done');
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)

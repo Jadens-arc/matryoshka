@@ -26,14 +26,17 @@ import { FM1_PRESETS } from './presets';
 import { fm1Takes } from './preset-sync';
 import type { Patch } from './patch';
 import { deviceBudget, layout } from './patchbin';
-import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
+import { devicePresetName, NAME_BYTES, PAL_EMPTY, PAL_GO_CANCELLED, PAL_GO_WAITING, PAL_MISSING, PAL_REFUSED, PALETTE_SIZE, paletteHash, PRESET_FLAG_V2, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX, STATUS_PRESETS_FULL, type Ack, type DevicePresetEntry, type PaletteEntry, type PaletteNow, type PalettePos, type SlotInfo } from './protocol';
 import { addsToDrawer, applyEntry, asSlot, binCards, binCore, binLineage, binStructure, bringToSlot, cardsKey, drawerDifference, entryOf, fm1Presets, narrowTo, NO_SAME_STRUCTURE, paletteDevices, patchStructure, presetFit, q16, sameBytes, samePatch, samePreset, slotPlays, takeTempoAndPatterns, truePresetNames, unheldChanges, unheldSettings, upgradeToSlot, withSlotEffects, type Brought, type PresetFit } from './preset-fit';
 import { drawerScope } from './fx-preset';
+import { withDcRows } from './fx-drawer';
 import { withSlotScOut } from './factory-bank';
 import { archivedBase, relocatedPatches } from './community-factory';
 import { soundOf, type PaletteSound } from './saved-palettes';
 import { stepRow, type ConsolidateStep, type UpdateRow } from './update-palette-view';
 import { structureAndRows, structureOf } from './structure';
+import { drawerRecordFor, olderDrawerRelease, olderDrawers, todayDrawer } from './older-drawer';
+import { factoryOlderDrawers } from './fm1-older-presets';
 
 /** the values a preset holds at most on this FM-1: a 1.34 one's v2 record takes PRESET_VALUES_V2_MAX (D-1683) */
 const presetValuesMax = (d: { presetFits(n: number): boolean }): number => d.presetFits(PRESET_VALUES_V2_MAX) ? PRESET_VALUES_V2_MAX : PRESET_VALUES_MAX;
@@ -297,6 +300,14 @@ const FACTORY_SLOTS = new Set(Object.keys(FM1_PRESETS).map((n) => deviceName(n))
 const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0');
 /** a planConsolidate `skipped` line ("3 · NAME (why)") as Update palette's summary says it */
 const keptLine = (s: string): string => s.replace(/ \((.*)\)$/, ' kept as a patch because $1');
+/** the same values as the FM-1 keeps them (Q16) */
+const sameQ16 = (a: readonly number[] | null, b: readonly number[]): boolean => !!a && a.length === b.length && a.every((v, i) => q16(v) === q16(b[i]));
+
+/** a record keyed to an older form of a slot's FX drawer that an entry's device names (older-drawer.ts, 1.34.1): the
+ *  record as the FM-1 holds it, its translation for the drawer the slot holds (under the record's own name), the values of
+ *  the current record of that name there (null none), the release the older drawer is from, and the namespace the entry
+ *  then names (a 1.34 FM-1 keeps it as a v2 record under the instrument's structure, D-1683) */
+export interface DrawerMove { dev: number; from: Preset; put: Preset; there: number[] | null; release: string; pstructure: number }
 
 /** a sound reached from a slot with device presets (presetFit) as presetPlace finds it: the slot, its name, the patch it
  *  holds as compared, the presets known, the effects of its FX drawers the sound lacks, switched off, what a later factory
@@ -779,22 +790,102 @@ export class Palette {
     return bin ? (core ? binCore : binStructure)(bin) : null;
   }
 
-  /** how many entries play a slot holding an instrument made on an older version of it (Update palette's count, owner
-   *  2026-12-02, Q15): each slot's devices as last read while its name and length stay (slotStructure), else read now.
-   *  Null without an FM-1 that keeps a palette and sends its slots back */
+  /** how many entries play a slot holding an instrument made on an older version of it, or name a preset the FM-1 keeps
+   *  for an older form of the slot's FX drawer (olderDrawerRecord: it plays the bare patch then; 1.34.1) (Update palette's
+   *  count, owner 2026-12-02, Q15): each slot's devices as last read while its name and length stay (slotStructure), else
+   *  read now. Null without an FM-1 that keeps a palette and sends its slots back */
   async olderEntries(): Promise<number | null> {
     const d = this.ports.device;
     if (!this.linked || !d.readsSlots || !this.now) return null;
     const bins = new Map<number, Uint8Array | null>();
+    const list: { on?: DevicePresetEntry[] } = {};
     let n = 0;
-    for (const p of this.now.positions) {
+    for (const [pos, p] of this.now.positions.entries()) {
       if (p.state !== 1) continue;
       const s: SlotInfo = { slot: p.slot, used: true, length: p.len, name: p.name };
       const kept = this.structures.get(p.slot);
       if (!kept || kept.name !== s.name || kept.length !== s.length) await this.readSlot(s, bins);
-      if (this.structures.get(p.slot)?.versions.some((v) => isOlder(identityOf(v), v))) n++;
+      if (this.structures.get(p.slot)?.versions.some((v) => isOlder(identityOf(v), v)) || (await this.namesOlderDrawer(pos, s, bins, list))) n++;
     }
     return n;
+  }
+
+  /** entry `pos` on slot `s` names a record of an older form of the slot's FX drawer (olderDrawerRecord) */
+  private async namesOlderDrawer(pos: number, s: SlotInfo, bins: Map<number, Uint8Array | null>, list: { on?: DevicePresetEntry[] }): Promise<boolean> {
+    const e = this.entries[pos];
+    if (!e?.devices.some((x) => x.name) || !this.ports.device.hasPresets) return false;
+    const bin = await this.readSlot(s, bins), read = bin && (await readFm1Bin(this.ports.device, bin, s.name));
+    if (!read) return false;
+    for (const x of e.devices) if (await this.olderDrawerRecord(read.patch, x, list)) return true;
+    return false;
+  }
+
+  /**
+   * The record device `x` of an entry names on slot patch `slot` when it is keyed to an older form of the slot's FX drawer
+   * (older-drawer.ts: 1.34.0 refuses it there and the entry plays the bare patch), as a DrawerMove; null otherwise. The
+   * FM-1 looks the name up under the entry's namespace (pstructure), else under the instrument's structure and then its
+   * drawer's: a namespace that is an older form of the drawer, or with none a name only an older form holds, is one.
+   * `list.on` keeps the FM-1's preset list for the next.
+   */
+  private async olderDrawerRecord(slot: Patch, x: PaletteEntry['devices'][number], list: { on?: DevicePresetEntry[] }): Promise<DrawerMove | null> {
+    const d = this.ports.device, asm = layout(slot).devs[x.dev]?.asm, a = asm === undefined ? undefined : assemblyById(slot, asm);
+    const td = a && x.name ? todayDrawer(slot, a) : null;
+    const forms = td ? olderDrawers(td.base, td.effects).map((f) => f.key) : [];
+    if (!td || !forms.length || !d.hasPresets) return null;
+    list.on ??= await d.listPresets();
+    const named = list.on.filter((f) => samePreset(f.name, x.name));
+    const ns = x.pstructure ? hex(x.pstructure) : null;
+    // (an older v1 record under its own key; a v2 one, under the instrument's structure, the editor lists under its key)
+    const old = ns && forms.includes(ns) ? named.find((f) => f.structure === ns)
+      : (!ns || ns === td.base) && !named.some((f) => f.structure === td.base || f.structure === td.key) ? forms.flatMap((k) => named.filter((f) => f.structure === k))[0] : undefined;
+    const values = old ? await d.getPreset(old.structure, old.name) : null;
+    const from: Preset | null = old && values ? { structure: old.structure, name: old.name, values } : null;
+    const put = from && drawerRecordFor(from, td);
+    if (!from || !put) return null;
+    const cur = named.find((f) => f.structure === td.key);
+    const there = cur ? await d.getPreset(cur.structure, cur.name) : null;
+    // (where the record the entry then names is: one there of the same values where it is, else where a send puts it)
+    const v2 = cur && sameQ16(there, put.values) ? !!((cur.flags ?? 0) & PRESET_FLAG_V2) : presetValuesMax(d) === PRESET_VALUES_V2_MAX;
+    return { dev: x.dev, from, put, there, release: olderDrawerRelease(from.structure, td), pstructure: parseInt(v2 ? td.base : td.key, 16) >>> 0 };
+  }
+
+  /**
+   * After the connect banner's Update (fm1-older-presets.ts, 1.34.1): each entry naming a record of an older form of its
+   * slot's FX drawer (olderDrawerRecord) whose translation the FM-1 now holds, with the same values, is pointed at that
+   * one, so it plays it. The positions changed, and an Undo that puts their entries back.
+   */
+  async repointOlderDrawers(): Promise<{ done: number[]; undo: () => Promise<void> }> {
+    const d = this.ports.device, done: { pos: number; was: PaletteEntry }[] = [];
+    if (this.linked && d.readsSlots && d.hasPresets) {
+      await this.take(await d.readPalette(), false);
+      const now = this.now!, bins = new Map<number, Uint8Array | null>(), list: { on?: DevicePresetEntry[] } = {};
+      for (const [pos, p] of now.positions.entries()) {
+        const e = this.entries[pos];
+        if (p.state !== 1 || !e?.devices.length) continue;
+        const bin = await this.readSlot({ slot: p.slot, used: true, length: p.len, name: p.name }, bins), read = bin && (await readFm1Bin(d, bin, p.name));
+        if (!read) continue;
+        const devices: PaletteEntry['devices'] = [];
+        for (const x of e.devices) {
+          const m = await this.olderDrawerRecord(read.patch, x, list);
+          devices.push(m && sameQ16(m.there, m.put.values) ? { ...x, pstructure: m.pstructure } : x);
+        }
+        if (devices.every((x, i) => x === e.devices[i])) continue;
+        const entry = { ...e, devices };
+        this.byHash.set(paletteHash(entry), entry);
+        await d.putPaletteEntry(pos, entry);
+        done.push({ pos, was: e });
+      }
+      if (done.length) await this.take(await d.readPalette(), false).catch(() => undefined);
+    }
+    return {
+      done: done.map((x) => x.pos),
+      undo: async () => {
+        for (const { pos, was } of [...done].reverse()) {
+          this.byHash.set(paletteHash(was), was);
+          await d.putPaletteEntry(pos, was);
+        }
+      },
+    };
   }
 
   /** point position `pos` at the slot `fit` found, with the presets it names: the ones the FM-1 lacks are sent first, a
@@ -1220,16 +1311,22 @@ export class Palette {
         if (held && binStructure(there) === key) adopted = asSlot(held.patch, sound);
         else if (held && up) [adopted, against, takes] = [asSlot(held.patch, up.patch), up.patch, up.takes];
         else if (held) {
-          const narrow = narrowTo(sound, held.patch, false, bin), as = narrow && asSlot(narrow.patch, sound);
+          // (a sound whose drawer Drives are from before the dc row, onto a base whose have it: given the row first, every
+          // switch as it was, as bringToSlot does, so the two compare; it plays the same, #1513)
+          const lifted = (!withDcRows(held.patch) && withDcRows(sound)) || null;
+          const narrow = narrowTo(lifted ?? sound, held.patch, false, lifted ? undefined : bin), as = narrow && asSlot(narrow.patch, lifted ?? sound);
           try {
             adopted = as ? (await readFm1Bin(d, d.encodeFor(as), base.name))?.patch ?? null : null;
+            if (adopted && lifted) against = lifted;
           } catch {
             adopted = null;
           }
         }
         const changes = adopted ? unheldChanges(against, adopted) : [];
         const again = adopted && changes.length ? await this.presetPlace(adopted, x.name, [base], extra) : null;
-        if (adopted && again && !('why' in again)) [sound, fit, adopts] = [adopted, takes ? { ...again, takes } : again, changes];
+        // (every difference it drops is listed, owner 2026-12-03: "conversions never lose settings"; what the base plays
+        // otherwise outside every card, aroundEngines' `differs`, among them)
+        if (adopted && again && !('why' in again)) [sound, fit, adopts] = [adopted, takes ? { ...again, takes } : again, [...changes, ...(again.differs ?? [])]];
         else {
           // (widening, owner 2026-11-28 #1406: a base its FX drawers hold fewer effects than the sound's, widened with them)
           const w = there && binStructure(there) !== key ? await this.widening(sound, x.name, base, bins, extra) : null;
@@ -1240,8 +1337,11 @@ export class Palette {
           [fit, widen] = [w.fit, { bin: w.bin, was: w.was, adds: w.adds }];
         }
       }
+      // (a fold that would play what the base plays otherwise outside every card loses those settings: only as Fold
+      // anyway, unticked, each listed; owner 2026-12-03, "conversions never lose settings")
+      if (!adopts && !widen && fit.differs?.length) adopts = fit.differs;
       const widened = widen && `it adds ${effectsSaid(widen.adds)}, switched off, to slot ${base.slot + 1} · ${base.name}; every sound on the slot plays the same; the slot no longer gets factory updates`;
-      const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(adopts ? { adopts } : {}), ...(fit.off ? { off: fit.off } : {}), ...(widened ? { widen: widened } : {}), ...(fit.takes ? { takes: fit.takes } : {}), ...(fit.around ? { around: fit.around } : {}), ...(fit.differs ? { differs: fit.differs } : {}) };
+      const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(adopts ? { adopts } : {}), ...(fit.off ? { off: fit.off } : {}), ...(widened ? { widen: widened } : {}), ...(fit.takes ? { takes: fit.takes } : {}), ...(fit.around ? { around: fit.around } : {}) };
       items.push({ step, sound, extra, was: e, bin, ...(widen ? { widen } : {}) });
       if (!adopts && !widen) planned.push(...fit.picks.filter((k) => k.from === 'new').map((k) => k.preset));
     }
@@ -1513,7 +1613,9 @@ export class Palette {
         }
         if (base && !('why' in fit)) {
           const updates = as === played.patch ? [] : lines;
-          const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(fit.off ? { off: fit.off } : {}), ...(fit.takes ? { takes: fit.takes } : {}), ...(fit.around ? { around: fit.around } : {}), ...(fit.differs ? { differs: fit.differs } : {}), ...(updates.length ? { updates } : {}) };
+          // (what the factory slot plays otherwise outside every card would be lost: Fold anyway only, unticked, each
+          // listed; owner 2026-12-03, "conversions never lose settings")
+          const step: ConsolidateStep = { pos, from: { slot: x.slot, name: x.name }, to: { slot: base.slot, name: base.name }, presets: this.fitEntry(fit).devices.map((v) => v.name), free: false, ...(fit.plays ? { plays: fit.plays } : {}), ...(fit.off ? { off: fit.off } : {}), ...(fit.takes ? { takes: fit.takes } : {}), ...(fit.around ? { around: fit.around } : {}), ...(fit.differs?.length ? { adopts: fit.differs } : {}), ...(updates.length ? { updates } : {}) };
           folds.push({ step, sound: as, extra: played.extra, was: e, bin });
           continue;
         }
@@ -1545,11 +1647,18 @@ export class Palette {
         continue;
       }
       const older = await this.olderNamed(read.patch, e, list);
-      if (older.presets.length) {
-        const names = older.presets.map((q) => q.name);
+      if (older.presets.length || older.devices.size) {
+        const moved = new Set(older.drawers.map((m) => m.put));
+        const names = older.presets.filter((q) => !moved.has(q)).map((q) => q.name);
         const entry = { ...e, devices: e.devices.map((v) => older.devices.get(v.dev) ?? v) };
-        const says = `${presetWord(names)} translated from ${older.from.join(', ')} and sent${older.dropped.length ? ` (not carried: ${older.dropped.join('; ')})` : ''}`;
-        updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes: [says] }, says, presets: older.presets, entry });
+        // (1.34.1: a record of an older form of the slot's FX drawer, which the FM-1 refused there, the entry playing the
+        // bare patch: its name kept, never numbered; one there of that name with other values is replaced only ticked)
+        const drawerSays = older.drawers.map((m) => sameQ16(m.there, m.put.values)
+          ? `it plays preset ${m.put.name} again: the FM-1 holds it for today's FX drawer already, and the entry named its ${m.release} one, which the FM-1 refuses there`
+          : `preset ${m.put.name} from the ${m.release} FX drawer, which the FM-1 refuses on today's, translated and sent${m.there ? ', replacing the FM-1’s other preset of that name' : ''}, so the entry plays it again`);
+        const clash = older.drawers.filter((m) => m.there && !sameQ16(m.there, m.put.values)).map((m) => `The FM-1 already has a preset ${m.put.name} for today's FX drawer, with other values: ticked, the ${m.release} one translated replaces it (that one goes to Library › Presets › Replaced); unticked, nothing changes`);
+        const says = [...(names.length ? [`${presetWord(names)} translated from ${older.from.join(', ')} and sent${older.dropped.length ? ` (not carried: ${older.dropped.join('; ')})` : ''}`] : []), ...drawerSays].join('; ');
+        updates.push({ pos, name: x.name, row: { line: `${pos + 1} · ${x.name}`, notes: [says, ...clash], ...(clash.length ? { opt: 'replace' as const } : {}) }, says, presets: older.presets, entry });
       } else if (why && !skippedAt.has(pos)) kept.push(`${pos + 1} · ${x.name} kept as a patch because ${why}`);
       else current++;
     }
@@ -1567,16 +1676,27 @@ export class Palette {
    * same instrument), else this browser has made on one (presetsFor's older ones): each translated for the device's
    * version under the entry's name (an FX drawer preset only when it comes out for the drawer the slot holds), the entry's
    * devices as they then name them, the versions they came from and the rows not carried. A factory preset of that
-   * name there needs nothing.
+   * name there needs nothing. A record of an older form of the slot's FX drawer (olderDrawerRecord, 1.34.1) comes first:
+   * its translation (sent unless the current record of its name there has its values) and the namespace the entry then
+   * names, each in `drawers`.
    */
-  private async olderNamed(slot: Patch, e: PaletteEntry, list: { on?: DevicePresetEntry[] }): Promise<{ presets: Preset[]; devices: Map<number, PaletteEntry['devices'][number]>; from: string[]; dropped: string[] }> {
+  private async olderNamed(slot: Patch, e: PaletteEntry, list: { on?: DevicePresetEntry[] }): Promise<{ presets: Preset[]; devices: Map<number, PaletteEntry['devices'][number]>; from: string[]; dropped: string[]; drawers: DrawerMove[] }> {
     const d = this.ports.device, devs = layout(slot).devs;
-    const out = { presets: [] as Preset[], devices: new Map<number, PaletteEntry['devices'][number]>(), from: [] as string[], dropped: [] as string[] };
+    const out = { presets: [] as Preset[], devices: new Map<number, PaletteEntry['devices'][number]>(), from: [] as string[], dropped: [] as string[], drawers: [] as DrawerMove[] };
     if (!d.hasPresets) return out;
     for (const x of e.devices) {
       const asm = devs[x.dev]?.asm, a = asm === undefined ? undefined : assemblyById(slot, asm);
       if (!x.name || !a) continue;
       const s = structureAndRows(slot, a).structure, ps = drawerScope(slot, a)?.structure ?? null;
+      // (a record of an older form of its FX drawer, 1.34.1: translated, sent under its own name unless the current one
+      // of that name there has those values, and the entry pointed at it)
+      const moved = await this.olderDrawerRecord(slot, x, list);
+      if (moved) {
+        if (!sameQ16(moved.there, moved.put.values)) out.presets.push(moved.put);
+        out.devices.set(x.dev, { ...x, structure: parseInt(s, 16) >>> 0, pstructure: moved.pstructure });
+        out.drawers.push(moved);
+        continue;
+      }
       const named = (n: string): boolean => devicePresetName(n).toLowerCase() === devicePresetName(x.name).toLowerCase();
       list.on ??= await d.listPresets();
       if (list.on.some((f) => named(f.name) && (f.structure === s || f.structure === ps))) continue;

@@ -5,12 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssemblyInst } from './assembly';
 import { DeviceLink, needsEffectsText, type DeviceEvent } from './device';
-import { applyDrawerNow, setFactoryPresets, storePreset, userPresets } from './device-presets';
+import { applyDrawerNow, currentValues, setFactoryPresets, storePreset, userPresets } from './device-presets';
 import { effectDefinition, effectDefinitionInfo } from './effect-def';
 import { buildSelectedFactoryBank } from './factory-bank';
 import { allFactoryPresets } from './factory-presets';
 import { catalogEffectDef, EFFECT_CATALOG, removeEffect } from './fx-drawer';
-import { drawerScope } from './fx-preset';
+import { currentDrawerValues, drawerScope } from './fx-preset';
 import { drawerFooter } from './fx-preset-format';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
@@ -223,5 +223,27 @@ describe('DRAWER_NOW in the editor (applyDrawerNow)', () => {
     expect(applyDrawerNow(patch, deviceOf(patch, a), base, 'Lean')).toBeNull();
     expect(applyDrawerNow(patch, deviceOf(patch, a), base, 'Lean', { structure: lean.structure, name: 'Lean', values: lean.values })).toBe(a);
     expect(drawerScope(patch, a)!.structure).toBe(lean.structure);
+  });
+
+  it('a 1.33 record of another chain: today\'s Drive, its rows moved over and the dc row off, as the FM-1 rebuilt it (D-1684)', () => {
+    // (the owner's HERA 6 2: a v1 FXD1 record of the 1.33 Hera 6 drawer, 5966904f, its Drive without the dc row; here as the
+    // FM-1 hands it over after its rebuild, on a Hera 6 whose drawer holds only its Drive)
+    const Q = [15073, 655, 65536, 16384, -155538, 0, 65536, 30802, 262144, 0, 131072, 131072, 22282240, 0, 0, 13107, 65536, 65536,
+      65536, 2621, 131072, 0, 65536, 16384, 0, 65536, 131072, 328, 21845, 38207, 39322, 5243, 65536, 74711, 65536, 0, 0, 65536, 7864,
+      5898, 65536, 65536, 0, 16384000, 65536, 16384, 53084, 0, 0, 262144, 65536, 0, 197, 0, 6554, 524288, 16384, 1048576, 7798784,
+      65536, -1310720, 772800512, 620625920, 262144, 1515126784];
+    const patch = validatePatch(JSON.parse(JSON.stringify(bank.find((entry) => entry.name === 'Hera 6')!.patch)), DEFS);
+    const a = patch.assemblies!.find((x) => !!drawerScope(patch, x))!;
+    const factory = drawerScope(patch, a)!;
+    expect(factory.structure).toBe('a83a1500');
+    for (const e of factory.effects.slice(1)) removeEffect(patch, e.id);
+    expect(drawerScope(patch, a)!.effectStructures).toEqual(['6140022f']);
+    localStorage.setItem('matryoshka.presets', '[]');
+    expect(applyDrawerNow(patch, deviceOf(patch, a), factory.base, 'HERA 6 2', { structure: '5966904f', name: 'HERA 6 2', values: Q.map((v) => v / 65536) })).toBe(a);
+    const now = drawerScope(patch, a)!;
+    expect(now.structure).toBe('a83a1500');
+    expect(now.effectStructures).toEqual(factory.effectStructures);
+    const want = [...Q.slice(0, 33), 0, ...Q.slice(33)];   // (the dc row after the Drive's on, at 32: off)
+    expect(currentDrawerValues(patch, a, now, currentValues(patch, a)).map((v) => Math.round(v * 65536))).toEqual(want);
   });
 });

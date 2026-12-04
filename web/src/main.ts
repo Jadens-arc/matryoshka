@@ -47,7 +47,7 @@ import { EnvScreens } from './env-view';
 import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName, inBank, type LibrarySection as LibraryPane } from './bank';
 import { askUpdatePalette } from './update-palette-view';
 import { planSavedUpdate, updateNote, type SavedUpdatePlan } from './palette-update';
-import { olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
+import { drawerClash, olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
 import { Palette, type Chip as PaletteChip } from './palette';
 import { entryOf as paletteEntryOf, fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
@@ -3817,22 +3817,43 @@ function libraryDeviceChanged(): void {
 }
 /** an Update of the FM-1's older presets is writing (the banner then stays up for its result) */
 let olderBusy = false;
-/** an FM-1 connected holding user presets made on older versions of their instruments (owner 2026-12-02, Q16): the
+/** an FM-1 connected holding user presets made on older versions of their instruments (owner 2026-12-02, Q16), or made
+ *  on an older factory FX drawer (1.34.1: before the dc row or DUCK, which the FM-1 refuses on today's drawer): the
  *  pinned banner (D-1503) says "N presets on your FM-1 were made on older versions · Update"; Update writes each back
- *  translated for today's version, the originals onto the Replaced history, its result in the banner, with Undo */
+ *  translated for today's version, the originals onto the Replaced history (an older drawer's stays), points the palette
+ *  entries that named an older drawer's at its translation, its result in the banner, with one Undo. A drawer preset
+ *  whose name a current preset of other values has is replaced only when ticked (never numbered, owner 2026-12-03) */
 async function offerOlderPresets(): Promise<void> {
   if (!device.connected || !device.hasPresets || olderBusy) return;
   const list = await olderOnFm1(device).catch(() => []);
   if (!list.length || !device.connected || olderBusy) return;
   olderBanner.offer(olderOnFm1Text(list.length), 'Update', () => void (async () => {
+    const clash = list.filter(drawerClash);
+    let replace = new Set<string>();
+    if (clash.length) {
+      const ticked = await askUpdatePalette(clash.map((o) => ({ line: o.update.name, notes: [`made on the ${o.tag} FX drawer; the FM-1 also has a ${o.update.name} for today's, with other values: ticked, this one translated replaces it (that one goes to Library › Presets › Replaced); unticked, both stay as they are`], opt: 'replace' as const })),
+        { title: 'Replace these presets on the FM-1?', text: 'Each preset below was made on an older FX drawer, and the FM-1 has another of its name for today’s. Tick the ones whose older version should take that name; the others are left as they are. Undo puts everything back.' });
+      if (!ticked) return;
+      replace = new Set(ticked.map((i) => clash[i].update.name));
+    }
     olderBusy = true;
     olderBanner.say(`Updating ${list.length} preset${list.length === 1 ? '' : 's'} on the FM-1…`, false);
     try {
-      const r = await updateOlderOnFm1(list, device);
-      olderBanner.say(r.line, true);
-      devStatus(r.line);
+      const r = await updateOlderOnFm1(list, device, { replace });
+      const moved = await palette?.repointOlderDrawers().catch(() => null);
+      const line = `${r.line}${moved?.done.length ? `; palette ${moved.done.map((p) => p + 1).join(', ')} pointed at ${moved.done.length > 1 ? 'them' : 'it'} again` : ''}`;
+      olderBanner.say(line, true);
+      devStatus(line);
       libraryPanes.presets?.refresh();
-      if (r.updated) showUndo(r.line, () => void r.undo().then((t) => { devStatus(t); showToast(t); libraryPanes.presets?.refresh(); }));
+      renderPalette();
+      if (r.updated || moved?.done.length) showUndo(line, () => void (async () => {
+        await moved?.undo().catch(() => undefined);
+        const t = await r.undo();
+        devStatus(t);
+        showToast(t);
+        libraryPanes.presets?.refresh();
+        renderPalette();
+      })());
     } catch (e) {
       olderBanner.say(`Updating the FM-1's presets failed: ${(e as Error).message}`, true);
     } finally {
