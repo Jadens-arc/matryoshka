@@ -1101,7 +1101,7 @@ static int drw_preset(uint32_t d, const char *nm, int n)
     uint32_t *st = drw_st;                              /* (sl_buf's: the DRAWER section out of ps_vbuf before the build) */
     const int32_t *sec;
     const uint8_t *src;
-    uint32_t w, k, ns, cap = 0, len = 0, miss = 0, slen, key = pr_key;
+    uint32_t w, k, ns, cap = 0, len = 0, miss = 0, slen, key = pr_key, older;
     dp_at_t s;
     uint8_t *buf;
     int rc;
@@ -1110,12 +1110,14 @@ static int drw_preset(uint32_t d, const char *nm, int n)
         return -1;
     for (k = 0; k < ns; k++)
         st[k] = (uint32_t)sec[1u + k];
+    older = dp_dc_swap(st, ns, DO_DC_WAS, DO_DC_NOW);   /* (a 1.33 Drive / Overdrive rebuilt as today's, D-1684) */
     src = pages_src(&slen);
     buf = src ? drw_buf(&cap) : 0;
     rc = buf ? drw_build(src, slen, buf, &len, cap, pg_dev[d].bin, st, ns, &miss) : DRW_SHAPE;
-    if (rc == DRW_OK && (dp_pb_open(&s, buf, &len, cap, pg_dev[d].bin, pg_dev[d].structure) || !ds_check(&s, n)))
+    if (rc == DRW_OK && (dp_pb_open(&s, buf, &len, cap, pg_dev[d].bin, pg_dev[d].structure) || !(k = (uint32_t)ds_check(&s, n))))
         rc = DRW_SHAPE;
     if (rc == DRW_OK) {
+        n = (int)k;                                     /* (ds_check's count: a 1.33 record's with its dc rows) */
         (void)dp_rows(&s, n, 1);
         pb_name(&s, nm);
         for (k = 0; k < PS_NAME && nm[k]; k++)
@@ -1128,6 +1130,8 @@ static int drw_preset(uint32_t d, const char *nm, int n)
         drw_switch(len);
         return 0;
     }
+    if (older)
+        (void)dp_dc_swap(st, ns, DO_DC_NOW, DO_DC_WAS);
     drw_partial(d, st, ns, n);
     dp_name_set(d, nm);
     pg_pstructure[d] = key;

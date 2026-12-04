@@ -427,10 +427,81 @@ static void drt_refusals(void)
     ct_reset();
 }
 
+/* a v2 drawer preset whose DRAWER names the 1.33 form of a Drive (no dc row, D-1684) and whose chain differs from the
+ * device's drawer: the rebuild takes today's Drive, its rows mapped and the dc row off, not EFFECT MISSING */
+static void drt_older_rebuild(void)
+{
+    static int32_t fx[PS_MAXV], old[PS_MAXV], rows[PS_MAXV], want[PS_MAXV];
+    uint32_t d, ds, st[ENG_FX_EFFECTS], was[ENG_FX_EFFECTS], sth[ENG_FX_EFFECTS], n, nh, nv, nfx = 0, nr, at = 0, nold = 0, e,
+             k, i, j, rn, first, cnt, sw, older = 0, t;
+    int r;
+    char nm[M1_NAME + 1u], dst[M1_NAME + 1u];
+    host_ps_init();
+    check("older drawer rebuild: Hera 6 has a drawer", !drt_pick("HERA 6", 0, &ds, st, &n) && dp_drawer(ds, &first, &cnt));
+    nv = dp_values(ds);
+    if (nv > pg_dev[ds].nrows + 4u)
+        nfx = nv - pg_dev[ds].nrows - 4u;
+    memcpy(fx, pr_vals + pg_dev[ds].nrows, 4u * nfx);
+    for (e = 0; e < n && e < cnt; e++) {                  /* (its 1.33 form: each dc form without its dc row) */
+        rn = pg_dev[pages_dev_of(eng_fx_device(first + e))].nrows;
+        for (k = 0; k < DO_DC_N && DO_DC_NOW[k] != st[e]; k++)
+            ;
+        was[e] = k < DO_DC_N ? DO_DC_WAS[k] : st[e];
+        old[nold++] = fx[at];
+        if (k < DO_DC_N) {
+            older++;
+            for (j = 0; j < DO_DC_NROWS[k]; j++)
+                if (DO_DC_OPS[k][j] == DO_DC)
+                    fx[at + 1u + j] = 0;                  /* (what it loads as: the dc row off) */
+                else
+                    old[nold + DO_DC_OPS[k][j]] = fx[at + 1u + j];
+            nold += DO_DC_NROWS[k] - 1u;
+        } else
+            for (i = 0; i < rn; i++)
+                old[nold++] = fx[at + 1u + i];
+        at += 1u + rn;
+    }
+    check("older drawer rebuild: Hera 6's drawer holds a Drive with its dc row", older > 0u && at == nfx);
+    for (t = 0; t < 2u; t++) {
+        /* first Hera 6 itself (its drawer's 1.33 form: no rebuild, ds_check translates), then the first factory instrument
+         * whose drawer is another chain (the rebuild, the Drive as today's first) */
+        dst[0] = 0;
+        for (i = 0; i < fc_npatches() && !dst[0]; i++)
+            if (!fc_patch_info(i, nm, 0, 0) && !drt_pick(nm, 0, &d, sth, &nh)
+                && (t ? nh != n || memcmp(sth, st, 4u * n) : !strcmp(nm, "HERA 6")))
+                memcpy(dst, nm, sizeof dst);
+        check(t ? "older drawer rebuild: a factory instrument of another chain" : "older drawer rebuild: back on Hera 6", dst[0] != 0);
+        if (!dst[0] || drt_pick(dst, 0, &d, sth, &nh))
+            break;
+        nr = pg_dev[d].nrows;
+        (void)dp_values(d);
+        memcpy(rows, pr_vals, 4u * nr);
+        check("older drawer rebuild: a v2 preset of Hera 6's 1.33 drawer stores", !drt_preset_put(d, "OLD HERA", rows, nr, old, nold, was, n));
+        memcpy(want, rows, 4u * nr);
+        memcpy(want + nr, fx, 4u * nfx);
+        r = fx_preset_index(d, fxd_hash(pg_dev[d].structure, n, was), "OLD HERA");
+        check("older drawer rebuild: listed", r >= 0);
+        sw = host_drw_switches;
+        msg_text[0] = 0;
+        check("older drawer rebuild: it loads", r >= 0 && !dp_load(d, (uint32_t)r));
+        check(t ? "older drawer rebuild: another chain: the drawer rebuilt (no EFFECT MISSING)"
+                : "older drawer rebuild: its own drawer: no rebuild", host_drw_switches == sw + t && !msg_text[0]);
+        for (d = t ? 0u : d; t && d < pg_ndev && pg_dev[d].structure != (uint32_t)host_drw_told_key; d++)
+            ;
+        check("older drawer rebuild: the drawer holds today's chain (the Drive with its dc row)",
+              d < pg_ndev && dp_structure(d) == fxd_hash(pg_dev[d].structure, n, st));
+        nv = d < pg_ndev ? dp_values(d) : 0u;
+        check("older drawer rebuild: every row the preset's value, each Drive's rows mapped and its dc row off",
+              nv == nr + nfx + 4u && !memcmp(pr_vals, want, 4u * (nr + nfx)));
+        host_ps_init();
+    }
+}
+
 static void drawer_suite(void)
 {
     drt_splice_all();
     drt_preset_load();
+    drt_older_rebuild();
     drt_refusals();
     ct_reset();
 }

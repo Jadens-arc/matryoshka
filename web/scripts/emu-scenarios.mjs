@@ -466,6 +466,7 @@ const FILTER_MIDI = (only) => {
       const send = p.send.bind(p);
       p.send = (d, t) => { if (d[0] === 0xf0 && d[1] === 0x7d) window.__sent.push([Math.round(performance.now()), d[4], d.length, Array.from(d.slice(5, 9))]); return send(d, t); };
       p.__wrapped = true;
+      window.__m1out = p;                               // (a raw frame to the FM-1: olderDrawerPreset's 1.33-style PRESET_PUT)
     }
     return new Proxy(a, {
       get(t, k) {
@@ -4312,6 +4313,124 @@ async function main() {
         await check('v2 preset: palette 8 keeps its tempo, 97 bpm', e?.slot === slot && e?.tempo === 97, JSON.stringify(e));
       } finally {
         await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
+      }
+    },
+    // 1.34.1 (D-1684): a drawer preset of the 1.33 Hera 6 drawer (its Drive without the dc row), the owner's HERA 6 2 as
+    // his FM-1 holds it (a v1 FXD1 record under 5966904f, 65 values), stored by a raw PRESET_PUT; a palette entry naming it
+    // (that namespace) on the factory HERA 6 slot. The switch plays it: the footer names HERA 6 2, which only a preset the
+    // FM-1 wrote into the slot's binary does (1.34.0 refused it and played the bare patch). Then the preset and the entry
+    // go, as they were
+    async olderDrawerPreset() {
+      const OLD = 0x5966904f, BASE = 0x24fe2e10, NAME = 'HERA 6 2', pos = 7;
+      const Q = [15073, 655, 65536, 16384, -155538, 0, 65536, 30802, 262144, 0, 131072, 131072, 22282240, 0, 0, 13107, 65536, 65536,
+        65536, 2621, 131072, 0, 65536, 16384, 0, 65536, 131072, 328, 21845, 38207, 39322, 5243, 65536, 74711, 65536, 0, 0, 65536, 7864,
+        5898, 65536, 65536, 0, 16384000, 65536, 16384, 53084, 0, 0, 262144, 65536, 0, 197, 0, 6554, 524288, 16384, 1048576, 7798784,
+        65536, -1310720, 772800512, 620625920, 262144, 1515126784];
+      const hex = (v) => (v >>> 0).toString(16).padStart(8, '0');
+      await check('older drawer preset: Hera 6 opens, synced', await openSynced('Hera 6'));
+      const slot = (await page.evaluate(() => window.__m1test.slots())).findIndex((s) => s.used && s.name === 'HERA 6');
+      if (slot < 0) return skip('older drawer preset: the palette plays a 1.33 drawer preset', 'no HERA 6 slot in the bank');
+      const was = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+      try {
+        // (as a 1.33 FM-1 or editor stored it: PRESET_PUT v1, which the 1.34 editor no longer sends for a drawer preset)
+        await page.evaluate(async ([st, nm, q]) => {
+          const { presetPutFrame } = await import('/src/protocol.ts');
+          window.__m1out.send(presetPutFrame(st, nm, q.map((v) => v / 65536)));
+        }, [hex(OLD), NAME, Q]);
+        const listed = await until(async () => (await page.evaluate(() => window.__m1test.presets()))
+          .find((p) => p.structure === hex(OLD) && p.name === NAME && p.n === Q.length), 3000);
+        await check('older drawer preset: HERA 6 2 stored as 1.33 did (v1, under the 1.33 drawer, 65 values)', !!listed);
+        await page.evaluate(([p, s, json, d]) => window.__m1test.putPaletteEntry(p, { ...window.__m1test.entryFor(s, 'HERA 6', json), devices: [d] }),
+          [pos, slot, await patchJson(), { dev: 4, structure: BASE, pstructure: OLD, name: NAME }]);
+        const e = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        await check('older drawer preset: palette 8 names it on the HERA 6 slot', e?.slot === slot && e.devices.some((d) => d.name === NAME && d.pstructure === OLD), JSON.stringify(e));
+        await openSynced('8 Lire');                     // (another sound first: the switch loads the slot)
+        await emu.key(B.home, true);
+        await emu.elapse(100);
+        await emu.key(BLACK[pos], true);
+        await emu.elapse(80);
+        await emu.key(BLACK[pos], false);
+        await emu.elapse(60);
+        await emu.key(B.home, false);
+        const shown = await emu.waitText(NAME, 4000);
+        await emu.snap('older-drawer-preset');
+        await check('older drawer preset: palette 8 plays HERA 6 2, not the bare patch (the footer names it)', shown,
+          DEVICE ? (await emu.texts()).join(' | ') : 'the emulator\'s LCD: older-drawer-preset.png');
+      } finally {
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
+        await page.evaluate(([st, nm]) => window.__m1test.dropFm1Preset(st, nm), [hex(OLD), NAME]).catch(() => {});
+      }
+    },
+    // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, DUCK off) as a v2
+    // record naming the 1.33 Hera 6 drawer, on a Hera 6 whose drawer is another chain (a variant holding only its first
+    // effect, loaded first: the drawerRebuild path). PRESET loads it: the FM-1 rebuilds the drawer with today's Drive, its
+    // rows moved over and the dc row off, not the old Drive. Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the
+    // device as it now is, and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
+    async olderDrawerRebuild() {
+      const BASE = 0x24fe2e10, NOW = 'a83a1500', OLD = '5966904f', NAME = 'HERA 6 2', VARIANT = 'ZZ DRAWER';
+      const DRAWER = ['9b7858ac', 'a2d9b7f9', '97d6e60c', '402119ae'];   // (1.33: the 1.26 Drive before its dc row, D-1127)
+      const Q = [15073, 655, 65536, 16384, -155538, 0, 65536, 30802, 262144, 0, 131072, 131072, 22282240, 0, 0, 13107, 65536, 65536,
+        65536, 2621, 131072, 0, 65536, 16384, 0, 65536, 131072, 328, 21845, 38207, 39322, 5243, 65536, 74711, 65536, 0, 0, 65536, 7864,
+        5898, 65536, 65536, 0, 16384000, 65536, 16384, 53084, 0, 0, 262144, 65536, 0, 197, 0, 6554, 524288, 16384, 1048576, 7798784,
+        65536, -1310720, 772800512, 620625920, 262144, 1515126784];
+      const hex = (v) => (v >>> 0).toString(16).padStart(8, '0');
+      const live = async (on) => {
+        if ((await T()).live === on) return true;
+        await page.evaluate(() => document.getElementById('dev-sync-btn')?.click());
+        if (on && (await until(async () => (await T()).syncAsk, 1500))) await page.click('#sync-ask button[value="sync"]');
+        return !!(await until(async () => (await T()).live === on && (!on || (await T()).chip === 'synced'), 6000));
+      };
+      const drop = async () => {
+        for (const p of (await page.evaluate(() => window.__m1test.presets()).catch(() => [])).filter((x) => x.name === NAME))
+          await page.evaluate(([s, n]) => window.__m1test.dropFm1Preset(s, n), [p.structure, p.name]).catch(() => {});
+      };
+      await check('older drawer rebuild: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await emu.elapse(300);
+      await check('older drawer rebuild: Hera 6\'s factory drawer is today\'s (a83a1500)', (await page.evaluate(() => window.__m1test.drawerNow('Hera 6')))?.structure === NOW);
+      try {
+        await drop();
+        await page.evaluate(async ([st, nm, q, drawer]) => {
+          const { presetPut2Frames } = await import('/src/protocol.ts');
+          const { encodePresetV2 } = await import('/src/preset-v2.ts');
+          for (const f of presetPut2Frames(st, nm, encodePresetV2({ values: q.map((v) => v / 65536), drawer }))) window.__m1out.send(f);
+        }, [hex(BASE), NAME, Q, DRAWER]);
+        const listed = await until(async () => (await page.evaluate(() => window.__m1test.presets()))
+          .find((p) => p.structure === OLD && p.name === NAME && p.n === Q.length), 3000);
+        await check('older drawer rebuild: HERA 6 2 stored as a v2 record of the 1.33 Hera 6 drawer (5966904f, 65 values)', !!listed);
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1), VARIANT);
+        await check('older drawer rebuild: a variant of one effect stored', !!r && r.values > 0, JSON.stringify(r));
+        if (!listed || !r) return;
+        await check('older drawer rebuild: Hera 6 opens again', await openSynced('Hera 6'));
+        let at = false;
+        for (let i = 0; i < 6 && !at; i++) {   // (the user presets after the factory ones: the variant sorts last)
+          await emu.turn(ENC.preset, -1);
+          at = await emu.waitText(`PRESET ${VARIANT}`, 1200);
+        }
+        await check('older drawer rebuild: PRESET loads the variant: Hera 6\'s drawer is another chain now', at
+          && !!(await until(async () => (await page.evaluate(() => window.__m1test.drawerNow('Hera 6')))?.structure === r.structure, 5000)));
+        await emu.elapse(600);
+        await emu.turn(ENC.preset, -1);
+        const loaded = await emu.waitText(`PRESET ${NAME}`, 2000);
+        await check('older drawer rebuild: PRESET left loads HERA 6 2', loaded);
+        if (!loaded) return;
+        await check('older drawer rebuild: no EFFECT MISSING, no FX DRAWER NOT REBUILT', !(await emu.waitText('EFFECT MISSING', 800)) && !(await emu.text('NOT REBUILT')));
+        await emu.snap('older-drawer-rebuild');
+        await emu.elapse(1200);
+        await check('older drawer rebuild: Live off', await live(false));
+        await emu.key(B.env, true);
+        await emu.elapse(150);
+        await emu.tap(B.save);
+        await emu.elapse(150);
+        await emu.key(B.env, false);
+        await check(`older drawer rebuild: ENV held + SAVE stores ${NAME}`, await emu.waitText(`STORED ${NAME}`, 3000));
+        const saved = await until(async () => (await page.evaluate(() => window.__m1test.presets())).find((p) => p.name === NAME && p.structure !== OLD), 3000);
+        await check('older drawer rebuild: the FM-1\'s rebuilt drawer is today\'s Hera 6 drawer (the Drive with its dc row), its value count one more',
+          saved?.structure === NOW && saved.n === Q.length + 1, JSON.stringify(saved));
+      } finally {
+        await drop();
+        await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true), VARIANT).catch(() => {});
+        await live(true);
+        await openSynced('Hera 6');
       }
     },
     // 1.34 (#1550 Q13, D-1691..D-1693; #1551 N7, D-1694): SAVE on a factory slot (8 Lire: its engine is on Init). K1 turned

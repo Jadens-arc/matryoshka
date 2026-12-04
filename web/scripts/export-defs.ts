@@ -27,6 +27,7 @@ import { buildRegion, contentVersion, imageCopies, KIND_REGION, KIND_TIER, readH
 import { FIRMWARE_TIER, FIRMWARE_TIER_OVERRIDES } from '../src/factory-tiers';
 import * as SPK from '../src/speak';
 import { aotHeader } from './gen-aot';
+import { drawerOlderHeader } from './drawer-older-h';
 import patternDefaults from '../src/preset-patterns.json';
 import { releasedFactoryHas } from './released-factory-names';
 import { packedListC } from './factory-lz';
@@ -531,4 +532,5 @@ writeFileSync(new URL('../../firmware/src/controls.h', import.meta.url), control
   writeFileSync(readme, readmeWithControls(readFileSync(readme, 'utf8')));
 }
 writeFileSync(new URL('../../firmware/src/aot_gen.h', import.meta.url), aotHeader());   // the compiled factory assemblies (#808)
-console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, aot_gen.h');
+writeFileSync(new URL('../../firmware/src/drawer_older.h', import.meta.url), drawerOlderHeader());   // older drawer forms (D-1684)
+console.log('wrote defs.h, presets.h, factory_tier.h, public/firmware/matryoshka-factory.bin, public/firmware/factory-sets.json, controls.h, the README\'s controls, test/factory_region.h, test/pattern_cases.h, aot_gen.h, drawer_older.h');
