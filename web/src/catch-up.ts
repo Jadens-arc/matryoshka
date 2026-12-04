@@ -139,7 +139,14 @@ async function convert(c: Convertible, patch: Patch, from: string, ports: CatchU
         const factory = deviceName(c.factory);
         await d.uploadSlot(s.slot, factory, FM1_PRESETS[c.factory]());
         slot = { slot: s.slot, name: s.name, bin };
-        const entry = (e: PaletteEntry): PaletteEntry => ({ ...entryOf(truePresetNames(c.base, [...presets, ...stored]), s.slot, factory), pattern: e.pattern });
+        // (an entry that names presets of its own keeps them: it played the slot with them, and plays the factory patch
+        // with them the same; each device it leaves on the slot's values takes the converted patch's preset. Owner
+        // 2026-12-03: "conversions never lose settings")
+        const entry = (e: PaletteEntry): PaletteEntry => {
+          const made = entryOf(truePresetNames(c.base, [...presets, ...stored]), s.slot, factory);
+          const own = e.devices.filter((x) => x.name);
+          return { ...made, devices: [...made.devices.filter((v) => !own.some((x) => x.dev === v.dev)), ...own].sort((a, b) => a.dev - b.dev), pattern: e.pattern };
+        };
         entries = await ports.palette()?.rewriteEntries((e) => (e.slot === s.slot ? entry(e) : null)) ?? [];
         parts.push(`FM-1 slot ${s.slot + 1} is the factory ${c.factory} again${entries.length ? `, palette ${entries.map((x) => x.pos + 1).join(', ')} on it with the preset` : ''}`);
       }

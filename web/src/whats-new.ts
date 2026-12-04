@@ -11,6 +11,12 @@ const USED = ['matryoshka.patch', 'matryoshka.patches', 'modular-1.patch', 'modu
 
 /** the main changes, by "major.minor"; a version without an entry shows no card */
 export const HIGHLIGHTS: Record<string, string[]> = {
+  '1.35': [
+    'On the FM-1, turning PRESET to an FX drawer preset with other effects now swaps the drawer to those effects. While the sequencer plays, the swap fades out and back in on the bar line.',
+    'A drawer preset keeps every setting of its effects, and a swap never drops one: an effect that stays keeps its settings, one that comes in takes the preset\'s.',
+    'The FM-1 keeps the definitions of your own effects that a preset needs, also after a restart. The Library\'s effects come with the factory sounds.',
+    'Factory sounds version 30 carry the boot logo too. An FM-1 without them shows MATRYOSHKA in letters while it starts.',
+  ],
   '1.34': [
     'Speak: a new module that says what you type, with the klatt voice on the Voices shelf. A patch with a Speak needs firmware 1.34 on the FM-1; every other patch still syncs with 1.33.',
     'Presets glide into place instead of clicking, on the FM-1 and in the editor (under Live too), and a preset on the FM-1 can hold up to 351 values with its pattern.',

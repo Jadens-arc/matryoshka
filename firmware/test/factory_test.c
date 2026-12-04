@@ -235,9 +235,10 @@ int main(void)
     printf("        (the region: %u of %u bytes, %u patches; the firmware tier: %u bytes, %u patches)\n", (unsigned)len,
            (unsigned)FC_SIZE, (unsigned)fr.npatch, (unsigned)sizeof FC_TIER, (unsigned)ft.npatch);
     check("  it fits the region with the header", len <= FC_SIZE && fr.len + FC_HDR == len);
-    check("  the tier carries no presets, no patterns; neither carries migrations (D-865: none from 1.29)",
+    check("  the tier carries no presets, no patterns; neither carries migrations (D-865: none from 1.29); the region's header "
+          "bytes 30..31 count its built-in effects (layout 5, D-1687)",
           !ft.npreset && !ft.npattern && ft.kind == FC_KIND_TIER && fr.kind == FC_KIND_REGION && !fc_u16(FC_TIER + 30) &&
-          !fc_u16(img + 30));
+          fc_u16(img + 30) == fr.neffect && fr.neffect >= 36u);
     {
         int clear = 1;
         for (s = 0; s * 0x1000u + 0xF00u + LDR_REC_LEN <= len; s++)

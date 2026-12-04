@@ -92,6 +92,7 @@ typedef struct {
     uint16_t version;
     uint32_t set, len, crc;
     uint16_t npatch, npreset, npattern, nreleased, ndict;
+    uint16_t neffect;                   /* layout 5: the built-in effects (header bytes 30..31; in the struct's padding) */
     uint32_t patch, preset, dict, pattern, released;
     uint8_t bits;                       /* a dictionary index's bits (1..16) */
     uint8_t kind;                       /* FC_KIND_REGION, FC_KIND_TIER */
@@ -176,6 +177,7 @@ static int fc_parse(const uint8_t *b, fc_hdr_t *h)
     h->npattern = (uint16_t)fc_u16(b + 24);
     h->nreleased = (uint16_t)fc_u16(b + 26);
     h->ndict = (uint16_t)fc_u16(b + 28);
+    h->neffect = (uint16_t)(h->layout >= 5u ? fc_u16(b + 30) : 0u);
     h->patch = fc_u32(b + 32);
     h->preset = fc_u32(b + 36);
     h->dict = fc_u32(b + 40);
@@ -403,6 +405,46 @@ static uint32_t fc_logo(uint32_t *off)
         return 0;
     *off = FC_HDR + fr.len - n;
     return n;
+}
+
+/* ---- the built-in factory effects (layout 5, #1546; drawer.c): the region's alone, where layouts 1..4 kept the empty
+ * migrations' section (header bytes 30..31 count them, 52..55 the section's offset): 12 bytes each, u32 structure, u32
+ * offset of its packed EFD1 record (from the image's start), u16 packed length, u16 length */
+
+static uint32_t fc_neffects(void) { fc_ready(); return fc_region && fr.layout >= 5u ? fr.neffect : 0u; }
+static uint32_t fc_effects_at(void)                 /* (its offset, read from the header: no RAM for it) */
+{
+    uint8_t b[4];
+    return fc_rd(1, 52u, b, 4u) ? FC_SIZE : fc_u32(b);
+}
+/* effect k's entry: its structure and length; 0 ok */
+static int fc_effect_at(uint32_t k, uint32_t *structure, uint32_t *len)
+{
+    uint8_t e[12];
+    if (k >= fc_neffects() || fc_rd(1, fc_effects_at() + 12u * k, e, sizeof e))
+        return -1;
+    *structure = fc_u32(e);
+    *len = fc_u16(e + 10);
+    return 0;
+}
+/* the definition of `structure` into dst (cap bytes; its packed bytes are read into dst's end first): its length, -1 none
+ * (or one that does not fit, does not unpack) */
+static int32_t fc_effect(uint32_t structure, uint8_t *dst, uint32_t cap)
+{
+    uint8_t e[12];
+    uint32_t k, z, n;
+    for (k = 0; k < fc_neffects(); k++) {
+        if (fc_rd(1, fc_effects_at() + 12u * k, e, sizeof e))
+            return -1;
+        if (fc_u32(e) != structure)
+            continue;
+        z = fc_u16(e + 8);
+        n = fc_u16(e + 10);
+        if (z + n > cap || fc_rd(1, fc_u32(e + 4), dst + cap - z, z))
+            return -1;
+        return lz_unpack(dst + cap - z, z, dst, n) == (int32_t)n ? (int32_t)n : -1;
+    }
+    return -1;
 }
 
 /* ---- the factory engines' presets (the region's alone) */

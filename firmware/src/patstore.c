@@ -40,7 +40,11 @@
 #define PT_MAGIC 0x31544150u            /* "PAT1": a committed record */
 #define PT_KMAGIC 0x4B544150u           /* "PATK": a committed record kept as a copy (FX+SAVE, PAT_PUT's PAT_KEPT; #1202 P1):
                                          * patlink.c pl_gc never frees it, and only a kept put writes over it */
-#define PT_LIVE(m) ((m) == PT_MAGIC || (m) == PT_KMAGIC)
+#define PT_LIVE(m) ((m) == PT_MAGIC || (m) == PT_KMAGIC)   /* a committed pattern */
+#define PT_EMAGIC 0x31584645u           /* "EFX1": a committed effect definition (Q17, #1546; drawer.c): its payload an EFD1
+                                         * record (web/src/effect-def.ts), its name the effect's. It takes an id as a pattern
+                                         * does; every pattern call leaves it alone (PT_LIVE), the store's own walks keep it */
+#define PT_KEPT(m) (PT_LIVE(m) || (m) == PT_EMAGIC)   /* a committed record of either kind */
 #define PT_SMAGIC 0x31535450u           /* "PTS1": a formatted sector */
 #define PT_SEC 0x1000u
 #define PT_SHDR 16u                     /* the sector header */
@@ -256,7 +260,7 @@ static uint32_t pt_live(uint32_t sec)
     pt_hdr_t h;
     uint32_t loc = sec * PT_SEC, n = 0;
     for (; !pt_iter(&loc, &h) && loc / PT_SEC == sec; loc += pt_size(h.len))
-        n += PT_LIVE(h.magic) ? pt_size(h.len) : 0u;
+        n += PT_KEPT(h.magic) ? pt_size(h.len) : 0u;
     return n;
 }
 
@@ -306,7 +310,7 @@ static int pt_compact(uint32_t r)
     if (t == PT_NSEC || v == PT_NSEC || PT_SEC - PT_SHDR - live < r)
         return -2;
     for (loc = v * PT_SEC; !pt_iter(&loc, &h) && loc / PT_SEC == v; loc += pt_size(h.len)) {
-        if (!PT_LIVE(h.magic))
+        if (!PT_KEPT(h.magic))
             continue;
         if (pt_emit(t, &h, 0, PT_BASE + loc + PT_HDR))
             return -1;
@@ -413,7 +417,7 @@ static void pt_scan(void)
             pt_see_id(h.nextid);
             if (h.magic != 0xFFFFFFFFu && h.seq >= pt_seq) /* (a record never committed may have its number half written) */
                 pt_seq = h.seq + 1u;
-            if (!PT_LIVE(h.magic))
+            if (!PT_KEPT(h.magic))
                 continue;
             if (h.id < 1u || h.id > PT_ID_MAX || n >= PT_TAB || pt_crc_ok(loc, &h)) {
                 (void)pt_kill(loc);                         /* (foreign bytes) */
@@ -504,22 +508,34 @@ static void pt_find_many(const uint16_t *ids, uint32_t n, int32_t *at, uint32_t 
             }
 }
 
-/* store a pattern: *id 0 a new one (its id assigned into *id), else over that live id (the old record is killed once
- * the new one is committed); kept: as a kept copy (PT_KMAGIC). A put over an id writes over it only when both are kept or
- * neither is, else -4 (SAVE then makes a new entry). 0 ok, -1 flash, -2 full, -3 range (len 0 / > PT_MAX / ids used
- * up), -4 missing */
-static int pt_put(uint32_t *id, const char *name, const uint8_t *p, uint32_t len, int kept)
+/* the live effect definition (EFX1) of this structure (its payload's bytes 4..7), the newest should a cut have left two:
+ * its store offset and header, -1 none (or no store) */
+static int pt_fx_find(uint32_t structure, pt_hdr_t *out)
+{
+    pt_hdr_t h;
+    uint32_t loc;
+    uint8_t s[4];
+    int at = -1;
+    if (!pt_on)
+        return -1;
+    pt_ensure();
+    for (loc = 0; !pt_iter(&loc, &h); loc += pt_size(h.len))
+        if (h.magic == PT_EMAGIC && h.len >= 8u && !st_read(PT_BASE + loc + PT_HDR + 4u, s, 4u)
+            && ((uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24) == structure
+            && (at < 0 || h.seq > out->seq)) {
+            *out = h;
+            at = (int)loc;
+        }
+    return at;
+}
+
+/* write a record of this magic: over the pattern *id (fx 0; *id 0 a new one), or over the effect definition of structure
+ * fx (its id kept, a new one for a new structure); the old record is killed once the new one is committed */
+static int pt_write(uint32_t *id, const char *name, const uint8_t *p, uint32_t len, uint32_t magic, uint32_t fx)
 {
     pt_hdr_t h, o;
     uint32_t i, end, sec, r = pt_size(len);
     int old = -1, rc;
-    if (!pt_on)
-        return -1;
-    pt_ensure();
-    if (len < 1u || len > PT_MAX || (!*id && pt_nextid > PT_ID_MAX))
-        return -3;
-    if (*id && (pt_find(*id, &o) < 0 || (o.magic == PT_KMAGIC) != (kept != 0)))
-        return -4;
     sec = pt_pick(r);
     if (sec == PT_NSEC) {
         rc = pt_compact(r);
@@ -529,9 +545,12 @@ static int pt_put(uint32_t *id, const char *name, const uint8_t *p, uint32_t len
         if (sec == PT_NSEC)
             return -2;
     }
-    if (*id)
-        old = pt_find(*id, &o);                         /* (compaction moves records) */
-    h.magic = kept ? PT_KMAGIC : PT_MAGIC;
+    if (fx && (old = pt_fx_find(fx, &o)) >= 0)          /* (compaction moves records) */
+        *id = o.id;                                     /* (a replacement keeps its id: a cut before the kill leaves twins
+                                                         * the scan settles by id, as for patterns) */
+    else if (*id)
+        old = pt_find(*id, &o);
+    h.magic = magic;
     h.seq = pt_seq++;
     h.id = (uint16_t)(*id ? *id : pt_nextid++);         /* (a new id is taken even if the write fails: never reused) */
     h.len = (uint16_t)len;
@@ -550,6 +569,78 @@ static int pt_put(uint32_t *id, const char *name, const uint8_t *p, uint32_t len
         (void)pt_kill((uint32_t)old);                   /* only now: the replaced record goes */
     *id = h.id;
     return 0;
+}
+
+/* store a pattern: *id 0 a new one (its id assigned into *id), else over that live id (the old record is killed once
+ * the new one is committed); kept: as a kept copy (PT_KMAGIC). A put over an id writes over it only when both are kept or
+ * neither is, else -4 (SAVE then makes a new entry). 0 ok, -1 flash, -2 full, -3 range (len 0 / > PT_MAX / ids used
+ * up), -4 missing */
+static int pt_put(uint32_t *id, const char *name, const uint8_t *p, uint32_t len, int kept)
+{
+    pt_hdr_t o;
+    if (!pt_on)
+        return -1;
+    pt_ensure();
+    if (len < 1u || len > PT_MAX || (!*id && pt_nextid > PT_ID_MAX))
+        return -3;
+    if (*id && (pt_find(*id, &o) < 0 || (o.magic == PT_KMAGIC) != (kept != 0)))
+        return -4;
+    return pt_write(id, name, p, len, kept ? PT_KMAGIC : PT_MAGIC, 0);
+}
+
+/* ---- the effect store (Q17, #1546): EFX1 records, one per effect structure (drawer.c reads them, proto.c's EFFECTS
+ * writes them). The definition of `structure` into dst (cap bytes): its length, -1 none (no store, a CRC that fails) */
+static int32_t pt_fx_get(uint32_t structure, uint8_t *dst, uint32_t cap)
+{
+    pt_hdr_t h;
+    uint32_t i;
+    int at = pt_fx_find(structure, &h);
+    if (at < 0 || h.len > cap || pt_load((uint32_t)at, &h, sl_buf))
+        return -1;
+    for (i = 0; i < h.len; i++)
+        dst[i] = sl_buf[PT_NAME + i];
+    return h.len;
+}
+/* store an effect definition (an EFD1 record, len bytes; its structure at bytes 4..7) under its name, over the one of its
+ * structure: 0 ok, -1 flash or no store, -2 full, -3 range (its length, ids used up); *id its id */
+static int pt_fx_put(const char *name, const uint8_t *p, uint32_t len, uint32_t *id)
+{
+    if (!pt_on)
+        return -1;
+    pt_ensure();
+    if (len < 8u || len > PT_MAX || pt_nextid > PT_ID_MAX)
+        return -3;
+    *id = 0;
+    return pt_write(id, name, p, len, PT_EMAGIC,
+                    (uint32_t)p[4] | (uint32_t)p[5] << 8 | (uint32_t)p[6] << 16 | (uint32_t)p[7] << 24);
+}
+/* delete the definition of structure; 0 ok, -4 none, -1 flash */
+static int pt_fx_del(uint32_t structure)
+{
+    pt_hdr_t h;
+    int at = pt_fx_find(structure, &h);
+    if (at < 0)
+        return -4;
+    return pt_kill((uint32_t)at) ? -1 : 0;
+}
+/* the k-th live effect definition in store order (its structure into *structure, its header into *out); 0 found */
+static int pt_fx_at(uint32_t k, uint32_t *structure, pt_hdr_t *out)
+{
+    pt_hdr_t h;
+    uint32_t loc;
+    uint8_t s[4];
+    if (!pt_on)
+        return -1;
+    pt_ensure();
+    for (loc = 0; !pt_iter(&loc, &h); loc += pt_size(h.len))
+        if (h.magic == PT_EMAGIC && h.len >= 8u && !k-- ) {
+            if (st_read(PT_BASE + loc + PT_HDR + 4u, s, 4u))
+                return -1;
+            *structure = (uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24;
+            *out = h;
+            return 0;
+        }
+    return -1;
 }
 
 /* delete id; 0 ok, -4 missing, -1 flash */

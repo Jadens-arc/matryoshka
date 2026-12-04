@@ -88,7 +88,7 @@ const RIG_SCENARIOS = {
 for (const n of Object.keys(RIG_SCENARIOS)) if (!SCENARIOS.includes(n)) throw new Error(`RIG_SCENARIOS names ${n}, which is no scenario`);
 /** editor-side scenarios a full run leaves out (D-1158): each pull request that changes what they check runs them with
  *  --only (tools/ci_checks.json's rule names the command); a release candidate's run does not */
-const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette'];
+const PER_PR_SCENARIOS = ['signalBuffers', 'liveCompile', 'rollPen', 'mirrorKeys', 'longPreset', 'abFlip', 'editorIgnore', 'factoryOffer', 'updatePalette', 'olderDrawer'];
 for (const n of PER_PR_SCENARIOS) if (!SCENARIOS.includes(n)) throw new Error(`PER_PR_SCENARIOS names ${n}, which is no scenario`);
 /** scenarios that read the screen's texts and DIAG pages through the rig's page on the emulator's port, as the device
  *  check's do (their own reason: the palette's switch tick, DIAG 202; fm1Save: the footer's names and SAVE's bar) */
@@ -466,6 +466,7 @@ const FILTER_MIDI = (only) => {
       const send = p.send.bind(p);
       p.send = (d, t) => { if (d[0] === 0xf0 && d[1] === 0x7d) window.__sent.push([Math.round(performance.now()), d[4], d.length, Array.from(d.slice(5, 9))]); return send(d, t); };
       p.__wrapped = true;
+      window.__m1out = p;                               // (a raw frame to the FM-1: olderDrawerPreset's 1.33-style PRESET_PUT)
     }
     return new Proxy(a, {
       get(t, k) {
@@ -3689,18 +3690,41 @@ async function main() {
     // the editor's focus must end on the FM-1's device and page, never one further
     async focusTurns() {
       await check('focus turns: the 808 Kit opens, synced', await openSynced('808 Kit'));
-      const same = async () => {
-        await emu.elapse(700);
+      // (#1044) the editor sends the FM-1 its focus as FOCUS when the upload ends (main.ts sendPatch), just after it says
+      // "patch on the FM-1". One that lands after the first turn puts the FM-1 back on the 808 kit with no FOCUS_NOW, and
+      // the editor stays on Drive. The editor's FOCUS commands reach the FM-1 in the order sent, so once the FM-1 shows
+      // Drive and then the 808 kit as the editor focuses them, that FOCUS has landed
+      const via = async (name) => (await page.evaluate((x) => window.__m1test.focus(x), name)) && (await emu.waitText(name.toUpperCase(), 3000));
+      const ready = (await via('Drive')) && (await via('808 kit'));
+      const where = async () => {
         const x = await T();
         const mirror = await page.evaluate(() => window.__m1test.emu());
-        return { ok: !!x.focusName && (await emu.text(x.focusName.toUpperCase().slice(0, 8))), at: `editor ${x.focusName} page ${x.focus?.page}, mirror ${mirror.device}/${mirror.page}` };
+        return `editor ${x.focusName} page ${x.focus?.page}, mirror ${mirror.device}/${mirror.page}`;
+      };
+      await check('focus turns: the FM-1 shows the pages the editor focuses (Drive, then the 808 kit page 0)', ready, ready ? '' : await where());
+      const at = (x) => `${x.focus?.device}/${x.focus?.page}`;
+      /** the editor's focus once it has left `from` and stayed on one page for 700 emulated ms (a second move, #504,
+       *  comes within that: the mirror's replay of the turn), or the last one read after 3 s (times SLACK) without */
+      const settled = async (from) => {
+        const end = (await emu.now()) + 3000 * SLACK;
+        let x = await T(), since = await emu.now();
+        for (;;) {
+          await emu.elapse(100);
+          const y = await T(), now = await emu.now();
+          if (at(y) !== at(x)) [x, since] = [y, now];
+          else if (at(x) !== from && now - since >= 700) return { x, ok: true };
+          if (now >= end) return { x: y, ok: false };
+        }
       };
       let k = 0;
       for (const [enc, n] of [[ENC.select, 1], [ENC.select, 1], [ENC.algo, 1], [ENC.select, -1], [ENC.algo, -1], [ENC.select, 1]]) {
+        const from = at(await T());
         await emu.turn(enc, n);
-        const r = await same();
+        const s = await settled(from);
+        const ok = s.ok && !!s.x.focusName && (await emu.text(s.x.focusName.toUpperCase().slice(0, 8)));
         await emu.snap(`focus-turn-${k++}`);
-        await check(`focus turns: ${enc === ENC.select ? 'SELECT' : 'ALGO'} ${n > 0 ? '+1' : '-1'}: the editor shows the FM-1's device`, r.ok, r.at);
+        await check(`focus turns: ${enc === ENC.select ? 'SELECT' : 'ALGO'} ${n > 0 ? '+1' : '-1'}: the editor shows the FM-1's device`, ok,
+          `${await where()}${s.ok ? '' : `, not settled off ${from}`}`);
       }
     },
     // #1124 (D-635, D-1055): the 909 Kit's hihat LEVEL also sets the open hat's level VCA, which sits in the sibling open
@@ -4354,6 +4378,128 @@ async function main() {
         await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
       }
     },
+    // 1.34.1 (D-1684): a drawer preset of the 1.33 Hera 6 drawer (its Drive without the dc row), the owner's HERA 6 2 as
+    // his FM-1 holds it (a v1 FXD1 record under 5966904f, 65 values), stored by a raw PRESET_PUT; a palette entry naming it
+    // (that namespace) on the factory HERA 6 slot. The switch plays it: the footer names HERA 6 2, which only a preset the
+    // FM-1 wrote into the slot's binary does (1.34.0 refused it and played the bare patch). Then the preset and the entry
+    // go, as they were
+    async olderDrawerPreset() {
+      const OLD = 0x5966904f, BASE = 0x24fe2e10, NAME = 'HERA 6 2', pos = 7;
+      const Q = [15073, 655, 65536, 16384, -155538, 0, 65536, 30802, 262144, 0, 131072, 131072, 22282240, 0, 0, 13107, 65536, 65536,
+        65536, 2621, 131072, 0, 65536, 16384, 0, 65536, 131072, 328, 21845, 38207, 39322, 5243, 65536, 74711, 65536, 0, 0, 65536, 7864,
+        5898, 65536, 65536, 0, 16384000, 65536, 16384, 53084, 0, 0, 262144, 65536, 0, 197, 0, 6554, 524288, 16384, 1048576, 7798784,
+        65536, -1310720, 772800512, 620625920, 262144, 1515126784];
+      const hex = (v) => (v >>> 0).toString(16).padStart(8, '0');
+      await check('older drawer preset: Hera 6 opens, synced', await openSynced('Hera 6'));
+      const slot = (await page.evaluate(() => window.__m1test.slots())).findIndex((s) => s.used && s.name === 'HERA 6');
+      if (slot < 0) return skip('older drawer preset: the palette plays a 1.33 drawer preset', 'no HERA 6 slot in the bank');
+      const was = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+      try {
+        // (as a 1.33 FM-1 or editor stored it: PRESET_PUT v1, which the 1.34 editor no longer sends for a drawer preset)
+        await page.evaluate(async ([st, nm, q]) => {
+          const { presetPutFrame } = await import('/src/protocol.ts');
+          window.__m1out.send(presetPutFrame(st, nm, q.map((v) => v / 65536)));
+        }, [hex(OLD), NAME, Q]);
+        const listed = await until(async () => (await page.evaluate(() => window.__m1test.presets()))
+          .find((p) => p.structure === hex(OLD) && p.name === NAME && p.n === Q.length), 3000);
+        await check('older drawer preset: HERA 6 2 stored as 1.33 did (v1, under the 1.33 drawer, 65 values)', !!listed);
+        await page.evaluate(([p, s, json, d]) => window.__m1test.putPaletteEntry(p, { ...window.__m1test.entryFor(s, 'HERA 6', json), devices: [d] }),
+          [pos, slot, await patchJson(), { dev: 4, structure: BASE, pstructure: OLD, name: NAME }]);
+        const e = await page.evaluate((p) => window.__m1test.paletteEntry(p), pos);
+        await check('older drawer preset: palette 8 names it on the HERA 6 slot', e?.slot === slot && e.devices.some((d) => d.name === NAME && d.pstructure === OLD), JSON.stringify(e));
+        await openSynced('8 Lire');                     // (another sound first: the switch loads the slot)
+        await emu.key(B.home, true);
+        await emu.elapse(100);
+        await emu.key(BLACK[pos], true);
+        await emu.elapse(80);
+        await emu.key(BLACK[pos], false);
+        await emu.elapse(60);
+        await emu.key(B.home, false);
+        const shown = await emu.waitText(NAME, 4000);
+        await emu.snap('older-drawer-preset');
+        await check('older drawer preset: palette 8 plays HERA 6 2, not the bare patch (the footer names it)', shown,
+          DEVICE ? (await emu.texts()).join(' | ') : 'the emulator\'s LCD: older-drawer-preset.png');
+      } finally {
+        await page.evaluate(([p, e]) => window.__m1test.putPaletteEntry(p, e), [pos, was]).catch(() => {});
+        await page.evaluate(([st, nm]) => window.__m1test.dropFm1Preset(st, nm), [hex(OLD), NAME]).catch(() => {});
+      }
+    },
+    // 1.35 (D-1684 with D-1685): the owner's 1.33 drawer preset HERA 6 2 (its Drive without the dc row, DUCK off) as a v2
+    // record naming the 1.33 Hera 6 drawer, on a Hera 6 whose drawer is another chain (a variant holding only its first
+    // effect, loaded first: the drawerRebuild path). PRESET loads it: the FM-1 rebuilds the drawer with today's Drive, its
+    // rows moved over and the dc row off, not the old Drive, and the editor's copy follows it the same way (DRAWER_NOW:
+    // older-drawer.ts rebuiltRecord). Seen on the FM-1 itself: ENV held + SAVE (Live off) stores the device as it now is,
+    // and the record lists under today's Hera 6 drawer (a83a1500) with the dc row's value more
+    async olderDrawerRebuild() {
+      const BASE = 0x24fe2e10, NOW = 'a83a1500', OLD = '5966904f', NAME = 'HERA 6 2', VARIANT = 'ZZ DRAWER';
+      const DRAWER = ['9b7858ac', 'a2d9b7f9', '97d6e60c', '402119ae'];   // (1.33: the 1.26 Drive before its dc row, D-1127)
+      const Q = [15073, 655, 65536, 16384, -155538, 0, 65536, 30802, 262144, 0, 131072, 131072, 22282240, 0, 0, 13107, 65536, 65536,
+        65536, 2621, 131072, 0, 65536, 16384, 0, 65536, 131072, 328, 21845, 38207, 39322, 5243, 65536, 74711, 65536, 0, 0, 65536, 7864,
+        5898, 65536, 65536, 0, 16384000, 65536, 16384, 53084, 0, 0, 262144, 65536, 0, 197, 0, 6554, 524288, 16384, 1048576, 7798784,
+        65536, -1310720, 772800512, 620625920, 262144, 1515126784];
+      const hex = (v) => (v >>> 0).toString(16).padStart(8, '0');
+      const live = async (on) => {
+        if ((await T()).live === on) return true;
+        await page.evaluate(() => document.getElementById('dev-sync-btn')?.click());
+        if (on && (await until(async () => (await T()).syncAsk, 1500))) await page.click('#sync-ask button[value="sync"]');
+        return !!(await until(async () => (await T()).live === on && (!on || (await T()).chip === 'synced'), 6000));
+      };
+      const drop = async () => {
+        for (const p of (await page.evaluate(() => window.__m1test.presets()).catch(() => [])).filter((x) => x.name === NAME))
+          await page.evaluate(([s, n]) => window.__m1test.dropFm1Preset(s, n), [p.structure, p.name]).catch(() => {});
+      };
+      await check('older drawer rebuild: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await emu.elapse(300);
+      await check('older drawer rebuild: Hera 6\'s factory drawer is today\'s (a83a1500)', (await page.evaluate(() => window.__m1test.drawerNow('Hera 6')))?.structure === NOW);
+      try {
+        await drop();
+        await page.evaluate(async ([st, nm, q, drawer]) => {
+          const { presetPut2Frames } = await import('/src/protocol.ts');
+          const { encodePresetV2 } = await import('/src/preset-v2.ts');
+          for (const f of presetPut2Frames(st, nm, encodePresetV2({ values: q.map((v) => v / 65536), drawer }))) window.__m1out.send(f);
+        }, [hex(BASE), NAME, Q, DRAWER]);
+        const listed = await until(async () => (await page.evaluate(() => window.__m1test.presets()))
+          .find((p) => p.structure === OLD && p.name === NAME && p.n === Q.length), 3000);
+        await check('older drawer rebuild: HERA 6 2 stored as a v2 record of the 1.33 Hera 6 drawer (5966904f, 65 values)', !!listed);
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1), VARIANT);
+        await check('older drawer rebuild: a variant of one effect stored', !!r && r.values > 0, JSON.stringify(r));
+        if (!listed || !r) return;
+        await check('older drawer rebuild: Hera 6 opens again', await openSynced('Hera 6'));
+        let at = false;
+        for (let i = 0; i < 6 && !at; i++) {   // (the user presets after the factory ones: the variant sorts last)
+          await emu.turn(ENC.preset, -1);
+          at = await emu.waitText(`PRESET ${VARIANT}`, 1200);
+        }
+        await check('older drawer rebuild: PRESET loads the variant: Hera 6\'s drawer is another chain now', at
+          && !!(await until(async () => (await page.evaluate(() => window.__m1test.drawerNow('Hera 6')))?.structure === r.structure, 5000)));
+        await emu.elapse(600);
+        await emu.turn(ENC.preset, -1);
+        const loaded = await emu.waitText(`PRESET ${NAME}`, 2000);
+        await check('older drawer rebuild: PRESET left loads HERA 6 2', loaded);
+        if (!loaded) return;
+        await check('older drawer rebuild: no EFFECT MISSING, no FX DRAWER NOT REBUILT', !(await emu.waitText('EFFECT MISSING', 800)) && !(await emu.text('NOT REBUILT')));
+        const follow = await until(async () => { const x = await page.evaluate(() => window.__m1test.drawerNow('Hera 6')); return x?.structure === NOW ? x : null; }, 5000);
+        await check('older drawer rebuild: DRAWER_NOW: the editor\'s Hera 6 drawer is today\'s too (the Drive with its dc row)', !!follow,
+          JSON.stringify(await page.evaluate(() => window.__m1test.drawerNow('Hera 6'))));
+        await emu.snap('older-drawer-rebuild');
+        await emu.elapse(1200);
+        await check('older drawer rebuild: Live off', await live(false));
+        await emu.key(B.env, true);
+        await emu.elapse(150);
+        await emu.tap(B.save);
+        await emu.elapse(150);
+        await emu.key(B.env, false);
+        await check(`older drawer rebuild: ENV held + SAVE stores ${NAME}`, await emu.waitText(`STORED ${NAME}`, 3000));
+        const saved = await until(async () => (await page.evaluate(() => window.__m1test.presets())).find((p) => p.name === NAME && p.structure !== OLD), 3000);
+        await check('older drawer rebuild: the FM-1\'s rebuilt drawer is today\'s Hera 6 drawer (the Drive with its dc row), its value count one more',
+          saved?.structure === NOW && saved.n === Q.length + 1, JSON.stringify(saved));
+      } finally {
+        await drop();
+        await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true), VARIANT).catch(() => {});
+        await live(true);
+        await openSynced('Hera 6');
+      }
+    },
     // 1.34 (#1550 Q13, D-1691..D-1693; #1551 N7, D-1694): SAVE on a factory slot (8 Lire: its engine is on Init). K1 turned
     // on the FM-1: the footer's preset name gains the asterisk; SAVE says SAVED: <PRESET>, the slot's bytes stay as they
     // were and the FM-1's store holds the user preset of that name; SAVE again: NOTHING TO SAVE. The bank round and back
@@ -4427,6 +4573,54 @@ async function main() {
         await live(true);
       }
       await openSynced('Init');
+    },
+    // 1.34 (#1544, Q1/Q1b, D-1685): loading a v2 drawer preset rebuilds the FM-1's drawer. A variant of a Hera 6 factory
+    // drawer preset holding only its first effect goes to the FM-1 as PRESET_PUT2 with its DRAWER section; Hera 6 opened
+    // again (the factory drawer), PRESET left loads it: the FM-1 rebuilds the drawer and says DRAWER_NOW, and the editor's
+    // card rebuilds its drawer the same way. The FM-1 keeps answering, and a load with the transport running still plays
+    async drawerRebuild() {
+      const NAME = 'ZZ DRAWER';   // (sorts after any user preset: PRESET left from Init loads it)
+      const drawerNow = () => page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
+      await check('drawer rebuild: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await emu.elapse(300);
+      const factory = await drawerNow();
+      await check('drawer rebuild: Hera 6\'s card has an FX drawer of two effects or more', (factory?.effects.length ?? 0) >= 2, JSON.stringify(factory));
+      try {
+        await page.evaluate(() => window.__sent.splice(0));
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1), NAME);
+        const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+        await check('drawer rebuild: the variant (its first effect only) goes as PRESET_PUT2 and reads back whole with a DRAWER of 1',
+          !!r && r.values > 0 && r.drawer === 1 && sent.includes(0x04), `${JSON.stringify(r)}; sent ${sent.map((c) => c.toString(16)).join(' ')}`);
+        if (!r) return;
+        await check('drawer rebuild: Hera 6 opens again, on its factory drawer', await openSynced('Hera 6')
+          && (await drawerNow())?.structure !== r.structure, JSON.stringify(await drawerNow()));
+        await emu.turn(ENC.preset, -1);
+        await check('drawer rebuild: PRESET left loads it on the FM-1', await emu.waitText(`PRESET ${NAME}`, 2000));
+        const now = await until(async () => { const x = await drawerNow(); return x?.structure === r.structure ? x : null; }, 5000);
+        await check('drawer rebuild: DRAWER_NOW: the editor\'s Hera 6 drawer holds the variant\'s effects',
+          !!now && JSON.stringify(now.effects) === JSON.stringify(r.effects), `editor ${JSON.stringify(await drawerNow())}, variant ${JSON.stringify(r)}`);
+        await emu.snap('drawer-rebuild-loaded');
+        const listed = await page.evaluate(() => window.__m1test.presets()).catch(() => null);
+        await check('drawer rebuild: the FM-1 still answers (PRESETS lists the variant)', !!listed?.some((p) => p.name === NAME), JSON.stringify(listed?.map((p) => p.name)));
+        const p0 = await emu.notePeak();
+        await loudCheck('drawer rebuild: the rebuilt Hera 6 plays from a key', p0, p0 > 0, `peak ${p0}`);
+        // (with the transport running: another preset, then the variant again; it fades back in and plays)
+        await emu.tap(B.play);
+        await check('drawer rebuild: PLAY starts the transport', !!(await until(async () => { const x = await T(); return x.playing || x.deviceRunning ? x : null; }, 3000)));
+        await emu.turn(ENC.preset, 1);
+        await emu.elapse(600);
+        await emu.turn(ENC.preset, -1);
+        await check('drawer rebuild: PRESET left loads it again while the transport runs', await emu.waitText(`PRESET ${NAME}`, 2000));
+        await emu.elapse(400);
+        const p1 = await emu.notePeak();
+        await loudCheck('drawer rebuild: it plays after the switch (faded back in)', p1, p1 > 0, `peak ${p1}`);
+        await emu.snap('drawer-rebuild');
+        await emu.tap(B.play);
+        await until(async () => { const x = await T(); return !x.playing && !x.deviceRunning ? x : null; }, 3000);
+      } finally {
+        await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true), NAME).catch(() => {});
+        await openSynced('Hera 6');
+      }
     },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
     // down on the FM-1 edit B (Init's ADSR: attack, decay and release to their shortest, the sustain to about a third).
@@ -4842,9 +5036,12 @@ async function main() {
       const tweakName = 'Monolith D';
       await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D (the patch\'s name, no candidate letter)', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && c.presets.includes(tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
       const sent5 = await sentSince(t5);
-      // (a 1.34 FM-1 takes the instrument with its FX drawer as a preset record v2, PRESET_PUT2 0x04, in one chunk, then the
-      // v1 FXD1 record of that name is deleted, PRESET_DEL 0x30: D-1683; never a v1 PRESET_PUT 0x2F)
-      await check('palette editor: it sent one preset (PRESET_PUT2, D-1683) and stored no patch (no SLOT)', sent5.filter((s) => s[0] === 0x04).length === 1 && !sent5.some((s) => s[0] === 0x2f || s[0] === 0x13), JSON.stringify(sent5.map((s) => s[0].toString(16))));
+      const put2 = sent5.filter((s) => s[0] === 0x04);
+      const put2Keys = await page.evaluate((t0) => [...new Set(window.__sent.filter((s) => s[0] >= t0 && s[1] === 0x04).map((s) => s[3].join()))], t5);
+      // (a 1.34 FM-1 takes the instrument with its FX drawer as a preset record v2, PRESET_PUT2 0x04, in its chunks (with
+      // its SETTINGS more than one, D-1237: each one starts with the record's key), then the v1 FXD1 record of that name is
+      // deleted, PRESET_DEL 0x30: D-1683; never a v1 PRESET_PUT 0x2F)
+      await check('palette editor: it sent one preset (PRESET_PUT2, D-1683) and stored no patch (no SLOT)', put2.length > 0 && put2Keys.length === 1 && !sent5.some((s) => s[0] === 0x2f || s[0] === 0x13), JSON.stringify([sent5.map((s) => s[0].toString(16)), put2Keys]));
       const kept = await page.evaluate(async () => {
         const { userPresets } = await import('/src/device-presets.ts');
         const { drawerPresetInfo } = await import('/src/fx-preset-format.ts');
@@ -5713,6 +5910,57 @@ async function main() {
       await check('update palette: the summary says palette 1 folded onto slot 7, its slot freed', !!line && line.includes('1 · ALGO FOUR T: folded onto slot 7 · ALGO FOUR') && line.includes(`slot ${free + 1} freed`), String(line));
       await check('update palette: the extra slot is free and palette 1 still plays its sound', !slots.find((s) => s.slot === free)?.used && !!after && after.state === 'ok', JSON.stringify(after));
       await shot('update-palette-done');
+    },
+    async olderDrawer() {   // 1.34.1 (build/drawerloss/report.md; owner 2026-12-03 "yes, do it"): a palette entry naming an FX
+      // drawer preset the FM-1 keeps for the drawer as 1.33 built it (a v1 record under the 808 Kit's 1.33 hash, its Drive
+      // from before the dc row) is counted older, and Update palette writes its translation under its own name and points
+      // the entry at it
+      if (DEVICE) return skip('older drawer: a 1.33 drawer preset translated and its entry pointed at it', 'it writes presets and the palette: the emulator only');
+      const slots = await page.evaluate(() => window.__m1test.slots());
+      const kit = slots.find((s) => s.used && s.name === '808 KIT');
+      if (!kit) return skip('older drawer: a 1.33 drawer preset translated and its entry pointed at it', 'no 808 KIT slot on this FM-1');
+      // (today's factory 808 Kit as the slot holds it, its drawer instrument, the record its factory values make, and the
+      // same as the 1.33 drawer kept it: the dc row left out, under the 1.33 hash)
+      const made = await page.evaluate(async (slot) => {
+        const { FM1_PRESETS } = await import('/src/presets.ts');
+        const { layout } = await import('/src/patchbin.ts');
+        const { capturePreset } = await import('/src/device-presets.ts');
+        const { olderDrawers, todayDrawer, drawerRecordUpdate } = await import('/src/older-drawer.ts');
+        const p = FM1_PRESETS['808 Kit']();
+        const same = JSON.stringify(window.__m1test.binFor(JSON.stringify(p))) === JSON.stringify(await window.__m1test.slotBin(slot));
+        const dev = layout(p).devs.findIndex((d) => d.asm !== undefined && todayDrawer(p, p.assemblies.find((a) => a.id === d.asm)));
+        const a = p.assemblies.find((x) => x.id === layout(p).devs[dev].asm), d = todayDrawer(p, a), today = capturePreset(p, a, 'x').values;
+        const form = olderDrawers(d.base, d.effects)[0];
+        // (the 1.33 record: every row but one of each dc effect's, the one whose translation gives today's back)
+        const old = (() => { for (let i = 0; i < today.length - 4; i++) { const v = [...today.slice(0, i), ...today.slice(i + 1, -4), ...today.slice(-4)]; v[v.length - 2] = form.effects.length; if (JSON.stringify(drawerRecordUpdate(form.key, v, d.base, d.effects)) === JSON.stringify(today)) return v; } return null; })();
+        return { same, dev, base: d.base, key: d.key, from: form.key, old };
+      }, kit.slot);
+      await check('older drawer: the 808 KIT slot holds today\'s factory 808 Kit and its 1.33 record is made', made.same && !!made.old && made.from === 'e705ffba', JSON.stringify({ ...made, old: made.old?.length }));
+      if (!made.same || !made.old) return;
+      await page.evaluate(async (m) => {
+        await window.__m1test.putPreset(m.from, 'KIT DUSTY', m.old);
+        await window.__m1test.putPaletteEntry(1, { slot: m.slot, name: '808 KIT', pattern: 0, devices: [{ dev: m.dev, structure: parseInt(m.base, 16) >>> 0, pstructure: parseInt(m.from, 16) >>> 0, name: 'KIT DUSTY' }] });
+      }, { ...made, slot: kit.slot });
+      const listed = (await page.evaluate(() => window.__m1test.presets())).filter((p) => p.name === 'KIT DUSTY');
+      await check('older drawer: the FM-1 holds KIT DUSTY as a v1 record under the 1.33 hash', listed.length === 1 && listed[0].structure === made.from && !listed[0].flags, JSON.stringify(listed));
+      await page.evaluate(() => document.getElementById('dev-btn').click());   // (Reconnect: the palette read again)
+      // (fromFm1: the reconnect has read INFO again, so the editor knows this FM-1 sends its slots back)
+      await until(async () => { const p = (await T()).palette; return p?.linked && p.chips[1]?.name === '808 KIT' && p.chips[1].fromFm1; }, 15000);
+      const banner = (await until(async () => { const b = (await T()).olderPresets?.banner ?? ''; return /made on older versions/.test(b) ? b : null; }, 15000)) ?? '';
+      await check('older drawer: on connect the banner counts it among the presets made on older versions', /made on older versions/.test(banner), banner);
+      await page.evaluate(() => [...document.querySelectorAll('.palette-update')].find((b) => !b.hidden)?.click());
+      // (the confirmation comes after Update palette has read the slots and presets: an empty list is no answer yet)
+      const rows = await until(() => page.evaluate(() => { const r = [...document.querySelectorAll('form.consolidate .consolidate-step')].map((x) => x.textContent); return r.length ? r : null; }), 60000);
+      const row = rows?.find((r) => r.startsWith('2 · 808 KIT'));
+      await check('older drawer: Update palette lists palette 2: KIT DUSTY from the 1.33 FX drawer, translated and sent', !!row && row.includes('preset KIT DUSTY from the 1.33 FX drawer'), JSON.stringify(rows));
+      await shot('older-drawer-confirm');
+      await page.evaluate(() => document.querySelector('form.consolidate button.primary')?.click());
+      const line = await until(async () => { const l = (await T()).line ?? ''; return /^Updated the FM-1’s palette/.test(l) ? l : null; }, 60000);
+      const after = await page.evaluate(async () => ({ presets: (await window.__m1test.presets()).filter((p) => p.name === 'KIT DUSTY'), entry: await window.__m1test.paletteEntry(1) }));
+      const v2 = after.presets.find((p) => p.structure === made.key);
+      await check('older drawer: the FM-1 holds KIT DUSTY for today\'s drawer (v2, under its own name) and keeps the 1.33 one', !!line && !!v2 && after.presets.some((p) => p.structure === made.from), JSON.stringify({ line, presets: after.presets }));
+      await check('older drawer: palette 2 names it now, under the 808 Kit\'s structure', after.entry?.devices[0]?.pstructure === (parseInt(made.base, 16) >>> 0) && after.entry.devices[0].name === 'KIT DUSTY', JSON.stringify(after.entry));
+      await shot('older-drawer-done');
     },
     async editorIgnore() {   // #702: GLO > SYSTEM > EDITOR at IGNORE: the editor lets go, Connect skips the FM-1 and says why
       // (the rig tools' page connects to an FM-1 at IGNORE all the same: the test rig is set so, D-123)

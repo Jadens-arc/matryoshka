@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The factory content's images (#915, D-1020), in the layout firmware/src/factory.c reads: the factory patches, the
-// factory engines' presets, the factory drum patterns, the released factory sets and the released copies; the preset
-// migrations' section is empty (its count 0: firmware 1.10 to 1.28 read migrations from its own tier, D-865). export-defs.ts
+// factory engines' presets, the factory drum patterns, the released factory sets and the released copies; layout 5 adds
+// the built-in factory effects (#1546) where the older layouts kept the empty migrations' section (firmware 1.10 to 1.28
+// read migrations from its own tier, D-865). export-defs.ts
 // writes two: the firmware tier (firmware/src/factory_tier.h FC_TIER, compiled in: the patches of FIRMWARE_TIER in
 // web/src/factory-tiers.ts) and the factory region's image (web/public/firmware/matryoshka-factory.bin,
 // which the editor's Flash tab and tools/fm1_install.py install into the FM-1's 18 sectors at 0xEA000: the other factory
@@ -54,6 +55,9 @@ export interface RegionInput {
   minFormat?: number;
   /** the boot logo's section (tools/gen_splash.py), the image's last bytes (header bytes 60..61: its length) */
   logo?: Uint8Array;
+  /** the built-in factory effects (layout 5, #1546): their EFD1 records (src/effect-def.ts), each packed, in the section
+   *  of the migrations before (header bytes 30..31 count them, 52..55 its offset) */
+  effects?: Uint8Array[];
 }
 
 /** CRC-16/CCITT-FALSE, from `c` (proto.c m1_crc16 starts at 0xFFFF) */
@@ -282,7 +286,21 @@ function layout(input: RegionInput, pad: number): Uint8Array {
     if (c.patch >= input.patches.length || c.len > UNPACK_CAP) throw new Error(`released copy of patch ${c.patch}: out of range`);
     w.u32(c.fnv >>> 0); w.u32(c.crc >>> 0); w.u16(c.len); w.u8(c.patch); w.u8(0);
   }
-  const mig = w.at;                         // (the migrations' section, empty)
+  // the built-in effects (layout 5, #1546; firmware/src/factory.c fc_effect), where layouts 1..4 kept the (empty)
+  // migrations: 12 bytes each, u32 structure (the record's bytes 4..7), u32 offset of its packed bytes (from the image's
+  // start), u16 packed length, u16 length; then the packed bytes
+  const fx = w.at;
+  const effects = input.effects ?? [];
+  w.raw(new Array(12 * effects.length).fill(0));
+  effects.forEach((r, i) => {
+    const z = lzPack(r), at = w.at;
+    if (lzUnpack(z, r.length).length !== r.length) throw new Error(`effect ${i}: packing does not round-trip`);
+    w.raw(z);
+    w.set32(fx + 12 * i, new DataView(r.buffer, r.byteOffset, r.length).getUint32(4, true));
+    w.set32(fx + 12 * i + 4, at);
+    w.set16(fx + 12 * i + 8, z.length);
+    w.set16(fx + 12 * i + 10, r.length);
+  });
   w.raw(new Array(PNAME).fill(0));          // (so a name read whole, 16 bytes, never runs past the image)
   const logo = input.logo ?? new Uint8Array(0);
   if (logo.length > 0xffff) throw new Error(`the boot logo takes ${logo.length} bytes, its length 16 bits`);
@@ -297,9 +315,9 @@ function layout(input: RegionInput, pad: number): Uint8Array {
   h.setUint32(8, input.set & 0xffffff, true);
   h.setUint32(12, len, true);
   h.setUint32(16, crc32(out.subarray(HEADER)), true);
-  [input.patches.length, input.presets.length, input.patterns.length, input.released.length, ps.dict.length, 0]
+  [input.patches.length, input.presets.length, input.patterns.length, input.released.length, ps.dict.length, effects.length]
     .forEach((n, i) => h.setUint16(20 + 2 * i, n, true));
-  [patchDir, preset, dict, pattern, released, mig].forEach((o, i) => h.setUint32(32 + 4 * i, o, true));
+  [patchDir, preset, dict, pattern, released, fx].forEach((o, i) => h.setUint32(32 + 4 * i, o, true));
   out[56] = ps.bits;
   out[57] = input.kind;
   h.setUint16(58, input.copies.length, true);

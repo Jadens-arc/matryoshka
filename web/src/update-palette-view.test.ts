@@ -81,7 +81,7 @@ describe('askUpdatePalette', () => {
     expect(form().querySelector('.consolidate-text')!.textContent).toContain('A Fold anyway entry differs from that slot in settings no preset holds');
     const row = form().querySelectorAll('.consolidate-step')[1];
     expect(row.querySelector('.consolidate-line')!.textContent).toBe('5 · PADDING → slot 4 · HERA 6 with preset PADDING; slot 22 freed');
-    expect([...row.querySelectorAll('.consolidate-note')].map((n) => n.textContent)).toEqual(["Fold anyway: it takes slot 4's Output level 1.00 → 0.39; FX button unassigned → gate"]);
+    expect([...row.querySelectorAll('.consolidate-note')].map((n) => n.textContent)).toEqual(["Fold anyway drops what no preset holds, each taking slot 4's: Output level 1.00 → 0.39; FX button unassigned → gate"]);
     tick(boxes()[1], true);
     ok().click();
     expect(await got).toEqual([hera, padding]);

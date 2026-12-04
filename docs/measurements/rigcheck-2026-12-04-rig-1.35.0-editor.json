@@ -1,0 +1,155 @@
+{
+ "all_pass": true,
+ "checks": [
+  {
+   "pass": "B",
+   "name": "editor connected to the rig",
+   "ok": true,
+   "detail": "sending patch\u2026"
+  },
+  {
+   "pass": "B",
+   "name": "the connect banner counts the FM-1's older presets",
+   "ok": true,
+   "detail": "6 presets on your FM-1 were made on older versions"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette lists the entries",
+   "ok": true,
+   "detail": "[{\"t\":\"1 \u00b7 HERA 6it plays preset HERA 6 2 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there\",\"on\":true},{\"t\":\"2 \u00b7 HERA 6it plays preset HERA 6 3 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there\",\"on\":true},{\"t\":\"3 \u00b7 IO 4preset IO 4 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true},{\"t\":\"6 \u00b7 EXPANDER Spreset EXPANDER S 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true},{\"t\":\"7 \u00b7 IO 4preset TREMOR from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true},{\"t\":\"8 \u00b7 ALGO FOURpreset ALGO FOUR 3 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true}]"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette offers HERA 6 2, named on its 1.33 FX drawer",
+   "ok": true,
+   "detail": "1 \u00b7 HERA 6it plays preset HERA 6 2 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette offers HERA 6 3, named on its 1.33 FX drawer",
+   "ok": true,
+   "detail": "2 \u00b7 HERA 6it plays preset HERA 6 3 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette offers IO 4 2, named on its 1.33 FX drawer",
+   "ok": true,
+   "detail": "3 \u00b7 IO 4preset IO 4 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette offers EXPANDER S 2, named on its 1.33 FX drawer",
+   "ok": true,
+   "detail": "6 \u00b7 EXPANDER Spreset EXPANDER S 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette offers TREMOR, named on its 1.33 FX drawer",
+   "ok": true,
+   "detail": "7 \u00b7 IO 4preset TREMOR from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette offers ALGO FOUR 3, named on its 1.33 FX drawer",
+   "ok": true,
+   "detail": "8 \u00b7 ALGO FOURpreset ALGO FOUR 3 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+  },
+  {
+   "pass": "B",
+   "name": "CANVAS 2 (plays as made) is not offered",
+   "ok": true,
+   "detail": "not listed"
+  },
+  {
+   "pass": "B",
+   "name": "Update palette ran",
+   "ok": true,
+   "detail": "Updated the FM-1\u2019s palette \u00b7 1 \u00b7 HERA 6: it plays preset HERA 6 2 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there \u00b7 2 \u00b7 HERA 6: it plays preset HERA 6 3 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there \u00b7 3 \u00b7 IO 4: preset IO 4 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again \u00b7 6 \u00b7 EXPANDER S: preset EXPANDER S 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again \u00b7 7 \u00b7 IO 4: preset TREMOR from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again \u00b7 8 \u00b7 ALGO FOUR: preset ALGO FOUR 3 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+  },
+  {
+   "pass": "B",
+   "name": "no numbered preset name appears (never numbered)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "pass": "B",
+   "name": "palette 1 (HERA 6 2): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+   "ok": true,
+   "detail": "{\"was\":{\"dev\":4,\"structure\":620637712,\"pstructure\":1499893839,\"name\":\"HERA 6 2\"},\"now\":{\"dev\":4,\"structure\":620637712,\"pstructure\":620637712,\"name\":\"HERA 6 2\"},\"today\":[{\"index\":6,\"count\":15,\"structure\":\"a83a1500\",\"name\":\"HERA 6 2\",\"n\":66,\"flags\":3}],\"presetsOfName\":[{\"index\":5,\"count\":15,\"structure\":\"5966904f\",\"name\":\"HERA 6 2\",\"n\":65,\"flags\":0},{\"index\":6,\"count\":15,\"structure\":\"a83a1500\",\"name\":\"HERA 6 2\",\"n\":66,\"flags\":3}]}"
+  },
+  {
+   "pass": "B",
+   "name": "palette 2 (HERA 6 3): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+   "ok": true,
+   "detail": "{\"was\":{\"dev\":4,\"structure\":620637712,\"pstructure\":1499893839,\"name\":\"HERA 6 3\"},\"now\":{\"dev\":4,\"structure\":620637712,\"pstructure\":620637712,\"name\":\"HERA 6 3\"},\"today\":[{\"index\":8,\"count\":15,\"structure\":\"a83a1500\",\"name\":\"HERA 6 3\",\"n\":66,\"flags\":3}],\"presetsOfName\":[{\"index\":7,\"count\":15,\"structure\":\"5966904f\",\"name\":\"HERA 6 3\",\"n\":65,\"flags\":0},{\"index\":8,\"count\":15,\"structure\":\"a83a1500\",\"name\":\"HERA 6 3\",\"n\":66,\"flags\":3}]}"
+  },
+  {
+   "pass": "B",
+   "name": "palette 3 (IO 4 2): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+   "ok": true,
+   "detail": "{\"was\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":1177861144,\"name\":\"IO 4 2\"},\"now\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":2425326861,\"name\":\"IO 4 2\"},\"today\":[{\"index\":9,\"count\":15,\"structure\":\"790bcb97\",\"name\":\"IO 4 2\",\"n\":79,\"flags\":3}],\"presetsOfName\":[{\"index\":9,\"count\":15,\"structure\":\"790bcb97\",\"name\":\"IO 4 2\",\"n\":79,\"flags\":3},{\"index\":10,\"count\":15,\"structure\":\"4634bc18\",\"name\":\"IO 4 2\",\"n\":78,\"flags\":0}]}"
+  },
+  {
+   "pass": "B",
+   "name": "palette 6 (EXPANDER S 2): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+   "ok": true,
+   "detail": "{\"was\":{\"dev\":4,\"structure\":3013882787,\"pstructure\":125414132,\"name\":\"EXPANDER S 2\"},\"now\":{\"dev\":4,\"structure\":3013882787,\"pstructure\":3013882787,\"name\":\"EXPANDER S 2\"},\"today\":[{\"index\":3,\"count\":15,\"structure\":\"e233a72f\",\"name\":\"EXPANDER S 2\",\"n\":79,\"flags\":3}],\"presetsOfName\":[{\"index\":3,\"count\":15,\"structure\":\"e233a72f\",\"name\":\"EXPANDER S 2\",\"n\":79,\"flags\":3},{\"index\":4,\"count\":15,\"structure\":\"0779aaf4\",\"name\":\"EXPANDER S 2\",\"n\":78,\"flags\":0}]}"
+  },
+  {
+   "pass": "B",
+   "name": "palette 7 (TREMOR): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+   "ok": true,
+   "detail": "{\"was\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":1177861144,\"name\":\"TREMOR\"},\"now\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":2425326861,\"name\":\"TREMOR\"},\"today\":[{\"index\":12,\"count\":15,\"structure\":\"790bcb97\",\"name\":\"TREMOR\",\"n\":79,\"flags\":3}],\"presetsOfName\":[{\"index\":12,\"count\":15,\"structure\":\"790bcb97\",\"name\":\"TREMOR\",\"n\":79,\"flags\":3},{\"index\":13,\"count\":15,\"structure\":\"be6f3e19\",\"name\":\"TREMOR\",\"n\":68,\"flags\":0},{\"index\":14,\"count\":15,\"structure\":\"4634bc18\",\"name\":\"TREMOR\",\"n\":78,\"flags\":0}]}"
+  },
+  {
+   "pass": "B",
+   "name": "palette 8 (ALGO FOUR 3): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+   "ok": true,
+   "detail": "{\"was\":{\"dev\":4,\"structure\":2511290318,\"pstructure\":1014058084,\"name\":\"ALGO FOUR 3\"},\"now\":{\"dev\":4,\"structure\":2511290318,\"pstructure\":2511290318,\"name\":\"ALGO FOUR 3\"},\"today\":[{\"index\":1,\"count\":15,\"structure\":\"dc1f0cbf\",\"name\":\"ALGO FOUR 3\",\"n\":82,\"flags\":3}],\"presetsOfName\":[{\"index\":0,\"count\":15,\"structure\":\"3c714c64\",\"name\":\"ALGO FOUR 3\",\"n\":81,\"flags\":0},{\"index\":1,\"count\":15,\"structure\":\"dc1f0cbf\",\"name\":\"ALGO FOUR 3\",\"n\":82,\"flags\":3}]}"
+  },
+  {
+   "pass": "A",
+   "name": "editor connected to the rig",
+   "ok": true,
+   "detail": "sending patch\u2026"
+  },
+  {
+   "pass": "A",
+   "name": "Update palette lists the entries",
+   "ok": true,
+   "detail": "[{\"t\":\"3 \u00b7 GROWL \u2192 slot 11 \u00b7 IO 4; slot 22 freedFold anyway drops what no preset holds, each taking slot 11's: Output level 1.00 \u2192 0.85\",\"on\":false},{\"t\":\"7 \u00b7 ORACLE Vpreset Oracle V G from the 1.32 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true}]"
+  },
+  {
+   "pass": "A",
+   "name": "Update palette ran",
+   "ok": true,
+   "detail": "Updated the FM-1\u2019s palette \u00b7 7 \u00b7 ORACLE V: preset Oracle V G from the 1.32 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+  },
+  {
+   "pass": "A",
+   "name": "no numbered preset name appears (never numbered)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "pass": "A",
+   "name": "slot 4 (his own HERA 6, Output level 1.00) keeps its bytes: the lossy conversion refused",
+   "ok": true,
+   "detail": "2322 B"
+  },
+  {
+   "pass": "A",
+   "name": "slot 22 (his GROWL, Harmonizer on) keeps its bytes: the lossy conversion refused",
+   "ok": true,
+   "detail": "2703 B"
+  },
+  {
+   "pass": "A",
+   "name": "no default-ticked row converts HERA 6 or GROWL (Fold anyway is unticked)",
+   "ok": true,
+   "detail": "[{\"t\":\"3 \u00b7 GROWL \u2192 slot 11 \u00b7 IO 4; slot 22 freedFold anyway drops what no preset holds, each taking slot 11's: Output level 1.00 \u2192 0.85\",\"on\":false}]"
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
-/* The pattern store (firmware/src/patstore.c, #901, #1202) and the bank's hand-over of its sectors (slotstore.c pt_claim:
+/* The pattern store (firmware/src/patstore.c, #901, #1202), the effect definitions it keeps beside the patterns (EFX1,
+ * #1546) and the bank's hand-over of its sectors (slotstore.c pt_claim:
  * 48 slots and 16 store sectors, or 60 and 4) on the host, over a RAM flash that behaves like NOR: an erase sets a sector
  * to 0xFF, a program only clears bits. A program can be cut after n bytes and an erase refused (a power cut); each cut
  * test cuts at every byte the operation programs and at every erase, boots again (sl_scan, pt_claim, the store's scan)
@@ -275,9 +276,13 @@ static void refuses(const char *what)
     uint8_t b[8] = {0};
     pt_info_t in;
     uint32_t id = 0;
+    uint32_t st;
+    pt_hdr_t h;
     CHECK(!pt_on && pt_put(&id, "X", b, 8, 0) == -1 && pt_read(1, b, 8, &in) == -1 && pt_stat(1, &in) == -1 && pt_del(1) == -1
           && pt_count() == 0u && pt_next(0, &in) == -1 && pt_prev(9, &in) == -1 && pt_free_bytes() == 0u
           && pt_total_bytes() == 0u, "%s: every pt_ call refuses", what);
+    CHECK(pt_fx_put("X", b, 8, &id) == -1 && pt_fx_find(0, &h) == -1 && pt_fx_get(0, b, 8) == -1 && pt_fx_del(0) == -4
+          && pt_fx_at(0, &st, &h) == -1, "%s: every pt_fx_ call refuses", what);
     save();
     pt_clear_all();
     CHECK(!memcmp(flash + FLASH_LO, saved + FLASH_LO, FLASH_HI - FLASH_LO), "%s: pt_clear_all leaves the flash alone", what);
@@ -521,6 +526,365 @@ static void cut_tests(void)
     target(pt_nextid, PT_MAX, 505, 0);
     CHECK(sw_target == NS, "the next id is %u", NS);
     sweep("a new record that compacts a sector of deleted records only", op_put, 1);
+}
+
+/* ---- the effect store (Q17, #1546): EFX1 records beside the patterns ---- */
+
+#define EFD_MAGIC 0x31444645u                           /* "EFD1" (web/src/effect-def.ts) */
+typedef struct { uint32_t structure, len, seed; char name[PT_NAME]; } fx_t;   /* (a name of at most 15) */
+static fx_t fxm[256];
+static uint32_t nfx;
+
+/* an EFD1-shaped payload: the magic at 0, the structure at 4..7, then the seed's bytes */
+static void fx_mk(uint8_t *p, const fx_t *f)
+{
+    uint32_t i;
+    mk(p, f->len, f->seed ^ 0x5A5Au);
+    for (i = 0; i < 4u; i++) {
+        p[i] = (uint8_t)(EFD_MAGIC >> 8 * i);
+        p[4u + i] = (uint8_t)(f->structure >> 8 * i);
+    }
+}
+
+static int fx_put(const fx_t *f, uint32_t *id)
+{
+    static uint8_t b[PT_MAX];
+    uint32_t dummy;
+    fx_mk(b, f);
+    return pt_fx_put(f->name, b, f->len, id ? id : &dummy);
+}
+
+/* the store holds f as its structure's definition: pt_fx_get's bytes and length, pt_fx_find's name */
+static int fx_same(const fx_t *f)
+{
+    static uint8_t got[PT_MAX], want[PT_MAX];
+    pt_hdr_t h;
+    fx_mk(want, f);
+    return pt_fx_get(f->structure, got, sizeof got) == (int32_t)f->len && !memcmp(got, want, f->len)
+        && pt_fx_find(f->structure, &h) >= 0 && h.magic == PT_EMAGIC && h.len == f->len
+        && !strncmp(h.name, f->name, PT_NAME) && h.hash == pt_fnv(PT_FNV0, want, f->len);
+}
+
+/* pt_fx_at's entries: all of them, and (into *of) those of structure */
+static uint32_t fx_listed(uint32_t structure, uint32_t *of)
+{
+    pt_hdr_t h;
+    uint32_t k, s;
+    *of = 0;
+    for (k = 0; !pt_fx_at(k, &s, &h); k++)
+        *of += s == structure;
+    return k;
+}
+
+static fx_t *fx_add(uint32_t structure, uint32_t len, uint32_t seed)
+{
+    fx_t *f = &fxm[nfx];
+    f->structure = structure;
+    f->len = len;
+    f->seed = seed;
+    snprintf(f->name, sizeof f->name, "FX %u", seed);
+    if (fx_put(f, 0))
+        return 0;
+    nfx++;
+    return f;
+}
+
+static fx_t *fx_find(uint32_t structure)
+{
+    uint32_t k;
+    for (k = 0; k < nfx; k++)
+        if (fxm[k].structure == structure)
+            return &fxm[k];
+    return 0;
+}
+
+static void fx_drop(uint32_t structure)
+{
+    fx_t *f = fx_find(structure);
+    if (f)
+        *f = fxm[--nfx];
+}
+
+/* every model definition is in the store, each listed once, and nothing else but (with extra != 0) one more */
+static int fx_ok(uint32_t extra)
+{
+    uint32_t k, of;
+    for (k = 0; k < nfx; k++)
+        if (!fx_same(&fxm[k]) || (fx_listed(fxm[k].structure, &of), of != 1u))
+            return 0;
+    return fx_listed(0, &of) == nfx + extra;
+}
+
+/* (c) and (b): put / get / find / replace / delete / at, the pattern calls never see a definition, and compaction keeps
+ * them */
+static void fx_api_tests(void)
+{
+    static uint8_t b[PT_MAX + 8];
+    static const uint32_t seq_st[] = {0x0A0B0C0Du, 0x11223344u, 0xCAFEF00Du};
+    static const uint32_t em = PT_EMAGIC;
+    uint16_t ids[3];
+    int32_t at[3];
+    pt_hdr_t h;
+    pt_info_t in;
+    uint32_t k, s, id, of, prev;
+    int loc;
+    rec_t *p1, *p2;
+    fx_t *f;
+    fresh();
+    nmodel = nfx = 0;
+    CHECK(pt_fx_at(0, &s, &h) == -1 && pt_fx_find(seq_st[0], &h) == -1 && pt_fx_get(seq_st[0], b, sizeof b) == -1
+          && pt_fx_del(seq_st[0]) == -4, "an empty effect store");
+    p1 = add(40, 1);
+    CHECK(fx_add(seq_st[0], 30, 2) != 0, "a definition stored");
+    p2 = add(50, 3);
+    CHECK(fx_add(seq_st[1], 200, 4) && fx_add(seq_st[2], 1000, 5), "two more");
+    CHECK(p1 && p2 && p1->id == 1u && p2->id == 3u && fx_ok(0) && model_ok(0),
+          "patterns and definitions read back whole, each where it belongs");
+    for (k = 0; !pt_fx_at(k, &s, &h); k++)
+        CHECK(k < 3u && s == seq_st[k] && h.id == (k ? 3u + k : 2u) && h.len == fxm[k].len && !strncmp(h.name, fxm[k].name, PT_NAME),
+              "pt_fx_at %u: in store order, its structure, id, length and name", k);
+    CHECK(k == 3u, "pt_fx_at lists the 3 definitions, then -1");
+    CHECK(pt_count() == 2u && pt_stat(2, &in) == -1 && pt_read(2, b, sizeof b, &in) == -1 && pt_stat(4, &in) == -1
+          && pt_stat(5, &in) == -1, "(b) pt_count / pt_stat / pt_read: no definition is a pattern");
+    for (prev = 0, k = 0; !pt_next(prev, &in); k++) {
+        prev = in.id;
+        CHECK(in.id == 1u || in.id == 3u, "(b) pt_next steps over the definitions (%u)", in.id);
+    }
+    CHECK(k == 2u && !pt_prev(0xFFFFu, &in) && in.id == 3u && !pt_prev(3, &in) && in.id == 1u && pt_prev(1, &in) == -1,
+          "(b) pt_next / pt_prev walk the 2 patterns only");
+    ids[0] = 2, ids[1] = 4, ids[2] = 1;
+    pt_find_many(ids, 3, at, 0);
+    CHECK(at[0] == -1 && at[1] == -1 && at[2] >= 0, "(b) pt_find_many: a definition's id resolves to nothing");
+    id = 2;
+    CHECK(pt_del(2) == -4 && pt_put(&id, "X", b, 10, 0) == -4 && pt_put(&id, "X", b, 10, 1) == -4 && fx_ok(0),
+          "(b) pt_del / pt_put over a definition's id: missing, the definition stays");
+    f = &fxm[0];
+    CHECK(pt_fx_get(f->structure, b, f->len - 1u) == -1 && pt_fx_get(f->structure, b, f->len) == (int32_t)f->len,
+          "pt_fx_get: cap below its length -1, at its length whole");
+    fx_mk(b, f);
+    CHECK(pt_fx_put("X", b, 7, &id) == -3 && pt_fx_put("X", b, PT_MAX + 1u, &id) == -3 && fx_ok(0),
+          "pt_fx_put: shorter than 8 or longer than PT_MAX: range");
+    f = fx_find(seq_st[1]);
+    f->len = 333;
+    f->seed = 44;
+    strcpy(f->name, "RENAMED");
+    CHECK(!fx_put(f, &id) && id == 4u && fx_ok(0) && model_ok(0), "a replacement: its id kept, the new bytes, still listed once");
+    for (k = 0; !pt_fx_at(k, &s, &h); k++)
+        CHECK(s == (k == 0 ? seq_st[0] : k == 1 ? seq_st[2] : seq_st[1]), "pt_fx_at %u after the replacement: store order", k);
+    CHECK(pt_fx_del(seq_st[0]) == 0 && pt_fx_find(seq_st[0], &h) == -1 && pt_fx_get(seq_st[0], b, sizeof b) == -1
+          && pt_fx_del(seq_st[0]) == -4, "(c) pt_fx_del, then pt_fx_find -1 (and a second delete: missing)");
+    fx_drop(seq_st[0]);
+    CHECK(fx_ok(0) && !pt_fx_at(0, &s, &h) && s == seq_st[2] && !pt_fx_at(1, &s, &h) && s == seq_st[1]
+          && pt_fx_at(2, &s, &h) == -1, "(c) pt_fx_at: the other two, in store order");
+    boot();
+    CHECK(fx_ok(0) && model_ok(0), "after a power cycle: all there");
+    p1 = add(20, 6);
+    CHECK(p1 && p1->id == 6u, "a new pattern after the definitions takes the next id (6: the replacement kept its id)");
+    CHECK(!pt_compact(pt_size(8)) && fx_ok(0) && model_ok(0) && fx_listed(0, &of) == 2u,
+          "(b) a compaction copies the definitions (EFX1, not patterns)");
+    boot();
+    CHECK(fx_ok(0) && model_ok(0), "and after a power cycle");
+    for (k = 0; k < 6u; k++)
+        CHECK(fx_add(0x7000u + k, 100, 60u + k) != 0, "definition %u", k);
+    f = fx_find(0x7003u);                               /* (a twin: the old record alive again, as a cut before its kill) */
+    loc = pt_fx_find(f->structure, &h);
+    id = h.id;
+    f->seed = 99;
+    CHECK(loc >= 0 && !fx_put(f, &id) && id == h.id, "a replacement keeps its id");
+    memcpy(flash + PT_BASE + (uint32_t)loc, &em, 4);
+    CHECK(fx_listed(f->structure, &of) == nfx + 1u && of == 2u, "the twin: listed twice before a power cycle");
+    boot();
+    CHECK(fx_same(f) && fx_listed(f->structure, &of) == nfx && of == 1u && fx_ok(0) && model_ok(0)
+          && !memcmp(flash + PT_BASE + (uint32_t)loc, "\0\0\0\0", 4), "the scan alone kills the older twin (same id)");
+    printf("ok    the effect store: put / get / find / replace / delete / at; pattern calls never see a definition\n");
+}
+
+/* random pattern and definition puts, replacements and deletes, a power cycle now and then: compactions keep both kinds,
+ * the patterns never see a definition */
+static void fx_mixed_tests(void)
+{
+    uint32_t k, len, mism = 0, compacted = erases, fulls = 0;
+    pt_hdr_t h;
+    rec_t r;
+    fx_t f;
+    fresh();
+    nmodel = nfx = 0;
+    for (k = 0; k < 3000u; k++) {
+        uint32_t op = rnd(12);
+        int rc;
+        len = rnd(4) ? 8u + rnd(300) : 8u + rnd(PT_MAX - 7u);
+        if (op < 4u || (!nmodel && op < 6u)) {
+            r.id = 0, r.len = len, r.seed = 2000u + k;
+            snprintf(r.name, sizeof r.name, "R%u", k);
+            rc = put(&r);
+            mism += rc && rc != -2;
+            fulls += rc == -2;
+            if (!rc)
+                model[nmodel++] = r;
+        } else if (op < 6u) {
+            uint32_t i = rnd(nmodel);
+            mism += pt_del(model[i].id) != 0;
+            drop(model[i].id);
+        } else if (op < 8u || !nfx) {
+            if (nfx >= sizeof fxm / sizeof fxm[0])
+                continue;
+            f.structure = 0x40000000u + k, f.len = len, f.seed = 3000u + k;
+            snprintf(f.name, sizeof f.name, "F%u", k);
+            rc = fx_put(&f, 0);
+            mism += rc && rc != -2;
+            fulls += rc == -2;
+            if (!rc)
+                fxm[nfx++] = f;
+        } else if (op < 10u) {
+            fx_t *m = &fxm[rnd(nfx)];
+            f = *m;
+            f.len = 8u + rnd(400), f.seed = 4000u + k;
+            rc = fx_put(&f, 0);
+            mism += rc && rc != -2;
+            if (!rc)
+                *m = f;
+        } else {
+            fx_t *m = &fxm[rnd(nfx)];
+            mism += pt_fx_del(m->structure) != 0 || pt_fx_find(m->structure, &h) != -1;
+            fx_drop(m->structure);
+        }
+        if (k % 200u == 199u) {
+            boot();
+            mism += !model_ok(0) || !fx_ok(0);
+        }
+    }
+    CHECK(!mism && erases > compacted && fulls > 0, "3000 random operations on patterns and definitions (%u full)", fulls);
+    CHECK(model_ok(0) && fx_ok(0), "the store holds both kinds as it should");
+    printf("ok    patterns and definitions mixed: compactions keep both, the patterns never see a definition (%u full)\n", fulls);
+}
+
+/* ---- power cuts in the effect store ---- */
+
+static fx_t fsw_old, fsw_new;
+static int fsw_has_old;
+static uint32_t fsw_old_id;                             /* (its id: a replacement keeps it) */
+
+/* cut a definition's put at every byte it programs and at every erase; the models hold the other records, fsw_old /
+ * fsw_new the target structure's definition before (fsw_has_old: there was one) and after */
+static void fx_sweep(const char *what, int compacts)
+{
+    uint32_t c, before, maxid, of;
+    pt_hdr_t h;
+    save();
+    for (c = 0;; c++) {
+        int rc, done, present, isold, isnew;
+        rec_t a;
+        fx_t g;
+        restore();
+        boot();
+        (void)pt_count();                               /* (the scan, before the cut) */
+        maxid = pt_nextid;
+        cut_hit = 0;
+        before = erases;
+        cut_after = (long)c;
+        rc = fx_put(&fsw_new, 0);
+        done = !cut_hit;
+        cut_after = -1;
+        if (done)
+            CHECK(rc == 0 && (!compacts || erases > before), "%s: uncut, it works%s", what, compacts ? " and compacts" : "");
+        boot();
+        isold = fsw_has_old && fx_same(&fsw_old);
+        isnew = fx_same(&fsw_new);
+        present = pt_fx_get(fsw_new.structure, sw_buf, sizeof sw_buf) >= 0;
+        CHECK(isold || isnew || (!present && !fsw_has_old), "%s, cut at %u: the definition is the old one or the new one%s",
+              what, c, fsw_has_old ? " (never neither)" : "");
+        if (done)
+            CHECK(isnew, "%s: uncut, the new definition", what);
+        CHECK(model_ok(0), "%s, cut at %u: every pattern intact, none of them a definition", what, c);
+        CHECK((fx_listed(fsw_new.structure, &of), of == (uint32_t)present)
+              && (!present || !fsw_has_old || (pt_fx_find(fsw_new.structure, &h) >= 0 && h.id == fsw_old_id)),
+              "%s, cut at %u: the scan alone leaves one definition (listed %u times), a replacement's under its id", what, c, of);
+        CHECK(fx_ok(present ? 1u : 0u), "%s, cut at %u: every other definition intact", what, c);
+        CHECK(pt_clean(PT_NSEC) < PT_NSEC, "%s, cut at %u: a clean sector again", what, c);
+        a.id = 0, a.len = 24, a.seed = 7000u + c;
+        strcpy(a.name, "AFTER");
+        g.structure = 0xEE000000u + c, g.len = 40, g.seed = 8000u + c;
+        strcpy(g.name, "AFTER FX");
+        CHECK(!put(&a) && same(a.id, &a) && a.id >= maxid && !fx_put(&g, 0) && fx_same(&g),
+              "%s, cut at %u: the store takes a new pattern and a new definition", what, c);
+        CHECK(model_ok(1u) && fx_ok(present ? 2u : 1u) && (isold ? fx_same(&fsw_old) : !present || fx_same(&fsw_new)),
+              "%s, cut at %u: and the others are still there", what, c);
+        if (done)
+            break;
+    }
+    restore();
+    printf("ok    a cut at every one of the %u steps of %s\n", c + 1u, what);
+}
+
+/* the target structure's definition, taken out of the model */
+static void fx_target(uint32_t structure, uint32_t newlen, uint32_t newseed)
+{
+    fx_t *f = fx_find(structure);
+    fsw_has_old = f != 0;
+    if (f) {
+        pt_hdr_t h;
+        fsw_old = *f;
+        fsw_old_id = pt_fx_find(structure, &h) >= 0 ? h.id : 0u;
+        fx_drop(structure);
+    }
+    fsw_new.structure = structure;
+    fsw_new.len = newlen;
+    fsw_new.seed = newseed;
+    snprintf(fsw_new.name, sizeof fsw_new.name, "NEW %u", newseed);
+}
+
+/* patterns and definitions in sectors 0 and 1 */
+static void fx_state_basic(void)
+{
+    static const uint32_t lens[] = {1, 5, 100, 257, 1000, 2048, 64, 300};
+    uint32_t k;
+    fresh();
+    nmodel = nfx = 0;
+    for (k = 0; k < sizeof lens / sizeof lens[0]; k++) {
+        add(lens[k], 20u + k);
+        if (k % 3u == 1u)
+            fx_add(0xF0000000u + k, 30u + 97u * k, 120u + k);
+    }
+}
+
+/* sectors 0..14 full of 200-byte records (17 each), every 4th (ids 2, 6, 10, ..) a definition of structure 0xD0000 + id,
+ * 15 clean, then the patterns 20, 25 and 27 deleted in sector 1 (ids 18..34): the next put that finds no free tail
+ * compacts sector 1, whose definitions 18, 22, 26, 30, 34 are copied */
+static void fx_state_compact(void)
+{
+    uint32_t k, n;
+    fresh();
+    nmodel = nfx = 0;
+    for (k = 1; k <= 17u * (NS - 1u); k++)
+        if (k % 4u == 2u)
+            fx_add(0xD0000u + k, 200, 40u + k);
+        else
+            add(200, 40u + k);
+    CHECK(!add(200, 999) && pt_count() == nmodel && fx_listed(0, &n) == nfx && nmodel + nfx == 17u * (NS - 1u),
+          "patterns and definitions of 200 bytes fill the store");
+    for (k = 20; k <= 27u; k += k == 20u ? 5u : 2u) {
+        CHECK(find(k) && !pt_del(k), "pattern %u deleted", k);
+        drop(k);
+    }
+}
+
+static void fx_cut_tests(void)
+{
+    fx_state_basic();
+    fx_target(0xBEEF0001u, 300, 600);
+    fx_sweep("a new definition", 0);
+    fx_state_basic();
+    fx_target(0xF0000004u, 700, 601);
+    fx_sweep("a definition's replacement", 0);
+    fx_state_compact();
+    fx_target(0xBEEF0002u, 600, 602);
+    fx_sweep("a new definition that compacts", 1);
+    fx_state_compact();
+    fx_target(0xD0000u + 22u, 400, 603);
+    fx_sweep("a definition's replacement that compacts its own sector", 1);
+    fx_state_compact();
+    fx_target(0xD0000u + 6u, 300, 604);
+    fx_sweep("a definition's replacement that compacts another sector", 1);
 }
 
 /* ---- foreign bytes ---- */
@@ -801,6 +1165,9 @@ int main(void)
     id_tests();
     foreign_tests();
     cut_tests();
+    fx_api_tests();
+    fx_mixed_tests();
+    fx_cut_tests();
     claim_tests();
     printf(fails ? "pattern store test FAILED (%d)\n" : "pattern store test passed\n", fails);
     return fails != 0;

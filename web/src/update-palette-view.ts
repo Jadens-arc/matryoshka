@@ -3,8 +3,10 @@
 // entry. An entry made on older versions is updated (its presets translated and sent, or its own slot rewritten with
 // today's instruments); an entry stored as a whole patch that now fits a slot as presets is folded onto that slot,
 // its extra slot freed when nothing else needs it (Consolidate's step, D-1441). One row per entry, each ticked; a Fold
-// anyway row (the entry then takes the base slot's settings no device preset holds, each listed) and a Widen row (the base
-// slot is rewritten with the effects the entry adds, switched off) start unticked. Enter or Update takes the ticked ones,
+// anyway row (the entry then loses the settings no device preset holds, each listed, taking the base slot's: owner
+// 2026-12-03, "conversions never lose settings", so never ticked for the user), a Widen row (the base slot is rewritten
+// with the effects the entry adds, switched off) and a Replace row (a preset translated from an older FX drawer whose
+// name a current preset of other values has, 1.34.1) start unticked. Enter or Update takes the ticked ones,
 // Escape, Cancel or a press elsewhere takes none. A popover like every other (popover.ts, D-1423). The finding and the
 // doing are palette.ts's; this file only asks.
 import { closeFloat, openFloat } from './popover';
@@ -39,15 +41,15 @@ export interface ConsolidateStep {
    *  "Algo Four's new velocity row"; the row stays ticked */
   takes?: string[];
   /** the devices `to` adds around the sound's engine as the sound plays them there ("Harmonizer off", aroundEngines,
-   *  #1563), and what `to` plays otherwise outside every card ("PULSER on EDIT (was FX)"); the row stays ticked */
+   *  #1563); the row stays ticked. What `to` plays otherwise outside every card is lost: Fold anyway's `adopts` */
   around?: string[];
-  differs?: string[];
   /** the instruments of the sound updated to today's versions first (Q14), as "Algo Four v1.13 → v1.33" */
   updates?: string[];
 }
 
-/** a row of the confirmation: its line, its notes, and Fold anyway or Widen (the row starts unticked) */
-export interface UpdateRow { line: string; notes: string[]; opt?: 'anyway' | 'widen' }
+/** a row of the confirmation: its line, its notes, and Fold anyway, Widen or Replace (the row starts unticked: a preset
+ *  translated from an older FX drawer whose name a current one of other values has, 1.34.1) */
+export interface UpdateRow { line: string; notes: string[]; opt?: 'anyway' | 'widen' | 'replace' }
 
 /** "a", "a and b", "a, b and c" */
 const list = (xs: readonly string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -62,24 +64,23 @@ export function stepLine(s: ConsolidateStep): string {
 /** a fold's row: its line, then what it takes, adds, updates, switches off, keeps and plays from the slot */
 export function stepRow(s: ConsolidateStep): UpdateRow {
   const kept = s.free ? null : `slot ${s.from.slot + 1} kept${s.keep ? `: ${s.keep}` : ''}`;
-  const anyway = s.adopts ? `Fold anyway: it takes slot ${s.to.slot + 1}'s ${s.adopts.join('; ')}` : null;
+  const anyway = s.adopts ? `Fold anyway drops what no preset holds, each taking slot ${s.to.slot + 1}'s: ${s.adopts.join('; ')}` : null;
   const off = s.off?.length ? `${list(s.off)} switched off (not in this sound)` : null;
   const widen = s.widen ? `Widen: ${s.widen}` : null;
   const takes = s.takes?.length ? `takes ${list(s.takes)} (a later factory revision of its engine)` : null;
   const around = s.around?.length ? `${list(s.around)} (not in this sound)` : null;
-  const differs = s.differs?.length ? `unlike this sound: ${s.differs.join(', ')}` : null;
   const updates = s.updates?.length ? `updated ${list(s.updates)}` : null;
-  const notes = [anyway, widen, updates, takes, off, around, differs, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null].filter((n): n is string => !!n);
+  const notes = [anyway, widen, updates, takes, off, around, kept, s.plays ? `plays slot ${s.to.slot + 1}'s ${s.plays}` : null].filter((n): n is string => !!n);
   return { line: stepLine(s), notes, ...(s.adopts ? { opt: 'anyway' as const } : s.widen ? { opt: 'widen' as const } : {}) };
 }
 
-/** one confirmation listing every row, each with a checkbox (ticked, a Fold anyway or Widen row's not), shown under
- *  `anchor` (the middle of the window without one); resolves the ticked rows' indices in their order, or null on
- *  Cancel/Escape */
-export function askUpdatePalette(rows: readonly UpdateRow[], o: { anchor?: HTMLElement | null } = {}): Promise<number[] | null> {
+/** one confirmation listing every row, each with a checkbox (ticked, a Fold anyway, Widen or Replace row's not), shown
+ *  under `anchor` (the middle of the window without one); resolves the ticked rows' indices in their order, or null on
+ *  Cancel/Escape. `title` and `text` replace Update palette's (the presets the connect banner updates, 1.34.1) */
+export function askUpdatePalette(rows: readonly UpdateRow[], o: { anchor?: HTMLElement | null; title?: string; text?: string } = {}): Promise<number[] | null> {
   return new Promise((resolve) => {
     let answer: number[] | null = null;
-    const title = 'Update the FM-1’s palette?';
+    const title = o.title ?? 'Update the FM-1’s palette?';
     const form = document.createElement('form');
     form.className = 'consolidate';
     form.setAttribute('role', 'dialog');
@@ -89,7 +90,7 @@ export function askUpdatePalette(rows: readonly UpdateRow[], o: { anchor?: HTMLE
     head.textContent = title;
     const text = document.createElement('p');
     text.className = 'consolidate-text';
-    text.textContent = `Each entry below is brought onto today’s versions, or becomes a preset on the slot it now fits, its extra slot freed. Untick what to leave as it is. Undo puts everything back.${rows.some((r) => r.opt === 'anyway') ? ' A Fold anyway entry differs from that slot in settings no preset holds: ticked, it takes the slot’s, as listed.' : ''}${rows.some((r) => r.opt === 'widen') ? ' A Widen entry has effects that slot lacks: ticked, the slot is rewritten with them switched off, as listed.' : ''}`;
+    text.textContent = o.text ?? `Each entry below is brought onto today’s versions, or becomes a preset on the slot it now fits, its extra slot freed. Untick what to leave as it is. Undo puts everything back.${rows.some((r) => r.opt === 'anyway') ? ' A Fold anyway entry differs from that slot in settings no preset holds: ticked, it loses each one listed, taking the slot’s.' : ''}${rows.some((r) => r.opt === 'widen') ? ' A Widen entry has effects that slot lacks: ticked, the slot is rewritten with them switched off, as listed.' : ''}${rows.some((r) => r.opt === 'replace') ? ' A Replace entry’s preset has a name a current preset on the FM-1 has, with other values: ticked, the translation takes its place.' : ''}`;
     const ul = document.createElement('ul');
     ul.className = 'consolidate-steps';
     const boxes = rows.map((r) => {

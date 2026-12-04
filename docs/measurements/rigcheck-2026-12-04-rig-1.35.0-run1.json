@@ -1,0 +1,86 @@
+{
+ "all_pass": false,
+ "missing": [],
+ "checks": [
+  {
+   "id": "b1",
+   "ok": true,
+   "what": "boot on the v29 region (no LOGO section): the loading screen shows MATRYOSHKA (splashwatch text: PASS: 3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'MATRYOSHKA', 'READY                     ', 'v1.35.0'])"
+  },
+  {
+   "id": "a1",
+   "ok": true,
+   "what": "the package installed: INFO reads 1.35.0"
+  },
+  {
+   "id": "a2",
+   "ok": true,
+   "what": "factory-info: v30 set c8ed42, layout 5"
+  },
+  {
+   "id": "a3",
+   "ok": true,
+   "what": "the region read back = the v30 image byte for byte (70155 B: effects table, LOGO): "
+  },
+  {
+   "id": "a4",
+   "ok": true,
+   "what": "the screen font 528f1926 installed: screen font: installed, font 528f1926"
+  },
+  {
+   "id": "a5",
+   "ok": true,
+   "what": "state on 1.35.0: 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137 (settings carried)"
+  },
+  {
+   "id": "g1",
+   "ok": true,
+   "what": "load times no slower than 1.34.1 by more than 10 % or 1 ms: ok Hera 6 1.34.1 10.88 ms, 1.35 10.88 ms; 909 Kit 1.34.1 8.71 ms, 1.35 8.71 ms; Cassia 1 1.34.1 12.77 ms, 1.35 13.2 ms; Oracle V 1.34.1 11.75 ms, 1.35 11.75 ms"
+  },
+  {
+   "id": "e1",
+   "ok": true,
+   "what": "owner-palette replica A (30 Nov) + B (3 Dec) on 1.35.0: footer + values read back + relative audio, every entry"
+  },
+  {
+   "id": "e3",
+   "ok": false,
+   "what": "the editor check (1.34.1's edcheck.mjs with 1.35.0's editor): edcheck: 24 of 25"
+  },
+  {
+   "id": "r1",
+   "ok": false,
+   "what": "rigcheck135 pre: 36 pass, 4 fail"
+  },
+  {
+   "id": "b2",
+   "ok": true,
+   "what": "boot on the v30 region: the loading screen shows the logo (version text, no MATRYOSHKA): splashwatch logo: PASS: 3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.35.0']"
+  },
+  {
+   "id": "r2",
+   "ok": true,
+   "what": "rigcheck135 post (after the restart): 4 pass, 0 fail"
+  },
+  {
+   "id": "x1",
+   "ok": true,
+   "what": "clean: no ZZ preset, no stored effect left"
+  },
+  {
+   "id": "r3",
+   "ok": false,
+   "what": "bytes: compare135: 2 of 31 stored patches equal the expected ones"
+  },
+  {
+   "id": "m1",
+   "ok": false,
+   "what": "1.34.1 on the v30 region: INFO 1.34.1, factory-info v30, state 7/7, 8 of 4 factory patches load"
+  },
+  {
+   "id": "h1",
+   "ok": true,
+   "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+  }
+ ]
+}

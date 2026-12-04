@@ -1,0 +1,1331 @@
+{
+  "schema": 1,
+  "version": "1.35.0",
+  "firmware_product": "FM-1_7013500",
+  "source_commit": "7ff6843e961ad458df826d5a7ca8da0a9dee57e7",
+  "source_tree": "0f99e582038d5ad89d0d707cde75e068378475f1",
+  "frozen_commit": "c9d2becd101d5cb2824243f8df7256e8c8b2a2c6",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"any rig checks you have planned for me should be automated if at all possible. if all of them can be automated, you have my permission to deploy.\" (D-1197)",
+    "scope": "Publication of v1.35.0 from the tag on release/1.35.0: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "contents": [
+    "FX drawer rebuild on the FM-1 with the palette fades and the effect store (D-1685..D-1690)",
+    "keep every setting (D-1236, D-1237)",
+    "boot logo in the factory region (D-1465)",
+    "legacy pattern-migration tables dropped (D-1701)",
+    "1.34.1 fixes on main (D-1684)",
+    "Scrounge keys (#1519)",
+    "factory sounds v30 c8ed42"
+  ],
+  "plan": "D-1197 (freeze PR #1627 = c9d2becd)",
+  "patch_format": 74,
+  "factory_content": {
+    "version": 30,
+    "set": "c8ed42",
+    "layout": 5,
+    "format": 73,
+    "note": "decoded v29 (v1.34.1) vs v30 (F): set abb57b->c8ed42, layout 5, format 73; 70155 B (v29 59205); the 12 region patches named and slotted alike; presets 345 -> 345; patterns 50 -> 50; built-in effects 0 -> 41 (7952 B packed); LOGO 2494 B = splash-logo.bin; RELEASED_SETS 28 -> 29 (+abb57b), released copies 138 -> 138; changed: -; offer by layout/plays: {'L4/65': 'f81fee', 'L4/66': 'df0852', 'L4/70': 'df0852', 'L4/71': 'b749a2', 'L4/72': 'b749a2', 'L4/73': '21729e', 'L4/74': '21729e', 'L5/74': 'c8ed42'} (v30 is offered to every FM-1 that reads layout 5: firmware 1.34 ignores its effects and LOGO sections, rig step 9)"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.35.0.fwsc",
+      "size": 610603,
+      "sha256": "6fc3017b2b37a327ca4846191cabdfa4377e3925d8e5e64c679fbd7e0108fa09"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.35.0-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.35.0-app.bin",
+      "size": 580772,
+      "sha256": "2003fdbad2b8963da03d9c3c9cb7774148f9c3e38907c3309e42d5e5a2b0d299"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.35.0-app.elf",
+      "size": 667192,
+      "sha256": "e4eaecd88365828987aceaf62dd54e76f25d818a7600f278fd4e9d28720ba358"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.35.0.json",
+      "size": 431,
+      "sha256": "d870f7a488025c1ed28e97a24426dcda587aa207700e3a3dc0f3f040d7bded75"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 577460,
+      "sha256": "c4c31eb3eb82683d5af422d9243eac17aa2baff8bbe8813c077f8fb8f91cecb9"
+    }
+  },
+  "build_manifest_sha256": "98e9f3e2b673a036b38e73599cfe207d67c4765201f35f5bcf9e1dfb59d33794",
+  "build": "release run 47312231348: image 580772 B; RAM .data+.bss 20228 B of 24448 (4220 B free); pool 413624 B of 422016 (8392 B headroom, the floor 8192)",
+  "ci_runs": {
+    "release": 47312231348,
+    "web_rc": 47312240326,
+    "freeze_pr": 1627
+  },
+  "coverage": "release/coverage/v1.35.0: coverage record: current, measured c9d2becd, fingerprint matches the frozen commit (web RC run 47312240326, D-147)",
+  "web_rc": "web RC run 47312240326 on F c9d2becd: ok",
+  "full_scenarios": "891 of 891 checks passed",
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 540.3 s emulated in 325.8 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel135/bui"
+  ],
+  "boot": "boot check: PASS (51 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 83.1 s emulated in 70.0 s; snapshots in /Users",
+  "host_tests": [
+    "splash_test 0: ok   no region: MATRYOSHKA",
+    "drawer_older_test 0: drawer older test passed",
+    "factory_downgrade_test 0: factory region downgrade: all passed",
+    "factory_test 0: factory region: all passed",
+    "patstore_test 0: pattern store test passed",
+    "      Tests  359 passed (359)",
+    "      Tests  1 passed (1)",
+    "      Tests  1 passed (1)"
+  ],
+  "old_format": [
+    "older format ok: 789 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 0 differ, 429 too big to upgrade, 5 already in today's format; 2419 records grown to all their parameters render the same; 783 raised to format 74 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 0 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 74 render the same; 0 over a slot skipped",
+    "differences against v1.34.1: DIFFERS 808-kit-counted; DIFFERS 808-kit-slim; DIFFERS 808-kit; DIFFERS elvira-2-counted; DIFFERS elvira-2-slim; DIFFERS elvira-2; DIFFERS elvira-filter-2-counted; DIFFERS elvira-filter-2-slim; DIFFERS elvira-filter-2; DIFFERS elvira-filter-3-counted; DIFFERS elvira-filter-3-slim; DIFFERS elvira-filter-3; DIFFERS elvira-filter-4-counted; DIFFERS elvira-filter-4-slim; DIFFERS elvira-filter-4; DIFFERS elvira-filter-5-counted; DIFFERS elvira-filter-5-slim; DIFFERS elvira-filter-5; DIFFERS elvira-filter-6-counted; DIFFERS elvira-filter-6-slim; DIFFERS elvira-filter-6; DIFFERS elvira-filter-7-counted; DIFFERS elvira-filter-7-slim; DIFFERS elvira-filter-7; DIFFERS elvira-lfo-audio-counted; DIFFERS elvira-lfo-audio-slim; DIFFERS elvira-lfo-audio; DIFFERS elvira-lfo-sh-counted; DIFFERS elvira-lfo-sh-slim; DIFFERS elvira-lfo-sh; DIFFERS elvira-lfo-sync-counted; DIFFERS elvira-lfo-sync-slim; DIFFERS elvira-lfo-sync; DIFFERS elvira-other-1-counted; DIFFERS elvira-other-1-slim; DIFFERS elvira-other-1; DIFFERS elvira-other-2-counted; DIFFERS elvira-other-2-slim; DIFFERS elvira-other-2; DIFFERS elvira-other-3-counted; DIFFERS elvira-other-3-slim; DIFFERS elvira-other-3; DIFFERS elvira-other-4-counted; DIFFERS elvira-other-4-slim; DIFFERS elvira-other-4; DIFFERS elvira-other-5-counted; DIFFERS elvira-other-5-slim; DIFFERS elvira-other-5; DIFFERS elvira-ouch-counted; DIFFERS elvira-ouch-slim; DIFFERS elvira-ouch; DIFFERS elvira-routing-reverb-counted; DIFFERS elvira-routing-reverb-slim; DIFFERS elvira-routing-reverb; DIFFERS elvira-seq-counted; DIFFERS elvira-seq-slim; DIFFERS elvira-seq; DIFFERS scrounge-armed-counted; DIFFERS scrounge-armed-slim; DIFFERS scrounge-armed; DIFFERS scrounge-counted; DIFFERS scrounge-slim; DIFFERS scrounge"
+  ],
+  "hardware": {
+    "method": "build/release-1.35.0/prep/rig135.sh on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78): the candidate installed with F's factory sounds v30; the loading screen read as text while booting (TEST_SCREEN; the logo is pixels, MATRYOSHKA in letters only in its place); the drawer rebuild on six factory instruments (fewer effects, reordered, an effect added from the region's built-in table), keep every setting (settings moved in the editor; a knob on the FM-1), the 1.33-era record of another chain, the refusals, the effect store across a restart, the swap's fade on the bar line; each rebuild read back on every device page against the expected patch played by upload, and the running patch stored into a scratch slot and compared in every parameter; the owner-palette replica and editor check of 1.34.1; load times against 1.34.1; v1.34.1 on the v30 region; the restore",
+    "criterion": "set before the run (build/release-1.35.0/README.md, \"Rig check\"): every rebuild case (c, d, e2, f) passes when the bar named the preset after the PRESET turns, no refusal message showed, every device page of the expected patch read back from the FM-1 equals the same page of the expected patch (the candidate editor's applyPreset with the rebuild) played by upload, and the running patch the FM-1 made, stored into a scratch slot and read back, equals the expected binary in every parameter of every module, the cables and every section (compare135); a refusal (r-missing, r-shape) passes on exactly its message and the firmware's own partial load (fm1-ui.wasm) on the pages and in the bytes; the audio check passes on the median of 3 takes: a dip >= 6 dB, within 0.15 s of a bar line, click index <= max(1.5, the same-chain preset turn's), the sound back",
+    "verdict": {
+      "run1": {
+        "all_pass": false,
+        "missing": [],
+        "checks": [
+          {
+            "id": "b1",
+            "ok": true,
+            "what": "boot on the v29 region (no LOGO section): the loading screen shows MATRYOSHKA (splashwatch text: PASS: 3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'MATRYOSHKA', 'READY                     ', 'v1.35.0'])"
+          },
+          {
+            "id": "a1",
+            "ok": true,
+            "what": "the package installed: INFO reads 1.35.0"
+          },
+          {
+            "id": "a2",
+            "ok": true,
+            "what": "factory-info: v30 set c8ed42, layout 5"
+          },
+          {
+            "id": "a3",
+            "ok": true,
+            "what": "the region read back = the v30 image byte for byte (70155 B: effects table, LOGO): "
+          },
+          {
+            "id": "a4",
+            "ok": true,
+            "what": "the screen font 528f1926 installed: screen font: installed, font 528f1926"
+          },
+          {
+            "id": "a5",
+            "ok": true,
+            "what": "state on 1.35.0: 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137 (settings carried)"
+          },
+          {
+            "id": "g1",
+            "ok": true,
+            "what": "load times no slower than 1.34.1 by more than 10 % or 1 ms: ok Hera 6 1.34.1 10.88 ms, 1.35 10.88 ms; 909 Kit 1.34.1 8.71 ms, 1.35 8.71 ms; Cassia 1 1.34.1 12.77 ms, 1.35 13.2 ms; Oracle V 1.34.1 11.75 ms, 1.35 11.75 ms"
+          },
+          {
+            "id": "e1",
+            "ok": true,
+            "what": "owner-palette replica A (30 Nov) + B (3 Dec) on 1.35.0: footer + values read back + relative audio, every entry"
+          },
+          {
+            "id": "e3",
+            "ok": false,
+            "what": "the editor check (1.34.1's edcheck.mjs with 1.35.0's editor): edcheck: 24 of 25"
+          },
+          {
+            "id": "r1",
+            "ok": false,
+            "what": "rigcheck135 pre: 36 pass, 4 fail"
+          },
+          {
+            "id": "b2",
+            "ok": true,
+            "what": "boot on the v30 region: the loading screen shows the logo (version text, no MATRYOSHKA): splashwatch logo: PASS: 3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.35.0']"
+          },
+          {
+            "id": "r2",
+            "ok": true,
+            "what": "rigcheck135 post (after the restart): 4 pass, 0 fail"
+          },
+          {
+            "id": "x1",
+            "ok": true,
+            "what": "clean: no ZZ preset, no stored effect left"
+          },
+          {
+            "id": "r3",
+            "ok": false,
+            "what": "bytes: compare135: 2 of 31 stored patches equal the expected ones"
+          },
+          {
+            "id": "m1",
+            "ok": false,
+            "what": "1.34.1 on the v30 region: INFO 1.34.1, factory-info v30, state 7/7, 8 of 4 factory patches load"
+          },
+          {
+            "id": "h1",
+            "ok": true,
+            "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+          }
+        ]
+      },
+      "rerun": {
+        "all_pass": true,
+        "missing": [],
+        "checks": [
+          {
+            "id": "e3",
+            "ok": true,
+            "what": "the editor check (1.34.1's edcheck.mjs with 1.35.0's editor): edcheck: 25 of 25"
+          },
+          {
+            "id": "r1",
+            "ok": true,
+            "what": "rigcheck135 rerun: 35 pass, 0 fail"
+          },
+          {
+            "id": "x1",
+            "ok": true,
+            "what": "clean: no case preset, no stored effect left"
+          },
+          {
+            "id": "r3",
+            "ok": true,
+            "what": "bytes: compare135: 30 of 30 stored patches equal the expected ones (re-judged off the rig, criterion unchanged; the refusal expectation now applies the preset name into device extras entry dev as firmware/src/proto.c m1_preset_name does, called by drawer.c drw_preset -> pages_ui.c dp_name_set on the refusal path; the host stand-in firmware/test/host_ui.h m1_preset_name writes none: compare135-named.json; Main 2026-12-04)",
+            "original": {
+              "ok": false,
+              "what": "bytes: compare135: 28 of 30 stored patches equal the expected ones",
+              "file": "compare135-original.json"
+            }
+          },
+          {
+            "id": "m1",
+            "ok": true,
+            "what": "1.34.1 on the v30 region: INFO 1.34.1, factory-info v30, state 7/7, 4 of 4 factory patches load"
+          },
+          {
+            "id": "h1",
+            "ok": true,
+            "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+          }
+        ]
+      },
+      "a1_take": {
+        "all_pass": true,
+        "missing": [],
+        "checks": [
+          {
+            "id": "A1",
+            "ok": true,
+            "what": "A1 under the owner's ruling: 5 pass, 0 fail"
+          },
+          {
+            "id": "x1",
+            "ok": true,
+            "what": "clean: PASS X1 clean: none of the cases' presets and no stored effect left on the FM-1: listed ones deleted []; stored effects left []"
+          },
+          {
+            "id": "h1",
+            "ok": true,
+            "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+          }
+        ]
+      },
+      "final": [
+        {
+          "id": "b1",
+          "ok": true,
+          "what": "boot on the v29 region (no LOGO section): the loading screen shows MATRYOSHKA (splashwatch text: PASS: 3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'MATRYOSHKA', 'READY                     ', 'v1.35.0'])"
+        },
+        {
+          "id": "a1",
+          "ok": true,
+          "what": "the package installed: INFO reads 1.35.0"
+        },
+        {
+          "id": "a2",
+          "ok": true,
+          "what": "factory-info: v30 set c8ed42, layout 5"
+        },
+        {
+          "id": "a3",
+          "ok": true,
+          "what": "the region read back = the v30 image byte for byte (70155 B: effects table, LOGO): "
+        },
+        {
+          "id": "a4",
+          "ok": true,
+          "what": "the screen font 528f1926 installed: screen font: installed, font 528f1926"
+        },
+        {
+          "id": "a5",
+          "ok": true,
+          "what": "state on 1.35.0: 2 cores, MPE OFF, TRANSPORT OUT ON, TEMPO GLOBAL 137 (settings carried)"
+        },
+        {
+          "id": "g1",
+          "ok": true,
+          "what": "load times no slower than 1.34.1 by more than 10 % or 1 ms: ok Hera 6 1.34.1 10.88 ms, 1.35 10.88 ms; 909 Kit 1.34.1 8.71 ms, 1.35 8.71 ms; Cassia 1 1.34.1 12.77 ms, 1.35 13.2 ms; Oracle V 1.34.1 11.75 ms, 1.35 11.75 ms"
+        },
+        {
+          "id": "e1",
+          "ok": true,
+          "what": "owner-palette replica A (30 Nov) + B (3 Dec) on 1.35.0: footer + values read back + relative audio, every entry"
+        },
+        {
+          "id": "b2",
+          "ok": true,
+          "what": "boot on the v30 region: the loading screen shows the logo (version text, no MATRYOSHKA): splashwatch logo: PASS: 3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.35.0']"
+        },
+        {
+          "id": "r2",
+          "ok": true,
+          "what": "rigcheck135 post (after the restart): 4 pass, 0 fail"
+        },
+        {
+          "id": "e3",
+          "ok": true,
+          "what": "the editor check (1.34.1's edcheck.mjs with 1.35.0's editor): edcheck: 25 of 25"
+        },
+        {
+          "id": "r1",
+          "ok": true,
+          "what": "rigcheck135 rerun: 35 pass, 0 fail"
+        },
+        {
+          "id": "x1",
+          "ok": true,
+          "what": "clean: no case preset, no stored effect left"
+        },
+        {
+          "id": "r3",
+          "ok": true,
+          "what": "bytes: compare135: 30 of 30 stored patches equal the expected ones (re-judged off the rig, criterion unchanged; the refusal expectation now applies the preset name into device extras entry dev as firmware/src/proto.c m1_preset_name does, called by drawer.c drw_preset -> pages_ui.c dp_name_set on the refusal path; the host stand-in firmware/test/host_ui.h m1_preset_name writes none: compare135-named.json; Main 2026-12-04)",
+          "original": {
+            "ok": false,
+            "what": "bytes: compare135: 28 of 30 stored patches equal the expected ones",
+            "file": "compare135-original.json"
+          }
+        },
+        {
+          "id": "m1",
+          "ok": true,
+          "what": "1.34.1 on the v30 region: INFO 1.34.1, factory-info v30, state 7/7, 4 of 4 factory patches load"
+        },
+        {
+          "id": "h1",
+          "ok": true,
+          "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+        },
+        {
+          "id": "A1",
+          "ok": true,
+          "what": "criterion after the owner's ruling (owner 2026-12-04 (via Main): \"oh, accepted as designed\" — a drawer swap behaves like a palette switch: held notes end at the swap): the swap lands on the bar line (<= 0.15 s), no click, a key pressed after it plays; run 1 re-judged: bar line [0.01, 0.006, 0.01] s, click 1.07 vs the glide's 1.02 (pass); the A1 take (qual/rig-a1): Hera 6, transport running, chord held, PRESET to ZZ C1F (a r: pass; the swap lands on the bar line: median distance <= 0.15 s (b: pass; no click: median click index at the swap <= max(1.5, the sam: pass; a key pressed after the swap plays (each take: C4 after the : pass"
+        }
+      ],
+      "all_pass": true
+    },
+    "cases": {
+      "run1_pre": [
+        "r-missing: FAIL (9 pages differ)",
+        "r-shape: FAIL (0 pages differ)",
+        "f-use: pass (0 pages differ)",
+        "f-shape: pass (0 pages differ)",
+        "c1-fewer: pass (0 pages differ)",
+        "c1-reorder: pass (0 pages differ)",
+        "c1-add: pass (0 pages differ)",
+        "d1-1-reorder: pass (0 pages differ)",
+        "d1-1-add: pass (0 pages differ)",
+        "d2-1: pass (0 pages differ)",
+        "c2-fewer: pass (0 pages differ)",
+        "c2-reorder: pass (0 pages differ)",
+        "c2-add: pass (0 pages differ)",
+        "d1-2-reorder: pass (0 pages differ)",
+        "d1-2-add: pass (0 pages differ)",
+        "d2-2: pass (0 pages differ)",
+        "c3-fewer: pass (0 pages differ)",
+        "c3-reorder: pass (0 pages differ)",
+        "c3-add: pass (0 pages differ)",
+        "c4-fewer: pass (0 pages differ)",
+        "c4-reorder: pass (0 pages differ)",
+        "c4-add: pass (0 pages differ)",
+        "c5-fewer: pass (0 pages differ)",
+        "c5-reorder: pass (0 pages differ)",
+        "c5-add: pass (0 pages differ)",
+        "c6-fewer: pass (0 pages differ)",
+        "c6-reorder: pass (0 pages differ)",
+        "c6-add: pass (0 pages differ)",
+        "e2-step1: pass (0 pages differ)",
+        "e2: pass (0 pages differ)"
+      ],
+      "run1_post": [
+        "f-use-after-restart: pass (0 pages differ)"
+      ],
+      "rerun": [
+        "r-missing: pass (0 pages differ)",
+        "r-shape: pass (0 pages differ)",
+        "f-use: pass (0 pages differ)",
+        "f-shape: pass (0 pages differ)",
+        "c1-fewer: pass (0 pages differ)",
+        "c1-reorder: pass (0 pages differ)",
+        "c1-add: pass (0 pages differ)",
+        "d1-1-reorder: pass (0 pages differ)",
+        "d1-1-add: pass (0 pages differ)",
+        "d2-1: pass (0 pages differ)",
+        "c2-fewer: pass (0 pages differ)",
+        "c2-reorder: pass (0 pages differ)",
+        "c2-add: pass (0 pages differ)",
+        "d1-2-reorder: pass (0 pages differ)",
+        "d1-2-add: pass (0 pages differ)",
+        "d2-2: pass (0 pages differ)",
+        "c3-fewer: pass (0 pages differ)",
+        "c3-reorder: pass (0 pages differ)",
+        "c3-add: pass (0 pages differ)",
+        "c4-fewer: pass (0 pages differ)",
+        "c4-reorder: pass (0 pages differ)",
+        "c4-add: pass (0 pages differ)",
+        "c5-fewer: pass (0 pages differ)",
+        "c5-reorder: pass (0 pages differ)",
+        "c5-add: pass (0 pages differ)",
+        "c6-fewer: pass (0 pages differ)",
+        "c6-reorder: pass (0 pages differ)",
+        "c6-add: pass (0 pages differ)",
+        "e2-step1: pass (0 pages differ)",
+        "e2: pass (0 pages differ)"
+      ]
+    },
+    "checks": {
+      "run1_pre": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass F0 EFFECTS LIST: the built-in effects are exactly the factory region's table",
+        "pass F0 the user effect 008cbbc7 is not on the FM-1 yet, nothing stored",
+        "FAIL r-missing Hera 6: AA RIG U (r, EFFECT MISSING 008CBBC7)",
+        "FAIL r-shape Hera 6: ZZ F (r, FX DRAWER NOT REBUILT)",
+        "pass F1 EFFECTS PUT of the user effect (Multimode filter {\"legacy\":true}, 249 B): stored, listed as stored, read back byte for byte",
+        "pass f-use Hera 6: AA RIG U (f)",
+        "pass f-shape Hera 6: ZZ F (f)",
+        "pass F2 EFFECTS DEL without force: \"a preset uses it\" (9), the definition kept",
+        "pass c1-fewer Hera 6: ZZ C1F (c)",
+        "pass c1-reorder Hera 6: ZZ C1R (c)",
+        "pass c1-add Hera 6: ZZ C1A (c)",
+        "pass d1-1-reorder Hera 6: ZZ D1R (d)",
+        "pass d1-1-add Hera 6: ZZ D1A (d)",
+        "pass d2-1 Hera 6: ZZ K1 (d)",
+        "pass c2-fewer Expander S: ZZ C2F (c)",
+        "pass c2-reorder Expander S: ZZ C2R (c)",
+        "pass c2-add Expander S: ZZ C2A (c)",
+        "pass d1-2-reorder Expander S: ZZ D2R (d)",
+        "pass d1-2-add Expander S: ZZ D2A (d)",
+        "pass d2-2 Expander S: ZZ K2 (d)",
+        "pass c3-fewer Algo Four: ZZ C3F (c)",
+        "pass c3-reorder Algo Four: ZZ C3R (c)",
+        "pass c3-add Algo Four: ZZ C3A (c)",
+        "pass c4-fewer Io 4: ZZ C4F (c)",
+        "pass c4-reorder Io 4: ZZ C4R (c)",
+        "pass c4-add Io 4: ZZ C4A (c)",
+        "pass c5-fewer Cassia 1: ZZ C5F (c)",
+        "pass c5-reorder Cassia 1: ZZ C5R (c)",
+        "pass c5-add Cassia 1: ZZ C5A (c)",
+        "pass c6-fewer Monolith D: ZZ C6F (c)",
+        "pass c6-reorder Monolith D: ZZ C6R (c)",
+        "pass c6-add Monolith D: ZZ C6A (c)",
+        "pass e2-step1 Hera 6: ZZ E1 (e)",
+        "pass e2 Hera 6 rebuilt to one effect, then PRESET to HERA 6 2 (a 1.33 record of another chain, the Drive before its dc row): rebuilt with today's Drive, pages equal, no",
+        "pass A1 Hera 6, transport running, chord held, PRESET to ZZ C1F (a rebuild to one effect): the bar names it",
+        "FAIL A1 the swap dips (fades out and in): median dip >= 6.0 dB under the quieter side",
+        "pass A1 on the bar line: median distance of the dip from a bar line <= 0.15 s (bar 1.752 s at 137 bpm)",
+        "pass A1 no click: median click index at the swap <= max(1.5, the same-chain preset turn's 1.02)",
+        "FAIL A1 the sound comes back after the swap (> -70 dBFS, within 20 dB of before)"
+      ],
+      "run1_post": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass F3 after the restart: the user effect is still stored, read back byte for byte, and the preset naming it still listed",
+        "pass f-use-after-restart Hera 6: AA RIG U (f)",
+        "pass F4 the preset naming it deleted: the store lets the definition go (no live preset names it)"
+      ],
+      "rerun": [
+        "pass S0 a scratch slot (the highest empty one, a placeholder in it) is the current slot",
+        "pass F0 EFFECTS LIST: the built-in effects are exactly the factory region's table",
+        "pass F0 the user effect 008cbbc7 is not on the FM-1 yet, nothing stored",
+        "pass r-missing Hera 6: AA RIG U (r, EFFECT MISSING 008CBBC7)",
+        "pass r-shape Hera 6: ZZ F (r, FX DRAWER NOT REBUILT)",
+        "pass F1 EFFECTS PUT of the user effect (Multimode filter {\"legacy\":true}, 249 B): stored, listed as stored, read back byte for byte",
+        "pass f-use Hera 6: AA RIG U (f)",
+        "pass f-shape Hera 6: ZZ F (f)",
+        "pass F2 EFFECTS DEL without force: \"a preset uses it\" (9), the definition kept",
+        "pass c1-fewer Hera 6: ZZ C1F (c)",
+        "pass c1-reorder Hera 6: ZZ C1R (c)",
+        "pass c1-add Hera 6: ZZ C1A (c)",
+        "pass d1-1-reorder Hera 6: ZZ D1R (d)",
+        "pass d1-1-add Hera 6: ZZ D1A (d)",
+        "pass d2-1 Hera 6: ZZ K1 (d)",
+        "pass c2-fewer Expander S: ZZ C2F (c)",
+        "pass c2-reorder Expander S: ZZ C2R (c)",
+        "pass c2-add Expander S: ZZ C2A (c)",
+        "pass d1-2-reorder Expander S: ZZ D2R (d)",
+        "pass d1-2-add Expander S: ZZ D2A (d)",
+        "pass d2-2 Expander S: ZZ K2 (d)",
+        "pass c3-fewer Algo Four: ZZ C3F (c)",
+        "pass c3-reorder Algo Four: ZZ C3R (c)",
+        "pass c3-add Algo Four: ZZ C3A (c)",
+        "pass c4-fewer Io 4: ZZ C4F (c)",
+        "pass c4-reorder Io 4: ZZ C4R (c)",
+        "pass c4-add Io 4: ZZ C4A (c)",
+        "pass c5-fewer Cassia 1: ZZ C5F (c)",
+        "pass c5-reorder Cassia 1: ZZ C5R (c)",
+        "pass c5-add Cassia 1: ZZ C5A (c)",
+        "pass c6-fewer Monolith D: ZZ C6F (c)",
+        "pass c6-reorder Monolith D: ZZ C6R (c)",
+        "pass c6-add Monolith D: ZZ C6A (c)",
+        "pass e2-step1 Hera 6: ZZ E1 (e)",
+        "pass e2 Hera 6 rebuilt to one effect, then PRESET to HERA 6 2 (a 1.33 record of another chain, the Drive before its dc row): rebuilt with today's Drive, pages equal, no"
+      ]
+    },
+    "bytes": {
+      "rerun_named": {
+        "all_pass": true,
+        "cases": [
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "r-missing",
+            "ok": true,
+            "why": null,
+            "named": "AA RIG U"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "r-shape",
+            "ok": true,
+            "why": null,
+            "named": "ZZ F"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "f-use",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "f-shape",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c1-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c1-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c1-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-1-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-1-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d2-1",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c2-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c2-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c2-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-2-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-2-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d2-2",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c3-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c3-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c3-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c4-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c4-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c4-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c5-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c5-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c5-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c6-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c6-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c6-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "e2-step1",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "e2",
+            "ok": true,
+            "why": null
+          }
+        ]
+      },
+      "rerun_original": {
+        "all_pass": false,
+        "cases": [
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "r-missing",
+            "ok": false,
+            "why": "extras 4: {\"track\":2,\"structure\":620637712,\"preset\":\"AA RIG U\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}, expected {\"track\":2,\"structure\":620637712,\"preset\":\"\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "r-shape",
+            "ok": false,
+            "why": "extras 4: {\"track\":2,\"structure\":620637712,\"preset\":\"ZZ F\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}, expected {\"track\":2,\"structure\":620637712,\"preset\":\"\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "f-use",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "f-shape",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c1-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c1-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c1-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-1-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-1-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d2-1",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c2-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c2-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c2-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-2-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d1-2-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "d2-2",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c3-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c3-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c3-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c4-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c4-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c4-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c5-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c5-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c5-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c6-fewer",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c6-reorder",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "c6-add",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "e2-step1",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+            "id": "e2",
+            "ok": true,
+            "why": null
+          }
+        ]
+      },
+      "run1": {
+        "all_pass": false,
+        "cases": [
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "r-missing",
+            "ok": true,
+            "why": null
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "r-shape",
+            "ok": false,
+            "why": "72 modules, the editor's 74"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "f-use",
+            "ok": false,
+            "why": "72 modules, the editor's 74"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "f-shape",
+            "ok": false,
+            "why": "extras 4: {\"track\":2,\"structure\":620637712,\"preset\":\"\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}, expected {\"track\":2,\"structure\":620637712,\"preset\":\"ZZ F\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c1-fewer",
+            "ok": false,
+            "why": "72 modules, the editor's 62"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c1-reorder",
+            "ok": false,
+            "why": "module 9: {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[91750400,9830,65536,0,0,0,65536],\"data\":[],\"group\":1}, expected {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[58982400,6554,65536,0,0,0,65536],\"data\":[],\"group\":1}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c1-add",
+            "ok": false,
+            "why": "module 9: {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[91750400,9830,65536,0,0,0,65536],\"data\":[],\"group\":1}, expected {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[58982400,6554,65536,0,0,0,65536],\"data\":[],\"group\":1}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "d1-1-reorder",
+            "ok": false,
+            "why": "module 9: {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[91750400,9830,65536,0,0,0,65536],\"data\":[],\"group\":1}, expected {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[58982400,6554,65536,0,0,0,65536],\"data\":[],\"group\":1}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "d1-1-add",
+            "ok": false,
+            "why": "module 9: {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[91750400,9830,65536,0,0,0,65536],\"data\":[],\"group\":1}, expected {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[58982400,6554,65536,0,0,0,65536],\"data\":[],\"group\":1}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "d2-1",
+            "ok": false,
+            "why": "module 9: {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[91750400,9830,65536,0,0,0,65536],\"data\":[],\"group\":1}, expected {\"type\":\"filter\",\"bypass\":false,\"stereo\":false,\"params\":[58982400,6554,65536,0,0,0,65536],\"data\":[],\"group\":1}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c2-fewer",
+            "ok": false,
+            "why": "72 modules, the editor's 34"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c2-reorder",
+            "ok": false,
+            "why": "72 modules, the editor's 47"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c2-add",
+            "ok": false,
+            "why": "72 modules, the editor's 47"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "d1-2-reorder",
+            "ok": false,
+            "why": "72 modules, the editor's 47"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "d1-2-add",
+            "ok": false,
+            "why": "72 modules, the editor's 47"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "d2-2",
+            "ok": false,
+            "why": "72 modules, the editor's 47"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c3-fewer",
+            "ok": false,
+            "why": "72 modules, the editor's 36"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c3-reorder",
+            "ok": false,
+            "why": "72 modules, the editor's 49"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c3-add",
+            "ok": false,
+            "why": "72 modules, the editor's 49"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c4-fewer",
+            "ok": false,
+            "why": "72 modules, the editor's 61"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c4-reorder",
+            "ok": false,
+            "why": "72 modules, the editor's 71"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c4-add",
+            "ok": false,
+            "why": "72 modules, the editor's 71"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c5-fewer",
+            "ok": false,
+            "why": "72 modules, the editor's 63"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c5-reorder",
+            "ok": false,
+            "why": "72 modules, the editor's 73"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c5-add",
+            "ok": false,
+            "why": "72 modules, the editor's 73"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c6-fewer",
+            "ok": false,
+            "why": "72 modules, the editor's 40"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c6-reorder",
+            "ok": false,
+            "why": "72 modules, the editor's 53"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "c6-add",
+            "ok": false,
+            "why": "72 modules, the editor's 53"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "e2-step1",
+            "ok": false,
+            "why": "72 modules, the editor's 62"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-pre.json",
+            "id": "e2",
+            "ok": false,
+            "why": "module 1: {\"type\":\"lfo\",\"bypass\":false,\"stereo\":false,\"params\":[65536,196608],\"data\":[],\"group\":0}, expected {\"type\":\"lfo\",\"bypass\":false,\"stereo\":false,\"params\":[65536,262144],\"data\":[],\"group\":0}"
+          },
+          {
+            "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig/rigcheck135-post.json",
+            "id": "f-use-after-restart",
+            "ok": true,
+            "why": null
+          }
+        ]
+      }
+    },
+    "audio": {
+      "run1": {
+        "master_q12": 187,
+        "tempo": [
+          0,
+          137,
+          2
+        ],
+        "bar_s": 1.7518248175182483,
+        "takes": [
+          {
+            "t_turn": 2.645,
+            "t_dip": 3.74,
+            "pre_db": -51.6,
+            "low_db": -120.0,
+            "post_db": -120.0,
+            "dip_db": 0.0,
+            "bar_off_s": 0.01,
+            "click": 0.93,
+            "onset_s": 0.639,
+            "bar": [
+              "PRESET ZZ C1F"
+            ]
+          },
+          {
+            "t_turn": 2.656,
+            "t_dip": 3.74,
+            "pre_db": -51.6,
+            "low_db": -120.0,
+            "post_db": -120.0,
+            "dip_db": 0.0,
+            "bar_off_s": 0.006,
+            "click": 1.16,
+            "onset_s": 0.642,
+            "bar": [
+              "PRESET ZZ C1F"
+            ]
+          },
+          {
+            "t_turn": 2.652,
+            "t_dip": 3.74,
+            "pre_db": -51.5,
+            "low_db": -120.0,
+            "post_db": -120.0,
+            "dip_db": 0.0,
+            "bar_off_s": 0.01,
+            "click": 1.07,
+            "onset_s": 0.647,
+            "bar": [
+              "PRESET ZZ C1F"
+            ]
+          }
+        ],
+        "ref": [
+          {
+            "t_turn": 2.666,
+            "t_dip": 4.4,
+            "pre_db": -51.5,
+            "low_db": -61.0,
+            "post_db": -51.7,
+            "dip_db": 9.4,
+            "bar_off_s": 0.663,
+            "click": 1.37,
+            "onset_s": 0.653,
+            "bar": [
+              "PRESET BRASS"
+            ],
+            "click_at_turn": 1.19
+          },
+          {
+            "t_turn": 2.64,
+            "t_dip": 4.885,
+            "pre_db": -53.3,
+            "low_db": -59.9,
+            "post_db": -53.3,
+            "dip_db": 6.5,
+            "bar_off_s": 0.59,
+            "click": 1.21,
+            "onset_s": 0.633,
+            "bar": [
+              "PRESET BRASS"
+            ],
+            "click_at_turn": 0.91
+          },
+          {
+            "t_turn": 2.663,
+            "t_dip": 2.87,
+            "pre_db": -53.8,
+            "low_db": -61.1,
+            "post_db": -53.1,
+            "dip_db": 7.2,
+            "bar_off_s": 0.865,
+            "click": 1.13,
+            "onset_s": 0.65,
+            "bar": [
+              "PRESET BRASS"
+            ],
+            "click_at_turn": 1.02
+          }
+        ],
+        "put": [
+          0
+        ],
+        "click": 1.07,
+        "dip": 0.0,
+        "bar_off": 0.01,
+        "ref_click": 1.02,
+        "back": false
+      },
+      "a1_take": {
+        "master_q12": 187,
+        "tempo": [
+          0,
+          137,
+          2
+        ],
+        "bar_s": 1.7518248175182483,
+        "takes": [
+          {
+            "t_turn": 2.639,
+            "t_dip": 3.735,
+            "pre_db": -52.4,
+            "low_db": -120.0,
+            "post_db": -120.0,
+            "dip_db": 0.0,
+            "bar_off_s": 0.01,
+            "click": 0.92,
+            "onset_s": 0.63,
+            "bar": [
+              "PRESET ZZ C1F"
+            ],
+            "t_key": 5.554,
+            "between_db": -120.0,
+            "key_db": -56.9,
+            "key_after_swap": true
+          },
+          {
+            "t_turn": 2.634,
+            "t_dip": 3.73,
+            "pre_db": -52.2,
+            "low_db": -120.0,
+            "post_db": -120.0,
+            "dip_db": 0.0,
+            "bar_off_s": 0.004,
+            "click": 1.17,
+            "onset_s": 0.626,
+            "bar": [
+              "PRESET ZZ C1F"
+            ],
+            "t_key": 5.55,
+            "between_db": -120.0,
+            "key_db": -56.8,
+            "key_after_swap": true
+          },
+          {
+            "t_turn": 2.643,
+            "t_dip": 3.735,
+            "pre_db": -52.1,
+            "low_db": -120.0,
+            "post_db": -120.0,
+            "dip_db": 0.0,
+            "bar_off_s": 0.007,
+            "click": 0.91,
+            "onset_s": 0.635,
+            "bar": [
+              "PRESET ZZ C1F"
+            ],
+            "t_key": 5.559,
+            "between_db": -120.0,
+            "key_db": -56.7,
+            "key_after_swap": true
+          }
+        ],
+        "ref": [
+          {
+            "t_turn": 2.631,
+            "t_dip": 5.42,
+            "pre_db": -52.1,
+            "low_db": -59.4,
+            "post_db": -51.4,
+            "dip_db": 7.3,
+            "bar_off_s": 0.057,
+            "click": 0.85,
+            "onset_s": 0.628,
+            "click_at_turn": 1.35
+          },
+          {
+            "t_turn": 2.634,
+            "t_dip": 5.23,
+            "pre_db": -53.0,
+            "low_db": -59.7,
+            "post_db": -53.2,
+            "dip_db": 6.5,
+            "bar_off_s": 0.249,
+            "click": 0.92,
+            "onset_s": 0.628,
+            "click_at_turn": 1.1
+          },
+          {
+            "t_turn": 2.639,
+            "t_dip": 5.21,
+            "pre_db": -52.1,
+            "low_db": -63.6,
+            "post_db": -52.9,
+            "dip_db": 10.8,
+            "bar_off_s": 0.267,
+            "click": 1.22,
+            "onset_s": 0.631,
+            "click_at_turn": 0.98
+          }
+        ],
+        "put": [
+          0
+        ],
+        "bar_off": 0.007,
+        "click": 0.92,
+        "ref_click": 1.1
+      }
+    },
+    "logo": {
+      "text_splash_on_v29": {
+        "ok": true,
+        "why": "3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'MATRYOSHKA', 'READY                     ', 'v1.35.0']"
+      },
+      "logo_on_v30": {
+        "ok": true,
+        "why": "3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.35.0']"
+      }
+    },
+    "load_times_vs_1.34.1": "ok Hera 6 1.34.1 10.88 ms, 1.35 10.88 ms; 909 Kit 1.34.1 8.71 ms, 1.35 8.71 ms; Cassia 1 1.34.1 12.77 ms, 1.35 13.2 ms; Oracle V 1.34.1 11.75 ms, 1.35 11.75 ms",
+    "owner_replica": {
+      "all_pass": true,
+      "entries": {
+        "A": [
+          "entry 1 PADDING: pass",
+          "entry 2 HERA 6 T: pass",
+          "entry 3 None: pass",
+          "entry 4 ALGO FOUR: pass",
+          "entry 5 juggle: pass",
+          "entry 6 Expander S w: pass",
+          "entry 7 Oracle V G: pass",
+          "entry 8 ALGO FOUR 2: pass"
+        ],
+        "B": [
+          "entry 1 HERA 6 2: pass",
+          "entry 2 HERA 6 3: pass",
+          "entry 3 IO 4 2: pass",
+          "entry 4 : pass",
+          "entry 5 CANVAS 2: pass",
+          "entry 6 EXPANDER S 2: pass",
+          "entry 7 TREMOR: pass",
+          "entry 8 ALGO FOUR 3: pass"
+        ]
+      }
+    },
+    "editor": {
+      "all_pass": true,
+      "n": 25
+    },
+    "restore": {
+      "method": "v1.34.1's package 6576fb84 reinstalled with wt/rel1341's tools (factory v29 abb57b), rigsnap.py restore to the snapshot taken first, compared with build/post1341/q/snap-normal1341, rig133.py state (TEMPO GLOBAL 137, 2 cores, MPE OFF, TRANSPORT OUT ON); MASTER never set"
+    }
+  },
+  "notes": [
+    "first freeze #1625 = db32b53a: its release run failed the full host checks (no tags in the checkout, factory_downgrade_test.sh reads v1.34.0); #1626 fetches the whole history; re-freeze #1627 = c9d2becd (firmware, tools, editor unchanged)",
+    "old formats against v1.34.1: 21 kits (808 Kit, Elvira 2, Scrounge; 3 forms each) render differently, all from #1604 (issue #1519): against 614144bdf (before #1604) the same 63, against 9ca03d083 (#1604) none; tools/old_format_known.txt gets v1.34.1 entries after the tag",
+    "rig run 1: e3, r-missing, r-shape, r3 and m1 failed for harness reasons (store room sized on 1.34.1, refusal message clicked past, scratch slot not current, a line count); re-run with the harness fixed and the criteria unchanged: all passed; r3 30/30 after the refusal expectation applies the preset name into the device extras as firmware/src/proto.c m1_preset_name does (the host stand-in writes none; before the fix 28/30, rigcheck-2026-12-04-rig-1.35.0-bytes-before-the-name-fix.json)"
+  ],
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03)"
+  }
+}

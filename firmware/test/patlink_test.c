@@ -1277,6 +1277,7 @@ static uint32_t msg_until, sg_fallbacks;
 static char sg_msg[40];
 #define PAL_NONE 0xFFu
 static uint8_t pal_next = PAL_NONE;
+static uint32_t drw_len;                       /* (main.c's: a rebuilt FX drawer waiting in bank_buf, #1544) */
 static int slot_used(uint32_t s) { return s < bank_slots && (bank_mask >> s & 1u); }
 static int m1_engine_load(const uint8_t *p, uint32_t len)
 {
@@ -1395,6 +1396,9 @@ static void slot_get(void)
     pal_next = 2;
     OK(slot_all(4, 1, got, &total) == 0 && total == 0xFFFDu && !slot_bk);
     pal_next = PAL_NONE;
+    drw_len = 400;                                   /* (a rebuilt FX drawer waiting for its switch keeps bank_buf, #1544) */
+    OK(slot_all(4, 1, got, &total) == 0 && total == 0xFFFDu && !slot_bk);
+    drw_len = 0;
     OK(slot_all(9, 1, got, &total) == 0 && total == 0xFFFFu && slot_all(60, 0, got, &total) == 0 && total == 0xFFFFu);
     OK(m1_cur_len == rlen && !memcmp(m1_cur, run, rlen));
     /* too big with every pattern inside: 0xFFFE, the running patch back */

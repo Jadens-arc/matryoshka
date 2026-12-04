@@ -5,10 +5,10 @@
 #include <stdint.h>
 
 
-/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any),
-   24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names new to the bank (main.c bank_add)
-   and gives an untouched released copy today's patch (bank_upgrade.h). */
-#define FACTORY_SET_ID 0xabb57bu
+/* the factory set (PRESET_LIST: names and unpacked bytes, then FIRMWARE_TIER_OVERRIDES as JSON when it has any, then the
+   built-in effects' EFD1 records), 24 bits of FNV-1a, never 0: kept in the settings record. A change adds the factory names
+   new to the bank (main.c bank_add) and gives an untouched released copy today's patch (bank_upgrade.h). */
+#define FACTORY_SET_ID 0xc8ed42u
 
 #define N_PRESETS 21
 /* the factory patches, packed (lz_unpack.h, web/scripts/factory-lz.ts) */
@@ -60,7 +60,7 @@ static const struct { const char *name; const uint8_t *lz; uint16_t lz_len, len;
 
 /* the factory sets released firmwares wrote (web/scripts/released-factory.json): the set id (0: a firmware from before
    the id, 1.6.0 and older) and which of today's patches it had by name (bit n: PRESET_LIST[n]) */
-#define N_RELEASED_SETS 29
+#define N_RELEASED_SETS 30
 static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SETS] = {
     {0x000000u, 0x7ffffull},   /* v1.0.0 .. v1.6.0 */
     {0x016bfbu, 0x1fffffull},   /* v1.31.0 .. v1.31.1 */
@@ -80,10 +80,11 @@ static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SET
     {0x751d1fu, 0x1fffffull},   /* v1.18.0 .. v1.19.0 */
     {0x7ba90fu, 0xfffffull},   /* v1.10.0 .. v1.10.1 */
     {0x969c2cu, 0x1fffffull},   /* v1.23.0 */
-    {0xabb57bu, 0x1fffffull},   /* v1.34.0 */
+    {0xabb57bu, 0x1fffffull},   /* v1.34.0 .. v1.34.1 */
     {0xb749a2u, 0x1fffffull},   /* v1.32.0 */
     {0xb9a4a8u, 0x7ffffull},   /* v1.9.1 */
     {0xc72a4au, 0xfffffull},   /* v1.14.0 .. v1.15.0 */
+    {0xc8ed42u, 0x1fffffull},   /* v1.35.0 */
     {0xd23795u, 0xfffffull},   /* v1.16.0 */
     {0xdf0852u, 0x1fffffull},   /* v1.29.0 */
     {0xe86d04u, 0x1fffffull},   /* v1.30.0 .. v1.30.1 */

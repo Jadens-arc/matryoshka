@@ -149,7 +149,7 @@ static uint32_t fs_shadows(uint8_t *buf, uint32_t *len, uint32_t cap)
 {
     dp_at_t s;
     char want[PS_NAME + 1u], nm[17];
-    uint32_t ex, k, j, at, cnt, nl, st, scoped, done = 0;
+    uint32_t ex, k, j, at, cnt, nl, st, scoped, done = 0, old[2];
     int32_t e;
     int c;
     if (*len < 8u || !(buf[7] & ENG_FLAG_EXTRAS) || !(ex = eng_section_at(buf, *len, ENG_SEC_EXTRAS)) || ex >= *len
@@ -173,8 +173,10 @@ static uint32_t fs_shadows(uint8_t *buf, uint32_t *len, uint32_t cap)
         if (dp_pb_open(&s, buf, len, cap, k, st))
             continue;
         scoped = ds_scope(&s);
-        if ((e = dp_preset_of(st, scoped ? scoped : st, 0, want)) < 0 || !((uint32_t)e & PR_USER)
-            || (c = dp_entry((uint16_t)e, nm)) < 0 || !ds_check(&s, c))
+        old[0] = ds_fxd_key(&s, 1u);
+        old[1] = ds_fxd_key(&s, 2u);
+        if ((e = dp_preset_of(st, scoped ? scoped : st, old, 0, want)) < 0 || !((uint32_t)e & PR_USER)
+            || (c = dp_entry((uint16_t)e, nm)) < 0 || (c = ds_check(&s, c)) <= 0)
             continue;
         (void)dp_rows(&s, c, pr_structure != st);
         done |= 1u << k;

@@ -94,7 +94,7 @@ import { lockValue } from './locks';
 import { applyPayload, type LocksLoaded } from './pattern-store';
 import { clearAllPatterns as clearAllPatternsIn, copyPattern as copyPatternIn, doublePattern as doublePatternIn, halvePattern as halvePatternIn, nextEmptyPattern as nextEmptyAfter, patternsEmpty, rotatePattern as rotatePatternIn, type ResizeRefusal } from './pattern-ops';
 import { defIsEngine, instIsEngine, wireEngine, wiredText, type Wired } from './engines';
-import { applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, forkInstrument, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
+import { applyDrawerNow, applyPreset, capturePreset, deletePreset, drawerChangeText, factoryShadowed, forkInstrument, heldPreset, olderLoadText, PRESET_NAME_MAX, presetChoices, presetDiff, presetsOf, presetView, rememberedPreset, replaceUserPresets, restoreFactory, sameName, renamePreset, shortBy, shortPresetText, stepPreset, storePresetOf, taggedName, type EffectChange, type ListedPreset, type Preset, type PresetDiff } from './device-presets';
 import { engineName } from './sound-names';
 import { recordEdits } from './instrument';
 import type { SavedPreset } from './preset-sync';
@@ -9379,6 +9379,16 @@ export class Editor {
       const also = w && w.row.module === b.module && w.row.param === b.param ? alsoSentText(w.ccs) : '';
       return { src: b.src, source: sourceName(b.src), row: this.rowName(b), job: sourceJob(b.src), at: { module: b.module, param: b.param }, lo: b.lo ?? 0, hi: b.hi ?? 1, fm1: this.onFm1(b), also };
     });
+  }
+
+  /** the FM-1 rebuilt device `device`'s FX drawer loading drawer preset `name` keyed `key` (EFFECT DRAWER_NOW, Q1): the
+   *  same load here (device-presets.ts applyDrawerNow; `record`, the FM-1's copy, when the editor's list has not got it),
+   *  one undo step, the patch edited as by any change from the FM-1 (main.ts marks it: nothing goes back). False when it
+   *  could not be done (nothing changed) */
+  drawerPresetFromDevice(device: number, key: string, name: string, record?: Preset): boolean {
+    const done = { a: null as AssemblyInst | null };
+    this.change(() => (done.a = applyDrawerNow(this.patch, device, key, name, record)));
+    return done.a !== null;
   }
 
   /** the FM-1's mappings after a learn or a clear there (MAP_NOW, device-form indices; protocol.ts parseMapNow): the rows

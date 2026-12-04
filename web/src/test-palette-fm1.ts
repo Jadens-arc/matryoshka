@@ -7,8 +7,9 @@
 // is full), and PALETTE's six
 // ops with their ACKs, PALETTE_NOW (unasked only after a GET) and PALETTE_ENTRY; and the panel's switch (`tap`) and
 // hold-save (`holdSave`). It answers on a fake Web MIDI input, a millisecond later.
-import { bytesToWords, CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_V2, PRESET_GET2, PRESET_NAME_BYTES, PRESET_PUT2, type PaletteEntry, type SlotInfo } from './protocol';
+import { bytesToWords, CMD, crc16, decodePaletteEntry, encodePaletteEntry, FEATURE25_SLOT_GET, FEATURE26_PALETTE_TEMPO, FEATURE26_PRESET_V2, FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_LONG_PRESETS, frame, NAME_BYTES, PALETTE, PALETTE_SIZE, parse, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_GET2, PRESET_NAME_BYTES, PRESET_PUT2, type PaletteEntry, type SlotInfo } from './protocol';
 import { FORMAT_1_33 } from './patchbin';
+import { decodePresetV2 } from './preset-v2';
 
 /** a user preset as the stand-in keeps it: its structure (8 hex digits), its name as sent, its values in Q16; `words` the
  *  v2 record's payload words when PRESET_PUT2 stored it */
@@ -148,7 +149,8 @@ export class PaletteFm1 {
     if (cmd === CMD.presets) {
       const n = this.presets.length;
       if (!n) return this.reply(frame(CMD.preset, [0, 0, ...Array<number>(21).fill(0)]));
-      this.presets.forEach((x, k) => this.reply(frame(CMD.preset, [k, n, ...pkey(x), x.q16.length & 0xff, ...(this.v2 ? [x.q16.length >> 8, x.words ? PRESET_FLAG_V2 : 0] : [])])));
+      // (a v2 record with a DRAWER section says so, as the firmware's PRESET does: the editor reads its effects then)
+      this.presets.forEach((x, k) => this.reply(frame(CMD.preset, [k, n, ...pkey(x), x.q16.length & 0xff, ...(this.v2 ? [x.q16.length >> 8, x.words ? PRESET_FLAG_V2 | (decodePresetV2(x.words)?.drawer ? PRESET_FLAG_DRAWER : 0) : 0] : [])])));
       return;
     }
     const key = keyOf(b), have = this.findPreset(key.structure, key.name);

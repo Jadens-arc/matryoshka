@@ -119,6 +119,11 @@ static void *m1_glide_area(void);                      /* main.c: a preset load'
 static const uint8_t *pages_src(uint32_t *len);         /* the running patch's binary (proto.c m1_cur; the preview's) */
 static uint32_t pages_gen(void);                        /* changes when another patch becomes current */
 static uint32_t pages_capacity(void);                 /* writable native patch bytes, not preset-store capacity */
+static uint8_t *drw_buf(uint32_t *cap);                 /* drawer.c: the buffer a rebuilt patch is made in (main.c bank_buf,
+                                                         * a waiting palette switch called off), 0 none */
+static void drw_switch(uint32_t len);                   /* drawer.c: drw_buf's patch (len bytes) becomes the running one on the
+                                                         * bar with the palette's fades, then drw_commit (main.c) */
+static void m1_drawer_now(uint32_t dev, uint32_t key, const char *name);   /* proto.c: EFFECTS DRAWER_NOW, the editor told */
 
 /* where the device pages section starts in (p, len), 0 if there is none (engine.c eng_section_at, on any binary) */
 static uint32_t pages_at(const uint8_t *p, uint32_t len)
@@ -3006,8 +3011,9 @@ static uint32_t fx_first_page(uint32_t d, uint32_t e)
 static uint16_t pr_list[PR_MAX] UI_POOL;
 static int32_t pr_vals[PS_MAXV] ENG_POOL;              /* existing store/factory decode scratch */
 static uint8_t dp_short;                                /* the entry dp_load loaded last had fewer values than the device's rows */
-static uint8_t dp_kept;                                 /* the entry dp_load loaded last kept a pointer back for an edit
-                                                         * (dp_ptrs_apply: MSG_PATTERN_KEPT is in the bar) */
+static uint8_t dp_kept;                                 /* the entry dp_load loaded last put its own message in the bar: it
+                                                         * kept a pointer back for an edit (dp_ptrs_apply: MSG_PATTERN_KEPT)
+                                                         * or its drawer was not rebuilt (drawer.c drw_preset says why) */
 static const int32_t *pr_at = pr_vals;                  /* decoded entry values; no heap or audio-path decompression */
 static uint32_t pr_structure;                           /* identity of the last dp_entry, including scoped factory entries */
 static uint32_t pr_key;                                 /* the last dp_entry's namespace in its store (a v2 drawer preset's:
@@ -3201,6 +3207,15 @@ static uint32_t pb_dev_structure(const dp_at_t *s, uint32_t k)
     uint32_t at = pb_extra(s, k);
     return at ? (uint32_t)rd32(s->pb + at + 1u) : 0u;
 }
+/* member i of pb's device k (its extras' list, k an effect of its rack: dp_pb_open checked it), how many into *n */
+static uint32_t pb_member(const dp_at_t *s, uint32_t k, uint32_t i, uint32_t *n)
+{
+    uint32_t at = pb_extra(s, k), run, from;
+    at += 6u + s->pb[at + 5u];
+    at += 1u + 2u * s->pb[at];
+    (void)eng_members(s->pb, at, n, &run, &from);
+    return run ? s->pb[from] + i : s->pb[from + i];
+}
 /* the device the walker is on: its index in the binary's device lists */
 static uint32_t ds_bin(const dp_at_t *s) { return s->pb ? s->bin : pg_dev[s->d].bin; }
 /* the walker onto the device at binary index bin (an FX drawer's effect, and back to the instrument): its structure and
@@ -3298,12 +3313,13 @@ static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
     return eng_rec_ok(s->pb, *s->len, at) ? at : 0;
 }
 /* a value into pb (proto.c m1_patch_param's): a counted record that leaves the parameter out grows to hold it, a B side
- * keeps its value (D-1005); one that would not fit in the room is left out */
-static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
+ * keeps its value (D-1005); one that would not fit in the room is left out. pb_put: any parameter (a drawer preset's
+ * SETTINGS into a patch not loaded yet, drawer.c), pb_param: not the global tempo nor one set when the patch loads */
+static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
     uint8_t *p = s->pb;
     uint32_t at = pb_record(s, mod);
-    if (ds_tempo_row(s, mod, par) || !at || DEF_FIXED(p[at] & 0x7Fu, par))
+    if (!at)
         return;
     if (par >= eng_rec_npar(p, at) && (p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
@@ -3314,6 +3330,11 @@ static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
     p[at + 1u] = (uint8_t)((uint32_t)v >> 8);
     p[at + 2u] = (uint8_t)((uint32_t)v >> 16);
     p[at + 3u] = (uint8_t)((uint32_t)v >> 24);
+}
+static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
+{
+    if (!ds_tempo_row(s, mod, par) && mod < s->nmod && !DEF_FIXED(s->type[mod], par))
+        pb_put(s, mod, par, v);
 }
 static void pb_bypass(dp_at_t *s, uint32_t mod, int on)   /* (proto.c m1_patch_bypass's) */
 {
@@ -3472,23 +3493,46 @@ static uint32_t dp_fnv(uint32_t h, uint32_t v, uint32_t bytes)
         h = (h ^ ((v >> (8u * i)) & 255u)) * 16777619u;
     return h;
 }
+/* The walker's instrument's FXD1 namespace for its drawer in form `form`: 0 today's; 1 as 1.33 made it, each Drive and
+ * Overdrive without its dc row (drawer_older.h); 2 as 1.26.3 .. 1.32 made it, that and without the DUCK a factory drawer
+ * has last (D-1241). 0 when it has no drawer (or an effect the patch shows no structure for), or the form is today's or
+ * does not apply (D-1684, build/design/v1341/translation.md) */
+#include "drawer_older.h"
+static uint32_t ds_fxd_key(dp_at_t *s, uint32_t form)
+{
+    uint32_t base = ds_structure(s), own = ds_bin(s), first, n, e, h, st = 1, k, older = form != 1u;
+    if (!base || !ds_drawer(s, own, &first, &n))
+        return 0;
+    if (form == 2u) {                                   /* (DUCK last, on a drawer the factory has presets for) */
+        k = n && ds_point(s, ds_fx_device(s, first + n - 1u)) && ds_structure(s) == DO_DUCK;
+        (void)ds_point(s, own);
+        if (!k || fc_preset_find(ds_fxd_key(s, 0), 0) < 0)
+            return 0;
+        n--;
+    }
+    h = dp_fnv(dp_fnv(dp_fnv(2166136261u, 0x31445846u, 4u), base, 4u), n, 1u);   /* ('F','X','D','1') */
+    for (e = first; st && e < first + n; e++)
+        if ((st = ds_point(s, ds_fx_device(s, e)) ? ds_structure(s) : 0u) != 0u) {
+            for (k = 0; form && k < DO_DC_N && DO_DC_NOW[k] != st; k++)
+                ;
+            if (form && k < DO_DC_N)
+                st = DO_DC_WAS[k], older = 1;
+            h = dp_fnv(h, st, 4u);
+        }
+    (void)ds_point(s, own);
+    return st && older ? h : 0u;
+}
 /* the walker's device's namespace beyond its structure: FXD1 when it owns an FX drawer, FXP1 when it is the sole
  * instrument of a master FX bus; 0 none (or a drawer's effect the patch shows no structure for) */
 static uint32_t ds_scope(dp_at_t *s)
 {
-    uint32_t base = ds_structure(s), own = ds_bin(s), first, n, e, h, st = 1, mask;
-    if (!base)
+    uint32_t first, n, mask;
+    if (!ds_structure(s))
         return 0;
-    if (ds_drawer(s, own, &first, &n)) {
-        h = dp_fnv(dp_fnv(dp_fnv(2166136261u, 0x31445846u, 4u), base, 4u), n, 1u);   /* ('F','X','D','1') */
-        for (e = first; st && e < first + n; e++)
-            if ((st = ds_point(s, ds_fx_device(s, e)) ? ds_structure(s) : 0u) != 0u)
-                h = dp_fnv(h, st, 4u);
-        (void)ds_point(s, own);
-        return st ? h : 0u;
-    }
+    if (ds_drawer(s, ds_bin(s), &first, &n))
+        return ds_fxd_key(s, 0);
     mask = ds_fx_mask(s);
-    return mask ? dp_fx_hash(base, mask) : 0u;
+    return mask ? dp_fx_hash(ds_structure(s), mask) : 0u;
 }
 /* an FXD1 preset's length for the walker's instrument, its drawer's effects first .. first + n (ds_scope passed) */
 static uint32_t ds_fxd_size(dp_at_t *s, uint32_t first, uint32_t n)
@@ -3592,15 +3636,65 @@ static int dp_footer_ok(int n, uint32_t base, uint32_t count, int32_t magic)
     return f[0] == (int32_t)(int16_t)base * 65536 && f[1] == (int32_t)(int16_t)(base >> 16) * 65536
         && f[2] == (int32_t)count * 65536 && f[3] == magic * 65536;
 }
+/* k zeros into pr_vals at `at` (n values), the rest moved up: the new count, 0 no room */
+static int dp_vals_open(int n, uint32_t at, uint32_t k)
+{
+    uint32_t j;
+    if (at > (uint32_t)n || (uint32_t)n + k > PS_MAXV)
+        return 0;
+    for (j = (uint32_t)n; j-- > at;)
+        pr_vals[j + k] = pr_vals[j];
+    for (j = 0; j < k; j++)
+        pr_vals[at + j] = 0;
+    return n + (int)k;
+}
+/* a user record of the walker's instrument's drawer in older form `form` (ds_fxd_key; its n values in pr_vals) as
+ * today's, in place (D-1684): form 2, DUCK off at its rows as made before the footer and counted there; each Drive and
+ * Overdrive its rows mapped onto its form with the dc row, that row 0 (off). The new count, 0 when it does not fit */
+static int ds_older_vals(dp_at_t *s, int n, uint32_t form)
+{
+    uint32_t own = ds_bin(s), first, cnt, e, at = ds_nrows(s), k, i;
+    int32_t was[DO_DC_ROWS];
+    if (pr_at != pr_vals || n < 4 || !ds_drawer(s, own, &first, &cnt))
+        return 0;
+    if (form == 2u) {
+        if (!(n = dp_vals_open(n, (uint32_t)n - 4u, 1u + DO_DUCK_N)))
+            return 0;
+        for (i = 0; i < DO_DUCK_N; i++)
+            pr_vals[(uint32_t)n - 4u - DO_DUCK_N + i] = DO_DUCK_V[i];
+        pr_vals[n - 2] += 65536;
+    }
+    for (e = first; n && e < first + cnt; e++) {
+        if (!ds_point(s, ds_fx_device(s, e)))
+            n = 0;
+        for (k = 0; n && k < DO_DC_N && DO_DC_NOW[k] != ds_structure(s); k++)
+            ;
+        if (n && k < DO_DC_N) {                         /* (its rows as they were: one up once the dc row's room opens) */
+            n = at + 1u + DO_DC_ROWS <= PS_MAXV ? dp_vals_open(n, at + 1u, 1u) : 0;
+            for (i = 0; n && i + 1u < DO_DC_NROWS[k]; i++)
+                was[i] = pr_vals[at + 2u + i];
+            for (i = 0; n && i < DO_DC_NROWS[k]; i++)
+                pr_vals[at + 1u + i] = DO_DC_OPS[k][i] == DO_DC ? 0 : was[DO_DC_OPS[k][i]];
+        }
+        at += 1u + ds_nrows(s);
+    }
+    (void)ds_point(s, own);
+    return n;
+}
 /* Validate the entire envelope and all bindings before touching synth, pattern, or rack state.
- * A scoped key without a valid tail is never treated as a shortened legacy preset. */
+ * A scoped key without a valid tail is never treated as a shortened legacy preset. A user record keyed to an older form
+ * of the device's drawer becomes today's first (ds_older_vals). How many values the entry has (0 refused) */
 static int ds_check(dp_at_t *s, int n)
 {
-    uint32_t mask, base = ds_structure(s), nrows = ds_nrows(s), own = ds_bin(s), at, kind, c, t, m, p, first, cnt, e;
+    uint32_t mask, base = ds_structure(s), nrows = ds_nrows(s), own = ds_bin(s), at, kind, c, t, m, p, first, cnt, e,
+             scope = ds_scope(s);
     int ok = 1;
     if (n <= 0) return 0;
-    if (pr_structure == base) return 1;
-    if (pr_structure != ds_scope(s) || !pr_structure || (uint32_t)n > PS_MAXV) return 0;
+    if (pr_structure == base) return n;
+    for (c = 1; c < 3u && pr_structure && pr_structure != scope; c++)
+        if (pr_structure == ds_fxd_key(s, c) && (n = ds_older_vals(s, n, c)) > 0)
+            pr_structure = scope;
+    if (n <= 0 || pr_structure != scope || !pr_structure || (uint32_t)n > PS_MAXV) return 0;
     if (ds_drawer(s, own, &first, &cnt)) {            /* FXD1: the instrument's rows, then each effect's on and rows */
         if ((uint32_t)n != ds_fxd_size(s, first, cnt) || !dp_footer_ok(n, base, cnt, FXD1_MAGIC) || !ds_rows_ok(s, 0))
             return 0;
@@ -3609,7 +3703,7 @@ static int ds_check(dp_at_t *s, int n)
             at += 1u + ds_nrows(s);
         }
         (void)ds_point(s, own);
-        return ok;
+        return ok ? n : 0;
     }
     mask = ds_fx_mask(s);                               /* FXP1: the rows, then each stage's on and its fixed controls */
     if ((uint32_t)n != nrows + dp_fx_size(mask) || !dp_footer_ok(n, base, mask, 23118) || !ds_rows_ok(s, 0)) return 0;
@@ -3624,7 +3718,7 @@ static int ds_check(dp_at_t *s, int n)
                     (kind == ENG_FX_REVERB && c == 2u && (pr_at[at] < 0 || pr_at[at] > 65536))) return 0;
             }
     }
-    return 1;
+    return n;
 }
 static __attribute__((noinline)) int dp_validate(uint32_t d, int n)   /* (not inlined: its dp_at_t off its callers' frames, #1452) */
 {
@@ -3666,43 +3760,70 @@ static uint32_t dp_drawer_key(uint32_t base)
     return h;
 }
 
-/* user record `slot` of the device's own structure (base) lists for it: a v2 drawer preset only while the device's drawer
- * holds its effects (scoped, its FXD1 namespace now: there is no drawer rebuild yet), any other record always */
-static int dp_user_listed(uint32_t slot, uint32_t scoped, uint32_t base)
+/* device d's drawer's older FXD1 namespaces (ds_fxd_key forms 1 and 2, D-1684) into old[0], old[1]; 0 none */
+static __attribute__((noinline)) void dp_older(uint32_t d, uint32_t *old)   /* (its dp_at_t off its callers' frames, #1452) */
 {
-    uint32_t st, n, w;
+    dp_at_t s;
+    old[0] = ds_fxd_key(dp_eng(&s, d), 1u);
+    old[1] = ds_fxd_key(&s, 2u);
+}
+/* user record `slot` of the device's own structure (base) lists for it: 1 every readable one, a v2 drawer preset whatever
+ * its drawer holds (the FM-1 rebuilds the drawer as it loads, drawer.c; D-1217 amended, D-1686); 2 a v2 drawer preset of
+ * an older form of the device's drawer (old, dp_older: it loads as today's, D-1684); 0 not */
+static int dp_user_listed(uint32_t slot, uint32_t base, const uint32_t *old)
+{
+    uint32_t st, n, w, k;
     char nm[PS_NAME + 1u];
     if (ps_read(slot, &st, nm, &n))
         return 0;
-    return !ps_section(PS_SEC_DRAWER, &w) || dp_drawer_key(base) == scoped;
+    if (!ps_section(PS_SEC_DRAWER, &w))
+        return 1;
+    k = dp_drawer_key(base);
+    return k && (k == old[0] || k == old[1]) ? 2 : 1;
+}
+/* user record `slot`'s name is that of one of pr_list's user entries from .. n - 1 (in any case), or unreadable */
+static int dp_named_in(uint32_t from, uint32_t n, uint32_t slot)
+{
+    char a[PS_NAME + 1u], b[PS_NAME + 1u];
+    if (ps_name_of(slot, a))
+        return 1;
+    for (; from < n; from++)
+        if (!ps_name_of(pr_list[from] & 0xFFu, b) && !ps_name_cmp(a, b))
+            return 1;
+    return 0;
 }
 
 /* Prefer the authored factory bank for this exact rack, falling back to base factory sounds.
  * Both user namespaces remain visible; factory entries are never synthesized at recall time. A factory entry whose name
  * a user entry of the list has is left out: that user preset takes its place (D-1235, as in the editor's lists,
- * device-presets.ts unshadowed), and deleting it brings the factory one back. */
+ * device-presets.ts unshadowed), and deleting it brings the factory one back. Then the drawer presets of the drawer's
+ * older forms (D-1684: they load as today's), but those whose name a user entry before them has. */
 static uint32_t dp_list(uint32_t d)
 {
     uint8_t slots[PS_SLOTS];
-    uint32_t n = 0, nf, k, m, scoped, factory;
-    int f;
+    uint32_t n = 0, nf, k, m, scoped, factory, base, ns, j, old[2];
+    int f, u;
     if (d >= pg_ndev || !pg_dev[d].structure)
         return 0;
     scoped = dp_structure(d);
-    factory = pg_dev[d].structure;
+    factory = base = pg_dev[d].structure;
+    dp_older(d, old);
     if (scoped != factory && fc_preset_find(scoped, 0) >= 0)
         factory = scoped;
     for (f = fc_preset_find(factory, 0); f >= 0 && n < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u))
         pr_list[n++] = (uint16_t)f;
     nf = n;
-    m = ps_list(pg_dev[d].structure, slots, PS_SLOTS);
-    for (k = 0; k < m && k < PS_SLOTS; k++)
-        if (dp_user_listed(slots[k], scoped, pg_dev[d].structure))
-            pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
-    if (scoped != pg_dev[d].structure) {
-        m = ps_list(scoped, slots, PS_SLOTS);
-        for (k = 0; k < m && k < PS_SLOTS; k++)
-            pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
+    for (j = 0; j < 5u; j++) {                          /* the base's, the drawer's; the base's v2 of an older drawer, the
+                                                         * older drawers' v1 */
+        ns = j == 1u ? scoped : j > 2u ? old[j - 3u] : base;
+        if (!ns || (j == 1u && scoped == base))
+            continue;
+        m = ps_list(ns, slots, PS_SLOTS);
+        for (k = 0; k < m && k < PS_SLOTS && n < PR_MAX; k++) {
+            u = j == 0u || j == 2u ? dp_user_listed(slots[k], base, old) : 2;
+            if (j == 1u || (j == 0u ? u == 1 : u == 2 && !dp_named_in(nf, n, slots[k])))
+                pr_list[n++] = (uint16_t)(PR_USER | slots[k]);
+        }
     }
     return n > nf ? dp_unshadow(nf, n) : n;
 }
@@ -3764,7 +3885,7 @@ static __attribute__((noinline)) uint32_t dp_fx_mask(uint32_t d)   /* (not inlin
 static int dp_same(uint32_t d, int n)
 {
     uint32_t first, cnt, e, at = pg_dev[d].nrows;
-    if (!dp_validate(d, n) || !dp_rows_same(d, 0, (uint32_t)n))
+    if ((n = dp_validate(d, n)) <= 0 || !dp_rows_same(d, 0, (uint32_t)n))
         return 0;
     if (pr_structure == pg_dev[d].structure)
         return 1;
@@ -3798,7 +3919,10 @@ static int dp_current(uint32_t d, uint32_t n)
     int c, named = -1, same = -1;
     for (k = 0; k < n; k++) {
         c = dp_entry(pr_list[k], nm);
-        if (c < 0 || !dp_validate(d, c)) continue;
+        if (c >= 0 && (pr_list[k] & PR_USER) && pr_key != pr_structure && pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])
+            && pg_pstructure[d] == pr_key)
+            return (int)k;                              /* (a v2 drawer preset it is set to, its drawer rebuilt or waiting) */
+        if (c < 0 || (c = dp_validate(d, c)) <= 0) continue;
         if (pg_pname[d][0] && !ps_name_cmp(nm, pg_pname[d])) {
             if (pg_pstructure[d] && pg_pstructure[d] == pr_key) return (int)k;
             if (dp_same(d, c)) {
@@ -4452,23 +4576,50 @@ static int dp_rows(dp_at_t *s, int n, int scoped)
     return 0;
 }
 
+/* a v2 drawer preset's DRAWER effects st (n) with each Drive and Overdrive of form from[] made form to[] (drawer_older.h's
+ * DO_DC_WAS / DO_DC_NOW): how many. Before a rebuild (drawer.c drw_preset) a 1.33 one becomes today's, so the rebuilt
+ * drawer holds today's effect and ds_check then takes the record as that drawer's 1.33 form, its rows mapped and the dc
+ * row off (D-1684: translated first, then rebuilt); back again for a drawer that could not be rebuilt (drw_partial) */
+static uint32_t dp_dc_swap(uint32_t *st, uint32_t n, const uint32_t *from, const uint32_t *to)
+{
+    uint32_t i, k, c = 0;
+    for (i = 0; i < n; i++)
+        for (k = 0; k < DO_DC_N; k++)
+            if (st[i] == from[k]) {
+                st[i] = to[k];
+                c++;
+                break;
+            }
+    return c;
+}
+#include "drawer.c"                                     /* the FX drawer rebuild (Q1, #1544) and the effect definitions (Q17, #1546) */
+
 /* load list entry k of device d: its rows take the values (the running binary and the editor too); an entry of fewer
  * values than the device has rows (a Cassia 1 preset stored before 1.8.2 kept 88 of its 118, #485, D-858) sets the rows it
  * has, in order, and the rest keep their values (dp_short says so). The engine hides the seam (#1545, Q7: eng_preset_*):
  * the continuous rows glide there, a stepped one switches under a dip of the device's sound before its FX drawer (in
- * main.c's bank_buf: m1_glide_area; while that holds a palette switch, the rows take their values at once) */
+ * main.c's bank_buf: m1_glide_area; while that holds a palette switch, the rows take their values at once). A v2 drawer
+ * preset whose drawer is not the device's rebuilds the drawer instead (drawer.c drw_preset: the palette's fades, no glide) */
 static int dp_load(uint32_t d, uint32_t k)
 {
     char nm[17];
     int n, rc;
-    uint32_t scoped, structure, key, i;
+    uint32_t scoped, structure, key, i, w, old[2];
     dp_at_t s;
     dp_kept = 0;
     if (d >= pg_ndev || k >= dp_list(d) || (n = dp_entry(pr_list[k], nm)) < 0)
         return -1;
     if (pr_list[k] & PR_USER)
         dp_ptrs_read(&dp_ptr_new);                       /* (its pattern and song pointers, before anything reads again) */
-    if (!dp_validate(d, n)) return -1;
+    if ((pr_list[k] & PR_USER) && ps_section(PS_SEC_DRAWER, &w) && pr_structure != dp_structure(d)) {
+        dp_older(d, old);                               /* (an older form of the device's drawer loads as today's, D-1684:
+                                                         * ds_check translates it, no rebuild; any other drawer rebuilds) */
+        if (pr_structure != old[0] && pr_structure != old[1]) {
+            dp_short = 0;
+            return drw_preset(d, nm, n);
+        }
+    }
+    if ((n = dp_validate(d, n)) <= 0) return -1;
     structure = pr_structure;
     key = pr_key;
     scoped = structure != pg_dev[d].structure;
@@ -4525,37 +4676,50 @@ static __attribute__((unused)) uint32_t pal_capture(uint8_t *out, uint32_t cap)
     return w;
 }
 
-/* the preset `name` of a device of this structure and rack namespace (scoped: its FX-scoped one, else its structure), as
- * dp_list finds it: the user store's under pstructure (0 unknown: the device's structure, then its rack's); else the
- * factory's (its rack's when the factory has some for it, else its structure's), unless a user preset of its name in
- * either namespace takes its place (D-1235). Its list entry (PR_USER | slot, or the factory index), -1 none */
-static int32_t dp_preset_of(uint32_t structure, uint32_t scoped, uint32_t pstructure, const char *name)
+/* the user record `name` of a device of this structure, its rack namespace (scoped) and its drawer's older ones (old,
+ * dp_older: 0 none), searched in that order: its slot, -1 none */
+static int dp_user_find(uint32_t structure, uint32_t scoped, const uint32_t *old, const char *name)
+{
+    int slot = ps_find(structure, name);
+    uint32_t k;
+    if (slot < 0 && scoped != structure)
+        slot = ps_find(scoped, name);
+    for (k = 0; slot < 0 && k < 2u; k++)
+        if (old[k])
+            slot = ps_find(old[k], name);
+    return slot;
+}
+/* the preset `name` of a device of this structure, rack namespace (scoped: its FX-scoped one, else its structure) and
+ * older drawer namespaces (old), as dp_list finds it: the user store's under pstructure (0 unknown, or none of that name
+ * there any more: dp_user_find); else the factory's (its rack's when the factory has some for it, else its
+ * structure's); a user preset of a factory preset's name takes its place (D-1235). Its list entry (PR_USER | slot, or the
+ * factory index), -1 none */
+static int32_t dp_preset_of(uint32_t structure, uint32_t scoped, const uint32_t *old, uint32_t pstructure, const char *name)
 {
     uint32_t factory = structure, k = 0;
     char fn[FC_PNAME + 1u];
     int f, slot;
-    slot = ps_find(pstructure ? pstructure : structure, name);
-    if (slot < 0 && !pstructure && scoped != structure)
-        slot = ps_find(scoped, name);
+    slot = pstructure ? ps_find(pstructure, name) : -1;
+    if (slot < 0)                                       /* (none remembered, or no longer there: the device's own) */
+        slot = dp_user_find(structure, scoped, old, name);
     if (slot >= 0)
         return (int32_t)(PR_USER | (uint32_t)slot);
     if (scoped != factory && fc_preset_find(scoped, 0) >= 0)
         factory = scoped;
     for (f = fc_preset_find(factory, 0); f >= 0 && k < FC_STRUCT_PRESETS; f = fc_preset_find(factory, (uint32_t)f + 1u), k++)
-        if (fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, name)) {
-            slot = ps_find(structure, name);
-            if (slot < 0 && scoped != structure)
-                slot = ps_find(scoped, name);
-            return (int32_t)(slot < 0 ? (uint32_t)f : PR_USER | (uint32_t)slot);
-        }
+        if (fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, name))
+            return f;
     return -1;
 }
 /* the preset `name` of the patch s's device (dp_preset_of). Its values into pr_at as dp_entry gives them, its stored name
  * into nm (17 bytes): how many values, -1 none */
 static int pb_preset(dp_at_t *s, uint32_t pstructure, const char *name, char *nm)
 {
-    uint32_t scoped = ds_scope(s);
-    int32_t e = dp_preset_of(s->structure, scoped ? scoped : s->structure, pstructure, name);
+    uint32_t scoped = ds_scope(s), old[2];
+    int32_t e;
+    old[0] = ds_fxd_key(s, 1u);
+    old[1] = ds_fxd_key(s, 2u);
+    e = dp_preset_of(s->structure, scoped ? scoped : s->structure, old, pstructure, name);
     return e < 0 ? -1 : dp_entry((uint16_t)e, nm);
 }
 
@@ -4584,7 +4748,7 @@ static __attribute__((unused)) uint32_t pal_presets_into(uint8_t *buf, uint32_t 
         want[nl] = 0;
         at += 10u + nl;
         if (dp_pb_open(&s, buf, len, cap, dev, structure) || pb_named(&s, want) || (c = pb_preset(&s, pstructure, want, nm)) < 0
-            || !ds_check(&s, c))
+            || (c = ds_check(&s, c)) <= 0)
             continue;
         (void)dp_rows(&s, c, pr_structure != structure);
         pb_name(&s, nm);
@@ -4734,7 +4898,7 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
     char base[17], num[8];
     int32_t op[3], pw[4];
     const int32_t *sec;
-    uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0, np;
+    uint32_t k, n, len, structure, key, factory = 0, first = 0, cnt = 0, nw, nsec = 0, w, has_op = 0, np, older[2];
     int rc, old;
     *what = 0;
     pages_ensure();
@@ -4742,6 +4906,7 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
         return DS_ASSEMBLY;
     structure = dp_structure(d);
     key = structure != pg_dev[d].structure && dp_drawer(d, &first, &cnt) ? pg_dev[d].structure : structure;
+    dp_older(d, older);
     for (k = 0; k < 16u && pg_pname[d][k]; k++)
         nm[k] = pg_pname[d][k];
     nm[k] = 0;
@@ -4752,7 +4917,8 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
         for (f = fc_preset_find(s, 0); f >= 0 && !factory; f = fc_preset_find(s, (uint32_t)f + 1u))
             factory = fc_preset_name((uint32_t)f, fn) >= 0 && !ps_name_cmp(fn, nm);
     }
-    if (!nm[0] || (!factory && ps_find(structure, nm) < 0 && ps_find(key, nm) < 0)) {   /* (neither stored nor the factory's: numbered) */
+    if (!nm[0] || (!factory && dp_user_find(key, structure, older, nm) < 0)) {   /* (neither stored, an older drawer's
+                                                         * included, D-1684, nor the factory's: numbered) */
         int taken;
         uint32_t m = dp_list(d);
         if (!nm[0] && (!m || dp_entry(pr_list[0], nm) < 0))
@@ -4807,6 +4973,29 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
     if (np && nw + 4u <= PS_MAXW) {
         for (k = 0; k < np; k++)
             dp_body[nw++] = pw[k];
+        nsec++;
+    }
+    if (key != structure && nw + 1u + cnt <= PS_MAXW) {    /* SETTINGS (D-1237), last: each effect's modules in member
+                                                         * order, every parameter and its bypass; an effect whose block
+                                                         * the record has no room for left has none (its head 0) */
+        uint32_t h = nw++, e, ed, i, m, bw;
+        for (e = first; e < first + cnt; e++) {
+            ed = pages_dev_of(eng_fx_device(e));
+            for (bw = 0, i = 0; i < pg_dev[ed].nmem; i++)
+                bw += 1u + DEFS[eng_type(pg_mem(ed, i))].npar;
+            if (nw + 1u + bw + (first + cnt - e - 1u) > PS_MAXW) {
+                dp_body[nw++] = 0;
+                continue;
+            }
+            dp_body[nw++] = (int32_t)(bw | (uint32_t)pg_dev[ed].nmem << 16);
+            for (i = 0; i < pg_dev[ed].nmem; i++) {
+                m = pg_mem(ed, i);
+                dp_body[nw++] = (int32_t)(DEFS[eng_type(m)].npar | (eng_bypass(m) ? 1u << 16 : 0u));
+                for (k = 0; k < DEFS[eng_type(m)].npar; k++)
+                    dp_body[nw++] = eng_get_param(m, k);
+            }
+        }
+        dp_body[h] = (int32_t)(PS_SEC_SETTINGS | (nw - h - 1u) << 16);
         nsec++;
     }
     if (!nsec && n <= PS_V1_MAXV) {
@@ -4891,7 +5080,8 @@ static int dev_preset_step(int32_t st)
     c = c < 0 ? (st > 0 ? 0 : (int)n - 1) : (int)(((int32_t)c + st % (int32_t)n + (int32_t)n) % (int32_t)n);
     if (dp_load(pg_cur_dev, (uint32_t)c))
         return 0;
-    if (dp_kept)                                        /* (a pattern or song kept back for an edit: that message stays, D-1677) */
+    if (dp_kept)                                        /* (a pattern or song kept back for an edit, D-1677, or the drawer not
+                                                         * rebuilt: that message stays) */
         return 1;
     if (dp_short) {                                     /* (some rows kept their values: the editor's status line says what to do) */
         ui_msg(MSG_STORED_SHORT, 1500);                 /* (the bar's 26 characters) */
@@ -4965,7 +5155,7 @@ static int dn_pmoved(uint32_t d) { return d < pg_ndev && dn_pbase[d] != dp_patte
 /* device d's answer brought up to date (pages_ensure first) */
 static void dn_update(uint32_t d)
 {
-    uint32_t sig, n, k;
+    uint32_t sig, n, k, old[2];
     int32_t e;
     int c;
     char nm[17];
@@ -4975,7 +5165,8 @@ static void dn_update(uint32_t d)
     dn_flag[d] = 0;
     dn_entry[d] = DN_NONE;
     if (pg_pname[d][0]) {                               /* (a preset gone from this FM-1: its name, nothing to compare) */
-        e = dp_preset_of(pg_dev[d].structure, dp_structure(d), pg_pstructure[d], pg_pname[d]);
+        dp_older(d, old);
+        e = dp_preset_of(pg_dev[d].structure, dp_structure(d), old, pg_pstructure[d], pg_pname[d]);
         if (e >= 0 && ((c = dp_entry((uint16_t)e, nm)) < 0 || !dp_same(d, c)))
             dn_flag[d] = DN_STAR;
         return;
