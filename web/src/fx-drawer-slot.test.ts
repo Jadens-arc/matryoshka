@@ -31,10 +31,10 @@ beforeEach(() => {
   setFactoryPresets([]);
 });
 
-/** factory Hera 6 as 1.32 built its drawer (no DUCK, the Drive without its dc row), named Old Hera */
-function oldHera(): Patch {
-  const p = FM1_PRESETS['Hera 6']();
-  p.name = 'Old Hera';
+/** factory instrument patch `factory` as 1.32 built its drawer (no DUCK, the Drive without its dc row), named `name` */
+function older(factory: string, name: string): Patch {
+  const p = FM1_PRESETS[factory]();
+  p.name = name;
   const a = p.assemblies!.find((x) => drawerScope(p, x))!;
   const d = todayDrawer(p, a)!;
   const form = olderDrawers(d.base, d.effects).find((f) => f.duck)!;
@@ -44,10 +44,12 @@ function oldHera(): Patch {
   removeEffect(p, s.effects[s.effects.length - 1].id);
   return p;
 }
+const oldHera = (): Patch => older('Hera 6', 'Old Hera');
 
 /** the editor's link to `fm1` (connected again: a page reload), a palette on it, and the editor's side of the catch-up:
- *  the open patch, its undo steps, the FM-1 slot it came from, the lines said and the last Undo */
-async function editorOn(fm1: PaletteFm1) {
+ *  the open patch, its undo steps, the FM-1 slot it came from, the lines said and the last Undo. `live`: Live sync on, the
+ *  FM-1 playing the editor's patch (a switch on the FM-1 is followed) */
+async function editorOn(fm1: PaletteFm1, live = false) {
   const g = globalThis as unknown as { window?: unknown; navigator: { requestMIDIAccess?: unknown } };
   g.window ??= globalThis;
   g.navigator.requestMIDIAccess = async () => ({ inputs: new Map([[fm1.i.id, fm1.i]]), outputs: new Map([[fm1.o.id, fm1.o]]), onstatechange: null });
@@ -55,9 +57,9 @@ async function editorOn(fm1: PaletteFm1) {
   await link.connect();
   const ed = { patch: null as Patch | null, steps: [] as Patch[], slot: null as SlotOrigin | null, said: [] as string[], undo: null as (() => void) | null };
   const pal: PalettePorts = {
-    device: link, candidates: () => [], live: () => false, current: () => ed.patch!, versions: () => [],
+    device: link, candidates: () => [], live: () => live, current: () => ed.patch!, versions: () => [],
     open: (patch, x) => { ed.patch = patch; ed.slot = x.slot ?? null; },   // (as main.ts's loadNamed from the palette)
-    kept: () => {}, liveOff: () => {}, say: (t) => void ed.said.push(t), full: () => {}, changed: () => {},
+    kept: (slot) => { if (slot) ed.slot = slot; }, liveOff: () => {}, say: (t) => void ed.said.push(t), full: () => {}, changed: () => {},
   };
   const palette = new Palette(pal, storage);
   link.onEvent = (e) => { if (e.kind === 'palette') palette.received(e.now); };
@@ -204,5 +206,99 @@ describe("Update FX drawer on a patch opened from an FM-1 slot (owner 2026-12-04
     expect(await r.undo!()).toBe("The FM-1's slots are back as before, but 03 OTHER (changed since), left as it is");
     expect(sameBytes(fm1.bins[0]!, bin)).toBe(true);
     expect((await updateFm1Drawers(a.link, [fm1.slots[1]])).line).toBe('No slot on the FM-1 has an older factory FX drawer');
+  });
+});
+
+/** an FM-1 at 1.35.0 whose slots 1..3 hold Hera 6, Algo Four and Expander S as 1.32 built their drawers (OLD HERA, OLD
+ *  ALGO, OLD EXPANDER), palette positions 1..3 playing them; each slot's bytes */
+async function threeSlots(): Promise<{ fm1: PaletteFm1; bins: Uint8Array[] }> {
+  const fm1 = new PaletteFm1({ firmware: [1, 35, 0] });
+  const { link } = await editorOn(fm1);
+  const bins = ([['Hera 6', 'OLD HERA'], ['Algo Four', 'OLD ALGO'], ['Expander S', 'OLD EXPANDER']] as const).map(([factory, name], slot) => {
+    const p = older(factory, name), bin = link.encodeFor(p);
+    fm1.slots[slot] = { slot, used: true, length: bin.length, name };
+    fm1.bins[slot] = bin;
+    fm1.entries[slot] = entryOf(p, slot);
+    return bin;
+  });
+  return { fm1, bins };
+}
+
+describe('the slot Update FX drawer writes is the one the editor shows (rig run 2026-12-04, build/release-1.35.2/qual/rig/fxdcheck.log)', () => {
+  it('entries followed one after another under Live: a click on the offer while the editor follows the next entry writes no slot; then each entry\'s own click writes its own slot, Undo puts it back', async () => {
+    const { fm1, bins } = await threeSlots();
+    const a = await editorOn(fm1, true);
+    // (the click's read of its slot waits until the editor has followed the next entry, as on the rig: SLOT_GET queued
+    // behind the follow's own reads)
+    const read = a.link.readSlotBin.bind(a.link);
+    let hold: Promise<void> | null = null;
+    a.link.readSlotBin = (s) => { const h = hold; hold = null; return h ? h.then(() => read(s)) : read(s); };
+    const follow = async (pos: number, name: string): Promise<void> => {
+      fm1.tap(pos);
+      await vi.waitFor(() => expect(a.ed.patch?.name).toBe(name));
+    };
+    const unchanged = (): boolean[] => bins.map((b, i) => sameBytes(fm1.bins[i]!, b));
+    await follow(0, 'OLD HERA');
+    for (const [to, name] of [[1, 'OLD ALGO'], [2, 'OLD EXPANDER'], [0, 'OLD HERA'], [1, 'OLD ALGO']] as const) {
+      let go!: () => void;
+      hold = new Promise<void>((r) => { go = r; });
+      const was = a.ed.slot!.slot;
+      const click = drawerOpen(a.ports);
+      await follow(to, name);
+      go();
+      await click;
+      await fm1.quiet();
+      expect(a.ed.said.at(-1)).toBe(`The open patch changed while FM-1 slot ${was + 1} was read: nothing was updated`);
+      expect(unchanged()).toEqual([true, true, true]);
+      expect(olderFxDrawers(a.ed.patch!)).toHaveLength(1);
+      expect(a.ed.slot).toMatchObject({ slot: to, name });
+      // (the offer of the entry open now: its own slot)
+      const want = updateFxDrawersIn(a.ed.patch!)!;
+      await drawerOpen(a.ports);
+      await fm1.quiet();
+      expect(a.ed.said.at(-1)).toBe(`Updated the FX drawer of slot ${to + 1} on the FM-1. ${drawerUpdateLine(want.updated[0])}`);
+      expect(unchanged()).toEqual([0, 1, 2].map((i) => i !== to));
+      a.ed.undo!();
+      await vi.waitFor(() => expect(a.ed.said.at(-1)).toBe(`The FX drawer is back as before, in the editor and in FM-1 slot ${to + 1}`));
+      expect(unchanged()).toEqual([true, true, true]);
+    }
+  });
+
+  it('an origin that is not the open patch (any path that left it behind) writes nothing: the slot is checked against the open patch, name and structure, right before it is written', async () => {
+    const { fm1, bins } = await threeSlots();
+    const a = await editorOn(fm1);
+    await a.palette.click(1);
+    const algo = a.ed.slot;
+    await a.palette.click(0);
+    a.ed.slot = algo;
+    const before = JSON.stringify(a.ed.patch);
+    await drawerOpen(a.ports);
+    await fm1.quiet();
+    expect(a.ed.said.at(-1)).toBe('FM-1 slot 2 holds OLD ALGO, not the patch open in the editor (OLD HERA): nothing was updated');
+    expect(JSON.stringify(a.ed.patch)).toBe(before);
+    expect(bins.map((b, i) => sameBytes(fm1.bins[i]!, b))).toEqual([true, true, true]);
+  });
+
+  it("a second PALETTE_NOW of the same switch while the editor reads the slot (the rig's palette 1, HERA 6: no offer): the editor still follows it, its origin and offer the slot's", async () => {
+    const { fm1 } = await threeSlots();
+    const a = await editorOn(fm1, true);
+    fm1.tap(1);
+    await vi.waitFor(() => expect(a.ed.patch?.name).toBe('OLD ALGO'));
+    // (the follow's first SLOT_GET waits until the second report is in)
+    const read = a.link.readSlotBin.bind(a.link);
+    let go!: () => void, held = false;
+    const hold = new Promise<void>((r) => { go = r; });
+    a.link.readSlotBin = (s) => { if (held) return read(s); held = true; return hold.then(() => read(s)); };
+    fm1.tap(0);
+    await vi.waitFor(() => expect(held).toBe(true));
+    fm1.report();
+    await fm1.quiet();
+    go();
+    await vi.waitFor(() => expect(a.ed.patch?.name).toBe('OLD HERA'));
+    expect(a.ed.slot).toMatchObject({ slot: 0, name: 'OLD HERA' });
+    expect(catchUpOffer(a.ed.patch!)).toEqual({ text: 'Uses an older FX drawer: Hera 6 (1.32)', label: 'Update FX drawer', kind: 'drawer' });
+    await drawerOpen(a.ports);
+    await fm1.quiet();
+    expect(a.ed.said.at(-1)).toMatch(/^Updated the FX drawer of slot 1 on the FM-1\. Hera 6's FX drawer 1\.32/);
   });
 });

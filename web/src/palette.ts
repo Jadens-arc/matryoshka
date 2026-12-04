@@ -90,7 +90,7 @@ export interface SlotOrigin { slot: number; name: string; bin: Uint8Array; patch
 const numberedName = (label: string, k: number): string => `${label.slice(0, NAME_BYTES - 1 - String(k).length)} ${k}`;
 
 /** slot name `name` is `label` numbered */
-function isNumbered(name: string, label: string): boolean {
+export function isNumbered(name: string, label: string): boolean {
   const m = / ([1-9]\d*)$/.exec(name);
   return !!m && numberedName(label, Number(m[1])) === name;
 }
@@ -333,6 +333,9 @@ export class Palette {
   /** the last palette taken whole (its entries read): a switch is a change of `cur` from it, so a newer report that
    *  overtakes the switch's own while that one reads an entry still follows it */
   private taken: PaletteNow | null = null;
+  /** the position of a switch whose follow a newer report of the same position overtook (rig 2026-12-04: a second
+   *  PALETTE_NOW while the editor read the slot): that report follows it, though its `cur` is no change; null none */
+  private unfollowed: number | null = null;
   /** each position's copy in this browser (worked out when the palette changes: a binary length costs an encode) */
   private hasCopy: boolean[] = [];
   /** the copies this browser kept of the sounds it put into the palette, one per slot */
@@ -429,7 +432,7 @@ export class Palette {
     const was = this.taken, at = this.atSlot;
     this.taken = now;
     this.atSlot = null;   // (one read after the SLOT_NOW: an FM-1 SAVE outside the palette leaves none behind)
-    if (follow && was && now.cur !== null && now.cur !== was.cur && this.ports.live()) await this.follow(now, now.cur, at ?? this.ports.current());
+    if (follow && was && now.cur !== null && (now.cur !== was.cur || now.cur === this.unfollowed) && this.ports.live()) await this.follow(now, now.cur, at ?? this.ports.current());
   }
 
   private keep(): void {
@@ -1903,18 +1906,23 @@ export class Palette {
    * holds the editor's patch (`at`: as it was when the FM-1 said it
    * plays the slot) is no switch: the FM-1 saved the patch it played from the editor there (HOME + a black key held,
    * #1244), so the editor keeps its patch and Live rather than open a copy of that name and length, which can be an older
-   * one, or turn Live off for want of one. A position that holds anything else is a switch, whatever made it.
+   * one, or turn Live off for want of one. A position that holds anything else is a switch, whatever made it. A newer
+   * report that overtakes it follows the same position in its place (unfollowed).
    */
   private async follow(now: PaletteNow, pos: number, at: Patch): Promise<void> {
     const p = now.positions[pos];
+    this.unfollowed = pos;
     const mine = await this.holds(pos, at);
     if (this.taken !== now) return;   // (a newer palette came meanwhile: it follows on its own)
     if (mine) {
+      this.unfollowed = null;
       this.keepCopy(p.slot, p.name, at);   // (the FM-1 stored the editor's patch there: a switch back opens it)
       return this.ports.kept({ slot: p.slot, name: p.name, bin: mine, patch: structuredClone(at) });
     }
-    if (await this.open(pos, true, () => this.taken !== now, `FM-1 switched to palette ${pos + 1}`)) return;
-    this.ports.liveOff(`FM-1 switched to palette ${pos + 1} · ${p.name}: no copy in this browser, so Live sync is off`);
+    const opened = await this.open(pos, true, () => this.taken !== now, `FM-1 switched to palette ${pos + 1}`);
+    if (this.taken !== now) return;
+    this.unfollowed = null;
+    if (!opened) this.ports.liveOff(`FM-1 switched to palette ${pos + 1} · ${p.name}: no copy in this browser, so Live sync is off`);
   }
 
   /** position `pos` plays `patch` as it is: its entry sets nothing on it, and its slot holds it byte for byte (SLOT_GET;

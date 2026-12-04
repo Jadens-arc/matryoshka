@@ -1903,12 +1903,15 @@ function showSandbox(b: ReturnType<typeof deviceBudget>): void {
 // factory instrument, else Update FX drawer on one with an older factory FX drawer, else Convert on one that is a factory
 // patch plus presets; never done on its own. In the line's own place for
 // it (statusline.ts offerStatus), so the armed track's words patches open with do not hide it, nor it them. Worked out a
-// moment after the last change (a knob turned does not compare on every step)
+// moment after the last change (a knob turned does not compare on every step). An offer is for the patch it was worked
+// out for: another opened since (a palette switch followed) takes it away at once (loadNamed), and a click that comes
+// first works the offer out again instead (rig 2026-12-04: a click on the previous patch's offer updated the next one)
 function showCatchUp(): void {
   clearTimeout(catchUpTimer);
   catchUpTimer = window.setTimeout(() => {
-    const offer = catchUpOffer(editor.patch);
-    offerStatus(offer && { text: offer.text, more: { label: offer.label, run: () => offer.kind === 'update' ? updateOpen(catchUpPorts()) : void (offer.kind === 'drawer' ? drawerOpen(catchUpPorts()) : convertOpen(catchUpPorts())) } });
+    const at = editor.patch, offer = catchUpOffer(at);
+    const run = (): void => offer?.kind === 'update' ? updateOpen(catchUpPorts()) : void (offer?.kind === 'drawer' ? drawerOpen(catchUpPorts()) : convertOpen(catchUpPorts()));
+    offerStatus(offer && { text: offer.text, more: { label: offer.label, run: () => (editor.patch === at ? run() : showCatchUp()) } });
   }, 400);
 }
 /** what the catch-up steps (catch-up.ts) need of the editor, the Library, the palettes and the FM-1 */
@@ -2993,6 +2996,8 @@ const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean;
   nameInput.value = editor.patch.name;
   openedFrom = o.from ?? '';
   fm1Origin = null;   // (the palette's open sets it again after this)
+  offerStatus(null);   // (the patch before's offer goes now; this one's is worked out a moment later)
+  showCatchUp();
   lastLoad = { patch: asLoaded(editor.patch), reopen: !o.once };
   loadUndo = null;
   const n = editor.snaps.list.length;
