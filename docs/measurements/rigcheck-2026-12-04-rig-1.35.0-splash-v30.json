@@ -1,0 +1,218 @@
+{
+ "want": "logo",
+ "version": "v1.35.0",
+ "started": "Fri Dec  4 06:24:52 2026",
+ "reads": [
+  {
+   "t": 1796387160.22,
+   "booting": true,
+   "texts": [
+    [
+     12,
+     204,
+     "READY                     "
+    ],
+    [
+     12,
+     226,
+     "v1.35.0"
+    ],
+    [
+     108,
+     226,
+     "HOLD SAVE: SAFE MODE"
+    ]
+   ]
+  },
+  {
+   "t": 1796387160.35,
+   "booting": true,
+   "texts": [
+    [
+     12,
+     204,
+     "READY                     "
+    ],
+    [
+     12,
+     226,
+     "v1.35.0"
+    ],
+    [
+     108,
+     226,
+     "HOLD SAVE: SAFE MODE"
+    ]
+   ]
+  },
+  {
+   "t": 1796387160.47,
+   "booting": true,
+   "texts": [
+    [
+     12,
+     204,
+     "READY                     "
+    ],
+    [
+     12,
+     226,
+     "v1.35.0"
+    ],
+    [
+     108,
+     226,
+     "HOLD SAVE: SAFE MODE"
+    ]
+   ]
+  },
+  {
+   "t": 1796387160.94,
+   "booting": false,
+   "texts": [
+    [
+     81,
+     19,
+     "QUICK START"
+    ],
+    [
+     44,
+     45,
+     "SELECT"
+    ],
+    [
+     137,
+     45,
+     "devices"
+    ],
+    [
+     44,
+     62,
+     "ALGO"
+    ],
+    [
+     137,
+     62,
+     "device pages"
+    ],
+    [
+     44,
+     79,
+     "PRESET"
+    ],
+    [
+     137,
+     79,
+     "device presets"
+    ],
+    [
+     28,
+     96,
+     "HOME"
+    ],
+    [
+     61,
+     96,
+     "+"
+    ],
+    [
+     91,
+     96,
+     "PRESET"
+    ],
+    [
+     137,
+     96,
+     "patches"
+    ],
+    [
+     28,
+     113,
+     "PLAY"
+    ],
+    [
+     59,
+     113,
+     "+"
+    ],
+    [
+     89,
+     113,
+     "PRESET"
+    ],
+    [
+     137,
+     113,
+     "tempo"
+    ],
+    [
+     137,
+     130,
+     "adjust values"
+    ],
+    [
+     116,
+     162,
+     "+"
+    ],
+    [
+     76,
+     165,
+     "OCT-"
+    ],
+    [
+     141,
+     165,
+     "OCT+"
+    ],
+    [
+     31,
+     185,
+     "TO SEE CONTROLS FOR CURRENT PAG"
+    ],
+    [
+     35,
+     204,
+     "HOME"
+    ],
+    [
+     60,
+     204,
+     " dismiss    "
+    ],
+    [
+     111,
+     204,
+     "HOME"
+    ],
+    [
+     136,
+     204,
+     "+"
+    ],
+    [
+     142,
+     204,
+     "SAVE"
+    ],
+    [
+     166,
+     204,
+     " forever"
+    ]
+   ]
+  }
+ ],
+ "attempts": 1,
+ "serials": [
+  "415035443333360f105d4c5c0720da78"
+ ],
+ "restarting_seen": "Fri Dec  4 06:25:55 2026",
+ "boot_texts": [
+  "HOLD SAVE: SAFE MODE",
+  "READY                     ",
+  "v1.35.0"
+ ],
+ "ok": true,
+ "why": "3 reads while booting; texts ['HOLD SAVE: SAFE MODE', 'READY                     ', 'v1.35.0']"
+}

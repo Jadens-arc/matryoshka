@@ -1,0 +1,21 @@
+{
+ "all_pass": true,
+ "missing": [],
+ "checks": [
+  {
+   "id": "A1",
+   "ok": true,
+   "what": "A1 under the owner's ruling: 5 pass, 0 fail"
+  },
+  {
+   "id": "x1",
+   "ok": true,
+   "what": "clean: PASS X1 clean: none of the cases' presets and no stored effect left on the FM-1: listed ones deleted []; stored effects left []"
+  },
+  {
+   "id": "h1",
+   "ok": true,
+   "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+  }
+ ]
+}

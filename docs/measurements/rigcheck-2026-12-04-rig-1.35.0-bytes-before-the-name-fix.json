@@ -1,0 +1,185 @@
+{
+ "all_pass": false,
+ "cases": [
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "r-missing",
+   "ok": false,
+   "why": "extras 4: {\"track\":2,\"structure\":620637712,\"preset\":\"AA RIG U\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}, expected {\"track\":2,\"structure\":620637712,\"preset\":\"\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}"
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "r-shape",
+   "ok": false,
+   "why": "extras 4: {\"track\":2,\"structure\":620637712,\"preset\":\"ZZ F\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}, expected {\"track\":2,\"structure\":620637712,\"preset\":\"\",\"rows\":[[4,0],[2,0],[22,0],[44,0],[26,0],[36,0],[35,0],[11,0],[1,1],[19,0],[30,0],[24,0],[9,0],[9,1],[31,0],[21,0],[34,0],[40,0],[14,0],[49,0],[52,0],[25,0],[47,0],[8,5],[5,0],[28,0],[54,0],[10,0],[10,1],[10,3],[10,2],[42,0]],\"members\":[1,2,4,5,6,12,13,14,15,16,17,18,19,20,23,24,25,26,36,37,38,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,7,8,9,10,11,3,21,22,27,29,30,28,31,33,34,32,35,39,40]}"
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "f-use",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "f-shape",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c1-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c1-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c1-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "d1-1-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "d1-1-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "d2-1",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c2-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c2-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c2-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "d1-2-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "d1-2-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "d2-2",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c3-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c3-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c3-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c4-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c4-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c4-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c5-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c5-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c5-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c6-fewer",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c6-reorder",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "c6-add",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "e2-step1",
+   "ok": true,
+   "why": null
+  },
+  {
+   "file": "/Users/mg/projects/music/fm1/modular-1/build/release-1.35.0/qual/rig-rerun/rigcheck135-rerun.json",
+   "id": "e2",
+   "ok": true,
+   "why": null
+  }
+ ]
+}

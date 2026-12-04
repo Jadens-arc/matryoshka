@@ -1,0 +1,41 @@
+{
+ "all_pass": true,
+ "missing": [],
+ "checks": [
+  {
+   "id": "e3",
+   "ok": true,
+   "what": "the editor check (1.34.1's edcheck.mjs with 1.35.0's editor): edcheck: 25 of 25"
+  },
+  {
+   "id": "r1",
+   "ok": true,
+   "what": "rigcheck135 rerun: 35 pass, 0 fail"
+  },
+  {
+   "id": "x1",
+   "ok": true,
+   "what": "clean: no case preset, no stored effect left"
+  },
+  {
+   "id": "r3",
+   "ok": true,
+   "what": "bytes: compare135: 30 of 30 stored patches equal the expected ones (re-judged off the rig, criterion unchanged; the refusal expectation now applies the preset name into device extras entry dev as firmware/src/proto.c m1_preset_name does, called by drawer.c drw_preset -> pages_ui.c dp_name_set on the refusal path; the host stand-in firmware/test/host_ui.h m1_preset_name writes none: compare135-named.json; Main 2026-12-04)",
+   "original": {
+    "ok": false,
+    "what": "bytes: compare135: 28 of 30 stored patches equal the expected ones",
+    "file": "compare135-original.json"
+   }
+  },
+  {
+   "id": "m1",
+   "ok": true,
+   "what": "1.34.1 on the v30 region: INFO 1.34.1, factory-info v30, state 7/7, 4 of 4 factory patches load"
+  },
+  {
+   "id": "h1",
+   "ok": true,
+   "what": "restored: rigsnap = snap-normal1341 (identical), link reads = before, state 7/7 (1.34.1, abb57b)"
+  }
+ ]
+}
