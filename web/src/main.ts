@@ -8,7 +8,7 @@ import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
-import { addUserPreset, capturePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, userPresets } from './device-presets';
+import { addUserPreset, capturePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, userPresets, type Preset } from './device-presets';
 import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
 import { chipStar, soundLabel } from './sound-names';
 import { factoryRestored, fm1Takes, presetsSaved as syncSaved, sendToFm1, updateOlder, type PresetChange } from './preset-sync';
@@ -567,7 +567,7 @@ device.onEvent = (e) => {
     if (!live()) return;
     // (a 1.34 FM-1's v2 record of a drawer instrument is keyed by its base structure: the record says its FXD1 one)
     void device.getPresetRecord(e.structure, e.name).then((r) => {
-      const as = r && addUserPreset(r.structure, e.name, r.values);
+      const as = r && addUserPreset(r.structure, e.name, r.values, r.settings);
       if (!as) return;
       editor.rebuild();
       devStatus(`preset "${as}" stored on the FM-1: now in your presets too`);
@@ -576,7 +576,7 @@ device.onEvent = (e) => {
   }
   if (e.kind === 'drawerNow') {   // the FM-1 rebuilt a drawer loading a preset (DRAWER_NOW, Q1): the editor's copy the same, not sent back
     if (!live() || linkBusy()) return;
-    const take = (record?: { structure: string; name: string; values: number[] }): boolean => {
+    const take = (record?: Preset): boolean => {
       if (!live() || linkBusy()) return true;   // (the FM-1 holds another patch by now: nothing to follow)
       fromDevice = true;
       try { return editor.drawerPresetFromDevice(e.device, e.key, e.name, record); } finally { fromDevice = false; }
@@ -584,7 +584,7 @@ device.onEvent = (e) => {
     if (take()) return;
     // (a preset the editor's lists have not got: as the FM-1 holds it, its effects found by structure)
     void device.getPresetRecord(e.key, e.name).then((r) => {
-      if (!(r && take({ structure: r.structure, name: e.name, values: r.values }))) devStatus(`The FM-1 loaded preset "${e.name}" and rebuilt its FX drawer; the editor could not rebuild its copy the same way`);
+      if (!(r && take({ structure: r.structure, name: e.name, values: r.values, ...(r.settings ? { settings: r.settings } : {}) }))) devStatus(`The FM-1 loaded preset "${e.name}" and rebuilt its FX drawer; the editor could not rebuild its copy the same way`);
     }).catch(() => {});
     return;
   }

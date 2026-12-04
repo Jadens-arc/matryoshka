@@ -1,29 +1,35 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 glvno */
 /* The FX drawer rebuild on the FM-1 (Q1/Q1b, #1544) and the effect definitions it takes (Q17, #1546; docs/ledger
- * patches-and-presets.md D-1685..D-1690).
+ * patches-and-presets.md D-1685..D-1690, D-1236, D-1237).
  *
  * A v2 drawer preset (presetstore.c, its DRAWER section) names the effects of its instrument's drawer in chain order. When
- * the drawer holds others, loading it rebuilds the drawer as the editor's applyDrawerPreset does (D-1216): drw_build makes
- * a copy of the running patch whose drawer holds exactly the preset's effects. Each effect comes from its definition (an
- * EFD1 record, web/src/effect-def.ts): the Library's factory effects come with the factory sounds (the factory region's
- * layout 5, factory.c fc_effect, written by export-defs), the user's own are in the effect store (patstore.c EFX1
- * records, the editor's EFFECTS PUT). Lookup is by structure, built in first. The copy:
- *   - one walk over every section (drw_remap) takes the old effects out and makes room for the new ones: their devices'
- *     pages, extras and rack entries go, every module and device index after them moves (two maps: old index -> new,
- *     0xFF gone), the cables, MIDI maps, macro ranges, routes, toggles and page buttons on what goes go with it; then their
- *     records (membership bytes, B set entries, mask bytes);
- *   - each new effect's modules are appended (its body's members, their records and B entries, the cables between them
- *     with their side entries), its device goes in where the drawer's devices were (pages and extras entries, its module
- *     indices the patch's), its rack entry goes in at its place in the drawer;
+ * the drawer holds others, loading it rebuilds the drawer as the editor's rebuildDrawer does (D-1216, D-1236): drw_build
+ * makes a copy of the running patch whose drawer holds exactly the preset's effects. Each of them keeps the drawer's first
+ * effect of its structure not kept yet, whole (its modules where they are, every setting, every reference to them); the
+ * others come from their definitions (an EFD1 record, web/src/effect-def.ts): the Library's factory effects come with the
+ * factory sounds (the factory region's layout 5, factory.c fc_effect, written by export-defs), the user's own are in the
+ * effect store (patstore.c EFX1 records, the editor's EFFECTS PUT). Lookup is by structure, built in first. The copy:
+ *   - the kept effects leave the chain (drw_unplug: the cables on their chain jacks from outside them, fx-drawer.ts
+ *     chainCables);
+ *   - one walk over every section (drw_remap) takes the other old effects out and makes room for the new ones: their
+ *     devices' pages, extras and rack entries go, every module and device index after them moves (two maps: old index ->
+ *     new, 0xFF gone; a kept effect's device -> its place in the chain), the cables, MIDI maps, macro ranges, routes,
+ *     toggles and page buttons on what goes go with it; then their records (membership bytes, B set entries, mask bytes);
+ *   - in chain order, a kept effect's pages, extras and rack entries turn to its place (drw_place); a new effect's modules
+ *     are appended after every other module (its body's members, their records and B entries, the cables between them
+ *     with their side entries), its device goes in at its place among the drawer's devices (pages and extras entries, its
+ *     module indices the patch's), its rack entry at its place in the drawer;
  *   - the chain is wired taps -> E1 -> .. -> En -> destinations as fx-drawer.ts applyChain wires it (side cables where a
  *     one-module stereo effect meets its neighbours, the jack-pair rule).
+ * drw_preset then gives each new effect the preset's SETTINGS (every parameter and bypass of its modules, drw_settings)
+ * before the row walker sets every row, so nothing a preset holds comes from a definition's defaults.
  * The taps and the destinations are read off the old chain: the cables into its first effect's chain inputs and out of its
  * last one's chain outputs (their definitions say which jacks those are). The cables stay ungrouped (4 bytes each).
  * A patch this does not take apart is refused (DRW_SHAPE) and the preset loads as the drawer lets it (drw_partial, the bar
  * says FX DRAWER NOT REBUILT): an empty drawer (no chain to read the ends off), an old effect with no definition, and
- * the rare references to an effect module that cannot simply go: a P-lock, a pattern origin, a Drum map's row names, a
- * Steps track, a poly group's note source, a device page of the module alone (D-1686).
+ * the rare references to a module of an effect that goes that cannot simply go: a P-lock, a pattern origin, a Drum map's
+ * row names, a Steps track, a poly group's note source, a device page of the module alone (D-1686).
  * Everything works in the caller's buffer and the borrowed scratch below; the patch it copies is never written.
  *
  * The scratch has no pool of its own (1.35's pool sharing): it borrows two buffers that hold nothing between main-loop
@@ -285,6 +291,21 @@ static void drw_count(uint8_t *p, uint32_t at, uint32_t wide, uint32_t n)   /* a
     p[at] = (uint8_t)n;
     if (wide)
         p[at + 1u] = (uint8_t)(n >> 8);
+}
+/* bytes [a, b) of p turned so that [m, b) comes first (three reversals: no room of its own) */
+static void drw_rev(uint8_t *p, uint32_t a, uint32_t b)
+{
+    while (a + 1u < b) {
+        uint8_t t = p[a];
+        p[a++] = p[--b];
+        p[b] = t;
+    }
+}
+static void drw_rot(uint8_t *p, uint32_t a, uint32_t m, uint32_t b)
+{
+    drw_rev(p, a, m);
+    drw_rev(p, m, b);
+    drw_rev(p, a, b);
 }
 
 /* the copy's cables while it is rebuilt are out of it, in drw_cb (the copy holds none meanwhile, so a grouped section's
@@ -891,6 +912,42 @@ static int drw_step(uint8_t *p, uint32_t *len, uint32_t cap, const drw_jack_t *f
     return 0;
 }
 
+/* the effect device dev of p and its definition f: drw_map takes the body's members to the patch's (the body's members, in
+ * order, are the patch's), drw_mb marks the patch's, drw_ps.ji / .jo its chain jacks. 0; -1 no definition, another shape */
+static int drw_own(const uint8_t *p, uint32_t len, uint32_t dev, drw_def_t *f)
+{
+    uint32_t at, end, n, k;
+    if (!(at = drw_extra_at(p, len, dev, &end)) || drw_load((uint32_t)rd32(p + at + 1u), f)
+        || (n = drw_members(p, at, drw_ma)) != drw_members(f->b, f->ext, drw_mb))
+        return -1;
+    memset(drw_map, 0xFF, sizeof drw_map);
+    for (k = 0; k < n; k++)
+        drw_map[drw_mb[k]] = drw_ma[k];
+    memset(drw_mb, 0, sizeof drw_mb);
+    for (k = 0; k < n; k++)
+        drw_mb[drw_ma[k]] = 1;
+    drw_jacks(f, &drw_ps.ji, &drw_ps.jo);
+    return 0;
+}
+static int drw_on(const drw_jack_t *j, uint32_t m, uint32_t q) { return drw_has_end(j, 0, m, q) || drw_has_end(j, 1, m, q); }
+
+/* an effect the rebuild keeps (device dev of the old drawer, drw_mm: 0xFF the drawer's modules, 1 the instrument's) leaves
+ * the chain as fx-drawer.ts chainCables counts it: the cables into its chain inputs from outside it, and out of its chain
+ * outputs to outside the instrument and its drawer (drw_build wires it again). 0; -1 no definition */
+static int drw_unplug(const uint8_t *p, uint32_t len, uint32_t dev)
+{
+    drw_def_t f;
+    uint32_t q;
+    if (drw_own(p, len, dev, &f))
+        return -1;
+    for (q = drw_cbn(); q-- > 0u;) {
+        const uint8_t *c = drw_cab(q);
+        if ((!drw_mb[c[0]] && drw_on(&drw_ps.ji, c[2], c[3])) || (!drw_mb[c[2]] && !drw_mm[c[2]] && drw_on(&drw_ps.jo, c[0], c[1])))
+            drw_cab_del(p, q);
+    }
+    return 0;
+}
+
 /* the chain's ends off the old drawer (devices d0 .. d0 + cnt - 1, its modules drw_mm's 0xFF): the cables into its first
  * effect's chain inputs and out of its last one's chain outputs (their definitions name the jacks), into drw_from, drw_to.
  * 0 ok, -1 no ends */
@@ -898,7 +955,7 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
 {
     drw_def_t f;
     drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo;
-    uint32_t at, end, k, q, n, side, ch, edge;
+    uint32_t k, q, side, ch, edge;
     const uint8_t *c;
     memset(&drw_from, 0, sizeof drw_from);
     memset(&drw_to, 0, sizeof drw_to);
@@ -906,13 +963,8 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
         const drw_jack_t *j = edge ? jo : ji;
         uint32_t mine = edge ? 0u : 2u, other = 2u - mine;
         int st, split;
-        if (!(at = drw_extra_at(p, len, d0 + (edge ? cnt - 1u : 0u), &end)) || drw_load((uint32_t)rd32(p + at + 1u), &f)
-            || (n = drw_members(p, at, drw_ma)) != drw_members(f.b, f.ext, drw_mb))
+        if (drw_own(p, len, d0 + (edge ? cnt - 1u : 0u), &f))
             return -1;
-        memset(drw_map, 0xFF, sizeof drw_map);                  /* (the body's members, in order, are the patch's) */
-        for (k = 0; k < n; k++)
-            drw_map[drw_mb[k]] = drw_ma[k];
-        drw_jacks(&f, ji, jo);
         st = drw_stereo_jack(p, len, j);
         split = !drw_same(j);                                   /* (L and R apart: an endpoint on both, a jack's `also`, names
                                                                  * no channel; the ones on one do) */
@@ -938,11 +990,33 @@ static int drw_ends(const uint8_t *p, uint32_t len, uint32_t d0, uint32_t cnt)
 
 /* ---- the rebuild */
 
+/* the kept effect the drawer's devices d .. d + r hold last (r: the kept effects before it in the old order that are not
+ * placed yet) to device d, its rack entry from place e + r to e: its pages, extras and rack entries turned to the front of
+ * theirs */
+static void drw_place(uint8_t *p, uint32_t len, uint32_t d, uint32_t e, uint32_t r)
+{
+    uint32_t a, m, end, k, x = 0;
+    a = drw_page_at(p, len, d, &end);
+    m = drw_page_at(p, len, d + r, &end);
+    drw_rot(p, a, m, end);
+    a = drw_extra_at(p, len, d, &end);
+    m = drw_extra_at(p, len, d + r, &end);
+    drw_rot(p, a, m, end);
+    for (k = 0, a = eng_section_at(p, len, ENG_SEC_FX) + 1u; k < e + r; k++, a += 2u + p[a + 1u])
+        if (k == e)
+            x = a;
+    drw_rot(p, x, a, a + 2u + p[a + 1u]);
+}
+
 /* the running patch src (slen bytes) with instrument device `own`'s drawer holding the n effects of structures st[], in
- * that order, into p (cap; *len). DRW_OK; DRW_MISSING: no definition of st[*miss]; DRW_ROOM: past the patch's room or
- * the binary's limits; DRW_SHAPE: a patch this does not take apart (the file's header) */
+ * that order, into p (cap; *len). Each of them keeps the drawer's first effect of its structure not kept yet (D-1236): its
+ * modules, their settings and every reference to them stay where they are, its device and rack entry move to its place,
+ * only its chain cables go; the drawer's other effects go; the rest come from their definitions, their modules after
+ * every other module of the patch, in chain order (bit k of *fresh: effect k came so). DRW_OK; DRW_MISSING: no definition
+ * of st[*miss]; DRW_ROOM: past the patch's room or the binary's limits; DRW_SHAPE: a patch this does not take apart (the
+ * file's header) */
 static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *len, uint32_t cap, uint32_t own,
-                     const uint32_t *st, uint32_t n, uint32_t *miss)
+                     const uint32_t *st, uint32_t n, uint32_t *miss, uint32_t *fresh)
 {
     drw_def_t f;
     drw_jack_t *ji = &drw_ps.ji, *jo = &drw_ps.jo, *prev = &drw_ps.prev;
@@ -979,20 +1053,41 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
     ndev = p[eng_section_at(p, *len, ENG_SEC_DEVICES)];
     if (ndev > DRW_DEVS || ndev - cnt + n > DRW_DEVS || d0 + cnt > ndev)
         return DRW_ROOM;
-    memset(drw_mm, 0, sizeof drw_mm);                           /* the maps: the old effects' modules and devices go */
+    memset(drw_mm, 0, sizeof drw_mm);                           /* the maps: 1 the instrument's modules, 0xFF the drawer's */
+    if (!(at = drw_extra_at(p, *len, own, &end)))
+        return DRW_SHAPE;
+    for (e = drw_members(p, at, drw_ma), i = 0; i < e; i++)
+        drw_mm[drw_ma[i]] = 1u;
     for (k = 0; k < cnt; k++) {
         if (!(at = drw_extra_at(p, *len, d0 + k, &end)))
             return DRW_SHAPE;
         for (e = drw_members(p, at, drw_ma), i = 0; i < e; i++)
             drw_mm[drw_ma[i]] = 0xFFu;
     }
+    for (k = 0; k < DRW_DEVS; k++)
+        drw_dm[k] = (uint8_t)(k < d0 || k >= ndev ? k : k < d0 + cnt ? 0xFFu : k - cnt + n);
+    for (*fresh = 0, k = 0; k < n; k++) {                       /* (a kept one's device: its place in the chain) */
+        for (i = 0; i < cnt && (drw_dm[d0 + i] != 0xFFu || (uint32_t)rd32(p + drw_extra_at(p, *len, d0 + i, &end) + 1u) != st[k]); i++)
+            ;
+        if (i < cnt)
+            drw_dm[d0 + i] = (uint8_t)(d0 + k);
+        else
+            *fresh |= 1u << k;
+    }
+    drw_full = 0;
+    if (drw_ends(p, *len, d0, cnt) || drw_full)
+        return DRW_SHAPE;
+    for (k = 0; k < cnt; k++)                                   /* (the kept ones off the chain, then their modules stay) */
+        if (drw_dm[d0 + k] != 0xFFu && drw_unplug(p, *len, d0 + k))
+            return DRW_SHAPE;
+    for (k = 0; k < cnt; k++)
+        if (drw_dm[d0 + k] != 0xFFu)
+            for (e = drw_members(p, drw_extra_at(p, *len, d0 + k, &end), drw_ma), i = 0; i < e; i++)
+                drw_mm[drw_ma[i]] = 0;
     for (k = 0, i = 0; k < 256u; k++)
         if (drw_mm[k] != 0xFFu)
             drw_mm[k] = (uint8_t)(k < nmod ? i++ : k);
-    for (k = 0; k < DRW_DEVS; k++)
-        drw_dm[k] = (uint8_t)(k < d0 || k >= ndev ? k : k < d0 + cnt ? 0xFFu : k - cnt + n);
-    drw_full = 0;
-    if (drw_ends(p, *len, d0, cnt) || drw_full || drw_remap(p, len, drw_mm, drw_dm))
+    if (drw_remap(p, len, drw_mm, drw_dm))
         return DRW_SHAPE;
     for (k = nmod; k-- > 0u;)
         if (drw_mm[k] == 0xFFu)
@@ -1007,8 +1102,17 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
         e += 2u + p[e + 1u];
     }
     *prev = drw_from;
-    for (k = 0; k < n; k++) {                                    /* the new effects in chain order */
+    for (k = 0; k < n; k++) {                                    /* the effects in chain order */
         uint32_t bm, rec, base = p[2];
+        if (!(*fresh >> k & 1u)) {                               /* (a kept one to place k, its jacks off its definition) */
+            for (i = 0, e = 0; drw_dm[d0 + i] != d0 + k; i++)
+                e += drw_dm[d0 + i] != 0xFFu && drw_dm[d0 + i] > d0 + k;
+            if (e)
+                drw_place(p, *len, d0 + k, first + k, e);
+            if (drw_own(p, *len, d0 + k, &f))
+                return DRW_SHAPE;
+            goto chain;
+        }
         if (drw_load(st[k], &f))
             return DRW_MISSING;
         for (bm = 0, i = 0; bm < f.b[2]; bm++)                   /* (drw_parse marked the members 0) */
@@ -1045,6 +1149,7 @@ static int drw_build(const uint8_t *src, uint32_t slen, uint8_t *p, uint32_t *le
         if (drw_dev_add(p, len, cap, d0 + k, &f) || drw_rack_add(p, len, cap, r, first + k, d0 + k, &f, &runs))
             return DRW_ROOM;
         drw_jacks(&f, ji, jo);
+    chain:
         if (drw_step(p, len, cap, prev, ji))
             return DRW_ROOM;
         *prev = *jo;
@@ -1092,16 +1197,48 @@ static void drw_partial(uint32_t d, const uint32_t *st, uint32_t ns, int n)
     }
 }
 
+/* the preset's SETTINGS section (D-1237; w, nw words) into the rebuilt patch s: each effect the rebuild added (bit k of
+ * fresh: the preset's effect k) takes its block, member by member, every parameter it holds (one its definition sets when
+ * the patch loads too: the patch is not loaded yet; a module of more parameters than its block holds, a later firmware's,
+ * keeps the rest as its definition has them) and its bypass. A block of another member count is left out; a kept effect
+ * keeps its own (drw_build) */
+static void drw_settings(dp_at_t *s, const int32_t *w, uint32_t nw, uint32_t fresh)
+{
+    uint32_t first, cnt, k, at = 0, h, j, i, n, mod, np, par, dev;
+    if (!ds_drawer(s, ds_bin(s), &first, &cnt))
+        return;
+    for (k = 0; k < cnt && at < nw; k++) {
+        h = (uint32_t)w[at++];
+        j = at;
+        at += h & 0xFFFFu;
+        if (at > nw)
+            return;
+        dev = ds_fx_device(s, first + k);
+        if (!(fresh >> k & 1u) || (pb_member(s, dev, 0, &n), n != h >> 16))
+            continue;
+        for (i = 0; i < n && j < at; i++, j += 1u + np) {
+            mod = pb_member(s, dev, i, &n);
+            np = (uint32_t)w[j] & 0xFFFFu;
+            if (j + 1u + np > at)
+                break;
+            for (par = 0; par < np && par < DEFS[s->type[mod]].npar; par++)
+                pb_put(s, mod, par, w[j + 1u + par]);
+            pb_bypass(s, mod, (int)((uint32_t)w[j] >> 16 & 1u));
+        }
+    }
+}
+
 /* list entry k of device d is a v2 drawer preset (dp_entry read it: values pr_at, n; its DRAWER section) whose drawer is
- * not the device's: the drawer is rebuilt in drw_buf's buffer, the preset's values go into it (the row walker, as the
- * palette's next sound takes them), and drw_switch makes it the running patch on the bar with the palette's fades (Q1b).
- * A drawer that cannot be rebuilt: drw_partial, the bar says why. 0; -1 a malformed section */
+ * not the device's: the drawer is rebuilt in drw_buf's buffer (the effects that stay keep theirs, D-1236), the effects it
+ * adds take the preset's SETTINGS (drw_settings), the preset's values go into it (the row walker, as the palette's next
+ * sound takes them), and drw_switch makes it the running patch on the bar with the palette's fades (Q1b). A drawer that
+ * cannot be rebuilt: drw_partial, the bar says why. 0; -1 a malformed section */
 static int drw_preset(uint32_t d, const char *nm, int n)
 {
     uint32_t *st = drw_st;                              /* (sl_buf's: the DRAWER section out of ps_vbuf before the build) */
     const int32_t *sec;
     const uint8_t *src;
-    uint32_t w, k, ns, cap = 0, len = 0, miss = 0, slen, key = pr_key, older;
+    uint32_t w, k, ns, cap = 0, len = 0, miss = 0, slen, key = pr_key, older, sw = 0, fresh = 0;
     dp_at_t s;
     uint8_t *buf;
     int rc;
@@ -1111,13 +1248,22 @@ static int drw_preset(uint32_t d, const char *nm, int n)
     for (k = 0; k < ns; k++)
         st[k] = (uint32_t)sec[1u + k];
     older = dp_dc_swap(st, ns, DO_DC_WAS, DO_DC_NOW);   /* (a 1.33 Drive / Overdrive rebuilt as today's, D-1684) */
+    if ((sec = ps_section(PS_SEC_SETTINGS, &sw)) == 0 || (uint32_t)n + sw > PS_MAXV   /* (at pr_vals' end: the record's
+                                                     * words fit past its values even with a row a translation inserts
+                                                     * per effect, and the build takes ps_vbuf; a 1.33 record's dc
+                                                     * rows too, or it loads without them) */
+        || (older && (uint32_t)n + sw + ns + 11u > PS_MAXV))
+        sw = 0;
+    for (k = 0; k < sw; k++)
+        pr_vals[PS_MAXV - sw + k] = sec[k];
     src = pages_src(&slen);
     buf = src ? drw_buf(&cap) : 0;
-    rc = buf ? drw_build(src, slen, buf, &len, cap, pg_dev[d].bin, st, ns, &miss) : DRW_SHAPE;
+    rc = buf ? drw_build(src, slen, buf, &len, cap, pg_dev[d].bin, st, ns, &miss, &fresh) : DRW_SHAPE;
     if (rc == DRW_OK && (dp_pb_open(&s, buf, &len, cap, pg_dev[d].bin, pg_dev[d].structure) || !(k = (uint32_t)ds_check(&s, n))))
         rc = DRW_SHAPE;
     if (rc == DRW_OK) {
         n = (int)k;                                     /* (ds_check's count: a 1.33 record's with its dc rows) */
+        drw_settings(&s, pr_vals + PS_MAXV - sw, sw, fresh);
         (void)dp_rows(&s, n, 1);
         pb_name(&s, nm);
         for (k = 0; k < PS_NAME && nm[k]; k++)

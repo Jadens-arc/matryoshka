@@ -14,7 +14,8 @@ import { applyPresetPattern, clearPresetPattern } from './preset-patterns';
 import { parentOf, type AssemblyDef, type AssemblyInst } from './assembly';
 import { currentVersion, exportInstruments, fm1Version, forgetRecord, forkRecord, identityOf, importInstruments, instrument as instrumentInfo, instrumentOf, instrumentsGeneration, instrumentsStored, isOlder, learnVersion, olderEffects, olderEffectsTag, presetInstrument, presetVersion, setFactoryInit, touchInstruments, translatePreset, versionOf, versionRows, versionsOf, type InstrumentId, type InstrumentRecord, type Translation, type VersionId } from './instrument';
 import { rowOrder, structureOf } from './structure';
-import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryDuck, type DrawerScope } from './fx-preset';
+import { applyDrawerValues, checkDrawerPreset, currentDrawerValues, drawerChange, drawerScope, effectSettings, fxp1ToFxd1, presetEffects, rebuildDrawer, resolveEffects, setRows, withChainCopies, withFactoryDuck, type DrawerScope } from './fx-preset';
+import type { EffectSettings } from './preset-v2';
 import { drawerPresetInfo, splitDrawerValues } from './fx-preset-format';
 import { rebuiltRecord } from './older-drawer';
 import { devicePresetName, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
@@ -38,6 +39,10 @@ export interface Preset {
   /** an FX drawer preset's effects, in chain order (editor only: one from the FM-1 has none, its effects are found by
    *  structure) */
   fx?: PresetEffect[];
+  /** an FX drawer preset's effects' SETTINGS blocks, one per effect in chain order (null: none), every parameter and bypass
+   *  of each one's modules (fx-preset.ts effectSettings; a v2 record's SETTINGS section, D-1237): what an effect a drawer
+   *  rebuild adds takes, on the FM-1 and in the editor */
+  settings?: (EffectSettings | null)[];
   /** shipped with the app: read-only */
   factory?: true;
   /** with `factory`: one of an archived Community instrument's engine (an earlier engine than today's factory one, owner
@@ -124,6 +129,10 @@ const isEffect = (x: unknown): x is PresetEffect => {
   return !!o && typeof o.name === 'string' && typeof o.structure === 'string' && /^[0-9a-f]{8}$/.test(o.structure) &&
     !!o.def && Array.isArray(o.def.modules) && Array.isArray(o.def.params) && Array.isArray(o.def.cables);
 };
+const isSettings = (x: unknown): x is EffectSettings | null => x === null || (Array.isArray(x) && x.every((m: unknown) => {
+  const o = m as Partial<EffectSettings[number]> | null;
+  return !!o && typeof o.bypass === 'boolean' && Array.isArray(o.values) && o.values.every((v) => typeof v === 'number' && Number.isFinite(v));
+}));
 
 /** a preset from anything, or null; an old "+ FX" one (FXP1) comes back as an FX drawer preset (fx-preset.ts fxp1ToFxd1),
  *  and one of a factory instrument's drawer from before DUCK with DUCK (fx-preset.ts withFactoryDuck) */
@@ -135,7 +144,8 @@ export function fixPreset(raw: unknown): Preset | null {
   const values = o.values.map(Number);
   if (values.some((v) => !Number.isFinite(v))) return null;
   const fx = Array.isArray(o.fx) && o.fx.every(isEffect) ? (o.fx as PresetEffect[]) : undefined;
-  const read: Preset = withFactoryDuck(fxp1ToFxd1(fx ? { structure: o.structure, name, values, fx } : { structure: o.structure, name, values }));
+  const settings = Array.isArray(o.settings) && o.settings.every(isSettings) ? (o.settings as (EffectSettings | null)[]) : undefined;
+  const read: Preset = withFactoryDuck(fxp1ToFxd1({ structure: o.structure, name, values, ...(fx ? { fx } : {}), ...(settings ? { settings } : {}) }));
   return { ...read, ...(o.unsent === true ? { unsent: true as const } : {}), ...(o.forkCopy === true ? { forkCopy: true as const } : {}), ...(validInstrumentId(o.instrument) ? { instrument: o.instrument } : {}) };
 }
 
@@ -536,7 +546,7 @@ export function currentValues(p: Patch, a: AssemblyInst): number[] {
 export function capturePreset(p: Patch, a: AssemblyInst, name: string): Preset {
   const values = currentValues(p, a), scope = drawerScope(p, a);
   return scope
-    ? { structure: scope.structure, name, values: currentDrawerValues(p, a, scope, values), fx: presetEffects(p, scope) }
+    ? { structure: scope.structure, name, values: currentDrawerValues(p, a, scope, values), fx: presetEffects(p, scope), settings: scope.effects.map((e) => effectSettings(p, e)) }
     : { structure: structureOf(p, a), name, values };
 }
 
@@ -568,7 +578,7 @@ function applyDrawerPreset(p: Patch, a: AssemblyInst, preset: Preset, base: stri
   if (!split) return false;
   if (preset.factory) applyPresetPattern(p, a, base, preset.name);
   else clearPresetPattern(p, a);
-  const chain = preset.structure === scope.structure ? scope.effects : rebuildDrawer(p, scope, effects);
+  const chain = preset.structure === scope.structure ? scope.effects : rebuildDrawer(p, scope, effects, preset.settings);
   setRows(p, rows, boundedValues(p, a, rows, split.rows));
   applyDrawerValues(p, scope.drawer, chain, split.effects);
   recalledStructures.set(a, preset.structure);
@@ -680,7 +690,7 @@ export function addPresetOf(p: Patch, a: AssemblyInst, preset: Preset): StoredPr
   const users = userPresets();
   const replaced = users.filter((x) => (sameName(x.name, name) && ofInstrument(x, id) && (x.structure === structure || mine.some((m) => m.structure === x.structure)))
     || originals.some((o) => o.structure === x.structure && sameName(o.name, x.name) && ofInstrument(x, id)));
-  const put: Preset = { structure, name, values: [...preset.values], ...(preset.fx ? { fx: preset.fx } : {}), unsent: true, instrument: id };
+  const put: Preset = { structure, name, values: [...preset.values], ...(preset.fx ? { fx: preset.fx } : {}), ...(preset.settings ? { settings: preset.settings } : {}), unsent: true, instrument: id };
   writeUser([...users.filter((x) => !replaced.includes(x)), put]);
   rememberReplaced(replaced.filter((x) => !samePresetValues(x, put)));
   const factory = factoryShadowed(put);
@@ -799,9 +809,9 @@ export function restoreFactory(u: Preset): Preset | null {
  * FM-1 writes them, otherwise takes the editor's style (INIT 2 -> Init 2). It keeps the structure it was made on (D-1654)
  * and takes that version's instrument identity (D-1655); an old "+ FX" one (FXP1) becomes an FX drawer preset. One with
  * a factory preset's name takes its place (D-1229). False for an empty name. Returns the name it is stored under */
-export function addUserPreset(structure: string, name: string, values: number[]): string | false {
+export function addUserPreset(structure: string, name: string, values: number[], settings?: (EffectSettings | null)[]): string | false {
   let n = fixName(name);
-  const read = withFactoryDuck(fxp1ToFxd1({ structure, name: n, values }));
+  const read = withFactoryDuck(fxp1ToFxd1({ structure, name: n, values, ...(settings ? { settings } : {}) }));
   if (!n) return false;
   const users = userPresets();
   const had = users.find((x) => isPreset(x, { structure: read.structure, name: n }))
@@ -896,7 +906,7 @@ function updateOne(listed: ListedPreset, o: { clash?: 'replace' | 'keep'; to?: V
   if (same) put = same;
   else {
     const name = clash && o.clash === 'keep' ? taggedName(original.name, prep.tag) : original.name;
-    put = { structure: t.preset.structure, name, values: [...t.preset.values], ...(t.preset.fx ? { fx: t.preset.fx } : {}), unsent: true, instrument: id };
+    put = { structure: t.preset.structure, name, values: [...t.preset.values], ...(t.preset.fx ? { fx: t.preset.fx } : {}), ...(t.preset.settings ? { settings: t.preset.settings } : {}), unsent: true, instrument: id };
     replaced = users.filter((x) => !gone.includes(x) && x.structure === put.structure && sameName(x.name, name) && ofInstrument(x, id));
   }
   writeUser([...users.filter((x) => !gone.includes(x) && !replaced.includes(x)), ...(same ? [] : [put])]);
@@ -1003,7 +1013,7 @@ export function forkInstrument(p: Patch, a: AssemblyInst, name: string, o: { cop
   for (const x of list) {
     const n = fixName(x.name);
     if (copied.some((c) => c.structure === x.structure && sameName(c.name, n))) continue;
-    copied.push({ structure: x.structure, name: n, values: [...x.values], ...(x.fx ? { fx: x.fx } : {}), forkCopy: true, instrument: id });
+    copied.push({ structure: x.structure, name: n, values: [...x.values], ...(x.fx ? { fx: x.fx } : {}), ...(x.settings ? { settings: x.settings } : {}), forkCopy: true, instrument: id });
   }
   if (copied.length) writeUser([...userPresets(), ...copied]);
   a.instrument = id;

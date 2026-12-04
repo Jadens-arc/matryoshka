@@ -2,7 +2,7 @@
 // The preset record v2's payload words (preset-v2.ts) and their frames (protocol.ts PRESET_PUT2 / PRESET_GET2 /
 // PRESET_DATA2, PRESET's extra bytes, INFO byte 26; D-1683, build/design/v134/fw-contract.md (a), (d)).
 import { describe, expect, it } from 'vitest';
-import { decodePresetV2, encodePresetV2, SECTION_DRAWER } from './preset-v2';
+import { decodePresetV2, encodePresetV2, SECTION_DRAWER, SECTION_SETTINGS } from './preset-v2';
 import { bytesToWords, CMD, FEATURE26_PRESET_V2, FEATURE26_SCREEN_NAMES, frame, parse, parseInfo, parsePresetData2, parsePresetEntry, PRESET2_CHUNK, PRESET_DATA2, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_GET2, PRESET_PUT2, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, presetQ16 } from './protocol';
 
 const name16 = (s: string): number[] => Array.from({ length: 16 }, (_, i) => s.charCodeAt(i) || 0);
@@ -44,6 +44,20 @@ describe('preset record v2 payload words', () => {
     expect(decodePresetV2(words.slice(0, -1))).toBeNull();
     expect(decodePresetV2([352 | 2 << 24, ...new Array(351).fill(0)])).toBeNull();
     expect(decodePresetV2([])).toBeNull();
+  });
+
+  it('carries a SETTINGS section (D-1237): a block per DRAWER effect, each module\'s parameters and bypass; none when it had no room', () => {
+    const settings = [[{ values: [0.5, -2], bypass: false }, { values: [1], bypass: true }], null, [{ values: [], bypass: false }]];
+    const p = { values: [1], drawer: ['0000000a', '0000000b', '0000000c'], settings };
+    const words = encodePresetV2(p);
+    // (descriptor, value, DRAWER head + 4, SETTINGS head; effect 1: head, module word + 2, module word + 1; effect 2: head 0;
+    // effect 3: head, module word)
+    expect(words.slice(7)).toEqual([SECTION_SETTINGS | 9 << 16, 5 | 2 << 16, 2, presetQ16(0.5), presetQ16(-2), 1 | 1 << 16, presetQ16(1), 0, 1 | 1 << 16, 0]);
+    expect(decodePresetV2(words)).toEqual(p);
+    expect(() => encodePresetV2({ ...p, settings: settings.slice(1) })).toThrow(/each effect/);
+    const bad = [...words];
+    bad[8] = 9 | 2 << 16;   // (a block running past its section)
+    expect(decodePresetV2(bad)).toBeNull();
   });
 });
 

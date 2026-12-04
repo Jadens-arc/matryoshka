@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Presets of an instrument with its FX drawer (FXD1, fx-preset-format.ts; docs/ledger/patches-and-presets.md). The drawer
 // is part of the instrument's sound, so its presets always hold it: the effects in chain order, each one's on/off and
-// card values. Loading one in the editor rebuilds the drawer to match (adds, removes and reorders effects, fx-drawer.ts),
-// with each effect found by its structure: the preset's own copy (Preset.fx), an effect in the patch, or one from the
+// card values, and every parameter and bypass of each effect's modules (Preset.settings, a v2 record's SETTINGS section,
+// D-1237). Loading one in the editor rebuilds the drawer to match (adds, removes and reorders effects, fx-drawer.ts) as
+// the FM-1 does (D-1236): an effect that stays keeps its modules and every setting, one it adds takes its settings, with
+// each effect found by its structure: the preset's own copy (Preset.fx), an effect in the patch, or one from the
 // Library (EFFECT_CATALOG). The old "+ FX" presets of the master FX bus (FXP1) are converted to FXD1 where they are read,
 // and a factory instrument's drawer presets from before DUCK gain it there (withFactoryDuck, D-1241).
-import { bypassAssembly, parentOf, rowTargets, tiedTo, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
+import { bypassAssembly, chainHelpers, deviceModules, insertAssembly, parentOf, rowTargets, tiedTo, toDef, type AssemblyDef, type AssemblyInst } from './assembly';
 import { FACTORY } from './assemblies';
 import type { Preset, PresetEffect } from './device-presets';
 import { duckPresetEffect } from './factory-duck';
@@ -14,7 +16,8 @@ import { defWithoutDcRow } from './fx-dc';
 import { catalogEffectDef, dcEffectForms, drawerOf, EFFECT_CATALOG, effectsOf, insertEffect, legacyEffectDef, moveEffect, removeEffect } from './fx-drawer';
 import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS, fxPresetInfo, splitDrawerValues, type DrawerValues, type FxPresetKind } from './fx-preset-format';
 import { DEFS } from './modules';
-import { topOf, type Patch } from './patch';
+import { emptyPatch, topOf, type Patch } from './patch';
+import type { EffectSettings } from './preset-v2';
 import { defStructureAndOrder, drawerPresetStructure, rowOrder, structureOf } from './structure';
 
 /** an instrument with its drawer, as its presets see it */
@@ -160,9 +163,12 @@ export function drawerChange(scope: DrawerScope, effects: readonly KnownEffect[]
   return { adds, removes };
 }
 
-/** Make the drawer's chain the preset's: keep the effects it has (first copy of each structure, in order), take out the
- *  rest, add the missing ones from their definitions, then put them in the preset's order. The effects, in that order. */
-export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly KnownEffect[]): AssemblyInst[] {
+/** Make the drawer's chain the preset's (D-1236, as the FM-1's drawer.c drw_build makes it): each of the preset's effects
+ *  keeps the drawer's first effect of its structure not kept yet, whole (its modules, its id, every setting), the drawer's
+ *  other effects go, the rest go in from their definitions (their modules after every other module, in chain order),
+ *  each taking its block of `settings` (the preset's, one per effect, applySettings), then they are put in the preset's
+ *  order. The FM-1's rebuilt patch is the editor's module for module. The effects, in that order. */
+export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly KnownEffect[], settings?: readonly (EffectSettings | null)[]): AssemblyInst[] {
   const free = scope.effects.map((e, i) => ({ e, s: scope.effectStructures[i], used: false }));
   const chosen: (AssemblyInst | null)[] = effects.map(want => {
     const have = free.find(f => !f.used && f.s === want.structure);
@@ -171,9 +177,48 @@ export function rebuildDrawer(p: Patch, scope: DrawerScope, effects: readonly Kn
     return have.e;
   });
   for (const f of free) if (!f.used) removeEffect(p, f.e.id);
-  const out = effects.map((want, k) => chosen[k] ?? insertEffect(p, scope.drawer, { def: want.def }));
+  const blocks = settings?.length === effects.length ? settings : undefined;
+  const out = effects.map((want, k) => {
+    if (chosen[k]) return chosen[k];
+    const e = insertEffect(p, scope.drawer, { def: want.def });
+    const block = blocks?.[k];
+    if (block) applySettings(p, e, block);
+    return e;
+  });
   out.forEach((e, k) => { if (effectsOf(p, scope.drawer)[k]?.id !== e.id) moveEffect(p, scope.drawer, e.id, k); });
   return out;
+}
+
+/** an effect's SETTINGS block (D-1237): each of its modules in its device's member order (patchbin.ts writes the device's
+ *  members so), every parameter in its definition's order and its bypass as the patch binary writes it (an effect's helper
+ *  never bypassed); pages_ui.c dp_save's twin */
+export function effectSettings(p: Patch, e: AssemblyInst): EffectSettings {
+  const helpers = chainHelpers(p);
+  return deviceModules(p, e).map((id) => {
+    const m = p.modules.find((x) => x.id === id)!;
+    return { values: (DEFS[m.type]?.params ?? []).map((pd) => m.params[pd.name] ?? pd.default), bypass: !!m.bypass && !helpers.has(id) };
+  });
+}
+
+/** an effect definition's SETTINGS block, as the effect has them once added (effectSettings of it in a patch of its own) */
+export function defSettings(def: AssemblyDef): EffectSettings {
+  const p = emptyPatch();
+  return effectSettings(p, insertAssembly(p, DEFS, structuredClone(def), 0, 0));
+}
+
+/** an effect a rebuild added takes a preset's SETTINGS block (drawer.c drw_settings' twin): module by module, every
+ *  parameter it holds (a module of more parameters than its block, a later editor's: the rest as they are) and its bypass
+ *  (a helper's never: its effect's switch leaves it running); a block of another module count is left out */
+export function applySettings(p: Patch, e: AssemblyInst, block: EffectSettings): void {
+  const ids = deviceModules(p, e), helpers = chainHelpers(p);
+  if (ids.length !== block.length) return;
+  ids.forEach((id, i) => {
+    const m = p.modules.find((x) => x.id === id)!;
+    (DEFS[m.type]?.params ?? []).slice(0, block[i].values.length).forEach((pd, j) => { m.params[pd.name] = block[i].values[j]; });
+    if (helpers.has(id)) return;
+    if (block[i].bypass) m.bypass = true;
+    else delete m.bypass;
+  });
 }
 
 /** set card rows (in canonical order) to values, every parameter a row sets with them, clamped to each one's range */
@@ -345,7 +390,7 @@ export function withFactoryDuck(preset: Preset): Preset {
   const duck = duckPresetEffect();
   const n = preset.values.length;
   const values = [...preset.values.slice(0, n - 4), 0, ...duck.values, preset.values[n - 4], preset.values[n - 3], info.count + 1, preset.values[n - 1]];
-  return { ...preset, structure: to, values, ...(preset.fx ? { fx: [...preset.fx, duck.effect] } : {}) };
+  return { ...preset, structure: to, values, ...(preset.fx ? { fx: [...preset.fx, duck.effect] } : {}), ...(preset.settings ? { settings: [...preset.settings, defSettings(duck.effect.def)] } : {}) };
 }
 
 /** the converted drawer's effects of an old bus with these stages: what factory presets of a converted factory drawer

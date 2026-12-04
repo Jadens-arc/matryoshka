@@ -3207,6 +3207,15 @@ static uint32_t pb_dev_structure(const dp_at_t *s, uint32_t k)
     uint32_t at = pb_extra(s, k);
     return at ? (uint32_t)rd32(s->pb + at + 1u) : 0u;
 }
+/* member i of pb's device k (its extras' list, k an effect of its rack: dp_pb_open checked it), how many into *n */
+static uint32_t pb_member(const dp_at_t *s, uint32_t k, uint32_t i, uint32_t *n)
+{
+    uint32_t at = pb_extra(s, k), run, from;
+    at += 6u + s->pb[at + 5u];
+    at += 1u + 2u * s->pb[at];
+    (void)eng_members(s->pb, at, n, &run, &from);
+    return run ? s->pb[from] + i : s->pb[from + i];
+}
 /* the device the walker is on: its index in the binary's device lists */
 static uint32_t ds_bin(const dp_at_t *s) { return s->pb ? s->bin : pg_dev[s->d].bin; }
 /* the walker onto the device at binary index bin (an FX drawer's effect, and back to the instrument): its structure and
@@ -3304,12 +3313,13 @@ static uint32_t pb_record(const dp_at_t *s, uint32_t mod)
     return eng_rec_ok(s->pb, *s->len, at) ? at : 0;
 }
 /* a value into pb (proto.c m1_patch_param's): a counted record that leaves the parameter out grows to hold it, a B side
- * keeps its value (D-1005); one that would not fit in the room is left out */
-static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
+ * keeps its value (D-1005); one that would not fit in the room is left out. pb_put: any parameter (a drawer preset's
+ * SETTINGS into a patch not loaded yet, drawer.c), pb_param: not the global tempo nor one set when the patch loads */
+static void pb_put(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
 {
     uint8_t *p = s->pb;
     uint32_t at = pb_record(s, mod);
-    if (ds_tempo_row(s, mod, par) || !at || DEF_FIXED(p[at] & 0x7Fu, par))
+    if (!at)
         return;
     if (par >= eng_rec_npar(p, at) && (p[1] < ENG_COUNTED || eng_rec_grow(p, s->len, s->cap, mod, par + 1u) || !(at = pb_record(s, mod))))
         return;                                         /* (a raise to SLIM's layout moves the record: found again) */
@@ -3320,6 +3330,11 @@ static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
     p[at + 1u] = (uint8_t)((uint32_t)v >> 8);
     p[at + 2u] = (uint8_t)((uint32_t)v >> 16);
     p[at + 3u] = (uint8_t)((uint32_t)v >> 24);
+}
+static void pb_param(dp_at_t *s, uint32_t mod, uint32_t par, int32_t v)
+{
+    if (!ds_tempo_row(s, mod, par) && mod < s->nmod && !DEF_FIXED(s->type[mod], par))
+        pb_put(s, mod, par, v);
 }
 static void pb_bypass(dp_at_t *s, uint32_t mod, int on)   /* (proto.c m1_patch_bypass's) */
 {
@@ -4958,6 +4973,29 @@ static int dp_save(uint32_t d, char *nm, uint32_t *what)
     if (np && nw + 4u <= PS_MAXW) {
         for (k = 0; k < np; k++)
             dp_body[nw++] = pw[k];
+        nsec++;
+    }
+    if (key != structure && nw + 1u + cnt <= PS_MAXW) {    /* SETTINGS (D-1237), last: each effect's modules in member
+                                                         * order, every parameter and its bypass; an effect whose block
+                                                         * the record has no room for left has none (its head 0) */
+        uint32_t h = nw++, e, ed, i, m, bw;
+        for (e = first; e < first + cnt; e++) {
+            ed = pages_dev_of(eng_fx_device(e));
+            for (bw = 0, i = 0; i < pg_dev[ed].nmem; i++)
+                bw += 1u + DEFS[eng_type(pg_mem(ed, i))].npar;
+            if (nw + 1u + bw + (first + cnt - e - 1u) > PS_MAXW) {
+                dp_body[nw++] = 0;
+                continue;
+            }
+            dp_body[nw++] = (int32_t)(bw | (uint32_t)pg_dev[ed].nmem << 16);
+            for (i = 0; i < pg_dev[ed].nmem; i++) {
+                m = pg_mem(ed, i);
+                dp_body[nw++] = (int32_t)(DEFS[eng_type(m)].npar | (eng_bypass(m) ? 1u << 16 : 0u));
+                for (k = 0; k < DEFS[eng_type(m)].npar; k++)
+                    dp_body[nw++] = eng_get_param(m, k);
+            }
+        }
+        dp_body[h] = (int32_t)(PS_SEC_SETTINGS | (nw - h - 1u) << 16);
         nsec++;
     }
     if (!nsec && n <= PS_V1_MAXV) {

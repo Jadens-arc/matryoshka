@@ -2,7 +2,7 @@
 // Presets of an instrument with its FX drawer (FXD1): round trips, rebuilding the drawer on load, the "no FX" presets,
 // effect presets, old "+ FX" (FXP1) presets converted, and the factory ones regenerated for the converted factory drawers.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bypassAssembly, type AssemblyInst } from './assembly';
+import { bypassAssembly, deviceModules, tiedTo, type AssemblyInst } from './assembly';
 import { DeviceLink, PRESET_NEEDS_UPDATE } from './device';
 import {
   addUserPreset, applyPreset, capturePreset, currentValues, exportPresets, importPresets, matchesPreset, migrateUserPresets,
@@ -12,10 +12,11 @@ import { buildSelectedFactoryBank } from './factory-bank';
 import { FACTORY_FX_MASKS } from './factory-fx-recipes';
 import { allFactoryPresets, factoryRackPresets } from './factory-presets';
 import { effectsOf, insertEffect, moveEffect, removeEffect } from './fx-drawer';
-import { drawerScope, UNKNOWN_EFFECTS } from './fx-preset';
+import { drawerScope, effectSettings, UNKNOWN_EFFECTS } from './fx-preset';
 import { drawerPresetInfo, drawerPresetValues, FX_PRESET_CONTROLS, FX_PRESET_KINDS, fxPresetStructure } from './fx-preset-format';
 import { DEFS } from './modules';
-import { validatePatch, type Patch } from './patch';
+import { topOf, validatePatch, type Patch } from './patch';
+import { decodePresetV2, encodePresetV2, type EffectSettings } from './preset-v2';
 import { patchPresets } from './patch-presets';
 import { CMD, FEATURE5_FX_DRAWERS, parse, parseInfo, parsePresetData, presetPutFrame, PRESET_VALUES_MAX, PRESET_VALUES_V2_MAX } from './protocol';
 import { drawerPresetStructure, rowOrder, structureOf } from './structure';
@@ -208,6 +209,85 @@ describe('loading rebuilds the drawer (one undo step in the editor)', () => {
     const plain = { structure: structureOf(patch, a), name: 'Plain', values: currentValues(patch, a).map((v, i) => (i ? v : v + 0.01)) };
     expect(presetDiff(patch, a, plain)).toMatchObject({ rows: 1, noFx: true });
     expect(presetDiff(patch, a, plain)!.fx.every(c => c.kind === 'same')).toBe(true);
+  });
+});
+
+/** a parameter of effect e no card row sets (nor a parameter a row also sets), set to another value of its range (Q16
+ *  exact: it survives a record's words) */
+function moveNonRow(patch: Patch, e: AssemblyInst): { module: number; param: string; value: number } {
+  const rows = new Set(rowOrder(patch, e).flatMap(r => tiedTo(patch, r.module, r.param)).map(t => `${t.module}/${t.param}`));
+  for (const id of deviceModules(patch, e)) {
+    const m = patch.modules.find(x => x.id === id)!;
+    for (const pd of DEFS[m.type].params) {
+      const top = topOf(pd);
+      if (rows.has(`${id}/${pd.name}`) || !(top > pd.min)) continue;
+      const value = Math.round((pd.min + (top - pd.min) * 0.37) * 65536) / 65536;
+      if (value === (m.params[pd.name] ?? pd.default)) continue;
+      m.params[pd.name] = value;
+      return { module: id, param: pd.name, value };
+    }
+  }
+  throw new Error(`${e.label} has no parameter outside its rows`);
+}
+
+describe('a rebuild keeps every setting (D-1236, D-1237)', () => {
+  it('an effect that stays keeps its id and every parameter its rows do not set', () => {
+    const { patch, a } = instrument();
+    const delay = effect(patch, a, 'Delay');
+    const moved = moveNonRow(patch, delay);
+    const before = deviceModules(patch, delay).map(id => ({ ...param(patch, id) }));
+    const other = instrument();
+    for (const label of ['Drive', 'Chorus']) removeEffect(other.patch, effect(other.patch, other.a, label).id);
+    const two = { ...capturePreset(other.patch, other.a, 'Two'), fx: undefined, settings: undefined };   // (as the FM-1 holds an old one)
+    expect(applyPreset(patch, a, two, true)).toBe(true);
+    const kept = effect(patch, a, 'Delay');
+    expect(kept.id).toBe(delay.id);
+    expect(param(patch, moved.module)[moved.param]).toBe(moved.value);
+    const rows = new Set(rowOrder(patch, kept).flatMap(r => tiedTo(patch, r.module, r.param)).map(t => `${t.module}/${t.param}`));
+    deviceModules(patch, kept).forEach((id, i) => {
+      for (const [k, v] of Object.entries(before[i])) if (!rows.has(`${id}/${k}`)) expect(param(patch, id)[k]).toBe(v);
+    });
+  });
+
+  it('an effect the rebuild adds takes the preset\'s SETTINGS, every parameter of each module; without them its copy\'s', () => {
+    const { patch, a } = instrument();
+    const chorus = effect(patch, a, 'Chorus');
+    const moved = moveNonRow(patch, chorus);
+    const full = capturePreset(patch, a, 'Full');
+    expect(full.settings).toEqual(drawerScope(patch, a)!.effects.map(e => effectSettings(patch, e)));
+    const at = drawerScope(patch, a)!.effects.indexOf(chorus);
+    const block = full.settings![at]!;
+    expect(block.length).toBe(deviceModules(patch, chorus).length);
+    // a record of the FM-1's (no copies), its SETTINGS through the record's words (Q16, as a patch binary holds them)
+    const q = (s: EffectSettings | null) => s && s.map(m => ({ ...m, values: q16(m.values) }));
+    const words = encodePresetV2({ values: full.values, drawer: drawerScope(patch, a)!.effectStructures, settings: full.settings });
+    const read = decodePresetV2(words)!;
+    expect(read.settings!.map(q)).toEqual(full.settings!.map(q));
+    for (const record of [{ ...full, fx: undefined, settings: read.settings }, { ...full, settings: undefined }]) {
+      const other = instrument();
+      removeEffect(other.patch, effect(other.patch, other.a, 'Chorus').id);
+      expect(applyPreset(other.patch, other.a, record, true)).toBe(true);
+      const added = effect(other.patch, other.a, 'Chorus');
+      expect(q(effectSettings(other.patch, added))).toEqual(q(block));
+      expect(param(other.patch, deviceModules(other.patch, added)[deviceModules(patch, chorus).indexOf(moved.module)])[moved.param]).toBe(moved.value);
+    }
+    // without either, the Library's: its definition's value
+    const other = instrument();
+    removeEffect(other.patch, effect(other.patch, other.a, 'Chorus').id);
+    expect(applyPreset(other.patch, other.a, { ...full, fx: undefined, settings: undefined }, true)).toBe(true);
+    expect(effectSettings(other.patch, effect(other.patch, other.a, 'Chorus'))).not.toEqual(block);
+  });
+
+  it('a new effect\'s modules come after every other module, in chain order; the kept ones stay where they were', () => {
+    const { patch, a } = instrument();
+    const order = (p: Patch) => p.modules.map(m => m.id);
+    const other = instrument();
+    for (const label of ['Drive', 'Chorus']) removeEffect(other.patch, effect(other.patch, other.a, label).id);
+    expect(applyPreset(other.patch, other.a, capturePreset(patch, a, 'Full'), true)).toBe(true);
+    const scope = drawerScope(other.patch, other.a)!;
+    const added = [...deviceModules(other.patch, effect(other.patch, other.a, 'Drive')), ...deviceModules(other.patch, effect(other.patch, other.a, 'Chorus'))];
+    expect(order(other.patch).slice(-added.length)).toEqual(added);
+    expect(scope.effects.map(e => e.label)).toEqual(['Drive', 'Chorus', 'Delay', 'Reverb', 'Duck']);
   });
 });
 

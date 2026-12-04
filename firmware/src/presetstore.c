@@ -15,7 +15,9 @@
  *    its header's name[0] = k and name[1] = the record's slots. The payload: a descriptor word (bits 0..9 the values,
  *    bits 16..23 the sections, bits 24..31 layout 2), the values, then sections (a word type | words << 16, then the
  *    words): PS_SEC_DRAWER the effects of an FX drawer preset, PS_SEC_PATTERN / PS_SEC_SONG pointers into the pattern
- *    store (build/design/v134/fw-contract.md, docs/ARCHITECTURE.md "Presets").
+ *    store (build/design/v134/fw-contract.md, docs/ARCHITECTURE.md "Presets"), PS_SEC_SETTINGS (1.35, D-1237) every
+ *    parameter and bypass of each of a drawer preset's effects (pages_ui.c dp_save, drawer.c drw_settings). A reader
+ *    skips a type it does not know.
  * A preset of at most PS_V1_MAXV values and no sections is written v1 (older firmware reads it), anything else v2 (older
  * firmware sees it as dead and its next compaction of that sector drops it).
  * Writing takes clean slots of one sector (the sector with the fewest that still fits, so clean slots stay together) and
@@ -53,7 +55,7 @@
 #define PS_TAIL2 0x34535250u            /* "PRS4": a v2 record's slot 1..3 */
 #define PS_LAYOUT2 2u                   /* a v2 payload's descriptor, bits 24..31 */
 #define PS_NONE 0xFFu                   /* ps_link: no further slot */
-enum { PS_SEC_DRAWER = 1, PS_SEC_PATTERN = 2, PS_SEC_SONG = 3 };   /* v2 section types (fw-contract.md (a)) */
+enum { PS_SEC_DRAWER = 1, PS_SEC_PATTERN = 2, PS_SEC_SONG = 3, PS_SEC_SETTINGS = 4 };   /* v2 section types (fw-contract.md (a)) */
 
 typedef struct {
     uint32_t magic, seq, structure;

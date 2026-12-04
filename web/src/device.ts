@@ -30,8 +30,8 @@ import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGe
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
 import { bytesToWords, FEATURE25_ROW_MUTE, FEATURE26_PRESET_V2, muteRows, parsePresetData2, PRESET2_WORDS_MAX, PRESET_FLAG_DRAWER, PRESET_FLAG_V2, PRESET_PUT2, PRESET_VALUES_MAC_OLD, PRESET_VALUES_V2_MAX, presetGet2Frame, presetPut2Frames, STATUS_NO_PRESET } from './protocol';
 import { EFFECT, EFFECT_FULL, EFFECT_OFF, EFFECT_OK, EFFECT_RANGE, EFFECT_STATUS, EFFECTS, EFFECTS_PUT, effectsListFrame, effectsPutFrames, FEATURE26_EFFECTS, parseEffect, type EffectReply } from './protocol';
-import { decodePresetV2, encodePresetV2, type PresetPatternPointer, type PresetSongPointer, type PresetV2 } from './preset-v2';
-import { knownDrawerEffects, knownEffectDef } from './fx-preset';
+import { decodePresetV2, encodePresetV2, type EffectSettings, type PresetPatternPointer, type PresetSongPointer, type PresetV2 } from './preset-v2';
+import { defSettings, knownDrawerEffects, knownEffectDef } from './fx-preset';
 import { effectDefinition } from './effect-def';
 import type { AssemblyDef } from './assembly';
 import { drawerPresetStructure } from './structure';
@@ -267,10 +267,11 @@ export type DeviceEvent =
 export const PRESET_NEEDS_UPDATE = 'Update the FM-1 to store this preset on it';
 
 /** what putPreset sends besides the values to a 1.34 FM-1 (FEATURE26_PRESET_V2, D-1683): an FX drawer preset's effects
- *  (a Preset's own `fx`; without them the factory drawer's or a search's, fx-preset.ts knownDrawerEffects) and pattern /
- *  song pointers. Older firmware gets the values only, as before. An effect's copy (`name`, `def`) is what an FM-1 with
- *  the effect store (FEATURE26_EFFECTS) gets its definition from when it has not got that effect */
-export interface PresetSend { fx?: readonly { structure: string; name?: string; def?: AssemblyDef }[]; pattern?: PresetPatternPointer; song?: PresetSongPointer }
+ *  (a Preset's own `fx`; without them the factory drawer's or a search's, fx-preset.ts knownDrawerEffects), its effects'
+ *  SETTINGS blocks (a Preset's `settings`, else each copy's definition's, D-1237) and pattern / song pointers. Older
+ *  firmware gets the values only, as before. An effect's copy (`name`, `def`) is what an FM-1 with the effect store
+ *  (FEATURE26_EFFECTS) gets its definition from when it has not got that effect */
+export interface PresetSend { fx?: readonly { structure: string; name?: string; def?: AssemblyDef }[]; settings?: readonly (EffectSettings | null)[]; pattern?: PresetPatternPointer; song?: PresetSongPointer }
 /** a preset as the FM-1 holds it, in the editor's terms: an FX drawer preset under its FXD1 structure (structure.ts
  *  drawerPresetStructure) whichever record holds it; a v2 record's `drawer` (its effects' structures), and its pointers */
 export interface DevicePresetRecord extends PresetV2 { structure: string }
@@ -283,14 +284,28 @@ const presetId = (structure: string, name: string): string => `${structure}/${de
 
 /** the v2 record a preset goes to a 1.34 FM-1 as (D-1683; fw-contract.md (a) "Writer rule"), null: a v1 record, as
  *  before. An FX drawer preset whose effects are known is keyed by the instrument's base structure with a DRAWER section
- *  naming them (when the record has room for it; `drawer` then); one whose effects are not known goes as v1 FXD1 under its
- *  structure, or, with more than 176 values, as a v2 record of the values under it. More than 176 values or a pointer: v2 */
+ *  naming them (when the record has room for it; `drawer` then) and a SETTINGS section of their blocks (D-1237: in chain
+ *  order each block the record still has room for, as the FM-1's dp_save writes them); one whose effects are not known
+ *  goes as v1 FXD1 under its structure, or, with more than 176 values, as a v2 record of the values under it. More than
+ *  176 values or a pointer: v2 */
 function presetV2Form(structure: string, values: number[], more: PresetSend): { key: string; words: number[]; drawer?: string[] } | null {
   const info = drawerPresetInfo({ values });
   const drawer = info ? knownDrawerEffects({ structure, values, fx: more.fx }) : null;
   const pointers = { ...(more.pattern ? { pattern: more.pattern } : {}), ...(more.song ? { song: more.song } : {}) };
   const room = PRESET2_WORDS_MAX - 1 - values.length - (more.pattern ? 4 : 0) - (more.song ? 2 + more.song.entries.length : 0);
-  if (info && drawer && 2 + drawer.length <= room) return { key: info.baseStructure, words: encodePresetV2({ values, drawer, ...pointers }), drawer };
+  if (info && drawer && 2 + drawer.length <= room) {
+    const fx = more.fx;
+    const blocks = more.settings?.length === drawer.length ? more.settings
+      : fx?.length === drawer.length && fx.every((f) => f.def) ? fx.map((f) => defSettings(f.def!)) : null;
+    let left = room - 2 - drawer.length - 1 - drawer.length;   // (the DRAWER section, the SETTINGS head, a head per effect)
+    const settings = blocks && left >= 0 ? blocks.map((b) => {
+      const words = (b ?? []).reduce((n, m) => n + 1 + m.values.length, 0);
+      if (!b || words > left) return null;
+      left -= words;
+      return b;
+    }) : undefined;
+    return { key: info.baseStructure, words: encodePresetV2({ values, drawer, ...(settings ? { settings } : {}), ...pointers }), drawer };
+  }
   if (values.length <= PRESET_VALUES_MAX && !more.pattern && !more.song) return null;
   return { key: structure, words: encodePresetV2({ values, ...pointers }) };
 }

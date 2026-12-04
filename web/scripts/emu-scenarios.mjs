@@ -4973,9 +4973,12 @@ async function main() {
       const tweakName = 'Monolith D';
       await check('palette editor: Add to palette from the tweaked B: chip 2 on the Monolith D slot with preset Monolith D (the patch\'s name, no candidate letter)', !!(await until(async () => { const c = await chip(1); return c?.name.toUpperCase() === 'MONOLITH D' && c.presets.includes(tweakName); }, 8000)), JSON.stringify([await chip(1), await statusText()]));
       const sent5 = await sentSince(t5);
-      // (a 1.34 FM-1 takes the instrument with its FX drawer as a preset record v2, PRESET_PUT2 0x04, in one chunk, then the
-      // v1 FXD1 record of that name is deleted, PRESET_DEL 0x30: D-1683; never a v1 PRESET_PUT 0x2F)
-      await check('palette editor: it sent one preset (PRESET_PUT2, D-1683) and stored no patch (no SLOT)', sent5.filter((s) => s[0] === 0x04).length === 1 && !sent5.some((s) => s[0] === 0x2f || s[0] === 0x13), JSON.stringify(sent5.map((s) => s[0].toString(16))));
+      const put2 = sent5.filter((s) => s[0] === 0x04);
+      const put2Keys = await page.evaluate((t0) => [...new Set(window.__sent.filter((s) => s[0] >= t0 && s[1] === 0x04).map((s) => s[3].join()))], t5);
+      // (a 1.34 FM-1 takes the instrument with its FX drawer as a preset record v2, PRESET_PUT2 0x04, in its chunks (with
+      // its SETTINGS more than one, D-1237: each one starts with the record's key), then the v1 FXD1 record of that name is
+      // deleted, PRESET_DEL 0x30: D-1683; never a v1 PRESET_PUT 0x2F)
+      await check('palette editor: it sent one preset (PRESET_PUT2, D-1683) and stored no patch (no SLOT)', put2.length > 0 && put2Keys.length === 1 && !sent5.some((s) => s[0] === 0x2f || s[0] === 0x13), JSON.stringify([sent5.map((s) => s[0].toString(16)), put2Keys]));
       const kept = await page.evaluate(async () => {
         const { userPresets } = await import('/src/device-presets.ts');
         const { drawerPresetInfo } = await import('/src/fx-preset-format.ts');

@@ -142,6 +142,21 @@ describe('putPreset to a 1.34 FM-1 (FEATURE26_PRESET_V2)', () => {
     expect(fm1.store.get(`${hash}/Lost`)!.v2).toBe(false);
   });
 
+  it('sends a drawer preset\'s SETTINGS (D-1237): its blocks, each in chain order while the record has room, else none', async () => {
+    const fm1 = standIn(true);
+    const link = await linked(fm1);
+    const settings = [[{ values: [0.5, 2], bypass: false }], [{ values: [1], bypass: true }, { values: [], bypass: false }]];
+    await link.putPreset(hash, 'Set', drawerValues, { fx, settings });
+    expect(decodePresetV2(fm1.store.get(`${base}/Set`)!.words)).toEqual({ values: drawerValues, drawer: effects, settings });
+    // a block past the record's 352 words is left out, a later one that fits still goes
+    const big = [[{ values: new Array(340).fill(0.25), bypass: false }], settings[1]];
+    await link.putPreset(hash, 'Big', drawerValues, { fx, settings: big });
+    expect(decodePresetV2(fm1.store.get(`${base}/Big`)!.words)).toEqual({ values: drawerValues, drawer: effects, settings: [null, settings[1]] });
+    // blocks of another count than the DRAWER's effects: none
+    await link.putPreset(hash, 'Odd', drawerValues, { fx, settings: settings.slice(1) });
+    expect(decodePresetV2(fm1.store.get(`${base}/Odd`)!.words)).toEqual({ values: drawerValues, drawer: effects });
+  });
+
   it('sends the whole record again when a chunk goes unanswered', async () => {
     const fm1 = standIn(true);
     const link = await linked(fm1);

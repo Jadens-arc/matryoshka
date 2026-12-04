@@ -4,10 +4,13 @@
  *   - every factory instrument's drawer is rebuilt to hold every other factory drawer's chain (Duck on Cassia 1 among
  *     them): the copy loads, its drawer names that chain, and rebuilding it back gives the factory wiring again (every
  *     module of the same type at its place, the same cables with the same sides), the factory's own made by the editor's
- *     applyChain;
+ *     applyChain; 1.35 (D-1236): each effect that stays keeps its modules byte for byte (every parameter, its bypass),
+ *     the new ones' modules come after every other module, in chain order;
  *   - a v2 drawer preset loads through dp_load: the drawer rebuilt, the preset's values in every row, the editor told;
+ *     its SETTINGS section (D-1237, as dp_save writes it) gives the effects it adds every parameter, a kept one keeps its
+ *     own;
  *   - the refusals: an effect with no definition (EFFECT MISSING and its structure on the bar, the instrument's rows
- *     loaded), an empty drawer and a P-lock on an effect module (FX DRAWER NOT REBUILT). */
+ *     loaded), an empty drawer and a P-lock on a module of an effect that goes (FX DRAWER NOT REBUILT). */
 
 #define DRT_CHAINS 96u
 #define DRT_TARGETS 96u
@@ -54,6 +57,46 @@ static void drt_sort(uint64_t *v, uint32_t n)
             v[j - 1u] = t;
         }
 }
+/* the rebuilt drawer (own's in a, built from src with fresh) keeps each effect that stays as it was and puts the new ones'
+ * modules last: each kept effect (the first of its structure not kept yet in src's drawer) has the same members' records,
+ * byte for byte (type, bypass, every parameter), and the new effects' members, in chain order, are a's last modules in
+ * order. 1 so */
+static int drt_kept(const uint8_t *src, uint32_t ls, const uint8_t *a, uint32_t la, uint32_t own, uint32_t fresh)
+{
+    static uint8_t ma[256], mb[256];
+    uint32_t so[ENG_FX_EFFECTS], sn[ENG_FX_EFFECTS], d0 = 0, e0 = 0, k, i, j, n, end, next, used = 0;
+    int cs = drt_drawer(src, ls, own, so, &d0), cn = drt_drawer(a, la, own, sn, &e0);
+    if (cs < 0 || cn < 0)
+        return 0;
+    for (k = 0, next = 0; k < (uint32_t)cn; k++)
+        if (fresh >> k & 1u)
+            next += drw_members(a, drw_extra_at(a, la, e0 + k, &end), ma);
+    next = a[2] - next;
+    for (k = 0; k < (uint32_t)cn; k++) {
+        n = drw_members(a, drw_extra_at(a, la, e0 + k, &end), ma);
+        if (fresh >> k & 1u) {
+            for (i = 0; i < n; i++)
+                if (ma[i] != next++)
+                    return 0;
+            continue;
+        }
+        for (j = 0; j < (uint32_t)cs && ((used >> j & 1u) || so[j] != sn[k]); j++)
+            ;
+        if (j == (uint32_t)cs || drw_members(src, drw_extra_at(src, ls, d0 + j, &end), mb) != n)
+            return 0;
+        used |= 1u << j;
+        for (i = 0; i < n; i++) {                       /* (a raised copy's records in its own layout: type and values) */
+            uint32_t ra = eng_rec_at(a, la, ma[i]), rb = eng_rec_at(src, ls, mb[i]), q, na = eng_rec_npar(a, ra), nb = eng_rec_npar(src, rb);
+            if (a[ra] != src[rb] || (a[1] == src[1] && na != nb))
+                return 0;
+            for (q = 0; q < na && q < nb; q++)
+                if (rd32(a + ra + eng_rec_head(a[1]) + 4u * q) != rd32(src + rb + eng_rec_head(src[1]) + 4u * q))
+                    return 0;
+        }
+    }
+    return 1;
+}
+
 /* p's wiring with its modules named apart from their indices: each module outside own's drawer by its order there, each
  * effect module by (its effect's place, its place among the members): the cables (from, output, to, input, side) sorted
  * into out (their count), the types into ty; -1 malformed */
@@ -129,8 +172,8 @@ static void drt_splice_all(void)
 {
     static uint16_t tya[512], tyb[512];
     static uint8_t big[2u * M1_PATCH_MAX];
-    uint32_t t, c, la, lb, miss, st[ENG_FX_EFFECTS], d0, ok = 0, tried = 0, shown = 0, bad_build = 0, bad_load = 0,
-             bad_chain = 0, bad_back = 0, bad_wire = 0, cassia = 0, duck = 0, maxlen = 0, big_n = 0;
+    uint32_t t, c, la, lb, miss, fr, fb, st[ENG_FX_EFFECTS], d0, ok = 0, tried = 0, shown = 0, bad_build = 0, bad_load = 0,
+             bad_chain = 0, bad_back = 0, bad_wire = 0, bad_kept = 0, cassia = 0, duck = 0, maxlen = 0, big_n = 0, kept = 0;
     int32_t ls;
     int rc, na, nb;
     char nm[M1_NAME + 1u];
@@ -156,10 +199,10 @@ static void drt_splice_all(void)
                 continue;
             tried++;
             for (la = 0; la < drt_chain_n[c]; la++) duck |= drt_chain[c][la] == 0x402119aeu;
-            rc = drw_build(drt_src, (uint32_t)ls, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss);
+            rc = drw_build(drt_src, (uint32_t)ls, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss, &fr);
             if (rc == DRW_ROOM && (drw_cbn() >= ENG_MAX_CABLES
                                    || (drw_build(drt_src, (uint32_t)ls, big, &lb, sizeof big, drt_tgt_own[t], drt_chain[c],
-                                                 drt_chain_n[c], &miss) == DRW_OK && lb > M1_PATCH_MAX))) {
+                                                 drt_chain_n[c], &miss, &fb) == DRW_OK && lb > M1_PATCH_MAX))) {
                 big_n++;                                /* (past ENG_MAX_CABLES or M1_PATCH_MAX: refused as it should be) */
                 continue;
             }
@@ -170,12 +213,15 @@ static void drt_splice_all(void)
             else if (drt_drawer(drt_a, la, drt_tgt_own[t], st, &d0) != (int)drt_chain_n[c]
                      || memcmp(st, drt_chain[c], 4u * drt_chain_n[c]))
                 why = "chain", bad_chain++;
-            else if ((rc = drw_build(drt_a, la, drt_b, &lb, sizeof drt_b, drt_tgt_own[t], home, nh, &miss)) != DRW_OK
+            else if ((rc = drw_build(drt_a, la, drt_b, &lb, sizeof drt_b, drt_tgt_own[t], home, nh, &miss, &fb)) != DRW_OK
                      || eng_load(drt_b, lb))
                 why = "back", bad_back++;
             else if (na < 0 || (nb = drt_wiring(drt_b, lb, drt_tgt_own[t], drt_cb, tyb)) != na
                      || memcmp(drt_ca, drt_cb, 8u * (uint32_t)na) || drt_b[2] != drt_src[2] || memcmp(tya, tyb, sizeof tya))
                 why = "wiring", bad_wire++;
+            else if (!drt_kept(drt_src, (uint32_t)ls, drt_a, la, drt_tgt_own[t], fr) || !drt_kept(drt_a, la, drt_b, lb, drt_tgt_own[t], fb))
+                why = "kept", bad_kept++;
+            kept += !why && fr != (1u << drt_chain_n[c]) - 1u;
             if (!why) {
                 ok++;
                 if (la > maxlen)
@@ -184,23 +230,26 @@ static void drt_splice_all(void)
                 printf("      (%s, device %u, chain %u of %u effects: %s, rc %d)\n", nm, drt_tgt_own[t], c, drt_chain_n[c], why, rc);
         }
     }
-    printf("      (drawer rebuild: %u splices, %u ok, %u past the FM-1's %u bytes or %u cables (refused); build %u, load %u, chain %u, back %u, wiring %u; %u chains, %u instruments; the longest copy %u bytes)\n",
-           tried, ok, big_n, M1_PATCH_MAX, ENG_MAX_CABLES, bad_build, bad_load, bad_chain, bad_back, bad_wire, drt_nchains, drt_ntgt, maxlen);
+    printf("      (drawer rebuild: %u splices (%u keep effects), %u ok, %u past the FM-1's %u bytes or %u cables (refused); build %u, load %u, chain %u, back %u, wiring %u, kept %u; %u chains, %u instruments; the longest copy %u bytes)\n",
+           tried, kept, ok, big_n, M1_PATCH_MAX, ENG_MAX_CABLES, bad_build, bad_load, bad_chain, bad_back, bad_wire, bad_kept, drt_nchains, drt_ntgt, maxlen);
     check("drawer rebuild: Cassia 1 and Duck among them", cassia && duck);
     check("drawer rebuild: every factory drawer splices into every other factory instrument, loads, and splices back to the factory wiring (or is refused only past M1_PATCH_MAX)",
           tried && ok + big_n == tried);
+    check("drawer rebuild (D-1236): each effect that stays keeps its modules, every parameter and bypass; the new ones' modules come last, in chain order",
+          kept && !bad_kept);
 }
 
 /* user preset `name` of instrument d (its base structure): the instrument's rows rows[0 .. nr), then per effect of chain
- * st (n) its on/off and rows from fx[0 .. nfx), the FXD1 footer; its DRAWER section names st */
+ * st (n) its on/off and rows from fx[0 .. nfx), the FXD1 footer; its DRAWER section names st; set (sw words): a SETTINGS
+ * section's (none: 0) */
 static int drt_preset_put(uint32_t d, const char *name, const int32_t *rows, uint32_t nr, const int32_t *fx, uint32_t nfx,
-                          const uint32_t *st, uint32_t n)
+                          const uint32_t *st, uint32_t n, const int32_t *set, uint32_t sw)
 {
     static int32_t body[PS_MAXW];
     uint32_t base = pg_dev[d].structure, nv = nr + nfx + 4u, at, k;
-    if (nv + 3u + n > PS_MAXW)
+    if (nv + 3u + n + (sw ? 1u + sw : 0u) > PS_MAXW)
         return -1;
-    body[0] = (int32_t)(nv | 1u << 16 | PS_LAYOUT2 << 24);
+    body[0] = (int32_t)(nv | (sw ? 2u : 1u) << 16 | PS_LAYOUT2 << 24);
     memcpy(body + 1, rows, 4u * nr);
     memcpy(body + 1 + nr, fx, 4u * nfx);
     at = 1u + nr + nfx;
@@ -212,7 +261,35 @@ static int drt_preset_put(uint32_t d, const char *name, const int32_t *rows, uin
     body[at++] = (int32_t)n;
     for (k = 0; k < n; k++)
         body[at++] = (int32_t)st[k];
+    if (sw) {
+        body[at++] = (int32_t)(PS_SEC_SETTINGS | sw << 16);
+        memcpy(body + at, set, 4u * sw);
+        at += sw;
+    }
     return ps_put2(base, name, body, at);
+}
+
+/* (mod, par) is a row of pg device ed, or a further parameter one of its rows sets */
+static int drt_is_row(uint32_t ed, uint32_t mod, uint32_t par)
+{
+    uint32_t i, j, m, p;
+    const uint8_t *x;
+    for (i = 0; i < pg_dev[ed].nrows; i++) {
+        m = pg_dev[ed].rows[2u * i], p = pg_dev[ed].rows[2u * i + 1u];
+        if (m == mod && p == par)
+            return 1;
+        if (m != 0xFFu && !(p & POLY_ROW) && (x = dev_row_more(ed, m, p)) != 0)
+            for (j = 0; j < x[0]; j++)
+                if (x[1u + 2u * j] == mod && x[2u + 2u * j] == par)
+                    return 1;
+    }
+    return 0;
+}
+/* the running patch's drawer of pg device d: its effect k's pg device (pg_ndev none) */
+static uint32_t drt_fx_dev(uint32_t d, uint32_t k)
+{
+    uint32_t first, cnt;
+    return dp_drawer(d, &first, &cnt) && k < cnt ? pages_dev_of(eng_fx_device(first + k)) : pg_ndev;
 }
 
 /* a factory patch's first instrument with a non-empty drawer (not of chain `not`, 0 any): its device, its values */
@@ -234,28 +311,81 @@ static int drt_pick(const char *patch, uint32_t not_first, uint32_t *d, uint32_t
 
 static void drt_preset_load(void)
 {
-    static int32_t fx[PS_MAXV], rows[PS_MAXV], want[PS_MAXV];
-    uint32_t d, ds, st[ENG_FX_EFFECTS], sth[ENG_FX_EFFECTS], n, nh, nv, nfx, nr, first, cnt, e, before, sw;
+    static int32_t fx[PS_MAXV], rows[PS_MAXV], want[PS_MAXV], set[PS_MAXW], keep[PS_MAXW];
+    uint32_t d, ds, st[ENG_FX_EFFECTS], sth[ENG_FX_EFFECTS], n, nh, nv, nfx, nr, first, cnt, e, before, sw, nset = 0, w, j, ed,
+             m, p, used, fresh, nk, bad, moved, newfx;
     int k;
     char nm[M1_NAME + 1u], src[M1_NAME + 1u];
     uint32_t i;
+    const int32_t *sec = 0;
     host_ps_init();
-    /* the chain: another factory patch's drawer (the first one whose chain differs from Cassia 1's) */
+    /* the chain: another factory patch's drawer (the first one with an effect Cassia 1's lacks and one it has) */
     check("drawer preset: Cassia 1 has a drawer", !drt_pick("CASSIA 1", 0, &d, sth, &nh));
     src[0] = 0;
-    for (i = 0; i < fc_npatches(); i++)
-        if (!fc_patch_info(i, nm, 0, 0) && strcmp(nm, "CASSIA 1") && !drt_pick(nm, sth[0], &ds, st, &n)) {
-            memcpy(src, nm, sizeof src);
-            break;
+    for (i = 0; i < fc_npatches() && !src[0]; i++)
+        if (!fc_patch_info(i, nm, 0, 0) && strcmp(nm, "CASSIA 1") && !drt_pick(nm, 0, &ds, st, &n)) {
+            for (used = 0, e = 0; e < n; e++) {
+                for (j = 0; j < nh && sth[j] != st[e]; j++)
+                    ;
+                used |= j < nh ? 1u : 2u;
+            }
+            if (used == 3u)
+                memcpy(src, nm, sizeof src);
         }
+    if (src[0])
+        (void)drt_pick(src, 0, &ds, st, &n);
     check("drawer preset: another factory drawer to load onto it", src[0] != 0);
     if (!src[0])
         return;
+    /* every parameter of its effects no row sets moved (to the other end of its range), then stored as ENV held + SAVE
+     * stores it (dp_save): its SETTINGS section holds every effect's parameters and bypass as the engine has them */
+    for (moved = 0, e = 0; e < n; e++)
+        for (ed = drt_fx_dev(ds, e), i = 0; ed < pg_ndev && i < pg_dev[ed].nmem; i++)
+            for (m = pg_mem(ed, i), p = 0; p < DEFS[eng_type(m)].npar; p++) {
+                int32_t lo = DEFS[eng_type(m)].pmin[p], hi = DEF_TOP(&DEFS[eng_type(m)], p);
+                if (drt_is_row(ed, m, p) || DEF_FIXED((uint32_t)eng_type(m), p) || lo >= hi)
+                    continue;
+                moved += !dp_param_set(m, p, eng_get_param(m, p) == lo ? hi : lo);
+            }
+    check("drawer preset: the source drawer has parameters no row sets", moved > 0u);
+    check("drawer preset: ENV held + SAVE stores it (dp_save)", !dp_save(ds, nm, &w) && (k = ps_find(pg_dev[ds].structure, nm)) >= 0
+          && !ps_read((uint32_t)k, &j, nm, &nv) && (sec = ps_section(PS_SEC_SETTINGS, &sw)) != 0);
+    if (sec)
+        memcpy(set, sec, 4u * (nset = sw));
+    for (bad = 0, w = 0, e = 0; e < n; e++) {           /* (each block: the engine's values, member by member) */
+        ed = drt_fx_dev(ds, e);
+        if (w >= nset || ed >= pg_ndev || ((uint32_t)set[w] >> 16) != pg_dev[ed].nmem) {
+            bad++;
+            break;
+        }
+        for (j = w + 1u, w += 1u + ((uint32_t)set[w] & 0xFFFFu), i = 0; i < pg_dev[ed].nmem; i++) {
+            m = pg_mem(ed, i);
+            bad += ((uint32_t)set[j] & 0xFFFFu) != DEFS[eng_type(m)].npar || ((uint32_t)set[j] >> 16 & 1u) != (uint32_t)!!eng_bypass(m);
+            for (p = 0; p < DEFS[eng_type(m)].npar; p++)
+                bad += set[j + 1u + p] != eng_get_param(m, p);
+            j += 1u + DEFS[eng_type(m)].npar;
+        }
+        bad += j != w;
+    }
+    check("drawer preset (D-1237): the SETTINGS section holds every parameter and bypass of each effect, in member order",
+          nset && !bad && w == nset);
     nv = dp_values(ds);
     nfx = nv - pg_dev[ds].nrows - 4u;
     memcpy(fx, pr_vals + pg_dev[ds].nrows, 4u * nfx);
     check("drawer preset: back on Cassia 1", !drt_pick("CASSIA 1", 0, &d, sth, &nh));
     nr = pg_dev[d].nrows;
+    for (fresh = 0, used = 0, nk = 0, e = 0; e < n; e++) {   /* (the effects that stay: their own parameters before) */
+        for (j = 0; j < nh && ((used >> j & 1u) || sth[j] != st[e]); j++)
+            ;
+        if (j == nh) {
+            fresh |= 1u << e;
+            continue;
+        }
+        used |= 1u << j;
+        for (ed = drt_fx_dev(d, j), i = 0; i < pg_dev[ed].nmem; i++)
+            for (m = pg_mem(ed, i), p = 0; p < DEFS[eng_type(m)].npar && nk < PS_MAXW; p++)
+                keep[nk++] = eng_get_param(m, p);
+    }
     (void)dp_values(d);
     memcpy(rows, pr_vals, 4u * nr);
     for (e = 0; e < nr; e++)                              /* (one instrument row moved: the preset's values arrive) */
@@ -269,7 +399,7 @@ static void drt_preset_load(void)
                 break;
             }
         }
-    check("drawer preset: a v2 drawer preset of another chain stores", !drt_preset_put(d, "XCHAIN", rows, nr, fx, nfx, st, n));
+    check("drawer preset: a v2 drawer preset of another chain stores", !drt_preset_put(d, "XCHAIN", rows, nr, fx, nfx, st, n, set, nset));
     memcpy(want, rows, 4u * nr);
     memcpy(want + nr, fx, 4u * nfx);
     k = fx_preset_index(d, fxd_hash(pg_dev[d].structure, n, st), "XCHAIN");
@@ -287,10 +417,27 @@ static void drt_preset_load(void)
     check("drawer preset: every row holds the preset's value (the instrument's and each effect's, on/off too)",
           nv == nr + nfx + 4u && !memcmp(pr_vals, want, 4u * (nr + nfx)));
     check("drawer preset: the device is set to it", d < pg_ndev && !ps_name_cmp(pg_pname[d], "XCHAIN"));
+    for (bad = 0, newfx = 0, nk = 0, w = 0, e = 0; d < pg_ndev && e < n && w < nset; e++) {
+        ed = drt_fx_dev(d, e);
+        for (j = w + 1u, w += 1u + ((uint32_t)set[w] & 0xFFFFu), i = 0; ed < pg_ndev && i < pg_dev[ed].nmem; i++) {
+            m = pg_mem(ed, i);
+            for (p = 0; p < DEFS[eng_type(m)].npar; p++, nk += !(fresh >> e & 1u)) {
+                if (drt_is_row(ed, m, p))
+                    continue;
+                if (!(fresh >> e & 1u))
+                    bad += keep[nk] != eng_get_param(m, p);
+                else
+                    bad += set[j + 1u + p] != eng_get_param(m, p), newfx++;
+            }
+            j += 1u + DEFS[eng_type(m)].npar;
+        }
+    }
+    check("drawer preset (D-1236, D-1237): an effect that stays keeps every parameter its rows do not set, one it adds takes the preset's SETTINGS",
+          d < pg_ndev && fresh && fresh != (1u << n) - 1u && newfx && !bad);
 
     /* an effect with no definition: the instrument's rows load, the drawer stays, the bar names its structure */
     st[0] = 0xDEADBEEFu;
-    check("drawer preset: a preset naming an unknown effect stores", d < pg_ndev && !drt_preset_put(d, "NODEF", rows, nr, fx, nfx, st, n));
+    check("drawer preset: a preset naming an unknown effect stores", d < pg_ndev && !drt_preset_put(d, "NODEF", rows, nr, fx, nfx, st, n, 0, 0));
     k = fx_preset_index(d, fxd_hash(pg_dev[d].structure, n, st), "NODEF");
     msg_text[0] = 0;
     sw = host_drw_switches;
@@ -302,23 +449,36 @@ static void drt_preset_load(void)
     host_ps_init();
 }
 
+/* a chain of the gathered ones, not `home`, that holds (keep) or does not hold an effect of structure s; DRT_CHAINS none */
+static uint32_t drt_other(uint32_t home, uint32_t s, int keep)
+{
+    uint32_t c, i, has;
+    for (c = 0; c < drt_nchains; c++) {
+        for (has = 0, i = 0; i < drt_chain_n[c]; i++)
+            has |= drt_chain[c][i] == s;
+        if (c != home && (int)has == keep)
+            return c;
+    }
+    return DRT_CHAINS;
+}
+
 /* a factory instrument whose patch has section sec (flag in header byte fb) with an entry: that entry's module byte (count
- * bytes `off` in) made its drawer's first effect module, the rebuild to another chain answers DRW_SHAPE: 1; 0 another
- * answer; -1 no such patch */
+ * bytes `off` in) made its drawer's first effect module, the rebuild to a chain without that effect answers DRW_SHAPE: 1;
+ * 0 another answer; -1 no such patch */
 static int drt_refuse(uint32_t sec, uint32_t fb, uint32_t flag, uint32_t off)
 {
-    uint32_t t, at, st[ENG_FX_EFFECTS], d0 = 0, x, end, la, miss, c;
+    uint32_t t, at, st[ENG_FX_EFFECTS], d0 = 0, x, end, la, miss, c, fr;
     uint8_t mem[256];
     int32_t ls;
     for (t = 0; t < drt_ntgt; t++) {
         if ((ls = fc_patch(drt_tgt_patch[t], drt_src, sizeof drt_src)) <= 0 || !(drt_src[fb] & flag)
             || !(at = eng_section_at(drt_src, (uint32_t)ls, sec)) || !drt_src[at + off - 1u]
             || drt_drawer(drt_src, (uint32_t)ls, drt_tgt_own[t], st, &d0) <= 0
-            || !(x = drw_extra_at(drt_src, (uint32_t)ls, d0, &end)) || !drw_members(drt_src, x, mem))
+            || !(x = drw_extra_at(drt_src, (uint32_t)ls, d0, &end)) || !drw_members(drt_src, x, mem)
+            || (c = drt_other(drt_tgt_chain[t], st[0], 0)) == DRT_CHAINS)
             continue;
         drt_src[at + off] = mem[0];
-        c = drt_tgt_chain[t] ? 0u : 1u;
-        return drw_build(drt_src, (uint32_t)ls, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss)
+        return drw_build(drt_src, (uint32_t)ls, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss, &fr)
                == DRW_SHAPE;
     }
     return -1;
@@ -384,22 +544,32 @@ static void drt_refusals(void)
             check(what, r == 1);
     }
     {                                                   /* a P-lock section made for it: one track, a locked row */
-        uint32_t t = 0, at, d0 = 0, x, end, la, miss, c, st2[ENG_FX_EFFECTS];
+        uint32_t t = 0, at, d0 = 0, x, end, la, lk2, miss, c, k2, fr, st2[ENG_FX_EFFECTS];
         uint8_t mem[256];
         int32_t ls = fc_patch(drt_tgt_patch[t], drt_src, sizeof drt_src);
         int ok = ls > 0 && !(drt_src[7] & ENG_FLAG_LOCKS) && drt_drawer(drt_src, (uint32_t)ls, drt_tgt_own[t], st2, &d0) > 0
                  && (x = drw_extra_at(drt_src, (uint32_t)ls, d0, &end)) != 0u && drw_members(drt_src, x, mem)
-                 && (at = eng_section_at(drt_src, (uint32_t)ls, ENG_SEC_LOCKS)) != 0u && (uint32_t)ls + 7u <= sizeof drt_src;
-        c = drt_tgt_chain[t] ? 0u : 1u;
+                 && (at = eng_section_at(drt_src, (uint32_t)ls, ENG_SEC_LOCKS)) != 0u && (uint32_t)ls + 7u <= sizeof drt_src
+                 && (c = drt_other(drt_tgt_chain[t], st2[0], 0)) < DRT_CHAINS && (k2 = drt_other(drt_tgt_chain[t], st2[0], 1)) < DRT_CHAINS;
         if (ok) {
             const uint8_t lk[7] = {1, mem[0], 1, 1, mem[0], 0, 0};   /* (n 1: track, rows 1: one (module, row); no steps) */
             la = (uint32_t)ls;
             eng_gap(drt_src, &la, at, 7u);
             memcpy(drt_src + at, lk, 7u);
             drt_src[7] |= ENG_FLAG_LOCKS;
-            ok = drw_build(drt_src, la, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss) == DRW_SHAPE;
-        }
-        check("drawer refusal: a P-lock on an effect module refuses (DRW_SHAPE)", ok);
+            lk2 = la;
+            ok = drw_build(drt_src, la, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[c], drt_chain_n[c], &miss, &fr) == DRW_SHAPE;
+            check("drawer refusal: a P-lock on a module of an effect that goes refuses (DRW_SHAPE)", ok);
+            ok = drw_build(drt_src, lk2, drt_a, &la, sizeof drt_a, drt_tgt_own[t], drt_chain[k2], drt_chain_n[k2], &miss, &fr) == DRW_OK
+                 && drt_kept(drt_src, lk2, drt_a, la, drt_tgt_own[t], fr) && drt_drawer(drt_a, la, drt_tgt_own[t], st2, &d0) > 0
+                 && (at = eng_section_at(drt_a, la, ENG_SEC_LOCKS)) != 0u;
+            for (c = 0; ok && c < drt_chain_n[k2] && st2[c] != drt_chain[drt_tgt_chain[t]][0]; c++)
+                ;
+            ok = ok && c < drt_chain_n[k2] && (x = drw_extra_at(drt_a, la, d0 + c, &end)) != 0u && drw_members(drt_a, x, mem)
+                 && drt_a[at + 1u] == mem[0] && drt_a[at + 4u] == mem[0];   /* (the lock on it, at its module's index now) */
+            check("drawer rebuild (D-1236): a P-lock on a module of an effect that stays keeps it, the rebuild goes on", ok);
+        } else
+            check("drawer refusal: a factory drawer to try a P-lock on", 0);
     }
     host_ps_init();
     ct_reset();
@@ -417,7 +587,7 @@ static void drt_refusals(void)
     for (k = 0; k < pg_dev[d].nrows + 2u; k++)          /* (an effect's on/off and rows: zeros, read as off) */
         vals[pg_dev[d].nrows + k] = 0;
     check("drawer refusal: a v2 preset of one effect stores for it", !drt_preset_put(d, "EMPTY", vals, pg_dev[d].nrows,
-          vals + pg_dev[d].nrows, 1u, st, 1u));
+          vals + pg_dev[d].nrows, 1u, st, 1u, 0, 0));
     r = fx_preset_index(d, fxd_hash(pg_dev[d].structure, 1u, st), "EMPTY");
     msg_text[0] = 0;
     k = host_drw_switches;
@@ -476,7 +646,7 @@ static void drt_older_rebuild(void)
         nr = pg_dev[d].nrows;
         (void)dp_values(d);
         memcpy(rows, pr_vals, 4u * nr);
-        check("older drawer rebuild: a v2 preset of Hera 6's 1.33 drawer stores", !drt_preset_put(d, "OLD HERA", rows, nr, old, nold, was, n));
+        check("older drawer rebuild: a v2 preset of Hera 6's 1.33 drawer stores", !drt_preset_put(d, "OLD HERA", rows, nr, old, nold, was, n, 0, 0));
         memcpy(want, rows, 4u * nr);
         memcpy(want + nr, fx, 4u * nfx);
         r = fx_preset_index(d, fxd_hash(pg_dev[d].structure, n, was), "OLD HERA");
