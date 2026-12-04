@@ -30,7 +30,8 @@ export interface SamplesEvents {
   setSample(num: number, pieces: Uint8Array[] | null): void;
 }
 
-const MARK_COLOR: Record<Mark, string> = { from: '#888', start: '#3a3', loopStart: '#27c', loopEnd: '#27c', release: '#e80', to: '#888' };
+/** each point's colour: a brand token by kind (style.css .sample-wave --mark-*: the trims, start, the loop, release) */
+const MARK_COLOR: Record<Mark, string> = { from: '--mark-trim', start: '--mark-start', loopStart: '--mark-loop', loopEnd: '--mark-loop', release: '--mark-release', to: '--mark-trim' };
 /** how near (CSS pixels) a pointer finds a point's handle: a mouse, and a finger or a pen */
 const SLOP_MOUSE = 10, SLOP_TOUCH = 20;
 
@@ -158,20 +159,24 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
+    const style = getComputedStyle(canvas), token = (name: string): string => style.getPropertyValue(name).trim();
+    const ink = style.color;
     if (!edit) {
-      g.fillStyle = '#888';
+      g.fillStyle = ink;
       g.fillText('Open an audio file or a bundled sample', 12, H / 2);
       return;
     }
     const n = edit.pcm.length, x = (f: number): number => (f / n) * W;
-    g.fillStyle = 'rgba(128,128,128,0.25)';
+    // what the trims cut, shaded; the loop, tinted its points' colour
+    g.globalAlpha = 0.14;
+    g.fillStyle = token('--mark-cut');
     g.fillRect(0, 0, x(edit.from), H);
     g.fillRect(x(edit.to), 0, W - x(edit.to), H);
     if (edit.loop) {
-      g.fillStyle = 'rgba(34,119,204,0.15)';
+      g.fillStyle = token('--mark-loop');
       g.fillRect(x(edit.loopStart), 0, x(edit.loopEnd) - x(edit.loopStart), H);
     }
-    const ink = getComputedStyle(canvas).color || '#ccc';
+    g.globalAlpha = 1;
     g.strokeStyle = ink;
     g.beginPath();
     for (let px = 0; px < W; px++) {
@@ -185,11 +190,12 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     }
     g.stroke();
     // each shown point's line, then its tab (so no line crosses a tab), the chosen one last (on top); a line on the first
-    // or the last frame is drawn inside the waveform
+    // or the last frame is drawn inside the waveform. The chosen point: a thicker line and a ring inside its tab; the one
+    // under the mouse or being dragged, a thin ring
     const hs = handles().sort((a, b) => Number(a.mark === place) - Number(b.mark === place));
     for (const h of hs) {
       const lw = h.mark === place ? 3 : 1.5;
-      g.strokeStyle = MARK_COLOR[h.mark];
+      g.strokeStyle = token(MARK_COLOR[h.mark]);
       g.lineWidth = lw;
       g.beginPath();
       g.moveTo(Math.max(lw / 2, Math.min(W - lw / 2, h.x)), 0);
@@ -199,18 +205,17 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     g.font = '600 10px system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    const tabInk = token('--mark-ink');
     for (const h of hs) {
-      const chosen = h.mark === place;
-      g.globalAlpha = chosen || h.mark === hover || h.mark === drag?.mark ? 1 : 0.7;
-      g.fillStyle = MARK_COLOR[h.mark];
+      const ring = h.mark === place ? 2 : h.mark === hover || h.mark === drag?.mark ? 1 : 0;
+      g.fillStyle = token(MARK_COLOR[h.mark]);
       g.fillRect(h.tabX, h.tabY, TAB_W, TAB_H);
-      g.globalAlpha = 1;
-      if (chosen) {
-        g.strokeStyle = ink;
-        g.lineWidth = 2;
-        g.strokeRect(h.tabX + 1, h.tabY + 1, TAB_W - 2, TAB_H - 2);
+      if (ring) {
+        g.strokeStyle = tabInk;
+        g.lineWidth = ring;
+        g.strokeRect(h.tabX + 1 + ring / 2, h.tabY + 1 + ring / 2, TAB_W - 2 - ring, TAB_H - 2 - ring);
       }
-      g.fillStyle = '#fff';
+      g.fillStyle = tabInk;
       g.fillText(TAB_LABEL[h.mark], h.tabX + TAB_W / 2, h.tabY + TAB_H / 2 + 0.5);
     }
     g.lineWidth = 1;
