@@ -19,7 +19,7 @@ import type { BufferAllocation } from './signal-buffers';
 // by the Flash tab before older firmware) back into the slots.
 // HOME + PRESET on the FM-1 steps through the bank; with an empty bank it steps through the factory patches built into
 // the firmware.
-import { PatchRefused, storeFullText, type DeviceLink } from './device';
+import { PatchRefused, sameBinary, storeFullText, type DeviceLink } from './device';
 import { DEFS } from './modules';
 import { validatePatch, type Patch } from './patch';
 import { deviceBudget, encodePatch, type BudgetStore } from './patchbin';
@@ -31,7 +31,7 @@ import { addCommunity, addedCommunity, onAddedChange, openCommunity, removeCommu
 import { relocatedPatches } from './community-factory';
 import { chipEl } from './sandbox';
 import { isSaved, onSavedChange, putBackSaved, renameSaved, replacedPatches, REPLACED_PATCHES_MAX, restoreReplacedPatch, savedPatches, savePatch } from './saved';
-import { convertible, convertText, drawerUpdateRefusal, olderFxDrawers, olderInstruments, updateAllDrawersLine, updateAllLine, updateAllSaved, updateAllSavedDrawers } from './patch-update';
+import { convertible, convertText, drawerUpdateLine, drawerUpdateRefusal, olderFxDrawers, olderInstruments, updateAllDrawersLine, updateAllLine, updateAllSaved, updateAllSavedDrawers, updateFxDrawersIn, type DrawerUpdate } from './patch-update';
 import { runningVersion } from './fm1-version';
 import { showToast, showUndo } from './toast';
 import { patchDragSource, type PatchDragItem } from './patch-drag';
@@ -240,6 +240,52 @@ export async function readFm1Bin(d: Pick<DeviceLink, 'getPattern'>, bin: Uint8Ar
   return readFromFm1(bin, { name, library: browserLibrary(load().flatMap((e) => (e.patch ? [e.patch] : []))), patterns });
 }
 
+/** what Update FX drawers on the FM-1 takes of the link */
+export type SlotWriter = Pick<DeviceLink, 'readSlotBin' | 'getPattern' | 'uploadSlot' | 'uploadSlotBin'>;
+
+/**
+ * Update FX drawers on the FM-1 (D-1238): each used slot of `slots` whose patch, read back from the FM-1 (readFm1Bin),
+ * has an older factory FX drawer is written back under its own name with today's drawer (updateFxDrawersIn: the slot's
+ * own patch, nothing else changed). Its line, and an Undo that puts back the bytes of each slot that still holds what
+ * this wrote (null when no slot was written). `step` before each slot is read
+ */
+export async function updateFm1Drawers(d: SlotWriter, slots: readonly SlotInfo[], step?: (i: number, n: number, s: SlotInfo) => void): Promise<{ line: string; undo: (() => Promise<string>) | null }> {
+  const used = slots.filter((s) => s.used);
+  const done: { s: SlotInfo; was: Uint8Array; bin: Uint8Array; updated: DrawerUpdate[] }[] = [];
+  const failed: string[] = [];
+  for (const [i, s] of used.entries()) {
+    step?.(i, used.length, s);
+    const was = await d.readSlotBin(s.slot).catch(() => null);
+    const read = was && (await readFm1Bin(d, was, s.name));
+    const u = read && updateFxDrawersIn(read.patch);
+    if (!was || !u) continue;
+    try {
+      done.push({ s, was, bin: (await d.uploadSlot(s.slot, s.name, u.patch)).bin, updated: u.updated });
+    } catch (e) {
+      failed.push(`slot ${slotLabel(s.slot)} ${s.name} (${(e as Error).message})`);
+    }
+  }
+  const notWritten = failed.length ? `Not written: ${failed.join('; ')}` : '';
+  if (!done.length) return { line: notWritten || 'No slot on the FM-1 has an older factory FX drawer', undo: null };
+  const line = `Updated the FX drawers of ${done.length} FM-1 slot${done.length > 1 ? 's' : ''}: ${done.map((x) => `${slotLabel(x.s.slot)} ${x.s.name} (${x.updated.map(drawerUpdateLine).join('; ')})`).join('; ')}${notWritten ? `. ${notWritten}` : ''}`;
+  return {
+    line,
+    undo: async () => {
+      const left: string[] = [];
+      for (const x of done) {
+        try {
+          const now = await d.readSlotBin(x.s.slot);
+          if (sameBinary(now, x.bin)) await d.uploadSlotBin(x.s.slot, x.s.name, x.was);
+          else left.push(`${slotLabel(x.s.slot)} ${x.s.name} (changed since)`);
+        } catch (e) {
+          left.push(`${slotLabel(x.s.slot)} ${x.s.name} (${(e as Error).message})`);
+        }
+      }
+      return `The FM-1's slots are back as before${left.length ? `, but ${left.join('; ')}, left as ${left.length > 1 ? 'they are' : 'it is'}` : ''}`;
+    },
+  };
+}
+
 /** a slot's patch for ← and Save as bank: this browser's copy (knownCopy) first, else the patch read from the FM-1
  *  (readFm1Slot, under the slot's name; `read` says how it was rebuilt); null with neither */
 export async function slotCopy(s: SlotInfo, candidates: Candidate[], d: SlotReader, length: (p: Patch) => number = binLength): Promise<(KnownCopy & { read?: FromFm1 }) | null> {
@@ -350,6 +396,26 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     const line = updateAllDrawersLine(r.done);
     status.textContent = line;
     showUndo(line, () => { r.undo(); status.textContent = 'Your patches are back as before'; });
+  } });
+  /** Update FX drawers on the FM-1 (D-1238): each slot whose patch has an older factory FX drawer written back with
+   *  today's (updateFm1Drawers), one line and one Undo; refused as the Your patches one is */
+  const updateFm1 = el('button', { textContent: 'Update FX drawers on the FM-1', title: 'Each FM-1 slot whose FX drawer is a factory drawer as an older release built it gets today’s, written into the slot: the effects added since go in, off, and every setting stays (you can undo it)', onclick: () => {
+    const refused = drawerUpdateRefusal(runningVersion(device.info));
+    if (refused) return say(refused);
+    void run('Updating the FX drawers on the FM-1', async () => {
+      bar.hidden = false;
+      const r = await updateFm1Drawers(device, slots ?? (await device.readBank()), (i, n, s) => {
+        status.textContent = `Reading slot ${slotLabel(s.slot)} · ${s.name} (${i + 1} of ${n})…`;
+        bar.value = (100 * i) / n;
+      });
+      slots = await device.readBank();
+      say(r.line);
+      const undo = r.undo;
+      if (undo) showUndo(r.line, () => void run('Putting the FM-1’s slots back', async () => {
+        say(await undo());
+        slots = await device.readBank();
+      }));
+    });
   } });
   const replacedHead = el('h3', { class: 'lib-sub' });
   const replacedEl = el('div', { class: 'bank-list' });
@@ -532,6 +598,8 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
     send.title = live() ? `Write the ${BANK_NAME.toLowerCase()} kept in this browser into the FM-1's slots, replacing what they hold (asks first when it would lose a patch)` : 'Connect an FM-1 first';
     readBtn.hidden = erase.hidden = !live();
     readBtn.disabled = erase.disabled = !ready;
+    updateFm1.hidden = !live() || !device.readsSlots;
+    updateFm1.disabled = !ready;
     restoreBackup.hidden = !live() || !savedSlots().length;
     restoreBackup.disabled = !ready;
     resetList.hidden = emptyList.hidden = live();
@@ -702,7 +770,7 @@ export function buildPatchesSection(root: HTMLElement, device: DeviceLink, ev: P
       el('section', { class: 'card lib-col', ariaLabel: 'FM-1' },
         el('h2', {}, el('span', { class: 'mtag util', textContent: 'FM-1' }), 'FM-1', stateEl, saveAs),
         // (the bank picker of #220 goes before Send bank to FM-1; with one bank the header's state names it)
-        el('div', { class: 'toolbar' }, send, readBtn, erase, restoreBackup, resetList, emptyList),
+        el('div', { class: 'toolbar' }, send, readBtn, erase, restoreBackup, updateFm1, resetList, emptyList),
         bar,
         bankEl,
         countEl,

@@ -5319,12 +5319,15 @@ async function main() {
       }
       await openSynced('Init');
     },
-    // 1.35.1 (D-1238; owner 2026-12-04): a slot holding Hera 6 with its drawer as 1.32 built it (no DUCK, the Drive without
-    // its dc row), a preset of that drawer as 1.32 stored it (a v1 record under the 1.32 drawer's hash) and a palette entry
-    // playing the slot with it. The editor opens the slot's patch: the status line offers Update FX drawer; one click gives
-    // the drawer today's factory form (DUCK and the dc row added, off; Live sends it), Store on FM-1 writes it into the
-    // slot. The palette entry still plays its preset there: the FM-1 loads the 1.32 record onto today's drawer (D-1684),
-    // and the footer names it. Slot, preset and entry are put back after
+    // 1.35.1 (D-1238; owner 2026-12-04), 1.35.2: a slot holding Hera 6 with its drawer as 1.32 built it (no DUCK, the Drive
+    // without its dc row), a preset of that drawer as 1.32 stored it (a v1 record under the 1.32 drawer's hash) and a
+    // palette entry playing the slot with it. The FM-1 plays the entry under Live, and the editor follows: the slot's patch,
+    // read back, opens as from that slot. The status line offers Update FX drawer; one click gives the drawer today's
+    // factory form (DUCK and the dc row added, off; Live sends it) and writes it into the slot (owner 2026-12-04: on 1.35.1
+    // it said it worked and the slot kept its old drawer); Undo puts the slot back, a second click writes it again. After a
+    // page reload and a new connection the entry opens the slot with today's drawer, no offer; it still plays its preset:
+    // the FM-1 loads the 1.32 record onto today's drawer (D-1684), and the footer names it. Slot, preset and entry are put
+    // back after
     async fxDrawerUpdate() {
       const SLOT = 'OLD HERA', NAME = 'OLD GAUZE', NOW = 'a83a1500';
       const pal = async () => (await T()).palette;
@@ -5388,26 +5391,52 @@ async function main() {
         await check(`fx drawer update: palette ${pos + 1} plays ${SLOT} with ${NAME} on the 1.32 drawer (the footer names it)`, await play(pos), await screen('fx-drawer-update-before'));
         await emu.snap('fx-drawer-update-before');
         await check(`fx drawer update: the FM-1 plays slot ${slot + 1}`, !!(await until(async () => (await T()).slot === slot || null, 4000)), `slot ${(await T()).slot + 1}`);
-        // (the slot's patch in the editor, sent as Live sends an opened patch: the FM-1 keeps playing slot `slot`)
-        await check('fx drawer update: the slot\'s patch opens in the editor, synced', await openSynced('Hera 6', () => page.evaluate((j) => window.__m1test.openFactory('Hera 6', j), made.json)));
+        // (Live: the editor follows the switch, the slot's patch read back from the FM-1, as opened from slot `slot`)
+        const opened = await until(async () => { const d = await page.evaluate(() => window.__m1test.drawerNow('Hera 6')); return d && d.structure === made.key ? d : null; }, 8000);
+        await check(`fx drawer update: the editor follows palette ${pos + 1}: slot ${slot + 1}'s patch, its drawer as 1.32 built it`, !!opened, JSON.stringify(await page.evaluate(() => window.__m1test.drawerNow('Hera 6'))));
         const offer = await until(() => page.evaluate(() => { const o = document.querySelector('.sl-offer'); return o && !o.hidden && o.textContent.includes('FX drawer') ? o.textContent : null; }), 4000);
         await check('fx drawer update: the status line offers Update FX drawer', offer === 'Uses an older FX drawer: Hera 6 (1.32) Update FX drawer', offer ?? '');
-        const n = (await T()).uploads;
-        await page.evaluate(() => document.querySelector('.sl-offer .sl-more')?.click());
-        const line = await until(async () => { const l = (await T()).line ?? ''; return l.startsWith('Updated Hera 6') ? l : null; }, 4000);
-        await check('fx drawer update: one click: Duck and the dc row added, off, every setting kept', line === "Updated Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off; every setting kept (Store on FM-1 keeps it in the FM-1's slot)", line ?? (await T()).line);
-        const now = await page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
-        await check(`fx drawer update: the editor's drawer is today's Hera 6 drawer (${NOW})`, now?.structure === NOW, JSON.stringify(now));
-        await check('fx drawer update: Live sends it', !!(await until(async () => { const x = await T(); return x.uploads > n && !x.uploadPending && x.chip === 'synced' ? x : null; }, 10000)), JSON.stringify({ uploads: (await T()).uploads, chip: (await T()).chip, status: (await T()).status }));
-        await check(`fx drawer update: the FM-1 still plays slot ${slot + 1}`, (await T()).slot === slot, `slot ${(await T()).slot + 1}`);
-        await page.evaluate(() => document.getElementById('dev-store').click());   // (FM-1 & MIDI's Store on FM-1)
-        const want = await page.evaluate(() => window.__m1test.binFor(window.__m1test.patchJson()));
-        const stored = await until(async () => { const b = await page.evaluate((s) => window.__m1test.slotBin(s), slot); return b && JSON.stringify(b) === JSON.stringify(want) ? b : null; }, 6000);
-        await check(`fx drawer update: Store on FM-1 writes it into slot ${slot + 1}, as the editor sends it`, !!stored, (await T()).status);
+        /** slot `slot` as the FM-1 holds it, read back: its bytes, its FX drawer's structure, how many older drawers it has */
+        const slotNow = () => page.evaluate(async (s) => {
+          const b = await window.__m1test.slotBin(s);
+          if (!b) return null;
+          const { readFm1Bin } = await import('/src/bank.ts');
+          const { olderFxDrawers } = await import('/src/patch-update.ts');
+          const { drawerScope } = await import('/src/fx-preset.ts');
+          const p = (await readFm1Bin({ getPattern: async () => null }, Uint8Array.from(b), 'OLD HERA'))?.patch;
+          const a = p?.assemblies?.find((x) => drawerScope(p, x));
+          return { bin: b, structure: a ? drawerScope(p, a).structure : null, older: p ? olderFxDrawers(p).length : -1 };
+        }, slot);
+        const UPDATED = `Updated the FX drawer of slot ${slot + 1} on the FM-1. Hera 6's FX drawer 1.32 → today's: Duck added, off; Drive's dc row added, off; every setting kept`;
+        const update = async (what) => {
+          const n = (await T()).uploads;
+          await page.evaluate(() => document.querySelector('.sl-offer .sl-more')?.click());
+          const line = await until(async () => { const l = (await T()).line ?? ''; return l.startsWith('Updated') ? l : null; }, 8000);
+          await check(`fx drawer update: ${what}: one click: Duck and the dc row added, off, every setting kept, written into slot ${slot + 1}`, line === UPDATED, line ?? (await T()).line);
+          const now = await page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
+          await check(`fx drawer update: ${what}: the editor's drawer is today's Hera 6 drawer (${NOW})`, now?.structure === NOW, JSON.stringify(now));
+          const s = await slotNow();
+          await check(`fx drawer update: ${what}: slot ${slot + 1} reads back with today's drawer, under its name`, s?.structure === NOW && s.older === 0 && (await page.evaluate(() => window.__m1test.slots()))[slot]?.name === SLOT, JSON.stringify({ structure: s?.structure, older: s?.older }));
+          await check(`fx drawer update: ${what}: Live sends it`, !!(await until(async () => { const x = await T(); return x.uploads > n && !x.uploadPending && x.chip === 'synced' ? x : null; }, 10000)), JSON.stringify({ uploads: (await T()).uploads, chip: (await T()).chip, status: (await T()).status }));
+          await check(`fx drawer update: ${what}: the FM-1 still plays slot ${slot + 1}`, (await T()).slot === slot, `slot ${(await T()).slot + 1}`);
+        };
+        await update('Update FX drawer');
         await shot('fx-drawer-update');
+        await page.locator('.toast button', { hasText: 'Undo' }).click({ timeout: 3000 });
+        const back = await until(async () => { const l = (await T()).line ?? ''; return l.includes('back as before') ? l : null; }, 10000);
+        await check(`fx drawer update: Undo puts back the editor's drawer and slot ${slot + 1}`, back === `The FX drawer is back as before, in the editor and in FM-1 slot ${slot + 1}`, back ?? (await T()).line);
+        const was = await slotNow();
+        await check(`fx drawer update: Undo: slot ${slot + 1} holds its 1.32 bytes again`, !!was && JSON.stringify(was.bin) === JSON.stringify(made.bin), JSON.stringify({ structure: was?.structure }));
+        await check('fx drawer update: Undo: the offer is back', !!(await until(() => page.evaluate(() => { const o = document.querySelector('.sl-offer'); return !!o && !o.hidden && o.textContent.includes('FX drawer') || null; }), 4000)));
+        await update('Update FX drawer again');
+        // (the page reloaded and connected again, as the owner did: the entry opens the slot with today's drawer)
+        await load();
+        await check('fx drawer update: the page reloaded, connected, synced', !!(await connect()) && !!(await until(async () => (await T()).live && (await T()).chip === 'synced', 10000)), JSON.stringify({ live: (await T()).live, chip: (await T()).chip }));
         await check('fx drawer update: another sound opens, synced', await openSynced('8 Lire'));
         await check(`fx drawer update: palette ${pos + 1} still plays ${NAME} on today's drawer (the footer names it)`, await play(pos), await screen('fx-drawer-update'));
         await emu.snap('fx-drawer-update');
+        const after = await until(async () => { const d = await page.evaluate(() => window.__m1test.drawerNow('Hera 6')); return d?.structure === NOW ? d : null; }, 8000);
+        await check(`fx drawer update: after the reload the editor follows palette ${pos + 1} with today's drawer, no offer`, !!after && !(await page.evaluate(() => { const o = document.querySelector('.sl-offer'); return !!o && !o.hidden && o.textContent.includes('FX drawer'); })), JSON.stringify(await page.evaluate(() => window.__m1test.drawerNow('Hera 6'))));
         await check('fx drawer update: no EFFECT MISSING, no FX DRAWER NOT REBUILT', !(await emu.text('EFFECT MISSING')) && !(await emu.text('NOT REBUILT')));
       } finally {
         await page.evaluate((p) => window.__m1test.putPaletteEntry(p, null), pos).catch(() => {});

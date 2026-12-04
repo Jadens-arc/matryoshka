@@ -401,10 +401,11 @@ export const updateAllSavedDrawers = (): { done: { name: string; updated: Drawer
 export const updateAllLine = (done: readonly { name: string; updated: readonly InstrumentUpdate[] }[]): string =>
   `Updated ${done.length} patch${done.length > 1 ? 'es' : ''}: ${done.map((d) => `${d.name} (${d.updated.map(updateLine).join('; ')})`).join('; ')}`;
 
-/** the summary of Update FX drawers in all patches: "Updated the FX drawers of 2 patches: Pad (Hera 6's FX drawer 1.32 →
- *  today's: …); Lead (…)" */
+/** the summary of Update FX drawers in all patches, which changes this browser's patches only: "Updated the FX drawers of
+ *  2 patches in this browser: Pad (Hera 6's FX drawer 1.32 → today's: …); Lead (…). The FM-1's slots are left as they
+ *  are: …" (bank.ts updateFm1Drawers does those) */
 export const updateAllDrawersLine = (done: readonly { name: string; updated: readonly DrawerUpdate[] }[]): string =>
-  `Updated the FX drawers of ${done.length} patch${done.length > 1 ? 'es' : ''}: ${done.map((d) => `${d.name} (${d.updated.map(drawerUpdateLine).join('; ')})`).join('; ')}`;
+  `Updated the FX drawers of ${done.length} patch${done.length > 1 ? 'es' : ''} in this browser: ${done.map((d) => `${d.name} (${d.updated.map(drawerUpdateLine).join('; ')})`).join('; ')}. The FM-1's slots are left as they are: Update FX drawers on the FM-1, beside Send bank to FM-1, updates them`;
 
 /** what Convert did in this browser (convertKeep): its line, the presets it stored (a linked FM-1 is sent them, D-1231),
  *  and its undo */

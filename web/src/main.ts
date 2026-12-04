@@ -48,7 +48,7 @@ import { addToBank, bankCandidates, bankPatches, buildPatchesSection, deviceName
 import { askUpdatePalette } from './update-palette-view';
 import { planSavedUpdate, updateNote, type SavedUpdatePlan } from './palette-update';
 import { drawerClash, olderOnFm1, olderOnFm1Text, updateOlderOnFm1 } from './fm1-older-presets';
-import { Palette, type Chip as PaletteChip } from './palette';
+import { Palette, type Chip as PaletteChip, type SlotOrigin } from './palette';
 import { entryOf as paletteEntryOf, fm1Presets } from './preset-fit';
 import { saveCandidate } from './candidate-save';
 import { saveBase, saveOpenPatch } from './patch-save';
@@ -441,6 +441,9 @@ let fromEmu = false;
  *  replayed turn just after it puts the FM-1 tab's copy of the panel back there */
 let focusNow: { device: number; page: number; at: number } | null = null;
 let deviceSlot: { slot: number; name: string } | null = null;
+/** the FM-1 slot the open patch came from (the palette opened it, or Store wrote it there): Update FX drawer writes it
+ *  too (catch-up.ts drawerOpen); null none. Every other open clears it */
+let fm1Origin: SlotOrigin | null = null;
 /** the palette (#1196): made with the Sound design sidebar; null until then */
 let palette: Palette | null = null;
 /** the catch-up offer's pending work-out (showCatchUp): declared before the first budget shows it */
@@ -1905,7 +1908,7 @@ function showCatchUp(): void {
   clearTimeout(catchUpTimer);
   catchUpTimer = window.setTimeout(() => {
     const offer = catchUpOffer(editor.patch);
-    offerStatus(offer && { text: offer.text, more: { label: offer.label, run: () => offer.kind === 'update' ? updateOpen(catchUpPorts()) : offer.kind === 'drawer' ? drawerOpen(catchUpPorts()) : void convertOpen(catchUpPorts()) } });
+    offerStatus(offer && { text: offer.text, more: { label: offer.label, run: () => offer.kind === 'update' ? updateOpen(catchUpPorts()) : void (offer.kind === 'drawer' ? drawerOpen(catchUpPorts()) : convertOpen(catchUpPorts())) } });
   }, 400);
 }
 /** what the catch-up steps (catch-up.ts) need of the editor, the Library, the palettes and the FM-1 */
@@ -1923,6 +1926,8 @@ function catchUpPorts(): CatchUpPorts {
     device,
     palette: () => palette,
     refresh: () => { libraryPanes.patches?.refresh(); libraryPanes.presets?.refresh(); palettesPane?.refresh(); },
+    fm1Slot: () => fm1Origin,
+    setFm1Slot: (o) => { fm1Origin = o; },
   };
 }
 // the open budget is a card above the status line, over the meter, under the rule of every menu and popover (popover.ts):
@@ -2132,19 +2137,25 @@ palette = new Palette({
   current: () => editor.patch,   // (what the FM-1 plays under Live: the candidate on screen, A or another)
   open(p, o) {
     // a switch keeps the candidates: the patch it replaces joins them (owner 2026-11-24, D-1321)
-    if (!o.adopt) return loadNamed(p, { from: o.from, palette: true });
+    if (!o.adopt) {
+      loadNamed(p, { from: o.from, palette: true });
+      fm1Origin = o.slot ?? null;
+      return;
+    }
     // the FM-1 switched under Live: it plays this patch already, so the editor takes it as the FM-1's (nothing is sent
     // back: a second upload would cost a second gap and make the FM-1's patch FROM EDITOR), and Live edits go to it
     fromDevice = true;
     try { loadNamed(p, { from: o.from, palette: true }); } finally { fromDevice = false; }
+    fm1Origin = o.slot ?? null;
     uploadGate.forget();
     onEditorPatch = true;
     installedLayout = deviceLayoutKey(editor.patch);
   },
-  kept() {
+  kept(slot) {
     // the FM-1 saved the patch it plays from the editor into the palette (HOME + a black key held, #1244): nothing loads
     // there, so the editor keeps its patch, and Live edits go on to the FM-1's
     onEditorPatch = true;
+    if (slot) fm1Origin = slot;
     installedLayout = deviceLayoutKey(editor.patch);
   },
   liveOff(why) {
@@ -2981,6 +2992,7 @@ const loadNamed = (p: Patch, o: { from?: string; once?: boolean; stay?: boolean;
   setBaseline();
   nameInput.value = editor.patch.name;
   openedFrom = o.from ?? '';
+  fm1Origin = null;   // (the palette's open sets it again after this)
   lastLoad = { patch: asLoaded(editor.patch), reopen: !o.once };
   loadUndo = null;
   const n = editor.snaps.list.length;
@@ -4193,6 +4205,7 @@ async function storeToSlot(): Promise<void> {
     const shown = slots.find((s) => s.slot === pick);
     if (was.used && !(shown?.used && shown.name === was.name) && !window.confirm(`FM-1 slot ${slotLabel(n - 1)} holds "${was.name}". Replace it with "${editor.patch.name}"?`)) return devStatus('nothing stored');
     const sent = await device.uploadSlot(n - 1, editor.patch.name.toUpperCase().slice(0, 20), editor.patch);
+    fm1Origin = { slot: n - 1, name: editor.patch.name.toUpperCase().slice(0, 20), bin: sent.bin, patch: structuredClone(editor.patch) };
     devStatus(`"${editor.patch.name}" stored into FM-1 slot ${slotLabel(n - 1)}${sent.inline.length ? `. ${storeFullText(editor.patch.name, sent.inline)}` : ''}`);
   } catch (e) {
     devStatus((e as Error).message);
@@ -4205,6 +4218,8 @@ $('dev-store').onclick = async () => {
     await device.store();
     linksStored();
     setBaseline();
+    // (the slot the open patch came from now holds it as the editor sent it)
+    if (fm1Origin && deviceSlot?.slot === fm1Origin.slot) fm1Origin = { ...fm1Origin, bin: device.encodeFor(editor.patch), patch: structuredClone(editor.patch) };
     devStatus(`stored into the FM-1's slot ${deviceSlot ? slotLabel(deviceSlot.slot) : ''} (the one it plays; it opens it at the next start)`);
   } catch (e) {
     devStatus((e as Error).message);

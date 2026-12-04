@@ -6,12 +6,12 @@
 // palettes' sounds and a linked FM-1's palette entries that used the patch at the factory patch, writes the factory patch
 // back to the FM-1 slot that held the patch, and moves the saved patch to the Replaced history: all with one Undo. Never
 // on its own.
-import { deviceName } from './bank';
-import type { DeviceLink } from './device';
-import type { Palette } from './palette';
+import { deviceName, readFm1Bin } from './bank';
+import { storeFullText, type DeviceLink, type Sent } from './device';
+import type { Palette, SlotOrigin } from './palette';
 import type { Patch } from './patch';
 import { runningVersion } from './fm1-version';
-import { convertible, convertKeep, convertText, drawerUpdateLine, drawerUpdateRefusal, olderFxDrawers, olderInstruments, updateFxDrawer, updateInstrument, updateLine, type Convertible } from './patch-update';
+import { convertible, convertKeep, convertText, drawerUpdateLine, drawerUpdateRefusal, olderFxDrawers, olderInstruments, updateFxDrawer, updateFxDrawersIn, updateInstrument, updateLine, type Convertible } from './patch-update';
 import { entryOf, sameBytes, truePresetNames } from './preset-fit';
 import { presetsSaved, sendToFm1 } from './preset-sync';
 import { FM1_PRESETS } from './presets';
@@ -41,6 +41,10 @@ export interface CatchUpPorts {
   palette(): Palette | null;
   /** the Library's lists to reread */
   refresh(): void;
+  /** the FM-1 slot the open patch was opened from (the palette's SlotOrigin), null none */
+  fm1Slot(): SlotOrigin | null;
+  /** that slot holds `o` now (Update FX drawer wrote it, or its Undo put it back) */
+  setFm1Slot(o: SlotOrigin): void;
 }
 
 /** the status line's offer for `p`: Update instrument first (it keeps the FX drawer: Update FX drawer may follow), else
@@ -73,19 +77,66 @@ export function updateOpen(ports: CatchUpPorts): void {
   ports.sayUndo(`Updated ${lines.join('; ')}`, () => ports.undo());
 }
 
-/** Update FX drawer on every instrument of the open patch with an older factory FX drawer (D-1238): one undo step, its
- *  line with Undo. Refused while linked to an FM-1 older than 1.34.1, which would no longer play the presets saved with
- *  the older drawer. A linked FM-1 gets the change as any structural one (Live), its slot with Store on FM-1 */
-export function drawerOpen(ports: CatchUpPorts): void {
-  const refused = ports.device.connected ? drawerUpdateRefusal(runningVersion(ports.device.info)) : null;
+/**
+ * Update FX drawer on every instrument of the open patch with an older factory FX drawer (D-1238): one undo step, its
+ * line with Undo. Refused while linked to an FM-1 older than 1.34.1, which would no longer play the presets saved with
+ * the older drawer. A patch opened from an FM-1 slot (fm1Slot) has that slot written too (the existing store path,
+ * DeviceLink.uploadSlot, under the slot's name): the slot's own patch updated the same, not the editor's other edits or
+ * a palette entry's presets, and only while the slot holds the bytes it was opened from, else nothing is updated
+ * (owner 2026-12-04: the editor said it worked and the slot kept its old drawer). The Undo puts the slot's bytes back
+ * too. Any other patch is updated in the editor (Live sends it as any structural change); Store on FM-1 keeps it.
+ */
+export async function drawerOpen(ports: CatchUpPorts): Promise<void> {
+  const d = ports.device;
+  const refused = d.connected ? drawerUpdateRefusal(runningVersion(d.info)) : null;
   if (refused) return ports.say(refused);
+  const origin = d.connected ? ports.fm1Slot() : null;
+  let slot: Patch | null = null;
+  if (origin) {
+    let now: Uint8Array | null;
+    try {
+      now = await d.readSlotBin(origin.slot);
+    } catch (e) {
+      return ports.say(`FM-1 slot ${origin.slot + 1} could not be read (${(e as Error).message}): nothing was updated`);
+    }
+    if (!now || !sameBytes(now, origin.bin)) return ports.say(`FM-1 slot ${origin.slot + 1} no longer holds the ${origin.name} opened from it: it changed since, on the FM-1 or stored from elsewhere. Nothing was updated: open it again, then Update FX drawer`);
+    const base = origin.patch ?? (await readFm1Bin(d, now, origin.name))?.patch;
+    slot = (base && updateFxDrawersIn(base)?.patch) ?? null;
+  }
   let lines: string[] = [];
   const ok = ports.transact(() => {
     const p = ports.patch();
     lines = olderFxDrawers(p).flatMap((o) => { const u = updateFxDrawer(p, o.asm); return u ? [drawerUpdateLine(u)] : []; });
   });
   if (!ok || !lines.length) return ports.say('No FX drawer to update: it does not become today\'s factory drawer keeping every effect');
-  ports.sayUndo(`Updated ${lines.join('; ')}${ports.device.connected ? ' (Store on FM-1 keeps it in the FM-1\'s slot)' : ''}`, () => ports.undo());
+  const what = lines.join('; ');
+  if (!origin || !slot) return ports.sayUndo(`Updated in the editor; Store on FM-1 to keep it. ${what}`, () => ports.undo());
+  const n = origin.slot + 1;
+  let sent: Sent;
+  try {
+    sent = await d.uploadSlot(origin.slot, origin.name, slot);
+  } catch (e) {
+    return ports.sayUndo(`Updated in the editor; writing FM-1 slot ${n} failed (${(e as Error).message}): Store on FM-1 to keep it. ${what}`, () => ports.undo());
+  }
+  ports.setFm1Slot({ ...origin, bin: sent.bin, patch: slot });
+  ports.refresh();
+  // (the slot's bytes go back only while it holds what this wrote)
+  const back = async (): Promise<string> => {
+    try {
+      const now = await d.readSlotBin(origin.slot);
+      if (!now || !sameBytes(now, sent.bin)) return `The FX drawer is back as before in the editor; FM-1 slot ${n} changed since, so it was left as it is`;
+      await d.uploadSlotBin(origin.slot, origin.name, origin.bin);
+    } catch (e) {
+      return `The FX drawer is back as before in the editor; putting FM-1 slot ${n} back failed (${(e as Error).message})`;
+    }
+    ports.setFm1Slot(origin);
+    ports.refresh();
+    return `The FX drawer is back as before, in the editor and in FM-1 slot ${n}`;
+  };
+  ports.sayUndo(`Updated the FX drawer of slot ${n} on the FM-1. ${what}${sent.inline.length ? ` ${storeFullText(origin.name, sent.inline)}` : ''}`, () => {
+    ports.undo();
+    void back().then((t) => ports.say(t));
+  });
 }
 
 /** Convert the open patch (Q19); the editor then holds the factory patch with the presets */

@@ -79,6 +79,12 @@ export function entryPresets(patch: Patch, extra: readonly Preset[] = []): { nam
  *  another instrument left the editor behind once its candidates were gone) */
 export interface PaletteCopy { slot: number; name: string; patch: Patch }
 
+/** the FM-1 slot a patch the palette opened came from (catch-up.ts writes it back, D-1238): its number and name, the
+ *  bytes it held then (SLOT_GET), and the patch those bytes are when this browser had it byte for byte or read it back
+ *  from them (the entry's presets not applied); null: the copy opened is one of the slot's name and length that the
+ *  slot does not hold byte for byte, so its patch is read back from `bin` when needed */
+export interface SlotOrigin { slot: number; name: string; bin: Uint8Array; patch: Patch | null }
+
 /** a slot name `label` numbered k, as Add to palette names a slot whose name another patch has (the preset rule, "Bright
  *  2"), within the NAME_BYTES characters the FM-1 keeps: "MY PAD 2" */
 const numberedName = (label: string, k: number): string => `${label.slice(0, NAME_BYTES - 1 - String(k).length)} ${k}`;
@@ -243,11 +249,13 @@ export interface PalettePorts {
    *  to the FM-1 */
   current(): Patch;
   /** open `patch` in the editor as the current patch, keeping its candidates (the patch it replaces joins them);
-   *  `adopt`: the FM-1 plays it already (a switch under Live): no upload */
-  open(patch: Patch, o: { adopt: boolean; from: string }): void;
+   *  `adopt`: the FM-1 plays it already (a switch under Live): no upload; `slot`: the FM-1 slot it came from, as it held
+   *  it (none when the firmware cannot send a slot back or its read failed) */
+  open(patch: Patch, o: { adopt: boolean; from: string; slot?: SlotOrigin }): void;
   /** under Live the FM-1 plays a palette position that holds the editor's patch as it is (it saved it there: HOME + a
-   *  black key held): the editor keeps its patch, and Live edits go on to the FM-1's */
-  kept(): void;
+   *  black key held): the editor keeps its patch, and Live edits go on to the FM-1's; `slot`: that position's slot, which
+   *  holds it byte for byte */
+  kept(slot?: SlotOrigin): void;
   /** turn Live sync off and say why */
   liveOff(why: string): void;
   say(text: string): void;
@@ -1099,13 +1107,17 @@ export class Palette {
    *  patch the FM-1 sent back (true, nothing opened, when `stale` says a newer palette came meanwhile). A copy its slot
    *  holds byte for byte comes first (exactCopy), kept for the switches after (keepCopy); then a saved patch of the slot's
    *  name and length, or with firmware that cannot send a slot back, first the copy this browser kept of the sound it put
-   *  there; with none, the slot read from the FM-1 (readFm1Slot), said with `lead` before the position's name */
+   *  there; with none, the slot read from the FM-1 (as readFm1Slot), said with `lead` before the position's name. The
+   *  editor is told the slot and the bytes it held (SlotOrigin) whenever they were read */
   private async open(pos: number, adopt: boolean, stale = (): boolean => false, lead = `Palette ${pos + 1}`): Promise<boolean> {
     const p = this.now?.positions[pos];
     if (!p) return false;
-    const copy = await this.copyAt(p);
+    const d = this.ports.device, bins = new Map<number, Uint8Array | null>();
+    const copy = await this.copyAt(p, bins);
     if (stale()) return true;   // (a newer palette came meanwhile: it follows on its own)
-    const read = copy || p.state !== 1 ? null : await readFm1Slot(this.ports.device, p.slot, p.name);
+    // (exactCopy read the slot already when this browser has a patch of its length)
+    const held = bins.get(p.slot) ?? (copy || p.state !== 1 || !d.readsSlots ? null : await d.readSlotBin(p.slot).catch(() => null));
+    const read = copy || !held ? null : await readFm1Bin(d, held, p.name);
     if (stale()) return true;
     const from = copy?.patch ?? read?.patch;
     if (!from) return false;
@@ -1113,7 +1125,8 @@ export class Palette {
     const e = this.entries[pos];
     const gone = e ? applyEntry(patch, e) : [];
     const own = this.ownVersion(patch);
-    this.ports.open(own ?? patch, { adopt, from: !copy || copy.factory ? '' : copy.name });
+    const slot = held ? { slot: p.slot, name: p.name, bin: held, patch: copy?.exact ? structuredClone(copy.patch) : read?.patch ?? null } : undefined;
+    this.ports.open(own ?? patch, { adopt, from: !copy || copy.factory ? '' : copy.name, slot });
     // (the candidate heard keeps its own tempo and patterns, the FM-1 plays the slot's, D-1240: said, nothing sent back)
     const plays = own ? slotPlays(own, patch) : '';
     const lacks = gone.length ? `this browser has not got the preset${gone.length > 1 ? 's' : ''} ${gone.join(', ')}` : '';
@@ -1124,12 +1137,13 @@ export class Palette {
   }
 
   /** this browser's copy of position `p`'s patch, as a switch opens it: one its slot holds byte for byte first
-   *  (exactCopy), kept for the switches after (keepCopy); then a saved patch of the slot's name and length, or with
-   *  firmware that cannot send a slot back, first the copy this browser kept of the sound it put there. Null without one */
-  private async copyAt(p: PalettePos): Promise<KnownCopy | null> {
-    const exact = await this.exactCopy(p);
+   *  (exactCopy, `exact`), kept for the switches after (keepCopy); then a saved patch of the slot's name and length, or
+   *  with firmware that cannot send a slot back, first the copy this browser kept of the sound it put there. Null without
+   *  one. The slot's bytes, when read, go into `bins` */
+  private async copyAt(p: PalettePos, bins = new Map<number, Uint8Array | null>()): Promise<(KnownCopy & { exact?: true }) | null> {
+    const exact = await this.exactCopy(p, bins);
     if (exact) this.keepCopy(p.slot, p.name, exact.patch);
-    return exact ?? positionCopy(p, this.ports.candidates(), undefined, this.ports.device.readsSlots ? [] : this.copies);
+    return exact ? { ...exact, exact: true } : positionCopy(p, this.ports.candidates(), undefined, this.ports.device.readsSlots ? [] : this.copies);
   }
 
   /**
@@ -1858,8 +1872,9 @@ export class Palette {
   /** the copy of `p`'s patch that its slot holds byte for byte (SLOT_GET; firmware that cannot send a slot back: none):
    *  the editor's own version first (versions: the patch on screen, the current patch, the candidates: a sound added from
    *  a candidate has no other copy), then a saved patch of the slot's name or the name before its number, then the copy
-   *  this browser kept of the sound it put there (a candidate gone since, another patch opened since) */
-  private async exactCopy(p: PalettePos): Promise<KnownCopy | null> {
+   *  this browser kept of the sound it put there (a candidate gone since, another patch opened since). The slot's bytes,
+   *  when read, go into `bins` */
+  private async exactCopy(p: PalettePos, bins = new Map<number, Uint8Array | null>()): Promise<KnownCopy | null> {
     const d = this.ports.device;
     if (p.state !== 1 || !d.readsSlots) return null;
     const known: KnownCopy[] = [
@@ -1878,6 +1893,7 @@ export class Palette {
     }
     if (!fits.length) return null;
     const held = await d.readSlotBin(p.slot).catch(() => null);
+    bins.set(p.slot, held);
     return (held && fits.find((x) => sameBytes(held, x.bin))?.c) ?? null;
   }
 
@@ -1895,27 +1911,27 @@ export class Palette {
     if (this.taken !== now) return;   // (a newer palette came meanwhile: it follows on its own)
     if (mine) {
       this.keepCopy(p.slot, p.name, at);   // (the FM-1 stored the editor's patch there: a switch back opens it)
-      return this.ports.kept();
+      return this.ports.kept({ slot: p.slot, name: p.name, bin: mine, patch: structuredClone(at) });
     }
     if (await this.open(pos, true, () => this.taken !== now, `FM-1 switched to palette ${pos + 1}`)) return;
     this.ports.liveOff(`FM-1 switched to palette ${pos + 1} · ${p.name}: no copy in this browser, so Live sync is off`);
   }
 
   /** position `pos` plays `patch` as it is: its entry sets nothing on it, and its slot holds it byte for byte (SLOT_GET;
-   *  firmware that cannot send a slot back: never) */
-  private async holds(pos: number, patch: Patch): Promise<boolean> {
+   *  firmware that cannot send a slot back: never): the slot's bytes, else null */
+  private async holds(pos: number, patch: Patch): Promise<Uint8Array | null> {
     const d = this.ports.device, p = this.now?.positions[pos], e = this.entries[pos];
-    if (!p || p.state !== 1 || !e || !d.readsSlots) return false;
+    if (!p || p.state !== 1 || !e || !d.readsSlots) return null;
     let bin: Uint8Array;
     try {
       const applied = structuredClone(patch);
       applyEntry(applied, e);
       bin = d.encodeFor(patch);
-      if (bin.length !== p.len || !sameBytes(d.encodeFor(applied), bin)) return false;
+      if (bin.length !== p.len || !sameBytes(d.encodeFor(applied), bin)) return null;
     } catch {
-      return false;   // (over the FM-1's budget: not the patch it plays)
+      return null;   // (over the FM-1's budget: not the patch it plays)
     }
     const held = await d.readSlotBin(p.slot).catch(() => null);
-    return !!held && sameBytes(held, bin);
+    return held && sameBytes(held, bin) ? held : null;
   }
 }
