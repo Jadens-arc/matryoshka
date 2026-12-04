@@ -335,9 +335,10 @@ export class Palette {
   private atSlot: Patch | null = null;
   /** what Send to FM-1 left (PALETTE_FROM), until a palette read whose hashes differ */
   private sentFrom: SentFrom | null;
-  /** each slot's structure (binStructure), devices (binCore) and its devices' structures (the instrument versions) as last
-   *  read, with the name and binary length it had then (slotStructure); dropped when an FM-1 connects */
-  private structures = new Map<number, { name: string; length: number; key: string | null; core: string | null; versions: string[] }>();
+  /** each slot's binary, structure (binStructure), devices (binCore), its devices' structures (the instrument versions)
+   *  and patch (readFm1Bin, once asked: slotPatch) as last read, with the name and binary length it had then
+   *  (slotStructure); dropped when an FM-1 connects */
+  private structures = new Map<number, { name: string; length: number; bin: Uint8Array; key: string | null; core: string | null; versions: string[]; read?: Patch | null }>();
 
   constructor(private ports: PalettePorts, private storage: Pick<Storage, 'getItem' | 'setItem'> | null = globalThis.localStorage ?? null) {
     const kept = loadKept(storage);
@@ -775,7 +776,7 @@ export class Palette {
     if (!bins.has(s.slot)) {
       const bin = await this.ports.device.readSlotBin(s.slot).catch(() => null);
       bins.set(s.slot, bin);
-      if (bin) this.structures.set(s.slot, { name: s.name, length: s.length, key: binStructure(bin), core: binCore(bin), versions: (parseBinary(bin)?.extras ?? []).flatMap((e) => (e.structure ? [hex(e.structure)] : [])) });
+      if (bin) this.structures.set(s.slot, { name: s.name, length: s.length, bin, key: binStructure(bin), core: binCore(bin), versions: (parseBinary(bin)?.extras ?? []).flatMap((e) => (e.structure ? [hex(e.structure)] : [])) });
     }
     return bins.get(s.slot) ?? null;
   }
@@ -790,10 +791,23 @@ export class Palette {
     return bin ? (core ? binCore : binStructure)(bin) : null;
   }
 
+  /** slot `s`'s patch as read back (readFm1Bin): kept with its structure while the slot keeps its name and binary length
+   *  (slotStructure), else read now (`bins`, readSlot); null when it cannot be read */
+  private async slotPatch(s: SlotInfo, bins: Map<number, Uint8Array | null>): Promise<Patch | null> {
+    const kept = this.structures.get(s.slot), same = kept && kept.name === s.name && kept.length === s.length ? kept : null;
+    if (same?.read !== undefined) return same.read;
+    const bin = same ? same.bin : await this.readSlot(s, bins);
+    const read = bin ? ((await readFm1Bin(this.ports.device, bin, s.name))?.patch ?? null) : null;
+    const now = this.structures.get(s.slot);
+    if (now && now.bin === bin) now.read = read;
+    return read;
+  }
+
   /** how many entries play a slot holding an instrument made on an older version of it, or name a preset the FM-1 keeps
    *  for an older form of the slot's FX drawer (olderDrawerRecord: it plays the bare patch then; 1.34.1) (Update palette's
-   *  count, owner 2026-12-02, Q15): each slot's devices as last read while its name and length stay (slotStructure), else
-   *  read now. Null without an FM-1 that keeps a palette and sends its slots back */
+   *  count, owner 2026-12-02, Q15): each slot's devices and patch as last read while its name and length stay
+   *  (slotStructure, slotPatch), else read now: counted again as the palette changes, it reads only the slots that
+   *  changed. Null without an FM-1 that keeps a palette and sends its slots back */
   async olderEntries(): Promise<number | null> {
     const d = this.ports.device;
     if (!this.linked || !d.readsSlots || !this.now) return null;
@@ -814,9 +828,9 @@ export class Palette {
   private async namesOlderDrawer(pos: number, s: SlotInfo, bins: Map<number, Uint8Array | null>, list: { on?: DevicePresetEntry[] }): Promise<boolean> {
     const e = this.entries[pos];
     if (!e?.devices.some((x) => x.name) || !this.ports.device.hasPresets) return false;
-    const bin = await this.readSlot(s, bins), read = bin && (await readFm1Bin(this.ports.device, bin, s.name));
-    if (!read) return false;
-    for (const x of e.devices) if (await this.olderDrawerRecord(read.patch, x, list)) return true;
+    const slot = await this.slotPatch(s, bins);
+    if (!slot) return false;
+    for (const x of e.devices) if (await this.olderDrawerRecord(slot, x, list)) return true;
     return false;
   }
 

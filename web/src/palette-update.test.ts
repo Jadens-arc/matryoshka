@@ -4,7 +4,7 @@
 // version folds onto its factory slot, the user's own patch is rewritten with today's instrument, an older preset an
 // entry names is translated and sent; one summary line per entry, one Undo.
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceName } from './bank';
 import { DeviceLink } from './device';
 import { currentValues, setFactoryPresets } from './device-presets';
@@ -180,6 +180,27 @@ describe('Update palette on the FM-1 (Q15: "Replaces the Consolidate / Fold anyw
     await r.undo!();
     await fm1.quiet();
     expect(fm1.presets.map((p) => p.structure)).toEqual([structureOf(old, a)]);
+  });
+
+  it('counted again as the palette changes, Update palette\'s count reads back only the slots that changed (1.34.1: an entry naming presets does not read its slot again)', async () => {
+    const { fm1, link, palette } = await reset();
+    const slotPatch = FM1_PRESETS['Algo Four']();
+    engine(slotPatch).preset = 'Velour';
+    fm1.entries[0] = entryOf(slotPatch, ALGO, 'ALGO FOUR');
+    await palette.connected();
+    const reads = vi.spyOn(link, 'readSlotBin');
+    expect(await palette.olderEntries()).toBe(0);
+    expect(reads.mock.calls.map(([s]) => s)).toEqual([ALGO]);
+    reads.mockClear();
+    expect(await palette.olderEntries()).toBe(0);
+    expect(reads).not.toHaveBeenCalled();
+    // (an entry added on another slot, as Add to palette does: that slot alone is read)
+    const mono = NAMES.indexOf('Monolith D');
+    fm1.entries[1] = entryOf(FM1_PRESETS['Monolith D'](), mono, 'MONOLITH D');
+    palette.received(await link.readPalette());
+    await vi.waitFor(() => expect(palette.now?.positions[1]?.state).toBe(1));
+    expect(await palette.olderEntries()).toBe(0);
+    expect(reads.mock.calls.map(([s]) => s)).toEqual([mono]);
   });
 
   it('a palette of today\'s factory sounds is up to date', async () => {
