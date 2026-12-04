@@ -5,8 +5,9 @@
  *   SMP_PUT  0x08  num u8, index u8, count u8, slot u8, name[20]: the piece CHUNK uploaded into m1_up (its record data,
  *                  D-1609) into slot `slot`. Index 0 begins the write; index count - 1 ends it: the new sample stands
  *                  and the old write's pieces go. -> ACK (seq: index, aux: num). S_USED: the slot holds a patch or another
- *                  sample's piece; S_RANGE: no whole upload, a piece out of order, or the last piece leaves no whole sample
- *                  (the write is dropped and the old sample, where still whole, plays again); S_FLASH: no flash the
+ *                  sample's piece; S_RANGE: no whole upload, a piece out of order, piece 0 with a flag this firmware does
+ *                  not know (D-1623: nothing is written, the old sample plays on), or the last piece leaves no whole
+ *                  sample (the write is dropped and the old sample, where still whole, plays again); S_FLASH: no flash the
  *                  firmware knows, or the write failed.
  *   SMP_DEL  0x09  num u8: every piece of sample num erased; its slots are empty patch slots again. -> ACK (seq: num)
  *   SMP_INFO 0x0A  num u8 -> SMP (0x6D): num, whole u8, count u8, root u8, flags u8, name[20], frames, start, loop start,
@@ -60,7 +61,8 @@ static uint32_t smp_cmd_put(const uint8_t *d, uint32_t len)
     uint32_t num = d[0], index = d[1], count = d[2], slot = d[3], i;
     char name[M1_NAME];
     if (len < 4u + M1_NAME || !m1_up_total || m1_up_got != m1_up_total || num < 1u || num > SMP_MAX || !count
-        || index >= count || slot >= bank_slots)
+        || index >= count || slot >= bank_slots
+        || (index == 0u && (m1_up[sizeof(smp_piece_t) + 21u] & ~SMP_FLAGS)))   /* (smp_info_t flags, D-1623) */
         return S_RANGE;
     if (!m1_flash_ok())
         return S_FLASH;

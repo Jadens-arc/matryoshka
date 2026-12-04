@@ -5593,7 +5593,8 @@ export function exp2q16(e: number): number {
 /** the Sampler's rate is worked out again every SAMPLER_SPAN samples (from the pitch at that sample), and held between */
 export const SAMPLER_SPAN = 8;
 /** the fastest it reads its sample: 2 stored frames a sample (Q16), two octaves above the root (D-1622: decoding is its
- * cost, which grows with the speed; cpu.ts charges a patched pitch at this) */
+ * cost, which grows with the speed; cpu.ts charges a patched pitch at this); a half-rate sample: half of it, the same two
+ * octaves (D-1623) */
 export const SAMPLER_INC_MAX = 2 << 16;
 
 interface SamplerState {
@@ -5648,8 +5649,9 @@ function samplerSeek(s: SamplerState, x: StoredSample, from: number, at: AdpcmSt
  * past loop end, it plays on to loop end first (D-1618); with the release off and the loop on it keeps
  * looping. `pitch` (octaves, 0 = C4) plays it at its own speed at its root note; `tune` moves it -24..24 semitones. Linear
  * interpolation between stored values. Integers throughout, as engine.c m_sampler, so both engines give the same samples:
- * the rate is 2^(octaves + 15) frames a sample in Q16 (the sample's own rate is half the FM-1's), worked out when the gate
- * rises and every SAMPLER_SPAN samples, at most SAMPLER_INC_MAX.
+ * the rate is 2^(octaves + 15) frames a sample in Q16 (the sample's own rate is half the FM-1's; a half-rate sample's a
+ * quarter, so 2^(octaves + 14), D-1623), worked out when the gate rises and every SAMPLER_SPAN samples, at most
+ * SAMPLER_INC_MAX (half of it for a half-rate sample).
  */
 const sampler: ModuleImpl<SamplerState> = {
   def: {
@@ -5709,9 +5711,10 @@ const sampler: ModuleImpl<SamplerState> = {
         continue;
       }
       if (i % SAMPLER_SPAN === 0 || fresh) {
-        const e = q16s(pitch[i]) + Math.trunc((tune - ((x.root - 60) << 16)) / 12) + (15 << 16);
-        const inc = Math.min(SAMPLER_INC_MAX, exp2q16(Math.max(-0x80000000, Math.min(0x7fffffff, e))));
-        s.inc = scale === 1 ? inc : Math.min(SAMPLER_INC_MAX, Math.round(inc * scale));
+        const half = x.half ? 1 : 0, top = SAMPLER_INC_MAX >> half;
+        const e = q16s(pitch[i]) + Math.trunc((tune - ((x.root - 60) << 16)) / 12) + ((15 - half) << 16);
+        const inc = Math.min(top, exp2q16(Math.max(-0x80000000, Math.min(0x7fffffff, e))));
+        s.inc = scale === 1 ? inc : Math.min(top, Math.round(inc * scale));
       }
       // (the frame after loop end's last is loop start's, or the release point's when it leaves there: D-1621)
       const s1 = s.f + 1 !== x.loopEnd ? s.s1 : x.loop && !s.rel ? s.lsv : s.leave ? s.rlv : s.s1;

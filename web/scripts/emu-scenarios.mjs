@@ -3322,6 +3322,33 @@ async function main() {
         after.free && !after.list.some((s) => s.num === NUM && s.whole), JSON.stringify(after).slice(0, 300));
       const silent = await emu.notePeak(C4, 400);
       await check('stored sample: the Sampler is silent once its sample is gone', silent < 30, `peak ${silent}`);
+      // a half-rate sample (D-1623): the same 220 Hz tone stored at 11,029 Hz, 1 s in two slots; SMP_INFO says
+      // half rate, and the Sampler plays it at its pitch (220 Hz at its root C4, not the 440 Hz of its frames read at the
+      // usual rate); deleted again after
+      const half = await page.evaluate(async ([num]) => {
+        const { packSample } = await import('/src/adpcm.ts');
+        const t = window.__m1test, bank = await t.slots();
+        const pcm = Int16Array.from({ length: 11029 }, (_, i) => Math.round(12000 * Math.sin((2 * Math.PI * 220 * i) / 11029.5)));
+        const pieces = packSample({ num, name: 'HALF', pcm, root: 60, start: 0, loopStart: 1103, loopEnd: 1103 + 551, release: 1103 + 551, loop: true, releaseOn: true, half: true });
+        const free = bank.filter((s) => !s.used).map((s) => s.slot).slice(-pieces.length);
+        if (free.length < pieces.length) return { slots: [], why: `${free.length} empty slots` };
+        await t.sendSample(num, 'HALF', pieces.map((p) => Array.from(p)), free);
+        return { slots: free, list: await t.samples() };
+      }, [NUM]);
+      await check('stored sample: a half-rate sample of 1 s takes 2 slots and SMP_INFO says half rate', half.slots.length === 2
+        && half.list.some((s) => s.num === NUM && s.whole && s.half), JSON.stringify(half).slice(0, 300));
+      await emu.key(C4, true);
+      await emu.elapse(300);
+      const rec = await emu.record('stored-sample-half');
+      await emu.elapse(600);
+      const a = await rec.stop();
+      await emu.key(C4, false);
+      await emu.elapse(400);
+      const lv = (f) => toneLevel(a.l, a.rate, f, 0, a.l.length) + toneLevel(a.r, a.rate, f, 0, a.r.length);
+      const at220 = lv(220), at440 = lv(440);
+      await check('stored sample: C4 plays the half-rate tone at its pitch, 220 Hz (not 440 Hz)', at220 > 4 * at440 && at220 > 0.01,
+        `220 Hz ${(at220 * 1000).toFixed(2)}, 440 Hz ${(at440 * 1000).toFixed(2)} (thousandths)`);
+      await page.evaluate(([num]) => window.__m1test.deleteSample(num), [NUM]);
       await openSynced('Init');
     },
     // #1329 (D-1262, D-1042): the Harmonizer's RETRIG row on the polyphonic Hera 6 (chords need one: owner 2026-11-26), its

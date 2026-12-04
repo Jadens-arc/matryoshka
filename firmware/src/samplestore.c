@@ -10,7 +10,8 @@
  *     piece decodes on its own, D-1602), its audio bytes, and the write's uid (every piece of one write has the same);
  *   piece 0 only: smp_info_t (48 bytes): the sample's settings (D-1603) and the decoder state at start, loop start and
  *     release;
- *   the audio: 4-bit IMA ADPCM, two frames a byte, the low nibble first, at half the FM-1's rate.
+ *   the audio: 4-bit IMA ADPCM, two frames a byte, the low nibble first, at half the FM-1's rate (SMP_HALF: a quarter,
+ *     D-1623).
  * The record's name is the sample's name, in every piece.
  *
  * Writing a sample (the link, later): smp_begin(number, count) gives the write a new uid; smp_put writes each piece into
@@ -46,11 +47,13 @@ _Static_assert(sizeof(smp_piece_t) == 16u, "sample piece header");
 
 #define SMP_LOOP 1u                      /* smp_info_t flags: the loop is on */
 #define SMP_RELEASE 2u                   /* the release is on */
+#define SMP_HALF 4u                      /* stored at half the usual rate, a quarter of the FM-1's (D-1623) */
+#define SMP_FLAGS 7u                     /* the flags this firmware knows: a sample with any other is refused (D-1623) */
 typedef struct {
     uint32_t frames;                     /* the sample's frames (two per audio byte; the last byte may hold one) */
     uint32_t start, loop_start, loop_end, release;   /* frames from the first */
     uint8_t root;                        /* the MIDI note it plays at its own speed */
-    uint8_t flags;                       /* SMP_LOOP, SMP_RELEASE */
+    uint8_t flags;                       /* SMP_LOOP, SMP_RELEASE, SMP_HALF */
     uint8_t rsv0[2];
     smp_state_t at_start, at_loop, at_release;   /* the decoder state at start, loop start and release */
     uint32_t rsv1[3];
@@ -126,7 +129,7 @@ static int smp_info_of(uint32_t n, uint32_t uid, smp_info_t *inf, uint32_t *byte
     }
     if (!got || inf->frames < 1u || inf->frames > 2u * total || inf->frames + 1u < 2u * total
         || inf->start >= inf->frames || inf->loop_start < inf->start || inf->loop_end <= inf->loop_start
-        || inf->loop_end > inf->frames || inf->release > inf->frames || inf->root > 127u
+        || inf->loop_end > inf->frames || inf->release > inf->frames || inf->root > 127u || (inf->flags & ~SMP_FLAGS)
         || inf->at_start.step > 88u || inf->at_loop.step > 88u || inf->at_release.step > 88u)
         return -1;
     if (bytes)

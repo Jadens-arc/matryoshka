@@ -15,6 +15,10 @@ import { feedModel, outputRead, scaledSumInto, sourcesInto, stereoAt } from './f
 import { rackTargets } from './rack-plan';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { shifted, WT_BUILTIN } from './wt-custom';
+import { STORED_SAMPLES } from './adpcm';
+
+/** the Sampler's `sample` number whose survey sample is half rate (tools/cpu/prof.c PROF_HALF, D-1623) */
+export const SAMPLER_HALF_ROW = 8;
 
 /** what changes a module's cost: a choice / switch / small integer (its measured values, the nearest one counts), a number
  * being above its minimum (the oscillator's FM index turns FM mode on), a number across its range (measured points,
@@ -238,7 +242,10 @@ function place(d: CostDim, m: ModuleInst, inputs: Set<string>, outputs: Set<stri
     return [[i < 0 ? d.exact.length : i, 1]];
   }
   if ('values' in d) {
-    const v = paramOf(m, d.param);
+    let v = paramOf(m, d.param);
+    // a Sampler's measured rows (tools/cpu/prof.c): numbers 1..7 hold a sample at the usual rate, SAMPLER_HALF_ROW one at half
+    // rate (D-1623). A number counts as the half-rate row when the editor's copy of its sample is half rate, else as row 1
+    if (m.type === 'sampler' && d.param === 'sample' && Math.round(v) >= 1) v = STORED_SAMPLES[Math.round(v)]?.half ? SAMPLER_HALF_ROW : 1;
     return [[d.values.indexOf(nearest(d.values, v)), 1]];
   }
   if ('above' in d) return [[moved.has(d.param) || paramOf(m, d.param) > d.above ? 1 : 0, 1]];

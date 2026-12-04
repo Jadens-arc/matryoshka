@@ -86,17 +86,20 @@ const END_DEFAULT = 128 * 180;
 // The stored samples the Sampler kits play (D-1612): the same pieces go to the reference engine (setStoredSample) and, in
 // samples.smp beside the kits, to the C engine (host_test load_samples, eng_sample_set). 1: a decaying tone over three
 // pieces with its loop and release on (root A3); 2: a short noisy hit in one piece, nothing on (root C4); 3: a loop that
-// ends at its last frame with the release off (root C4).
+// ends at its last frame with the release off (root C4); 4: the tone at half rate, over two pieces, its loop and release
+// on (root A3, D-1623).
 const GOLDEN_SAMPLES: SampleSpec[] = (() => {
   let x = 7;
   const rnd = (): number => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) >>> 16) - 32768;
   const tone = Int16Array.from({ length: 20000 }, (_, i) => Math.round(Math.exp(-i / 9000) * (16000 * Math.sin((2 * Math.PI * 220 * i) / 22059) + 5000 * Math.sin((2 * Math.PI * 661 * i) / 22059))));
   const hit = Int16Array.from({ length: 3000 }, (_, i) => Math.round(Math.exp(-i / 500) * rnd() * 0.7));
   const pad = Int16Array.from({ length: 9000 }, (_, i) => Math.round(9000 * Math.sin((2 * Math.PI * 130.8 * i) / 22059) + rnd() / 16));
+  const halfTone = Int16Array.from({ length: 10000 }, (_, i) => Math.round(Math.exp(-i / 4500) * (16000 * Math.sin((2 * Math.PI * 220 * i) / 11029.5) + 5000 * Math.sin((2 * Math.PI * 661 * i) / 11029.5))));
   return [
     { num: 1, name: 'GOLDEN TONE', pcm: tone, root: 57, start: 0, loopStart: 6017, loopEnd: 9033, release: 15001, loop: true, releaseOn: true },
     { num: 2, name: 'GOLDEN HIT', pcm: hit, root: 60, start: 40, loopStart: 100, loopEnd: 200, release: 0, loop: false, releaseOn: false },
     { num: 3, name: 'GOLDEN PAD', pcm: pad, root: 60, start: 0, loopStart: 4500, loopEnd: 9000, release: 0, loop: true, releaseOn: false },
+    { num: 4, name: 'GOLDEN HALF', pcm: halfTone, root: 57, start: 0, loopStart: 3009, loopEnd: 4517, release: 7500, loop: true, releaseOn: true, half: true },
   ];
 })();
 {
@@ -932,6 +935,14 @@ kit('sampler-poly', (add, wire) => {
   const a = add('sampler', 0, 0, { sample: 1, level: 1 });
   wire(kb, 'pitch', a, 'pitch'); wire(kb, 'gate', a, 'gate'); wire(a, 'out', out, 'l');
 }, 4);
+// the half-rate tone (D-1623): played from the keys at its pitch (left), and six octaves up through tune and a high pitch,
+// held to its fastest rate, half the usual sample's (right)
+kit('sampler-half', (add, wire) => {
+  const kb = add('fm1', 0, 0), out = add('output', 0, 0, { level: 1 }), hi = add('const', 0, 0, { value: 4 });
+  const a = add('sampler', 0, 0, { sample: 4, level: 1 }), b = add('sampler', 0, 0, { sample: 4, tune: 24, level: 0.6 });
+  wire(kb, 'pitch', a, 'pitch'); wire(kb, 'gate', a, 'gate'); wire(hi, 'out', b, 'pitch'); wire(kb, 'gate', b, 'gate');
+  wire(a, 'out', out, 'l'); wire(b, 'out', out, 'r');
+});
 // modulation scaling (#526): the Range module (a curve, unclamped past its input range; clamped and inverted), its curve
 // moved through p1; a depth past 1 (up to 2) on both pins; a bipolar macro range next to a plain one
 kit('range-curve', (add, wire) => {

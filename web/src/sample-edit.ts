@@ -3,7 +3,7 @@
 // mono and resampled to the stored rate (SAMPLE_RATE, half the FM-1's), whole numbers for the encoder, points snapped to
 // a zero crossing, a trimmed sample laid out as a SampleSpec, free slots for its pieces on the FM-1, and the copies this
 // browser keeps (the editor's engine plays them: adpcm.ts STORED_SAMPLES).
-import { adpcmDecode, packSample, pieceFirst, piecesFor, readSample, SAMPLE_MAX, SAMPLE_RATE, type SampleSpec } from './adpcm';
+import { adpcmDecode, HALF_RATE, packSample, pieceFirst, piecesFor, readSample, SAMPLE_MAX, SAMPLE_RATE, type SampleSpec } from './adpcm';
 
 /** the channels of a decoded audio file (an AudioBuffer has them) */
 export interface Channels {
@@ -73,8 +73,8 @@ export function snapZero(pcm: ArrayLike<number>, at: number, radius = 400): numb
   return best < 0 ? at : best;
 }
 
-/** what the page sets: the audio, the part of it kept (from, to: frames of `pcm`, to exclusive), and the points within
- *  the whole audio's frames */
+/** what the page sets: the audio (at SAMPLE_RATE), the part of it kept (from, to: frames of `pcm`, to exclusive), and the
+ *  points within the whole audio's frames; half: store it at HALF_RATE (off as made, D-1623) */
 export interface SampleEdit {
   num: number;
   name: string;
@@ -88,20 +88,24 @@ export interface SampleEdit {
   root: number;
   loop: boolean;
   releaseOn: boolean;
+  half?: boolean;
 }
 
-/** the kept part as a SampleSpec: the points made relative to its start and held inside it */
+/** the kept part as a SampleSpec: the points made relative to its start and held inside it. A half-rate edit is resampled
+ *  to HALF_RATE and its points halved (D-1623) */
 export function specOf(e: SampleEdit): SampleSpec {
   const from = Math.max(0, Math.min(e.pcm.length - 1, Math.round(e.from))), to = Math.max(from + 1, Math.min(e.pcm.length, Math.round(e.to)));
-  const n = to - from, at = (v: number, hi: number): number => Math.max(0, Math.min(hi, Math.round(v) - from));
+  const k = e.half ? 2 : 1, kept = e.pcm.subarray(from, to);
+  const pcm = k === 1 ? kept : Int16Array.from(resample(Float32Array.from(kept), SAMPLE_RATE, HALF_RATE), (v) => Math.max(-32768, Math.min(32767, Math.round(v))));
+  const n = pcm.length, at = (v: number, hi: number): number => Math.max(0, Math.min(hi, Math.round((Math.round(v) - from) / k)));
   const start = at(e.start, n - 1), loopStart = Math.max(start, at(e.loopStart, n - 1)), loopEnd = Math.max(loopStart + 1, at(e.loopEnd, n));
-  return { num: e.num, name: e.name, pcm: e.pcm.subarray(from, to), root: e.root, start, loopStart, loopEnd: Math.min(n, loopEnd),
-    release: at(e.release, n), loop: e.loop, releaseOn: e.releaseOn };
+  return { num: e.num, name: e.name, pcm, root: e.root, start, loopStart, loopEnd: Math.min(n, loopEnd),
+    release: at(e.release, n), loop: e.loop, releaseOn: e.releaseOn, ...(e.half ? { half: true } : {}) };
 }
 
-/** what a sample of `frames` costs: its slots on the FM-1, its seconds, its stored bytes */
-export function costOf(frames: number): { slots: number; seconds: number; bytes: number } {
-  return { slots: piecesFor(frames), seconds: frames / SAMPLE_RATE, bytes: (frames + 1) >> 1 };
+/** what a sample of `frames` stored values costs: its slots on the FM-1, its seconds, its stored bytes */
+export function costOf(frames: number, half = false): { slots: number; seconds: number; bytes: number } {
+  return { slots: piecesFor(frames), seconds: frames / (half ? HALF_RATE : SAMPLE_RATE), bytes: (frames + 1) >> 1 };
 }
 
 /** `need` slots that hold nothing (`used`: those that hold a patch or a piece of another sample), from the top of the
@@ -174,18 +178,21 @@ export function packEdit(e: SampleEdit, slots = 48): { spec: SampleSpec; pieces:
 }
 
 /** a stored sample's pieces back to an edit: its audio decoded (as the engines play it) and its settings; null when they
- *  make no whole sample. Encoding it again loses a little more (each pass through the encoder rounds again) */
+ *  make no whole sample. A half-rate sample comes back at SAMPLE_RATE, its points doubled (D-1623). Encoding it again
+ *  loses a little more (each pass through the encoder rounds again) */
 export function editOf(num: number, name: string, pieces: Uint8Array[]): SampleEdit | null {
   const s = readSample(pieces);
   if (!s) return null;
-  const pcm = new Int16Array(s.frames);
+  let pcm = new Int16Array(s.frames);
   s.audio.forEach((audio, k) => {
     const first = pieceFirst(k), v = new DataView(pieces[k].buffer, pieces[k].byteOffset);
     const n = Math.min(2 * audio.length, s.frames - first);
     pcm.set(adpcmDecode(audio, n, 0, { pred: v.getInt16(4, true), step: pieces[k][6] }), first);
   });
-  return { num, name, pcm, from: 0, to: s.frames, start: s.start, loopStart: s.loopStart, loopEnd: s.loopEnd, release: s.release,
-    root: s.root, loop: s.loop, releaseOn: s.releaseOn };
+  const k = s.half ? 2 : 1;
+  if (s.half) pcm = Int16Array.from(resample(Float32Array.from(pcm), HALF_RATE, SAMPLE_RATE), (x) => Math.max(-32768, Math.min(32767, Math.round(x))));
+  return { num, name, pcm, from: 0, to: pcm.length, start: k * s.start, loopStart: k * s.loopStart, loopEnd: k * s.loopEnd,
+    release: k * s.release, root: s.root, loop: s.loop, releaseOn: s.releaseOn, ...(s.half ? { half: true } : {}) };
 }
 
 /** 16-bit mono PCM as a WAV file */

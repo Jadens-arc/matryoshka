@@ -32,6 +32,8 @@ export interface SampleInfo {
   root: number;
   loop: boolean;
   releaseOn: boolean;
+  /** stored at half the usual rate (D-1623) */
+  half: boolean;
   frames: number;
   start: number;
   loopStart: number;
@@ -49,7 +51,7 @@ export function parseSmpInfo(payload: number[]): SampleInfo | null {
   if (payload.length < INFO_LEN + count) return null;
   const nameEnd = payload.slice(5, 5 + NAME_LEN).indexOf(0);
   return {
-    num: payload[0], whole: !!payload[1], root: payload[3], loop: !!(payload[4] & 1), releaseOn: !!(payload[4] & 2),
+    num: payload[0], whole: !!payload[1], root: payload[3], loop: !!(payload[4] & 1), releaseOn: !!(payload[4] & 2), half: !!(payload[4] & 4),
     name: String.fromCharCode(...payload.slice(5, 5 + (nameEnd < 0 ? NAME_LEN : nameEnd))),
     frames: u32(payload, 25), start: u32(payload, 29), loopStart: u32(payload, 33), loopEnd: u32(payload, 37), release: u32(payload, 41),
     slots: payload.slice(INFO_LEN, INFO_LEN + count),

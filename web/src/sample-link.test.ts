@@ -79,9 +79,10 @@ describe('stored samples over the link (D-1614)', () => {
 
   it('reads SMP: the settings, the name and the slots', () => {
     const p = [3, 1, 2, 57, 3, ...[65, 66, 0], ...new Array(17).fill(0), 40, 35, 0, 0, 0, 0, 0, 0, 232, 3, 0, 0, 136, 19, 0, 0, 88, 27, 0, 0, 12, 13];
-    expect(parseSmpInfo(p)).toEqual({ num: 3, whole: true, name: 'AB', root: 57, loop: true, releaseOn: true, frames: 9000, start: 0,
+    expect(parseSmpInfo(p)).toEqual({ num: 3, whole: true, name: 'AB', root: 57, loop: true, releaseOn: true, half: false, frames: 9000, start: 0,
       loopStart: 1000, loopEnd: 5000, release: 7000, slots: [12, 13] });
     expect(parseSmpInfo(p.slice(0, 46))).toBeNull();   // (says 2 slots, carries 1)
+    expect(parseSmpInfo([...p.slice(0, 4), 7, ...p.slice(5)])).toMatchObject({ loop: true, releaseOn: true, half: true });   // (D-1623)
   });
 
   it('sends each piece as CHUNKs then SMP_PUT into its slot, and reads it back the same', async () => {

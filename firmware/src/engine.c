@@ -30,7 +30,7 @@ typedef struct {
     int32_t s0, s1, lsv, rlv;
     const uint8_t *pa;
     adpcm_t dec, at_loop, at_release;
-    uint8_t on, rel, g1, num, pk, leave, root, loop, rel_on, gen;   /* leave: the gate fell inside the loop: at loop end, on from the release point (D-1618) */
+    uint8_t on, rel, g1, num, pk, leave, root, loop, rel_on, gen, half;   /* leave: the gate fell inside the loop: at loop end, on from the release point (D-1618); half: stored at half the usual rate (D-1623) */
 } smp_voice_t;
 _Static_assert(sizeof(smp_voice_t) <= 136u, "the Sampler's state fits inst_t's union (the Delay's 136 bytes)");
 
@@ -14112,7 +14112,8 @@ static __attribute__((noinline)) void nto_edge(const node_t *nd, inst_t *it, uin
 #define ENG_SMP_AUDIO 3824u                      /* every other piece's (AUDIO) */
 #define SMP_SPAN 8u                              /* the rate is worked out every this many samples (modules.ts SAMPLER_SPAN) */
 #define SMP_INC_MAX (2u << 16)                   /* the fastest: 2 frames a sample, two octaves above the root (SAMPLER_INC_MAX,
-                                                  * D-1622: its decoding is the cost, and the CPU estimate charges this) */
+                                                  * D-1622: its decoding is the cost, and the CPU estimate charges this); a
+                                                  * half-rate sample: half of it, the same two octaves (D-1623) */
 typedef struct {
     const uint8_t *p0;                           /* piece 0's record data, 0: no sample */
     uint8_t n;                                   /* its pieces */
@@ -14185,7 +14186,7 @@ int eng_sample_set(uint32_t num, const uint8_t *const *pieces, const uint32_t *l
     le = smp_u32(in + 12);
     rel = smp_u32(in + 16);
     if (frames < 1u || frames > 2u * bytes || frames + 1u < 2u * bytes || start >= frames || ls < start || le <= ls
-        || le > frames || rel > frames || in[20] > 127u || in[26] > 88u || in[30] > 88u || in[34] > 88u)
+        || le > frames || rel > frames || in[20] > 127u || (in[21] & ~7u) || in[26] > 88u || in[30] > 88u || in[34] > 88u)
         return -1;
     s->n = (uint8_t)count;
     __asm__ volatile("" ::: "memory");
@@ -14268,6 +14269,7 @@ ENG_RARE ENG_SMALL void smp_start(smp_voice_t *v, const eng_sample_t *cur, uint3
     v->root = in[20];
     v->loop = in[21] & 1u;
     v->rel_on = in[21] >> 1 & 1u;
+    v->half = in[21] >> 2 & 1u;                  /* (stored at half the usual rate: an octave lower, D-1623) */
     v->at_loop = smp_state(in + 28);
     v->at_release = smp_state(in + 32);
     v->on = start + 1u < v->frames;
@@ -14326,9 +14328,9 @@ static void m_sampler(inst_t *it, uint32_t n)
             continue;
         }
         if (i % SMP_SPAN == 0u || fresh) {
-            int64_t e = (int64_t)pitch[i] + (tune - ((int32_t)v->root - 60) * 65536) / 12 + (15 << 16);
-            uint32_t inc = exp2_q16((int32_t)(e < INT32_MIN ? INT32_MIN : e > INT32_MAX ? INT32_MAX : e));
-            v->inc = inc < SMP_INC_MAX ? inc : SMP_INC_MAX;
+            int64_t e = (int64_t)pitch[i] + (tune - ((int32_t)v->root - 60) * 65536) / 12 + ((15 - (int32_t)v->half) << 16);
+            uint32_t inc = exp2_q16((int32_t)(e < INT32_MIN ? INT32_MIN : e > INT32_MAX ? INT32_MAX : e)), top = SMP_INC_MAX >> v->half;
+            v->inc = inc < top ? inc : top;
         }
         s1 = v->s1;                              /* (the frame after loop end's last is loop start's, or the release
                                                   * point's when it leaves there: D-1621) */

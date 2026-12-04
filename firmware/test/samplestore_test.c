@@ -383,6 +383,30 @@ static void api_tests(void)
         boot();
         CHECK(!smp_mask, "the boot erases it");
     }
+
+    /* the flags (D-1623): a half-rate sample stands like any other; one with a flag this firmware does not know (as a later
+     * firmware might write) never stands, and the boot erases it like a cut write, never a patch */
+    fresh();
+    {
+        sample_t c = {4, 1000u, 4u, 1u, {7}};
+        smp_info_t *inf;
+        CHECK(smp_begin(4, 1) == 0, "a write of sample 4 at half rate");
+        len = build_piece(&c, 0, p);
+        inf = (smp_info_t *)(p + sizeof(smp_piece_t));
+        inf->flags |= SMP_HALF;
+        CHECK(smp_put(7, "HALF", p, len) == 0 && smp_end() == 0 && smp_have(4), "a half-rate sample stands");
+        boot();
+        CHECK(smp_have(4), "and stays after a boot");
+        CHECK(!smp_delete(4) && !smp_mask, "and goes when deleted");
+        CHECK(smp_begin(4, 1) == 0, "a write of sample 4 with an unknown flag");
+        len = build_piece(&c, 0, p);
+        inf = (smp_info_t *)(p + sizeof(smp_piece_t));
+        inf->flags |= 8u;
+        CHECK(!patch_put(8, 31), "a patch in slot 8");
+        CHECK(smp_put(7, "LATER", p, len) == 0 && smp_end() == -1 && !smp_have(4), "an unknown flag (8): not whole");
+        boot();
+        CHECK(!smp_mask && patches_ok(), "the boot erases it; the patch stays");
+    }
 }
 
 /* the claim moves a sample's pieces as pieces, and counts them as taken slots */
