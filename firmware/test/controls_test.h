@@ -804,7 +804,7 @@ static int ct_listed(uint32_t i, uint32_t t)
     const char *r[HC_ROWS];
     uint32_t n = help_rows(t, r), k;
     for (k = 0; k < n; k++)
-        if (help_line[k] != CTL_PATCH && CTL_LINE[help_line[k]].row == i)
+        if (help_line[k] != CTL_PATCH && CTL_LINE_ROW[help_line[k]] == i)
             return 1;
     return 0;
 }
@@ -812,10 +812,10 @@ static int ct_listed(uint32_t i, uint32_t t)
 /* row i, which the sheet leaves out (controls.ts `listed: false`), works now: its line's condition holds */
 static int ct_applies(uint32_t i)
 {
-    uint32_t l;
-    for (l = 0; l < sizeof CTL_LINE / sizeof CTL_LINE[0]; l++)
-        if (CTL_LINE[l].row == i)
-            return !CTL_LINE[l].cond || !HC_FN[CTL_LINE[l].cond]() != !CTL_LINE[l].neg;
+    uint32_t l, c;
+    for (l = 0; l < CTL_NLINES; l++)
+        if (CTL_LINE_ROW[l] == i)
+            return !((c = CTL_COND[l]) & 127u) || !HC_FN[c & 127u]() != !(c >> 7);
     return 0;
 }
 
@@ -828,14 +828,16 @@ static int ct_shows(const char *t)
     return on_screen(b);
 }
 
-/* every {list} line of the DEVICE tab (controls.h CTL_LINE), "{list}" made name, is a row of the sheet now (and one is) */
+/* every {list} line of the DEVICE tab (its spec from the factory region's HELP section), "{list}" made name, is a row of
+ * the sheet now (and one is) */
 static int ct_list_named(const char *name)
 {
     const char *r[HC_ROWS];
     const uint8_t *l;
     uint32_t n = help_rows(0, r), k, lines = 0;
     for (l = CTL_SHEET[0][HS_DEVICE]; *l != CTL_END; l++) {
-        const char *spec = CTL_LINE[*l].spec, *m = spec ? strstr(spec, "{list}") : 0;
+        char spec[HELP_LINE];
+        const char *m = fc_help_str(fc_help(), *l, 1u, spec, sizeof spec) >= 0 ? strstr(spec, "{list}") : 0;
         char want[64];
         int found = 0;
         if (!m)
@@ -868,9 +870,9 @@ static void controls_suite(void)
                 const uint8_t *l;
                 int placed = 0, unlisted = 0;
                 for (l = CTL_SHEET[t][s]; *l != CTL_END; l++)
-                    placed |= CTL_LINE[*l].row == i;
+                    placed |= CTL_LINE_ROW[*l] == i;
                 for (l = CTL_UNLISTED[t][s]; *l != CTL_END; l++)
-                    unlisted |= CTL_LINE[*l].row == i;
+                    unlisted |= CTL_LINE_ROW[*l] == i;
                 if (!placed && !unlisted)
                     continue;
                 for (alt = 0; alt < r->nalt; alt++) {

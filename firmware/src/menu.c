@@ -230,20 +230,35 @@ static void menu_row_draw(uint32_t row)         /* an INFO row: the name and its
     menu_value_draw(row);
 }
 
-/* the GUIDE tab (manual.c): MAN_VIS lines from man_top, SELECT scrolls */
-#include "manual.c"
+/* the GUIDE tab (D-248): the GUIDE's lines of the factory region's HELP section (D-1466; factory.c fc_help, its strings
+ * from CTL_NLINES on; web/src/fm1-guide.ts says their rules: at most MAN_COLS characters after a style marker), MAN_VIS
+ * from man_top, SELECT scrolls. Without the section the GUIDE is HELP_NONE, which the controls sheet shows too
+ * (help_ui.c): its first character is a style marker as well */
+#define MAN_COLS 35u
+static const char *const HELP_NONE[3] = {"#HELP NEEDS THE FACTORY CONTENT", " INSTALL IT FROM THE EDITOR:", " CONNECT TO MATRYOSHKA.LOL"};
+#define HELP_NONE_N ((uint32_t)(sizeof HELP_NONE / sizeof HELP_NONE[0]))
 #define MAN_Y 70u
 #define MAN_VIS 10u
 #define MAN_PITCH 14u
 static uint32_t man_top;
 
+static uint32_t man_n(void)                         /* the GUIDE's lines */
+{
+    uint32_t n = fc_help_guide(fc_help());
+    return n ? n : HELP_NONE_N;
+}
+
 static void manual_draw(void)
 {
-    uint32_t i, h = MAN_VIS * MAN_PITCH, thumb, ty;
+    uint32_t at = fc_help(), n = fc_help_guide(at), i, h = MAN_VIS * MAN_PITCH, thumb, ty;
+    char b[MAN_VIS][MAN_COLS + 5u];                 /* the visible lines, each block read once (fc_help_str) */
+    int ok = at && fc_help_str(at, CTL_NLINES + man_top, MAN_VIS, b[0], sizeof b[0]) >= 0;
+    if (!n)
+        n = HELP_NONE_N;
     for (i = 0; i < MAN_VIS; i++) {
         uint32_t k = man_top + i, y = MAN_Y + i * MAN_PITCH, c = 0, nm = 0, w;
         uint16_t col = C_FG;
-        const char *s = k < MAN_N ? MANUAL[k] : "";
+        const char *s = k >= n ? "" : !at ? HELP_NONE[k] : ok ? b[i] : "";
         if (s[0] == '#')
             col = C_ACC;
         else if (s[0] == '~')
@@ -260,17 +275,18 @@ static void manual_draw(void)
         w = nm ? text_bcn(&FONT_S, 10, y, s + 1, (int32_t)nm, C_ACC, C_BG, 0, TA_LEFT) : 0u;
         text_bc(&FONT_S, 10u + w, y, s + 1 + nm, col, C_BG, 218u - w, TA_LEFT);
     }
-    thumb = h * MAN_VIS / MAN_N;                    /* the scroll bar at the right */
-    thumb = thumb < 8u ? 8u : thumb;
-    ty = MAN_N > MAN_VIS ? (h - thumb) * man_top / (MAN_N - MAN_VIS) : 0u;
+    thumb = h * MAN_VIS / n;                        /* the scroll bar at the right */
+    thumb = thumb < 8u ? 8u : thumb > h ? h : thumb;
+    ty = n > MAN_VIS ? (h - thumb) * man_top / (n - MAN_VIS) : 0u;
     lcd_fill(232, MAN_Y, 3, h, C_TRACK);
     lcd_fill(232, MAN_Y + ty, 3, thumb, C_ACC);
 }
 
 static void manual_scroll(int32_t s)
 {
-    int32_t t = (int32_t)man_top + s, max = (int32_t)MAN_N - (int32_t)MAN_VIS;
-    t = t > max ? max : t < 0 ? 0 : t;
+    int32_t t = (int32_t)man_top + s, max = (int32_t)man_n() - (int32_t)MAN_VIS;
+    t = t > max ? max : t;
+    t = t < 0 ? 0 : t;
     if ((uint32_t)t != man_top) {
         man_top = (uint32_t)t;
         ui_dirty = 1;

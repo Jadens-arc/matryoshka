@@ -98,6 +98,19 @@ describe('the factory set offered (#915)', () => {
     expect(factoryLine(info({ version: 29, set: 0x222222 }), v28)).toEqual({ text: "Version 29 on this FM-1, newer than this copy of the editor's (version 28).", action: null });
     expect(factoryLine(info({ version: 27 }), null).action).toBeNull();
   });
+  it('offers the factory sounds again when a 1.36 FM-1 lacks the help text its firmware reads and the set has it (D-1466)', () => {
+    const today = set({ version: 30, set: 'c8ed42', help: ['12345678'] });
+    const held = info({ version: 30, set: 0xc8ed42, helpSig: 0x12345678, helpOk: false });
+    expect(factoryOffer(held, today)).toEqual({ text: "This FM-1's controls sheet and GUIDE need the help text of the factory sounds: install them again.", action: 'Update', set: today });
+    expect(factoryLine(held, today)).toEqual({ text: 'Version 30 on this FM-1, without the help text its firmware reads.', action: 'Update' });
+    expect(factoryOffer({ ...held, helpOk: true }, today)).toBeNull();
+    expect(factoryOffer(held, set({ version: 30, set: 'c8ed42', help: ['00000001'] }))).toBeNull();   // (not the help it reads)
+    expect(factoryOffer(info({ version: 30, set: 0xc8ed42 }), today)).toBeNull();                     // (a firmware before 1.36)
+  });
+  it('lists the signature of today\'s image\'s HELP section in the manifest, the firmware\'s own', () => {
+    expect(manifest.sets[0].help).toEqual([readFileSync(new URL('../../firmware/src/factory_tier.h', import.meta.url), 'utf8').match(/FC_HELP_SIG 0x([0-9a-f]{8})u/)![1]]);
+    expect(manifest.sets.filter((s) => s.layout < 6).every((s) => s.help === undefined)).toBe(true);
+  });
 });
 
 describe('the install over the link (#915)', () => {

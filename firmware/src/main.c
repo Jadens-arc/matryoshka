@@ -940,7 +940,7 @@ static int m1_master_eq(const uint8_t *p, uint32_t n, uint8_t *out)
 
 static uint8_t patches_up;                      /* patch_boot has run (host_poll may reload the current patch) */
 
-static uint8_t boot_safe;
+/* (boot_safe, safe mode, is factory.c's: the help text is not read in it, D-1466) */
 #include "device_settings.c"
 
 /* Read only the settings header before USB attaches. No bank migration,

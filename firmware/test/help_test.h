@@ -379,6 +379,115 @@ static void help_suite(void)
     tap(BTN_HOME);
 }
 
+/* ---- the help text in the factory region (D-1466): the HELP section holds every tab's lines as controls.h has them and
+ * every line's words; without it (no region, v1.35's, one with another firmware's help, safe mode) the sheet and the
+ * GUIDE say where to get it */
+static int help_note_shown(void)
+{
+    return on_screen("HELP NEEDS THE FACTORY CONTENT") && on_screen("INSTALL IT FROM THE EDITOR:") && on_screen("CONNECT TO MATRYOSHKA.LOL");
+}
+
+/* the host region with its HELP section's signature made sig, the body's CRC-32 and the header's CRC-16 made again: a
+ * region whose help is another firmware's */
+static void help_resign(uint32_t at, uint32_t sig)
+{
+    uint8_t *f = host_fr(HOST_FR_BASE, HOST_FR_SIZE);
+    uint32_t k, c;
+    for (k = 0; k < 4u; k++)
+        f[at + 8u + k] = (uint8_t)(sig >> (8u * k));
+    c = ~fc_crc32(0xFFFFFFFFu, f + FC_HDR, fc_u32(f + 12));
+    for (k = 0; k < 4u; k++)
+        f[16u + k] = (uint8_t)(c >> (8u * k));
+    c = m1_crc16(f + 4, 58u);
+    f[62] = (uint8_t)c;
+    f[63] = (uint8_t)(c >> 8);
+    fc_scan();
+}
+
+/* the sheet and the GUIDE without the help text: the note in their place, no rows, the GUIDE does not scroll */
+static void help_none(const char *what)
+{
+    uint32_t k;
+    char line[96];
+    oct_pair();
+    snprintf(line, sizeof line, "%s: the sheet says where to get the help, no rows, its tabs as before", what);
+    check(line, help_on == HELP_SHEET && help_lines(0) == 0u && help_lines(1) == 0u && help_note_shown() && on_screen("EVERYWHERE")
+          && on_screen(HS_NAME[help_state()]) && on_screen("close") && !on_screen("scroll"));
+    tap(BTN_HOME);
+    tap(BTN_GLO);
+    for (k = 0; k < 16u && menu_tab != MT_GUIDE; k++)
+        enc(1, 1);
+    enc(0, 3);
+    snprintf(line, sizeof line, "  %s: the GUIDE says it too, SELECT does not scroll it", what);
+    check(line, menu_tab == MT_GUIDE && help_note_shown() && man_top == 0u && !on_screen("PRESS OCT- + OCT+"));
+    tap(BTN_HOME);
+}
+
+static void help_region_suite(void)
+{
+    uint8_t l[CTL_TAB_MAX + 1u], info[32];
+    char b[HELP_LINE];
+    uint32_t at = fc_help(), t, s, k, bad = 0;
+    FILE *v30;
+    check("the factory region holds this firmware's HELP section (D-1466)", at != 0u);
+    for (t = 0; t < 2u; t++)
+        for (s = 0; s < HS_COUNT; s++) {
+            bad += fc_help_tab(at, t * HS_COUNT + s, l, sizeof l) != 0;
+            for (k = 0; k < CTL_TAB_MAX && CTL_SHEET[t][s][k] != CTL_END; k++)
+                bad += l[k] != CTL_SHEET[t][s][k];
+            bad += k == CTL_TAB_MAX || l[k] != CTL_END;
+        }
+    check("  each tab's lines as controls.h has them", bad == 0u);
+    for (k = bad = 0; k < CTL_NLINES; k++) {
+        int32_t n = fc_help_str(at, k, 1u, b, sizeof b);
+        bad += n < 0 || (k == CTL_PATCH_LINE) != (n == 0) || (n > 0 && !strchr(b, ':'));
+    }
+    check("  every line's words, only the patch buttons' place empty", bad == 0u);
+    check("  then the GUIDE's lines; none past them", fc_help_guide(at) > 100u && fc_help_str(at, CTL_NLINES, 1u, b, sizeof b) > 0
+          && !strcmp(b, "#PRESS OCT- + OCT+") && fc_help_str(at, CTL_NLINES + fc_help_guide(at), 1u, b, sizeof b) < 0);
+    check("  a string cut to the room given", fc_help_str(at, CTL_NLINES, 1u, b, 6u) == 5 && !strcmp(b, "#PRES"));
+    {
+        char many[12][48], one[48];                     /* (12 at a time from every line: across the blocks' edges) */
+        uint32_t total = CTL_NLINES + fc_help_guide(at), q;
+        for (k = bad = 0; k < total; k++) {
+            bad += fc_help_str(at, k, 12u, many[0], sizeof many[0]) < 0;
+            for (q = 0; q < 12u; q++)
+                bad += k + q < total ? fc_help_str(at, k + q, 1u, one, sizeof one) < 0 || strcmp(one, many[q]) != 0
+                                     : many[q][0] != 0;
+        }
+        check("  many strings at once: each as read alone, empty past the last", bad == 0u);
+    }
+    check("FACT_INFO bytes 26..30: the HELP section this firmware reads, found", m1_fact_info(info) == 31u
+          && fc_u32(info + 26) == FC_HELP_SIG && info[30] == 1u);
+    host_fr_blank();
+    fc_scan();
+    check("no factory region: no help, FACT_INFO says so", !fc_help() && m1_fact_info(info) == 31u && info[30] == 0u);
+    help_none("no factory region");
+    host_fr_blank();
+    v30 = fopen("web/public/firmware/factory/matryoshka-factory-v30-c8ed42.bin", "rb");
+    if (v30) {
+        (void)fread(host_fr(HOST_FR_BASE, HOST_FR_SIZE), 1, HOST_FR_SIZE, v30);
+        fclose(v30);
+    }
+    fc_scan();
+    check("v1.35's region (v30, layout 5): read, but it has no help", v30 && fc_region && !fc_help());
+    help_none("v1.35's region");
+    host_fr_load();
+    fc_scan();
+    help_resign(at, FC_HELP_SIG ^ 1u);
+    check("a region whose help is another firmware's: read, its help not", fc_region && !fc_help());
+    help_none("another firmware's help");
+    host_fr_load();
+    fc_scan();
+    boot_safe = 1;
+    check("safe mode: the help is not read", fc_region && !fc_help());
+    help_none("safe mode");
+    boot_safe = 0;
+    oct_pair();
+    check("the region's help again: the rows", fc_help() == at && help_lines(0) > 0u && !help_note_shown() && help_rows_shown(0));
+    tap(BTN_HOME);
+}
+
 /* HOME + OCT- + OCT+ held 2 s (#631, D-925): GLO > SYSTEM > 3.5MM OUT on / off from any page, never the sheet's pair */
 static void b_down(uint32_t id) { panel_held |= 1u << id; panel_edges(1u << id, 0); loop(); }
 static void b_up(uint32_t id) { panel_held &= ~(1u << id); panel_edges(0, 1u << id); loop(); }

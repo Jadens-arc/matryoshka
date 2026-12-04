@@ -6,8 +6,9 @@
 // says what to offer on connect, and installs an image over the editor link, as tools/m1_link.py factory-install does.
 import { crc16, FACT, FACT_HEADER, factBeginFrame, factCommitFrame, factInfoFrame, factSumFrame, factWriteFrame, parse, parseFactoryInfo, STATUS_TEXT, type FactoryInfo, type Parsed } from './protocol';
 
-/** one installable set (factory-sets.json, written by export-defs from each image's header) */
-export interface FactorySet { file: string; version: number; set: string; layout: number; format: number; bytes: number }
+/** one installable set (factory-sets.json, written by export-defs from each image's header; `help`: the signatures of its
+ *  HELP sections, the controls sheet's and the GUIDE's words a firmware from 1.36 reads, D-1466) */
+export interface FactorySet { file: string; version: number; set: string; layout: number; format: number; bytes: number; help?: string[] }
 
 /** a frame sent and the first answer `match` takes, sent again up to `tries` times when none comes within `timeout` ms */
 export type Ask = (frame: Uint8Array, match: (p: Parsed | null) => boolean, timeout: number, tries: number) => Promise<Parsed>;
@@ -34,8 +35,14 @@ export function pickSet(sets: readonly FactorySet[], info: FactoryInfo): Factory
 
 export interface FactoryOffer { text: string; action: string; set: FactorySet }
 
+/** the FM-1 (1.36 on) shows its help pages' note instead of their words, and `set` holds the help its firmware reads */
+export function helpMissing(info: FactoryInfo, set: FactorySet | null): boolean {
+  return info.helpSig !== undefined && !info.helpOk && !!set?.help?.includes(info.helpSig.toString(16).padStart(8, '0'));
+}
+
 /** what the editor offers on connect (null: nothing): an install when the FM-1 has no valid factory content (or one
- *  for a newer firmware, or a cut-off install), an update when this site's set is newer or another build of the same */
+ *  for a newer firmware, or a cut-off install), an update when this site's set is newer or another build of the same, or
+ *  when it holds the help text the FM-1's firmware reads and the FM-1's content does not (D-1466) */
 export function factoryOffer(info: FactoryInfo, set: FactorySet | null): FactoryOffer | null {
   if (!set) return null;
   const install = (text: string): FactoryOffer => ({ text, action: 'Install', set });
@@ -45,6 +52,8 @@ export function factoryOffer(info: FactoryInfo, set: FactorySet | null): Factory
   if (info.state === 3) return install("This FM-1's factory sounds are damaged: install them again.");
   if (parseInt(set.set, 16) !== info.set && set.version >= info.version)
     return { text: set.version > info.version ? `Newer factory sounds (${info.version} → ${set.version})` : `A newer build of the factory sounds (version ${set.version})`, action: 'Update', set };
+  if (helpMissing(info, set))
+    return { text: "This FM-1's controls sheet and GUIDE need the help text of the factory sounds: install them again.", action: 'Update', set };
   return null;
 }
 
@@ -56,7 +65,7 @@ export function factoryLine(info: FactoryInfo, set: FactorySet | null): { text: 
     : info.state === 0 ? 'None on this FM-1' : info.state === 2 ? 'A set for a newer firmware on this FM-1' : 'A damaged set on this FM-1';
   if (!set) return { text: `${held}. This copy of the editor has no factory sounds for its firmware.`, action: null };
   const offer = factoryOffer(info, set);
-  if (offer) return { text: `${held}; the newest it can play: version ${set.version}.`, action: offer.action };
+  if (offer) return { text: helpMissing(info, set) && parseInt(set.set, 16) === info.set ? `${held}, without the help text its firmware reads.` : `${held}; the newest it can play: version ${set.version}.`, action: offer.action };
   if (parseInt(set.set, 16) === info.set) return { text: `${held}, the newest it can play.`, action: 'Install again' };
   return { text: `${held}, newer than this copy of the editor's (version ${set.version}).`, action: null };
 }

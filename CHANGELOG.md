@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Firmware 1.36: the factory patches are stored about a quarter smaller, which frees 3.4 KB of firmware space and 6.5 KB of the factory region** ([D-1703](docs/ledger/patch-format.md#D-1703)). Every factory patch plays exactly as before, and loading a factory slot is as quick as on 1.35. Firmware 1.34 and 1.35 cannot read the new factory sounds, so the editor keeps offering them factory sounds version 30.
+- **Firmware 1.36: the controls sheet's and the GUIDE's words now come with the factory sounds, which frees 6.0 KB of firmware space for the Sampler** ([D-1466](docs/ledger/device-ui.md#D-1466), amending [D-913](docs/ledger/device-ui.md#D-913) and [D-200](docs/ledger/device-ui.md#D-200)). OCT- + OCT+ and GLO's GUIDE tab look exactly as before. Without the factory sounds of 1.36 they say HELP NEEDS THE FACTORY CONTENT: install the factory sounds from the editor, which offers it when the FM-1 lacks them.
 
 ## 1.35.2 — 2026-12-04
 

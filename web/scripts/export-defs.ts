@@ -32,6 +32,7 @@ import patternDefaults from '../src/preset-patterns.json';
 import { releasedFactoryHas } from './released-factory-names';
 import { packedListC } from './factory-lz';
 import { patternCasesHeader } from './pattern-vectors';
+import { helpSection, helpSig, helpSigs, helpText } from './help-section';
 const FACTORY_PRESETS = [...factoryPresets(), ...factoryRackPresets()];
 
 const up = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
@@ -484,21 +485,25 @@ const tier = buildRegion({
 // the region names at least format 71 (1.30): its device order (the Tidy layout, D-1458) opens the Harmonizer-first
 // patches on their instrument only on firmware 1.30 (pages_ui.c), so 1.26.3..1.29.x keep the frozen v24 df0852 image
 // (D-1020). Its patches with SC OUT or DUCK are format 73 (1.33, D-1246), so 1.30..1.32 keep v1.32.0's v27 b749a2.
-// It ends with the boot logo (tools/gen_splash.py: firmware 1.35's loading screen), outside the set's fingerprint
+// It ends with today's HELP section (help-section.ts: the controls sheet's and the GUIDE's words, firmware 1.36, D-1466)
+// and the boot logo (tools/gen_splash.py: firmware 1.35's loading screen), both outside the set's fingerprint
+const helpNow = helpText();
 const region = buildRegion({
   kind: KIND_REGION, set: setId, version, released: imageReleased(regionIndexes), minFormat: FORMAT_1_30,
   copies: imageCopies(regionPatches, releasedCopies), patches: regionPatches, presets: regionPresets, patterns: regionPatterns, effects: builtinEffects,
+  help: [helpSection(helpNow)],
   logo: new Uint8Array(readFileSync(new URL('./splash-logo.bin', import.meta.url))),
 });
 writeFileSync(new URL('../public/firmware/matryoshka-factory.bin', import.meta.url), region);
 { // the factory sets the editor can install (factory-content.ts): today's, and the older ones kept for older firmwares
   // (web/public/firmware/factory/*.bin, docs/ledger/process.md's content-only update). The editor offers the newest one
-  // whose layout the FM-1 reads and whose patch format it plays
+  // whose layout the FM-1 reads and whose patch format it plays; `help`: the signatures of its HELP sections (D-1466)
   const kept = new URL('../public/firmware/factory/', import.meta.url);
-  const entry = (file: string, img: Uint8Array): Record<string, string | number> => {
+  const entry = (file: string, img: Uint8Array): Record<string, string | number | string[]> => {
     const h = readHeader(img);
     if (!h || h.kind !== KIND_REGION) throw new Error(`${file} is not a factory region image`);
-    return { file, version: h.version, set: h.set.toString(16).padStart(6, '0'), layout: h.layout, format: h.format, bytes: img.length };
+    const help = helpSigs(img).map((s) => s.toString(16).padStart(8, '0'));
+    return { file, version: h.version, set: h.set.toString(16).padStart(6, '0'), layout: h.layout, format: h.format, bytes: img.length, ...(help.length ? { help } : {}) };
   };
   const sets = [entry('matryoshka-factory.bin', region),
     ...(existsSync(kept) ? readdirSync(kept).filter((f) => f.endsWith('.bin')).sort().map((f) => entry(`factory/${f}`, new Uint8Array(readFileSync(new URL(f, kept))))) : [])];
@@ -519,9 +524,10 @@ writeFileSync(new URL('../../firmware/test/factory_region.h', import.meta.url), 
     `   factory region's layout (web/scripts/factory-region.ts): ${FIRMWARE_TIER.join(', ')}. */`,
     '#pragma once', '#include <stdint.h>',
     `#define FALLBACK_NAME "${FALLBACK_NAME}"`,
+    `#define FC_HELP_SIG 0x${helpSig(helpNow).toString(16).padStart(8, '0')}u   /* the HELP section this firmware reads (help-section.ts, D-1466) */`,
     `static const uint8_t FALLBACK_PATCH[${fallback.length}] = {${Array.from(fallback).join(',')}};`,
     `static const uint8_t FC_TIER[${tier.length}] = {${Array.from(tier).join(',')}};`, ''].join('\n'));
-  console.log(`firmware tier: ${tier.length} bytes (${tierIndexes.length} patches, ${readHeader(tier)!.copies} released copies); factory region: ${region.length} of ${REGION_SIZE} bytes (${REGION_SIZE - region.length} free; ${regionIndexes.length} patches, ${readHeader(region)!.copies} released copies, ${regionPresets.length} presets, ${regionPatterns.length} patterns)`);
+  console.log(`firmware tier: ${tier.length} bytes (${tierIndexes.length} patches, ${readHeader(tier)!.copies} released copies); factory region: ${region.length} of ${REGION_SIZE} bytes (${REGION_SIZE - region.length} free; ${regionIndexes.length} patches, ${readHeader(region)!.copies} released copies, ${regionPresets.length} presets, ${regionPatterns.length} patterns, HELP ${helpSection(helpNow).length} bytes)`);
 }
 // the stored pattern payload's cross-language vectors (#901, pattern-vectors.ts; firmware/test reads them)
 writeFileSync(new URL('../../firmware/test/pattern_cases.h', import.meta.url), patternCasesHeader());

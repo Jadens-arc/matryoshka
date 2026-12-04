@@ -9,10 +9,12 @@
  * The sheet's rows are specs: parts separated by '|', then '~' and the description. A part: k:NAME a button (an outlined
  * keycap), n:NAME a grey knob and its name, c:DIGITS coloured knobs K1..K4 with their numbers, w: a white key, b: a
  * black key (b:N black key N), t:TEXT grey joining words, m:TEXT bright words. The rows, the states and tabs they show
- * on, their order and conditions are web/src/controls.ts, the one table of the FM-1's controls (#553), generated into
- * controls.h by export-defs. Which rows show is decided per state as the sheet is drawn (help_rows), so the sheet follows
- * the state (help_follow): rows that do not apply to the device in focus, the patch or the tab are left out (their
- * condition, hc_<name> below), and a patch button is listed by its job in the loaded patch. */
+ * on, their order and conditions are web/src/controls.ts, the one table of the FM-1's controls (#553): export-defs puts
+ * the conditions in controls.h and the specs and each tab's lines in the factory region's HELP section (D-1466; factory.c
+ * fc_help), read as the sheet draws only the rows it shows; without the section the sheet says where to get it
+ * (HELP_NONE, menu.c). Which rows show is decided per state as the sheet is drawn (help_lines), so the sheet follows the
+ * state (help_follow): rows that do not apply to the device in focus, the patch or the tab are left out (their condition,
+ * hc_<name> below), and a patch button is listed by its job in the loaded patch. The quick start's rows are its own. */
 
 #include "controls.h"
 
@@ -97,12 +99,12 @@ static int hc_learning(void) { return learn_keys(); }   /* (learn mode waits for
 static int hc_live_rec(void) { pages_ensure(); return seq_lrec_track() >= 0; }   /* (REC records the device in focus: K1..K4
                                                      * lock the step playing, seq_ui.c seq_lrec_turn, #519 Q2) */
 
-/* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed): the
- * button by its own name, then its job: a Toggle "name on/off", a Page button "name pages", a Gate with a cable from its
- * jack "name held", or "name on/off" when it switches; the name is the patch's label for it, in lower case. A Gate with
- * no cable does nothing: no row */
+/* the rows of the patch buttons with a job in the loaded patch (FX, LFO, EDIT, ARP; SEL, ENV and GLO are fixed), into
+ * help_btn_row: the button by its own name, then its job: a Toggle "name on/off", a Page button "name pages", a Gate with
+ * a cable from its jack "name held", or "name on/off" when it switches; the name is the patch's label for it, in lower
+ * case. A Gate with no cable does nothing: no row */
 static char help_btn_row[4][40];
-static uint32_t help_patch_rows(const char **out)
+static uint32_t help_patch_rows(void)
 {
     static const uint8_t B[4] = {0, 3, 4, 6};
     const uint8_t *pn = m1_panel();
@@ -122,61 +124,81 @@ static uint32_t help_patch_rows(const char **out)
         p = put(p, lab);
         p = put(p, kind == ENG_BTN_PAGE ? " pages" : kind == ENG_BTN_TOGGLE || (tog >> b & 1u) ? " on/off" : " held");
         *p = 0;
-        out[n] = help_btn_row[n];
         n++;
     }
     return n;
 }
 
-/* a line's spec with "{list}" (controls.ts LIST_MARK) made the Page button whose list shows, as the top bar names it
- * (pages_ui.c: the patch's label, else the button's name); a label whose words do not fit the description's field is
- * the button's name. A line without it: the spec itself */
-static char help_list_row[2][48];
-static const char *help_fill(const char *spec, uint32_t k)
+/* spec b (HELP_LINE bytes) with "{list}" (controls.ts LIST_MARK) made the Page button whose list shows, as the top bar
+ * names it (pages_ui.c: the patch's label, else the button's name); a label whose words do not fit the description's
+ * field is the button's name. A line without it stays as it is */
+#define HELP_LINE 64u                               /* a row's words as drawn, the NUL with them */
+static const char *help_fill(char *b)
 {
-    const char *m = spec, *d;
-    char lab[16], *p;
+    char *m = b, t[HELP_LINE], lab[16], *p;
+    const char *d;
     while (*m && !(m[0] == '{' && m[1] == 'l' && m[2] == 'i' && m[3] == 's' && m[4] == 't' && m[5] == '}'))
         m++;
-    if (!*m || pg_list_btn < 0 || k >= 2u)
-        return spec;
+    if (!*m || pg_list_btn < 0)
+        return b;
     if (!m1_panel_label((uint32_t)pg_list_btn, lab))
         put(lab, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
     for (;;) {
-        p = help_list_row[k];
-        for (d = spec; d < m && p < help_list_row[k] + 40; d++)
+        p = t;
+        for (d = b; d < m && p < t + 40; d++)
             *p++ = *d;
-        p = put(p, lab);
-        *put(p, m + 6) = 0;
-        for (d = help_list_row[k]; *d && *d != '~'; d++)
+        for (d = lab; *d; d++)
+            *p++ = *d;
+        for (d = m + 6; *d && p < t + HELP_LINE - 1u; d++)
+            *p++ = *d;
+        *p = 0;
+        for (d = t; *d && *d != '~'; d++)
             ;
-        if (!*d || text_w(&FONT_S, d + 1, -1) <= 222u - HC_AC || str_eq(lab, PANEL_BTN_NAME[pg_list_btn]))
-            return help_list_row[k];
+        if (!*d || text_w(&FONT_S, d + 1, -1) <= 222u - HC_AC || str_eq(lab, PANEL_BTN_NAME[pg_list_btn])) {
+            *put(b, t) = 0;
+            return b;
+        }
         put(lab, PANEL_BTN_NAME[pg_list_btn])[0] = 0;
     }
 }
 
-/* the rows of tab t (0 the state's, 1 EVERYWHERE) in the state now: controls.h's lines of that tab whose condition holds,
- * the patch buttons in their place; help_line[i]: row i's line (CTL_LINE; CTL_PATCH a patch button's) */
+/* the rows of tab t (0 the state's, 1 EVERYWHERE) in the state now: the HELP section's lines of that tab whose condition
+ * holds (controls.h CTL_COND), the patch buttons in their place; help_line[i]: row i's line (CTL_PATCH a patch button's,
+ * help_btn_row). None without the section */
 static uint8_t help_line[HC_ROWS];
-static uint32_t help_rows(uint32_t t, const char **r)
+static uint32_t help_lines(uint32_t t)
 {
-    const uint8_t *l = CTL_SHEET[t ? 1 : 0][help_state()];
-    uint32_t n = 0, fill = 0, k;
-    for (; *l != CTL_END; l++) {
-        const ctl_line_t *c = &CTL_LINE[*l];
-        if (c->cond && !HC_FN[c->cond]() == !c->neg)
+    uint8_t l[CTL_TAB_MAX + 1u];
+    const uint8_t *p;
+    uint32_t n = 0, k, c;
+    if (fc_help_tab(fc_help(), (t ? HS_COUNT : 0u) + help_state(), l, sizeof l))
+        return 0;
+    for (p = l; *p != CTL_END && *p < CTL_NLINES && n < HC_ROWS; p++) {
+        c = CTL_COND[*p];
+        if ((c & 127u) && !HC_FN[c & 127u]() == !(c >> 7))
             continue;
-        if (c->row == CTL_PATCH) {
-            for (k = help_patch_rows(r + n); k; k--)
+        if (*p == CTL_PATCH_LINE) {
+            for (k = help_patch_rows(); k && n < HC_ROWS; k--)
                 help_line[n++] = (uint8_t)CTL_PATCH;
-        } else {
-            r[n] = help_fill(c->spec, fill);
-            fill += r[n] != c->spec;
-            help_line[n++] = *l;
-        }
+        } else
+            help_line[n++] = *p;
     }
     return n;
+}
+
+/* row i's words as drawn (help_lines first), b HELP_LINE bytes to hold them: a patch button's row, else its line's spec
+ * from the HELP section with {list} filled */
+static const char *help_text(uint32_t i, char *b)
+{
+    uint32_t k, j = 0;
+    if (help_line[i] == CTL_PATCH) {
+        for (k = 0; k < i; k++)
+            j += help_line[k] == CTL_PATCH;
+        return help_btn_row[j];
+    }
+    if (fc_help_str(fc_help(), help_line[i], 1u, b, HELP_LINE) < 0)
+        b[0] = 0;
+    return help_fill(b);
 }
 
 /* ---- drawing (the card draws itself plain: lcd_ovl_self) */
@@ -310,11 +332,12 @@ static void help_ground(void)
     lcd_fill(HC_IX, HC_M + 2u, HC_IW, HC_W - 4u, P_PANEL);
 }
 
-/* the sheet: full, the card whole; else its tabs, rows and scroll bar (ALGO, SELECT, the state changed) */
+/* the sheet: full, the card whole; else its tabs, rows and scroll bar (ALGO, SELECT, the state changed). Without the
+ * factory region's HELP section its rows are HELP_NONE (menu.c), centred */
 static void help_sheet_draw(int full)
 {
-    const char *r[HC_ROWS];
-    uint32_t n = help_rows(help_tab, r), i, y, total = n * HC_ROW, win = HC_BOT - HC_TOP;
+    char b[HELP_LINE];
+    uint32_t n = help_lines(help_tab), i, y, total = n * HC_ROW, win = HC_BOT - HC_TOP;
     const char *title = HS_NAME[help_state()];
     uint32_t w1 = text_w(&FONT_S, title, -1) + 20u, w2 = HC_IW - w1;
     uint16_t on = help_pct(P_SKY, 75u);
@@ -340,7 +363,9 @@ static void help_sheet_draw(int full)
     text_bc(&FONT_S, HC_IX + w1, HC_M + 5u, "EVERYWHERE", t ? P_NIGHT : P_DIM, t ? on : P_TRACK, w2, TA_CENTER);
     lcd_fill(HC_IX + w1, HC_M + 2u, 1, 20, P_PANEL);
     for (i = help_top, y = HC_TOP; i < n && y + HC_ROW <= HC_BOT; i++, y += HC_ROW)
-        help_row(HC_X0, y, r[i], HC_AC, 1);
+        help_row(HC_X0, y, help_text(i, b), HC_AC, 1);
+    for (i = 0; !fc_help() && i < sizeof HELP_NONE / sizeof HELP_NONE[0]; i++)
+        text_bc(&FONT_S, HC_IX, HC_TOP + 2u * HC_ROW + i * 16u, HELP_NONE[i] + 1, i ? P_DIM : P_INK, P_PANEL, HC_IW, TA_CENTER);
     if (total > win) {                              /* the scroll bar */
         uint32_t s0 = help_top * HC_ROW, th = win * win / total;
         s0 = s0 > total - win ? total - win : s0;
@@ -467,7 +492,6 @@ static void help_follow(void)
 /* SELECT on the sheet: whole rows, as far as the last row; ALGO: the other tab */
 static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t algo)   /* (not inlined: #1452) */
 {
-    const char *r[HC_ROWS];
     if (help_on != HELP_SHEET)
         return;
     if (algo && (algo > 0) != (help_tab != 0)) {     /* right: EVERYWHERE, left: the state's tab */
@@ -476,7 +500,7 @@ static __attribute__((noinline)) void help_knobs_turn(int32_t select, int32_t al
         help_due = help_due ? help_due : 1u;
     }
     if (select) {
-        uint32_t n = help_rows(help_tab, r), max = n > HC_VIS ? n - HC_VIS : 0u;
+        uint32_t n = help_lines(help_tab), max = n > HC_VIS ? n - HC_VIS : 0u;
         int32_t t = (int32_t)help_top + select;
         t = t < 0 ? 0 : t > (int32_t)max ? (int32_t)max : t;
         if ((uint32_t)t != help_top) {

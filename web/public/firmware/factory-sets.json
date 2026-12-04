@@ -6,7 +6,10 @@
       "set": "c8ed42",
       "layout": 6,
       "format": 73,
-      "bytes": 63703
+      "bytes": 67371,
+      "help": [
+        "82597a35"
+      ]
     },
     {
       "file": "factory/matryoshka-factory-v19-1072eb.bin",

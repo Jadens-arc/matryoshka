@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// firmware/src/controls.h from web/src/controls.ts (#553): the controls sheet's lines per state and tab, the conditions
-// (help_ui.c hc_<name>), the pages' hint lines, and for firmware/test/controls_test.h each row's gesture and effect.
+// firmware/src/controls.h from web/src/controls.ts (#553): the controls sheet's lines' conditions, the conditions
+// (help_ui.c hc_<name>), the pages' hint lines, and for firmware/test/controls_test.h each row's gesture and effect. The
+// lines' words and each tab's lines are the factory region's HELP section (help-section.ts, D-1466), not the firmware's.
 // Checked here: each line fits the sheet's card (help_ui.c help_row's layout in FONT_S), each hint line its field, each
 // condition is a function in help_ui.c, no tab holds more lines than the sheet takes (HC_ROWS).
 import { BUTTON_ID, CONDITIONS, CONTROLS, EFFECTS, ENCODER_ID, HELP_STATES, HELP_STATE_NAME, HINT_ROWS, HINTS, hintText, LIST_MARK, PATCH_BUTTONS, README_END, README_START, readmeControls, rowSpec, sheetRows, type ControlRow, type HelpState, type Part } from '../src/controls';
@@ -36,6 +37,43 @@ const PATCH_ROWS = 4;       // help_patch_rows: at most four
 const PAGE_BUTTONS = ['FX', 'LFO', 'EDIT', 'ARP'];   // the buttons a Page button's list can be on (help_ui.c help_fill names one)
 
 const cname = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+
+/** a line of the sheet: its spec (null: the patch buttons' place), the row it belongs to (255: the patch buttons), shown
+ *  when condition `cond` (1.., CONDITIONS from 1; 0 always) holds, or with `neg` when it does not */
+export interface SheetLine { spec: string | null; row: number; cond: number; neg: number }
+/** the sheet's lines (a row's heading, then the row, then its words in a state of `doesIn`; the patch buttons' place last)
+ *  and each tab's lines in order: tabs[0] the state's tab, tabs[1] EVERYWHERE, per state in HELP_STATES order; unlisted:
+ *  the rows the sheet leaves out (`listed: false`) in the tabs where they work, for the test */
+export function sheetLines(): { lines: SheetLine[]; tabs: number[][][]; unlisted: number[][][] } {
+  const lines: SheetLine[] = [];
+  const lineOf = new Map<string, number[]>();
+  const condOf = (r: ControlRow): { cond: number; neg: number } => {
+    if (!r.when) return { cond: 0, neg: 0 };
+    const neg = r.when.startsWith('!');
+    return { cond: CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1, neg: neg ? 1 : 0 };
+  };
+  CONTROLS.forEach((r, i) => {
+    const c = condOf(r), at: number[] = [];
+    if (r.heading) at.push(lines.push({ spec: `t:${r.heading}`, row: i, ...c }) - 1);
+    at.push(lines.push({ spec: rowSpec(r), row: i, ...c }) - 1);
+    lineOf.set(r.id, at);
+    for (const s of Object.keys(r.doesIn ?? {}))
+      lineOf.set(`${r.id}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
+  });
+  lineOf.set(PATCH_BUTTONS.id, [lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1]);
+  if (lines.length >= 255) throw new Error('controls: more than 254 lines');
+  if (CONDITIONS.length >= 128) throw new Error('controls: more than 127 conditions (CTL_COND keeps neg in bit 7)');
+  const tabs = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) => {
+    const rows = sheetRows(s, tab);
+    const at = rows.flatMap((r) => (tab === 'state' && lineOf.get(`${r.id}@${s}`)) || lineOf.get(r.id)!);
+    const most = at.length + (rows.includes(PATCH_BUTTONS) ? PATCH_ROWS - 1 : 0);
+    if (most > C_ROWS) throw new Error(`controls: ${s}'s ${tab} tab can hold ${most} lines, more than the sheet's ${C_ROWS}`);
+    return at;
+  }));
+  const unlisted = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) =>
+    sheetRows(s, tab, true).filter((r) => 'gesture' in r && r.listed === false).flatMap((r) => lineOf.get(r.id)!.slice(-1))));
+  return { lines, tabs, unlisted };
+}
 
 export function controlsHeader(helpUi: string, fontH: string): string {
   const adv = fontAdvances(fontH);
@@ -73,55 +111,20 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   w(`enum { HC_NONE, ${CONDITIONS.map((c) => `HC_${cname(c)}`).join(', ')}, HC_COUNT };`);
   w(`static int (*const HC_FN[HC_COUNT])(void) = {0, ${CONDITIONS.map((c) => `hc_${c}`).join(', ')}};`);
   w();
-  // the lines: a row's heading, then the row (and its words in a state of `doesIn`, after); the patch buttons' place
-  type Line = { spec: string | null; row: number; cond: number; neg: number };
-  const lines: Line[] = [];
-  const lineOf = new Map<string, number[]>();
-  const condOf = (r: ControlRow): { cond: number; neg: number } => {
-    if (!r.when) return { cond: 0, neg: 0 };
-    const neg = r.when.startsWith('!');
-    return { cond: CONDITIONS.indexOf(r.when.replace('!', '') as (typeof CONDITIONS)[number]) + 1, neg: neg ? 1 : 0 };
-  };
-  CONTROLS.forEach((r, i) => {
-    const c = condOf(r), at: number[] = [];
-    if (r.heading) at.push(lines.push({ spec: `t:${r.heading}`, row: i, ...c }) - 1);
-    at.push(lines.push({ spec: rowSpec(r), row: i, ...c }) - 1);
-    lineOf.set(r.id, at);
-    for (const s of Object.keys(r.doesIn ?? {}))
-      lineOf.set(`${r.id}@${s}`, [...at.slice(0, -1), lines.push({ spec: rowSpec(r, s as HelpState), row: i, ...c }) - 1]);
-  });
-  lineOf.set(PATCH_BUTTONS.id, [lines.push({ spec: null, row: 255, cond: 0, neg: 0 }) - 1]);
-  if (lines.length >= 255) throw new Error('controls: more than 254 lines');
-  w('/* a line of the sheet: its spec (help_ui.c help_part), the row it belongs to (CTL_ROW; CTL_PATCH: no spec, the patch');
-  w(' * buttons go here), shown when HC_FN[cond]() is not neg */');
-  w('typedef struct { const char *spec; uint8_t row, cond, neg; } ctl_line_t;');
-  w('#define CTL_PATCH 255u');
-  w(`static const ctl_line_t CTL_LINE[${lines.length}] = {`);
-  for (const l of lines) w(`    {${l.spec === null ? '0' : JSON.stringify(l.spec)}, ${l.row === 255 ? 'CTL_PATCH' : l.row}, ${l.cond}, ${l.neg}},${l.row === 255 ? '' : `   /* ${CONTROLS[l.row].id} */`}`);
-  w('};');
-  // the tabs: per state (HS_* order) its own tab, then its EVERYWHERE tab
-  const tabs = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) => {
-    const rows = sheetRows(s, tab);
-    const at = rows.flatMap((r) => (tab === 'state' && lineOf.get(`${r.id}@${s}`)) || lineOf.get(r.id)!);
-    const most = at.length + (rows.includes(PATCH_BUTTONS) ? PATCH_ROWS - 1 : 0);
-    if (most > C_ROWS) throw new Error(`controls: ${s}'s ${tab} tab can hold ${most} lines, more than the sheet's ${C_ROWS}`);
-    return at;
-  }));
-  // the rows the sheet leaves out (`listed: false`) where they work, for the test only
-  const unlisted = (['state', 'everywhere'] as const).map((tab) => HELP_STATES.map((s) =>
-    sheetRows(s, tab, true).filter((r) => 'gesture' in r && r.listed === false).flatMap((r) => lineOf.get(r.id)!.slice(-1))));
+  const { lines, tabs, unlisted } = sheetLines();
+  const patch = lines.findIndex((l) => l.spec === null);
   const max = Math.max(...tabs.flat().map((t) => t.length)) + 1;
   const umax = Math.max(...unlisted.flat().map((t) => t.length)) + 1;
-  w();
-  w('/* the lines of each tab in order, CTL_END after the last: [0] the state\'s tab, [1] EVERYWHERE; per state in HS_* order */');
+  w('/* the sheet\'s lines (help_ui.c help_lines): line i shows when HC_FN[CTL_COND[i] & 127]() is not CTL_COND[i] >> 7. Its');
+  w(' * words (help_ui.c help_part\'s specs) and the lines of each tab are the factory region\'s HELP section (factory.c');
+  w(' * fc_help_str, fc_help_tab; web/scripts/help-section.ts): string i, and tab t * HS_COUNT + state, CTL_END after the');
+  w(' * last, at most CTL_TAB_MAX bytes with it. CTL_PATCH_LINE: the patch buttons go there (help_patch_rows) */');
+  w(`#define CTL_NLINES ${lines.length}u`);
+  w(`#define CTL_PATCH_LINE ${patch}u`);
+  w('#define CTL_PATCH 255u');
   w('#define CTL_END 255u');
-  w(`static const uint8_t CTL_SHEET[2][${HELP_STATES.length}][${max}] = {`);
-  tabs.forEach((states) => {
-    w('    {');
-    states.forEach((at, i) => w(`        {${[...at, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
-    w('    },');
-  });
-  w('};');
+  w(`#define CTL_TAB_MAX ${max}u`);
+  w(`static const uint8_t CTL_COND[CTL_NLINES] = {${lines.map((l) => l.cond | l.neg << 7).join(', ')}};`);
   // the hint lines (FONT_S, each within its field)
   const tw = (t: string): number => [...t].reduce((n, c) => n + (adv[c.charCodeAt(0) - 32] ?? 0), 0);
   w();
@@ -139,6 +142,15 @@ export function controlsHeader(helpUi: string, fontH: string): string {
   // the gestures and effects, for the test
   w();
   w('#ifdef CTL_GESTURES');
+  w('/* each line\'s row (CTL_ROW; CTL_PATCH the patch buttons\' place) and each tab\'s lines, as the HELP section has them */');
+  w(`static const uint8_t CTL_LINE_ROW[CTL_NLINES] = {${lines.map((l) => (l.row === 255 ? 'CTL_PATCH' : l.row)).join(', ')}};`);
+  w(`static const uint8_t CTL_SHEET[2][${HELP_STATES.length}][${max}] = {`);
+  tabs.forEach((states) => {
+    w('    {');
+    states.forEach((at, i) => w(`        {${[...at, 'CTL_END'].join(', ')}},   /* ${HELP_STATES[i]} */`));
+    w('    },');
+  });
+  w('};');
   w('/* the lines of the rows the sheet leaves out (controls.ts `listed: false`) in the tabs where they work, as CTL_SHEET */');
   w(`static const uint8_t CTL_UNLISTED[2][${HELP_STATES.length}][${umax}] = {`);
   unlisted.forEach((states) => {

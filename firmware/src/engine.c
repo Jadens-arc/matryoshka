@@ -34,8 +34,7 @@ _Static_assert(sizeof(dx7_t) == 1328, "patchbin.ts LINES.dx7");
 /* The patch: modules, cables, summed inputs; below them the memory: one arena a load divides as the patch needs it
  * (#649, eng_arena: the module copies, the parameter values, the signal buffers and the lines). A patch that does not
  * fit does not load (-4 lines, -6 buffers, -7 instances, -8 parameter values): NO ROOM on the panel. The counts below are
- * sanity caps. Keep DEVICE and ARENA in web/src/patchbin.ts, the HELLO reply (proto.c) and the MEMORY lines of manual.c
- * in step. */
+ * sanity caps. Keep DEVICE and ARENA in web/src/patchbin.ts and the HELLO reply (proto.c) in step. */
 /* ENG_MAX_MODULES (engine.h): the module list, `order`, `outputs` are uint8 indices; the binary header byte 2 */
 #define ENG_MAX_RANGES 48           /* macro ranges (patch.ts ModuleInst.range) */
 #define ENG_MAX_CABLES 255           /* (the HELLO reply carries it in a byte) */

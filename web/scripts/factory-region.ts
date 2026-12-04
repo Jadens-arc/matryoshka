@@ -19,6 +19,8 @@
 // patch records grow to 40 bytes: bytes 36..39 hold the CRC-32 of what a factory slot keeps of the patch (restCrc), which
 // a load compares instead of decoding (firmware/src/fm1_save.h fs_factory); 1.34 and 1.35 read layout 5 alone, refuse a
 // layout 6 region as newer and keep v1.35.0's v30 image. The built-in effects stay LZ.
+// From 1.36 the HELP sections (help-section.ts: the controls sheet's and the GUIDE's words, D-1466) come between those
+// zero bytes and the logo; firmware before 1.36 never reads them.
 import { sectionCuts } from '../src/bin-parse';
 import { lzPack, lzUnpack } from './factory-lz';
 import { mcCheckInPlace, mcPack } from './factory-coder';
@@ -61,6 +63,8 @@ export interface RegionInput {
   minFormat?: number;
   /** the boot logo's section (tools/gen_splash.py), the image's last bytes (header bytes 60..61: its length) */
   logo?: Uint8Array;
+  /** HELP sections (help-section.ts helpSection, each with its trailer), before the logo, the newest last */
+  help?: Uint8Array[];
   /** the built-in factory effects (layout 5, #1546): their EFD1 records (src/effect-def.ts), each packed, in the section
    *  of the migrations before (header bytes 30..31 count them, 52..55 its offset) */
   effects?: Uint8Array[];
@@ -303,6 +307,7 @@ function layout(input: RegionInput, pad: number): Uint8Array {
     w.set16(fx + 12 * i + 10, r.length);
   });
   w.raw(new Array(PNAME).fill(0));          // (so a name read whole, 16 bytes, never runs past the image)
+  for (const s of input.help ?? []) w.raw(s);
   const logo = input.logo ?? new Uint8Array(0);
   if (logo.length > 0xffff) throw new Error(`the boot logo takes ${logo.length} bytes, its length 16 bits`);
   w.raw(logo);

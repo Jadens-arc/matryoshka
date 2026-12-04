@@ -393,7 +393,7 @@ int main(void)
     check("FACT_COMMIT again without FACT_BEGIN: refused, the content stays", m1_fact_commit(img) == S_RANGE && fc_region);
     check("FACT_INFO: valid, layout 1, the set, the length, the region's patches, not writing, the region's size, the "
           "format this firmware plays, the tier's version and patches, the patches in all",
-          m1_fact_info(info) == 26u && info[0] == FC_OK && info[1] == FC_LAYOUT && info[2] == FC_LAYOUT &&
+          m1_fact_info(info) == 31u && info[0] == FC_OK && info[1] == FC_LAYOUT && info[2] == FC_LAYOUT &&
           fc_u32(info + 6) == FACTORY_SET_ID && fc_u32(info + 10) == len - FC_HDR && fc_u16(info + 14) == fr.npatch &&
           info[16] == 0 && fc_u32(info + 17) == FC_SIZE && info[21] == ENG_PATCH_VERSION && fc_u16(info + 22) == ft.version &&
           info[24] == ft.npatch && info[25] == N_PRESETS);

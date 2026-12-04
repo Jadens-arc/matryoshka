@@ -48,6 +48,8 @@
  *     a slot that still holds one gets today's patch (bank_upgrade.h, D-887);
  *   the boot logo (layout 5 on, 1.35: header bytes 60..61 its length N, 0 none; spare in layouts 4 and 5 before, which
  *     no firmware reads): the image's last N bytes, after the body's 16 zero bytes (tools/gen_splash.py, splash.c);
+ *   the HELP sections (1.36, D-1466: the controls sheet's and the GUIDE's words), between those zero bytes and the logo,
+ *     each ending with a trailer: u16 its length, 'H', '1' (fc_help below; web/scripts/help-section.ts);
  * This firmware reads layouts FC_LAYOUT_MIN..FC_LAYOUT. Layout 4 is for firmware whose kit cards hold their DRUMS track
  * (#1202 K2, D-1062: the kits' presets and preset patterns are made for those cards) and that has no demo sets (#1202
  * G8); layouts 2 and 3 end the body with the demo sets (#1179), skipped here. Layout 5 (1.34, D-1682) is layout 4 whose
@@ -127,6 +129,7 @@ static uint8_t fc_region;               /* 1: the region's content is valid and 
 static uint8_t fc_state;                /* the region's state (FC_NONE ..) */
 static uint8_t fc_writing;              /* FACT_BEGIN ran since boot (no commit yet) */
 static uint8_t fc_sync_due;             /* a commit put new content in: main.c brings the bank to it */
+static uint8_t boot_safe;               /* safe mode (main.c sets it at boot): the help text is not read (fc_help) */
 static uint8_t fc_np;                   /* the merged patches: the tier's record t is merged patch t */
 static uint8_t fc_pmap[FC_PATCHES] FC_MEM;   /* merged patch i: its record (FC_IN_REGION: the region's) */
 static uint8_t fc_ridx[FC_PATCHES] FC_MEM;   /* the region's record r: its merged index (FC_NOIDX: none, the list is full) */
@@ -441,6 +444,103 @@ static uint32_t fc_logo(uint32_t *off)
     return n;
 }
 
+/* ---- the help text (1.36, D-1466; web/scripts/help-section.ts writes it): help_ui.c's controls sheet and menu.c's GUIDE
+ * read their words from the HELP section whose signature is this firmware's (factory_tier.h FC_HELP_SIG), found by walking
+ * back from the logo (the body's end without one) through the sections' trailers (u16 the section's length, 'H', '1').
+ * A section: 12 bytes (u8 version, u8 blocks, u16 the sheet's strings, u16 the GUIDE's, u8 tabs, u8 spare, u32 its
+ * signature), u16 per tab its lines' offset, 8 bytes per block (u16 offset, u16 its bytes, u16 its length: the same when
+ * stored, else coded (mc_unpack.h); u16 its first string), the tabs' lines (0xFF ended), the blocks' NUL-ended strings.
+ * Offsets from the section's start. None (0): no valid region, an older one, one without this firmware's help, safe
+ * mode; the pages show a note in its place */
+#define FC_HELP_V 1u
+#define FC_HELP_HEAD 12u
+#define FC_HELP_BLK 512u                /* a block's bytes at most (help-section.ts HELP_BLOCK) */
+static uint32_t fc_help(void)
+{
+    uint8_t b[FC_HELP_HEAD];
+    uint32_t end, n, k;
+    fc_ready();
+    if (!fc_region || boot_safe)
+        return 0;
+    if (!fc_logo(&end))
+        end = FC_HDR + fr.len;
+    for (k = 0; k < 4u; k++) {
+        if (end < FC_HDR + 4u || fc_rd(1, end - 4u, b, 4u) || b[2] != 'H' || b[3] != '1' || (n = fc_u16(b)) > end - 4u - FC_HDR)
+            return 0;
+        end -= 4u + n;
+        if (n >= FC_HELP_HEAD && !fc_rd(1, end, b, FC_HELP_HEAD) && b[0] == FC_HELP_V && fc_u32(b + 8) == FC_HELP_SIG)
+            return end;
+    }
+    return 0;
+}
+
+/* the GUIDE's strings in the section at `at` (fc_help; they follow the sheet's): 0 none */
+static uint32_t fc_help_guide(uint32_t at)
+{
+    uint8_t e[6];
+    return at && !fc_rd(1, at, e, sizeof e) ? fc_u16(e + 4) : 0u;
+}
+
+/* tab k's lines of the section at `at` (fc_help) into out (cap bytes, 0xFF after the last; cut at cap): 0 ok */
+static int fc_help_tab(uint32_t at, uint32_t k, uint8_t *out, uint32_t cap)
+{
+    uint8_t e[FC_HELP_HEAD];
+    if (!at || fc_rd(1, at, e, FC_HELP_HEAD) || k >= e[6] || fc_rd(1, at + FC_HELP_HEAD + 2u * k, e, 2u) ||
+        fc_rd(1, at + fc_u16(e), out, cap))
+        return -1;
+    out[cap - 1u] = 0xFFu;
+    return 0;
+}
+
+/* strings i .. i + cnt - 1 of the section at `at` (fc_help) into dst, cap bytes each (NUL ended, cut to fit; one past the
+ * last string empty): the last one's length, -1 none (i past the last, a block unreadable). Each block is read once for
+ * all its strings: into a buffer's end and, coded, unpacked in place (fc_mc; help-section.ts checks that for
+ * FC_HELP_BLK). Not inlined: the buffer is on the stack only while it reads */
+static __attribute__((noinline)) int32_t fc_help_str(uint32_t at, uint32_t i, uint32_t cnt, char *dst, uint32_t cap)
+{
+    uint8_t buf[FC_HELP_BLK], e[FC_HELP_HEAD];
+    uint32_t nb, dir, total, k = 0, z, n, p = 0, end = 0, j = 0, q, r, s;
+    if (!at || !cap || fc_rd(1, at, e, FC_HELP_HEAD) || i >= (total = fc_u16(e + 2) + fc_u16(e + 4)))
+        return -1;
+    nb = e[1];
+    dir = at + FC_HELP_HEAD + 2u * e[6];
+    for (q = 0; q < cnt; q++) {
+        char *d = dst + q * cap;
+        s = i + q;
+        d[0] = 0;
+        if (s >= total)
+            continue;
+        for (; j < s && p < end; p++)                   /* on in the block read last */
+            j += !buf[p];
+        if (p >= end) {                                 /* not in it: read the last block whose first string is s or before */
+            for (k = nb; k--;) {
+                if (fc_rd(1, dir + 8u * k, e, 8u))
+                    return -1;
+                if (fc_u16(e + 6) <= s)
+                    break;
+            }
+            z = fc_u16(e + 2);
+            n = fc_u16(e + 4);
+            if (k >= nb || n > FC_HELP_BLK || z > n || fc_rd(1, at + fc_u16(e), buf + FC_HELP_BLK - z, z))
+                return -1;
+            p = FC_HELP_BLK - z;                        /* stored: the block where it was read */
+            end = FC_HELP_BLK;
+            if (z < n) {
+                if (fc_mc(buf + FC_HELP_BLK - z, z, buf, n))
+                    return -1;
+                p = 0;
+                end = n;
+            }
+            for (j = fc_u16(e + 6); j < s && p < end; p++)
+                j += !buf[p];
+        }
+        for (k = 0, r = p; r < end && buf[r] && k + 1u < cap; r++)
+            d[k++] = (char)buf[r];
+        d[k] = 0;
+    }
+    return (int32_t)k;
+}
+
 /* ---- the built-in factory effects (layout 5, #1546; drawer.c): the region's alone, where layouts 1..4 kept the empty
  * migrations' section (header bytes 30..31 count them, 52..55 the section's offset): 12 bytes each, u32 structure, u32
  * offset of its packed EFD1 record (from the image's start), u16 packed length, u16 length */
@@ -634,9 +734,11 @@ static int fc_pattern(uint32_t i, fc_pattern_t *p)
 
 /* FACT_INFO's bytes into out (FC_INFO_LEN): the region's state, the layout this firmware reads, the region header's
  * layout, format, version, set, body length and patches, flags (bit 0 writing, bit 1 the tier alone plays), the region's
- * size, the newest patch format this firmware plays, the tier's version and patches, the merged patches. Not inlined:
- * inside proto.c's m1_handle its header copy sat past sp + 2 KB, where fm1-emu decodes no halfword or word load */
-#define FC_INFO_LEN 26u
+ * size, the newest patch format this firmware plays, the tier's version and patches, the merged patches, the signature of
+ * the HELP section this firmware reads and whether the region has it (1.36, D-1466: bytes 26..30; an editor before them
+ * reads 26). Not inlined: inside proto.c's m1_handle its header copy sat past sp + 2 KB, where fm1-emu decodes no
+ * halfword or word load */
+#define FC_INFO_LEN 31u
 static __attribute__((noinline)) uint32_t m1_fact_info(uint8_t *out)
 {
     uint8_t b[FC_HDR];
@@ -667,6 +769,9 @@ static __attribute__((noinline)) uint32_t m1_fact_info(uint8_t *out)
     out[23] = (uint8_t)(ft.version >> 8);
     out[24] = (uint8_t)ft.npatch;
     out[25] = fc_np;
+    for (k = 0; k < 4u; k++)
+        out[26u + k] = (uint8_t)(FC_HELP_SIG >> (8u * k));
+    out[30] = fc_help() != 0u;
     return FC_INFO_LEN;
 }
 
