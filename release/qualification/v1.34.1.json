@@ -1,0 +1,488 @@
+{
+  "schema": 1,
+  "version": "1.34.1",
+  "firmware_product": "FM-1_7013401",
+  "source_commit": "81be71508c338ab10b42858aefff55be8957afe2",
+  "source_tree": "9a6ba80bf71daada23604e91bc5bb3e29ac9a678",
+  "frozen_commit": "81be71508c338ab10b42858aefff55be8957afe2",
+  "package_built_from": "ac94a4889dddb05dedd0d5e4d574269a33d5bc56 (the probe: F with web/scripts/released-factory.json and firmware/src/presets.h at v1.34.0's; presets.h is read only by host tests)",
+  "status": "automated, emulator and rig checks passed",
+  "release_approval": {
+    "status": "owner 2026-12-03: \"any rig checks you have planned for me should be automated if at all possible. if all of them can be automated, you have my permission to deploy.\" (D-1196)",
+    "scope": "Publication of v1.34.1 from the tag on release/1.34.1: the frozen commit plus only this record, the qualified package in web/public/firmware/, the coverage record and the rig measurements (D-1163); its firmware/ and tools/ equal the frozen commit (D-105)."
+  },
+  "contents": [
+    "#1612: the FM-1 loads FX drawer presets of the 1.33 and <=1.32 drawers as today's (D-1684)",
+    "#1613: the editor translates and repoints older FX drawer presets; conversions never lose settings",
+    "#1616: Update palette's count reads back only the slots that changed"
+  ],
+  "plan": "D-1196 (freeze PR #1617 = 81be7150)",
+  "patch_format": 74,
+  "factory_content": {
+    "version": 29,
+    "set": "abb57b",
+    "layout": 5,
+    "format": 73,
+    "note": "web/public/firmware/ (region, factory-sets.json, frozen sets) = v1.34.0's byte for byte"
+  },
+  "artifacts": {
+    "package": {
+      "name": "matryoshka-1.34.1.fwsc",
+      "size": 610603,
+      "sha256": "6576fb84e4acdee9583e18c6052f7fb212ffe75742b14c64940f43f35c38c6ba"
+    },
+    "screen_font": {
+      "name": "matryoshka-1.34.1-font.bin",
+      "size": 40946,
+      "sha256": "765b681ae53c51855791860e8f1c6b7eb8113fdb8e6d8aec96261f4d8a7cc3fa",
+      "id": "528f1926"
+    },
+    "normal": {
+      "name": "matryoshka-1.34.1-app.bin",
+      "size": 574004,
+      "sha256": "fb3044beedc35074661006291ef419a2d73266048228d17076ed887cb08e380f"
+    },
+    "normal_elf": {
+      "name": "matryoshka-1.34.1-app.elf",
+      "size": 659264,
+      "sha256": "ee9db96a53269b62ad2e8f7ea5230093b99943ee353043fd2d0cb4314db4b244"
+    },
+    "normal_sidecar": {
+      "name": "matryoshka-1.34.1.json",
+      "size": 431,
+      "sha256": "6b660ecfe10f543e3a1656e1c55bcce07bfaa6e75f62f49db894fe26892c4a16"
+    },
+    "bridge": {
+      "name": "matryoshka-emu.bin",
+      "size": 570864,
+      "sha256": "a896bed5e115118f657d460497ba7e3de8492375199749e4d3b862319043682d"
+    }
+  },
+  "build_manifest_sha256": "2d0d603c603152bbb0a52c7e7310a4a2e5c02646c940c77c06adcbca39c17a5f",
+  "build": "release run 47263957430: image 574004 B; RAM .data+.bss 20228 B of 24448 (4220 B free); pool 413516 B of 422016 (8500 B headroom, the floor 8192)",
+  "ci_runs": {
+    "release": 47263957430,
+    "web_rc": 47263962797,
+    "freeze_pr": 1617
+  },
+  "coverage": "release/coverage/v1.34.1: coverage record: current, measured 81be7150, fingerprint matches the frozen commit (web RC run 47263962797, D-147)",
+  "web_rc": "web RC run 47263962797 on 81be7150: passed",
+  "full_scenarios": "866 of 867 checks passed; failed: [4] focus turns: SELECT +1: the editor shows the FM-1's device",
+  "full_scenarios_focus_turns": {
+    "failure": [
+      "[4] FAIL focus turns: SELECT +1: the editor shows the FM-1's device: editor Drive page 0, mirror 1/0"
+    ],
+    "explanation": "the known test race in focusTurns (issue #1044, closed on main by #1610, a scenario-only fix that release/1.34.1, cut from v1.34.0, lacks; the underlying editor/FM-1 focus race is #1611, rare on hardware): the editor's FOCUS sent at the end of the upload lands after the first SELECT turn and puts the FM-1 back on the 808 kit, so the first check reads the FM-1 one device behind (mirror 1/0) while the editor shows Drive. Same firmware as the first F, whose two full runs passed it in the same shard order",
+    "reruns": [
+      "--only focusTurns (unchanged scenario): 11 of 11 checks passed",
+      "--only dx7Pages,rollBlack,focusTurns (shard order, unchanged): 28 of 28 checks passed",
+      "shard 4 in full with #1610's focusTurns applied locally (qual/f2/pr1610-scratch.diff, not committed): 184 of 184 checks passed"
+    ]
+  },
+  "smoke": [
+    "emu:smoke: passed; 317 checks, 0 failed, 0 level warnings; 541.5 s emulated in 349.4 s; snapshots in build/emu/smoke (/Users/mg/projects/music/fm1/wt/rel1341/bu"
+  ],
+  "boot": "boot check: PASS (49 checks, 0 failed; the editor link and the update handshake checked on the M1_EMU_MIDI build; 82.2 s emulated in 72.5 s; snapshots in /Users",
+  "host_tests": [
+    "ok      the device plays the editor's values",
+    "drawer older test passed",
+    "      Tests  228 passed (228)"
+  ],
+  "refreeze": "first freeze #1615 = cf46dd90: its full emu:scenarios failed paletteStructure twice, a regression from #1613 fixed by #1616 (editor only); re-freeze #1617 = 81be7150: the probe on it rebuilt the first freeze's package byte for byte (D-144); every check except the rig ran again on the new F; the rig runs used the same package",
+  "old_format": [
+    "older format ok: 789 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 0 differ, 429 too big to upgrade, 5 already in today's format; 2419 records grown to all their parameters render the same; 783 raised to format 74 render the same; 0 over a slot skipped",
+    "older format ok: 104 binaries load, upgrade and render bit-identically; 0 upgraded as today's encoder writes them, 0 differ, 1 too big to upgrade, 0 already in today's format; 1297 records grown to all their parameters render the same; 102 raised to format 74 render the same; 0 over a slot skipped",
+    "differences against v1.34.0: none"
+  ],
+  "hardware": {
+    "method": "build/release-1.34.1/prep/rig.sh + expect.sh + rigcheck.py on the test rig only (USB 0x01140000, serial 415035443333360f105d4c5c0720da78): a replica of the owner's palette (30 Nov on 1.32: his own slots, v1 drawer presets, entries 1-8; 3 Dec as on 1.34.0: v29 factory slots with presets keyed to the 1.33 drawers); each entry's footer, the values the FM-1 loaded read back against the expected patch computed by the candidate editor's own code, and the rig's USB audio of a probe phrase against the host engine's render of the intended sound and of the bare factory patch (level-normalised 1/3-octave distance, relative only). No link command returns the running patch's bytes (SLOT_GET mode 1 loads the stored slot afresh), so the read-back is the FM-1's own display of every device page (FOCUS + TEST_SCREEN), compared with the same pages of the expected patch played on the same FM-1 by upload (running patch only): exact at the display resolution. Criterion: Main 2026-12-03, set before the control and candidate runs: per entry (a) the footer names the intended preset AND (b) the values the FM-1 loaded equal the expected ones exactly: every device page of the patch read back (FOCUS + TEST_SCREEN, footer line and patch label aside) equals the same pages of the expected patch (the slot as the rig holds it with the entry's preset, translated where keyed to an older drawer, applied by the candidate editor's own code, prep/expect.sh) played on the same FM-1 by upload, the slot's bytes the ones the expectation used AND (c) where the host renders of the intended and the bare sound differ by more than 4 dB, the median d(intended) over 3 recordings at least 1 dB below the median d(bare) (relative only). Earlier criteria (absolute audio threshold; runs 2 and 3) failed B8 ALGO FOUR 3 on rig-to-rig spread alone: kept below as they were. MASTER read only",
+    "candidate": {
+      "all_pass": true,
+      "entries": {
+        "A": [
+          "entry 1 PADDING: footer 'PADDING KEYS WIRED 137 = OCT =', values = expected (25 pages, 0 differ), d(intended) 2.55, d(bare) 21.96 -> pass",
+          "entry 2 HERA 6 T: footer 'HERA 6 T KEYS WIRED 137 = OCT =', values = expected (25 pages, 0 differ), d(intended) 8.34, d(bare) 24.11 -> pass",
+          "entry 3 None: footer 'WAVER* KEYS WIRED 137 = OCT =', values = expected (28 pages, 0 differ), d(intended) 2.87, d(bare) None -> pass",
+          "entry 4 ALGO FOUR: footer 'ALGO FOUR KEYS WIRED 137 = OCT =', values = expected (26 pages, 0 differ), d(intended) 2.48, d(bare) 6.83 -> pass",
+          "entry 5 juggle: footer 'JUGGLE KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 3.07, d(bare) 3.07 -> pass",
+          "entry 6 Expander S w: footer 'EXPANDER S W KEYS WIRED 137 = OCT =', values = expected (27 pages, 0 differ), d(intended) 4.2, d(bare) 20.89 -> pass",
+          "entry 7 Oracle V G: footer 'ORACLE V G KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.83, d(bare) 5.37 -> pass",
+          "entry 8 ALGO FOUR 2: footer 'ALGO FOUR 2* KEYS WIRED 137 = OCT =', values = expected (26 pages, 0 differ), d(intended) 2.57, d(bare) 7.26 -> pass"
+        ],
+        "B": [
+          "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 3.08, d(bare) 18.92 -> pass",
+          "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 6.27, d(bare) 22.46 -> pass",
+          "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.65, d(bare) 9.61 -> pass",
+          "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.01, d(bare) None -> pass",
+          "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.82, d(bare) 2.82 -> pass",
+          "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', values = expected (31 pages, 0 differ), d(intended) 3.56, d(bare) 20.73 -> pass",
+          "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.67, d(bare) 18.49 -> pass",
+          "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', values = expected (30 pages, 0 differ), d(intended) 3.57, d(bare) 8.49 -> pass"
+        ]
+      },
+      "oracle_v_g": true
+    },
+    "after_restart": {
+      "all_pass": true,
+      "entries": {
+        "B": [
+          "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 2.9, d(bare) 18.51 -> pass",
+          "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 6.29, d(bare) 22.19 -> pass",
+          "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.54, d(bare) 9.64 -> pass",
+          "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.94, d(bare) None -> pass",
+          "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.98, d(bare) 2.98 -> pass",
+          "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', values = expected (31 pages, 0 differ), d(intended) 3.6, d(bare) 20.0 -> pass",
+          "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.92, d(bare) 18.67 -> pass",
+          "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', values = expected (30 pages, 0 differ), d(intended) 3.07, d(bare) 7.53 -> pass"
+        ]
+      }
+    },
+    "editor": {
+      "all_pass": true,
+      "checks": [
+        {
+          "pass": "B",
+          "name": "editor connected to the rig",
+          "ok": true,
+          "detail": "sending patch…"
+        },
+        {
+          "pass": "B",
+          "name": "the connect banner counts the FM-1's older presets",
+          "ok": true,
+          "detail": "27 presets on your FM-1 were made on older versions"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette lists the entries",
+          "ok": true,
+          "detail": "[{\"t\":\"1 · HERA 6it plays preset HERA 6 2 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there\",\"on\":true},{\"t\":\"2 · HERA 6it plays preset HERA 6 3 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there\",\"on\":true},{\"t\":\"3 · IO 4preset IO 4 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true},{\"t\":\"6 · EXPANDER Spreset EXPANDER S 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true},{\"t\":\"7 · IO 4preset TREMOR from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true},{\"t\":\"8 · ALGO FOURpreset ALGO FOUR 3 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true}]"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette offers HERA 6 2, named on its 1.33 FX drawer",
+          "ok": true,
+          "detail": "1 · HERA 6it plays preset HERA 6 2 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette offers HERA 6 3, named on its 1.33 FX drawer",
+          "ok": true,
+          "detail": "2 · HERA 6it plays preset HERA 6 3 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette offers IO 4 2, named on its 1.33 FX drawer",
+          "ok": true,
+          "detail": "3 · IO 4preset IO 4 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette offers EXPANDER S 2, named on its 1.33 FX drawer",
+          "ok": true,
+          "detail": "6 · EXPANDER Spreset EXPANDER S 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette offers TREMOR, named on its 1.33 FX drawer",
+          "ok": true,
+          "detail": "7 · IO 4preset TREMOR from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette offers ALGO FOUR 3, named on its 1.33 FX drawer",
+          "ok": true,
+          "detail": "8 · ALGO FOURpreset ALGO FOUR 3 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+        },
+        {
+          "pass": "B",
+          "name": "CANVAS 2 (plays as made) is not offered",
+          "ok": true,
+          "detail": "not listed"
+        },
+        {
+          "pass": "B",
+          "name": "Update palette ran",
+          "ok": true,
+          "detail": "Updated the FM-1’s palette · 1 · HERA 6: it plays preset HERA 6 2 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there · 2 · HERA 6: it plays preset HERA 6 3 again: the FM-1 holds it for today's FX drawer already, and the entry named its 1.33 one, which the FM-1 refuses there · 3 · IO 4: preset IO 4 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again · 6 · EXPANDER S: preset EXPANDER S 2 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again · 7 · IO 4: preset TREMOR from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again · 8 · ALGO FOUR: preset ALGO FOUR 3 from the 1.33 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+        },
+        {
+          "pass": "B",
+          "name": "no numbered preset name appears (never numbered)",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "pass": "B",
+          "name": "palette 1 (HERA 6 2): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+          "ok": true,
+          "detail": "{\"was\":{\"dev\":4,\"structure\":620637712,\"pstructure\":1499893839,\"name\":\"HERA 6 2\"},\"now\":{\"dev\":4,\"structure\":620637712,\"pstructure\":620637712,\"name\":\"HERA 6 2\"},\"today\":[{\"index\":21,\"count\":50,\"structure\":\"a83a1500\",\"name\":\"HERA 6 2\",\"n\":66,\"flags\":3}],\"presetsOfName\":[{\"index\":20,\"count\":50,\"structure\":\"5966904f\",\"name\":\"HERA 6 2\",\"n\":65,\"flags\":0},{\"index\":21,\"count\":50,\"structure\":\"a83a1500\",\"name\":\"HERA 6 2\",\"n\":66,\"flags\":3}]}"
+        },
+        {
+          "pass": "B",
+          "name": "palette 2 (HERA 6 3): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+          "ok": true,
+          "detail": "{\"was\":{\"dev\":4,\"structure\":620637712,\"pstructure\":1499893839,\"name\":\"HERA 6 3\"},\"now\":{\"dev\":4,\"structure\":620637712,\"pstructure\":620637712,\"name\":\"HERA 6 3\"},\"today\":[{\"index\":23,\"count\":50,\"structure\":\"a83a1500\",\"name\":\"HERA 6 3\",\"n\":66,\"flags\":3}],\"presetsOfName\":[{\"index\":22,\"count\":50,\"structure\":\"5966904f\",\"name\":\"HERA 6 3\",\"n\":65,\"flags\":0},{\"index\":23,\"count\":50,\"structure\":\"a83a1500\",\"name\":\"HERA 6 3\",\"n\":66,\"flags\":3}]}"
+        },
+        {
+          "pass": "B",
+          "name": "palette 3 (IO 4 2): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+          "ok": true,
+          "detail": "{\"was\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":1177861144,\"name\":\"IO 4 2\"},\"now\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":2425326861,\"name\":\"IO 4 2\"},\"today\":[{\"index\":27,\"count\":50,\"structure\":\"790bcb97\",\"name\":\"IO 4 2\",\"n\":79,\"flags\":3}],\"presetsOfName\":[{\"index\":26,\"count\":50,\"structure\":\"4634bc18\",\"name\":\"IO 4 2\",\"n\":78,\"flags\":0},{\"index\":27,\"count\":50,\"structure\":\"790bcb97\",\"name\":\"IO 4 2\",\"n\":79,\"flags\":3}]}"
+        },
+        {
+          "pass": "B",
+          "name": "palette 6 (EXPANDER S 2): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+          "ok": true,
+          "detail": "{\"was\":{\"dev\":4,\"structure\":3013882787,\"pstructure\":125414132,\"name\":\"EXPANDER S 2\"},\"now\":{\"dev\":4,\"structure\":3013882787,\"pstructure\":3013882787,\"name\":\"EXPANDER S 2\"},\"today\":[{\"index\":12,\"count\":50,\"structure\":\"e233a72f\",\"name\":\"EXPANDER S 2\",\"n\":79,\"flags\":3}],\"presetsOfName\":[{\"index\":11,\"count\":50,\"structure\":\"0779aaf4\",\"name\":\"EXPANDER S 2\",\"n\":78,\"flags\":0},{\"index\":12,\"count\":50,\"structure\":\"e233a72f\",\"name\":\"EXPANDER S 2\",\"n\":79,\"flags\":3}]}"
+        },
+        {
+          "pass": "B",
+          "name": "palette 7 (TREMOR): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+          "ok": true,
+          "detail": "{\"was\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":1177861144,\"name\":\"TREMOR\"},\"now\":{\"dev\":4,\"structure\":2425326861,\"pstructure\":2425326861,\"name\":\"TREMOR\"},\"today\":[{\"index\":42,\"count\":50,\"structure\":\"790bcb97\",\"name\":\"TREMOR\",\"n\":79,\"flags\":3}],\"presetsOfName\":[{\"index\":42,\"count\":50,\"structure\":\"790bcb97\",\"name\":\"TREMOR\",\"n\":79,\"flags\":3},{\"index\":43,\"count\":50,\"structure\":\"be6f3e19\",\"name\":\"TREMOR\",\"n\":68,\"flags\":0},{\"index\":44,\"count\":50,\"structure\":\"4634bc18\",\"name\":\"TREMOR\",\"n\":78,\"flags\":0}]}"
+        },
+        {
+          "pass": "B",
+          "name": "palette 8 (ALGO FOUR 3): the name is on the FM-1 for today's drawer, the 1.33 record kept, the entry points at it",
+          "ok": true,
+          "detail": "{\"was\":{\"dev\":4,\"structure\":2511290318,\"pstructure\":1014058084,\"name\":\"ALGO FOUR 3\"},\"now\":{\"dev\":4,\"structure\":2511290318,\"pstructure\":2511290318,\"name\":\"ALGO FOUR 3\"},\"today\":[{\"index\":3,\"count\":50,\"structure\":\"dc1f0cbf\",\"name\":\"ALGO FOUR 3\",\"n\":82,\"flags\":3}],\"presetsOfName\":[{\"index\":3,\"count\":50,\"structure\":\"dc1f0cbf\",\"name\":\"ALGO FOUR 3\",\"n\":82,\"flags\":3},{\"index\":4,\"count\":50,\"structure\":\"3c714c64\",\"name\":\"ALGO FOUR 3\",\"n\":81,\"flags\":0}]}"
+        },
+        {
+          "pass": "A",
+          "name": "editor connected to the rig",
+          "ok": true,
+          "detail": "sending patch…"
+        },
+        {
+          "pass": "A",
+          "name": "Update palette lists the entries",
+          "ok": true,
+          "detail": "[{\"t\":\"3 · GROWL → slot 11 · IO 4; slot 22 freedFold anyway drops what no preset holds, each taking slot 11's: Output level 1.00 → 0.85\",\"on\":false},{\"t\":\"7 · ORACLE Vpreset Oracle V G from the 1.32 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again\",\"on\":true}]"
+        },
+        {
+          "pass": "A",
+          "name": "Update palette ran",
+          "ok": true,
+          "detail": "Updated the FM-1’s palette · 7 · ORACLE V: preset Oracle V G from the 1.32 FX drawer, which the FM-1 refuses on today's, translated and sent, so the entry plays it again"
+        },
+        {
+          "pass": "A",
+          "name": "no numbered preset name appears (never numbered)",
+          "ok": true,
+          "detail": "[]"
+        },
+        {
+          "pass": "A",
+          "name": "slot 4 (his own HERA 6, Output level 1.00) keeps its bytes: the lossy conversion refused",
+          "ok": true,
+          "detail": "2322 B"
+        },
+        {
+          "pass": "A",
+          "name": "slot 22 (his GROWL, Harmonizer on) keeps its bytes: the lossy conversion refused",
+          "ok": true,
+          "detail": "2703 B"
+        },
+        {
+          "pass": "A",
+          "name": "no default-ticked row converts HERA 6 or GROWL (Fold anyway is unticked)",
+          "ok": true,
+          "detail": "[{\"t\":\"3 · GROWL → slot 11 · IO 4; slot 22 freedFold anyway drops what no preset holds, each taking slot 11's: Output level 1.00 → 0.85\",\"on\":false}]"
+        }
+      ]
+    },
+    "control_on_1.34.0": {
+      "all_pass": false,
+      "as_expected": true,
+      "expectation": "the 7 entries 1.34.0 plays wrong (A7; B1 2 3 6 7 8) fail on their values, the 9 it plays as meant have values equal",
+      "entries": {
+        "A": [
+          "entry 1 PADDING: footer 'PADDING KEYS WIRED 137 = OCT =', values = expected (25 pages, 0 differ), d(intended) 2.47, d(bare) 22.19 -> pass",
+          "entry 2 HERA 6 T: footer 'HERA 6 T KEYS WIRED 137 = OCT =', values = expected (25 pages, 0 differ), d(intended) 8.06, d(bare) 23.99 -> pass",
+          "entry 3 None: footer 'WAVER* KEYS WIRED 137 = OCT =', values = expected (28 pages, 0 differ), d(intended) 3.16, d(bare) None -> pass",
+          "entry 4 ALGO FOUR: footer 'ALGO FOUR KEYS WIRED 137 = OCT =', values = expected (26 pages, 0 differ), d(intended) 2.33, d(bare) 6.94 -> pass",
+          "entry 5 juggle: footer 'JUGGLE KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 3.08, d(bare) 3.08 -> pass",
+          "entry 6 Expander S w: footer 'EXPANDER S W KEYS WIRED 137 = OCT =', values = expected (27 pages, 0 differ), d(intended) 4.01, d(bare) 20.52 -> pass",
+          "entry 7 Oracle V G: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (32 pages, 11 differ), d(intended) 6.47, d(bare) 2.16 -> FAIL",
+          "entry 8 ALGO FOUR 2: footer 'ALGO FOUR 2* KEYS WIRED 137 = OCT =', values = expected (26 pages, 0 differ), d(intended) 2.43, d(bare) 7.05 -> pass"
+        ],
+        "B": [
+          "entry 1 HERA 6 2: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (29 pages, 13 differ), d(intended) 29.57, d(bare) 2.25 -> FAIL",
+          "entry 2 HERA 6 3: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (29 pages, 12 differ), d(intended) 32.59, d(bare) 2.26 -> FAIL",
+          "entry 3 IO 4 2: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (32 pages, 15 differ), d(intended) 10.11, d(bare) 1.36 -> FAIL",
+          "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.07, d(bare) None -> pass",
+          "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.76, d(bare) 2.76 -> pass",
+          "entry 6 EXPANDER S 2: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (31 pages, 14 differ), d(intended) 22.18, d(bare) 1.99 -> FAIL",
+          "entry 7 TREMOR: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (32 pages, 16 differ), d(intended) 18.25, d(bare) 1.34 -> FAIL",
+          "entry 8 ALGO FOUR 3: footer 'INIT KEYS WIRED 137 = OCT =', values DIFFER (30 pages, 19 differ), d(intended) 7.4, d(bare) 2.15 -> FAIL"
+        ]
+      }
+    },
+    "a_after_editor": {
+      "all_pass": true,
+      "entries": {
+        "A": [
+          "entry 1 PADDING: footer 'PADDING KEYS WIRED 137 = OCT =', values = expected (25 pages, 0 differ), d(intended) 2.99, d(bare) 22.04 -> pass",
+          "entry 2 HERA 6 T: footer 'HERA 6 T KEYS WIRED 137 = OCT =', values = expected (25 pages, 0 differ), d(intended) 6.37, d(bare) 24.37 -> pass",
+          "entry 3 None: footer 'WAVER* KEYS WIRED 137 = OCT =', values = expected (28 pages, 0 differ), d(intended) 3.08, d(bare) None -> pass",
+          "entry 4 ALGO FOUR: footer 'ALGO FOUR KEYS WIRED 137 = OCT =', values = expected (26 pages, 0 differ), d(intended) 1.92, d(bare) 6.95 -> pass",
+          "entry 5 juggle: footer 'JUGGLE KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 3.08, d(bare) 3.08 -> pass",
+          "entry 6 Expander S w: footer 'EXPANDER S W KEYS WIRED 137 = OCT =', values = expected (27 pages, 0 differ), d(intended) 4.0, d(bare) 20.87 -> pass",
+          "entry 7 Oracle V G: footer 'ORACLE V G KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.8, d(bare) 5.4 -> pass",
+          "entry 8 ALGO FOUR 2: footer 'ALGO FOUR 2* KEYS WIRED 137 = OCT =', values = expected (26 pages, 0 differ), d(intended) 2.98, d(bare) 7.95 -> pass"
+        ]
+      }
+    },
+    "b_before_restart": {
+      "all_pass": true,
+      "entries": {
+        "B": [
+          "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 3.04, d(bare) 18.92 -> pass",
+          "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', values = expected (29 pages, 0 differ), d(intended) 6.28, d(bare) 22.25 -> pass",
+          "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.57, d(bare) 9.67 -> pass",
+          "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.04, d(bare) None -> pass",
+          "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 2.85, d(bare) 2.85 -> pass",
+          "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', values = expected (31 pages, 0 differ), d(intended) 3.66, d(bare) 19.98 -> pass",
+          "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', values = expected (32 pages, 0 differ), d(intended) 1.81, d(bare) 18.72 -> pass",
+          "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', values = expected (30 pages, 0 differ), d(intended) 2.54, d(bare) 8.22 -> pass"
+        ]
+      }
+    },
+    "earlier_criteria": {
+      "run2_one_take": {
+        "criterion": "one recording per entry, d(intended) <= max(4 dB, d(intended, bare) / 2) and 1 dB nearer than bare",
+        "rigcheck": {
+          "all_pass": true,
+          "entries": {
+            "A": [
+              "entry 1 PADDING: footer 'PADDING KEYS WIRED 137 = OCT =', d(intended) 2.87, d(bare) 22.6 -> pass",
+              "entry 2 HERA 6 T: footer 'HERA 6 T KEYS WIRED 137 = OCT =', d(intended) 8.31, d(bare) 24.41 -> pass",
+              "entry 3 None: footer 'WAVER* KEYS WIRED 137 = OCT =', d(intended) 3.36, d(bare) None -> pass",
+              "entry 4 ALGO FOUR: footer 'ALGO FOUR KEYS WIRED 137 = OCT =', d(intended) 2.49, d(bare) 6.83 -> pass",
+              "entry 5 juggle: footer 'JUGGLE KEYS WIRED 137 = OCT =', d(intended) 2.75, d(bare) 2.75 -> pass",
+              "entry 6 Expander S w: footer 'EXPANDER S W KEYS WIRED 137 = OCT =', d(intended) 3.29, d(bare) 20.64 -> pass",
+              "entry 7 Oracle V G: footer 'ORACLE V G KEYS WIRED 137 = OCT =', d(intended) 1.84, d(bare) 5.35 -> pass",
+              "entry 8 ALGO FOUR 2: footer 'ALGO FOUR 2* KEYS WIRED 137 = OCT =', d(intended) 3.28, d(bare) 7.84 -> pass"
+            ],
+            "B": [
+              "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', d(intended) 3.04, d(bare) 19.46 -> pass",
+              "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', d(intended) 8.36, d(bare) 22.42 -> pass",
+              "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', d(intended) 1.26, d(bare) 9.12 -> pass",
+              "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 2.0, d(bare) None -> pass",
+              "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', d(intended) 2.92, d(bare) 2.92 -> pass",
+              "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', d(intended) 2.29, d(bare) 21.16 -> pass",
+              "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', d(intended) 1.65, d(bare) 18.29 -> pass",
+              "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', d(intended) 3.81, d(bare) 8.48 -> pass"
+            ]
+          }
+        },
+        "after_restart": {
+          "all_pass": false,
+          "entries": {
+            "B": [
+              "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', d(intended) 2.92, d(bare) 19.37 -> pass",
+              "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', d(intended) 8.32, d(bare) 22.25 -> pass",
+              "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', d(intended) 1.22, d(bare) 9.09 -> pass",
+              "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 2.02, d(bare) None -> pass",
+              "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', d(intended) 3.31, d(bare) 3.31 -> pass",
+              "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', d(intended) 2.57, d(bare) 19.81 -> pass",
+              "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', d(intended) 1.56, d(bare) 18.12 -> pass",
+              "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', d(intended) 4.83, d(bare) 8.46 -> FAIL"
+            ]
+          }
+        },
+        "b8_spread": "ALGO FOUR 3 on the candidate, 5 takes (runs 1-2): d(intended) 3.81, 3.89, 3.98, 4.83, 4.88 dB; 0.36-2.66 dB between takes; d(bare) 7.7-8.5 dB"
+      },
+      "run3_median_absolute": {
+        "criterion": "3 recordings per entry, median d(intended) <= max(4 dB, d(intended, bare) / 2) and 1 dB below the median d(bare)",
+        "rigcheck": {
+          "all_pass": false,
+          "entries": {
+            "A": [
+              "entry 1 PADDING: footer 'PADDING KEYS WIRED 137 = OCT =', d(intended) 2.89, d(bare) 21.86 -> pass",
+              "entry 2 HERA 6 T: footer 'HERA 6 T KEYS WIRED 137 = OCT =', d(intended) 6.59, d(bare) 24.46 -> pass",
+              "entry 3 None: footer 'WAVER* KEYS WIRED 137 = OCT =', d(intended) 2.93, d(bare) None -> pass",
+              "entry 4 ALGO FOUR: footer 'ALGO FOUR KEYS WIRED 137 = OCT =', d(intended) 1.64, d(bare) 7.24 -> pass",
+              "entry 5 juggle: footer 'JUGGLE KEYS WIRED 137 = OCT =', d(intended) 2.79, d(bare) 2.79 -> pass",
+              "entry 6 Expander S w: footer 'EXPANDER S W KEYS WIRED 137 = OCT =', d(intended) 4.24, d(bare) 20.66 -> pass",
+              "entry 7 Oracle V G: footer 'ORACLE V G KEYS WIRED 137 = OCT =', d(intended) 1.81, d(bare) 5.37 -> pass",
+              "entry 8 ALGO FOUR 2: footer 'ALGO FOUR 2* KEYS WIRED 137 = OCT =', d(intended) 3.48, d(bare) 7.79 -> pass"
+            ],
+            "B": [
+              "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', d(intended) 2.94, d(bare) 19.04 -> pass",
+              "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', d(intended) 6.52, d(bare) 22.52 -> pass",
+              "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', d(intended) 1.64, d(bare) 9.68 -> pass",
+              "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 1.93, d(bare) None -> pass",
+              "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', d(intended) 3.03, d(bare) 3.03 -> pass",
+              "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', d(intended) 3.66, d(bare) 20.0 -> pass",
+              "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', d(intended) 1.65, d(bare) 18.32 -> pass",
+              "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', d(intended) 5.41, d(bare) 8.53 -> FAIL"
+            ]
+          }
+        },
+        "after_restart": {
+          "all_pass": true,
+          "entries": {
+            "B": [
+              "entry 1 HERA 6 2: footer 'HERA 6 2 KEYS WIRED 137 = OCT =', d(intended) 2.94, d(bare) 18.73 -> pass",
+              "entry 2 HERA 6 3: footer 'HERA 6 3 KEYS WIRED 137 = OCT =', d(intended) 6.4, d(bare) 22.3 -> pass",
+              "entry 3 IO 4 2: footer 'IO 4 2 KEYS WIRED 137 = OCT =', d(intended) 1.57, d(bare) 9.71 -> pass",
+              "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 2.02, d(bare) None -> pass",
+              "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', d(intended) 2.96, d(bare) 2.96 -> pass",
+              "entry 6 EXPANDER S 2: footer 'EXPANDER S 2 KEYS WIRED 137 = OCT =', d(intended) 3.55, d(bare) 20.0 -> pass",
+              "entry 7 TREMOR: footer 'TREMOR KEYS WIRED 137 = OCT =', d(intended) 2.39, d(bare) 19.38 -> pass",
+              "entry 8 ALGO FOUR 3: footer 'ALGO FOUR 3 KEYS WIRED 137 = OCT =', d(intended) 3.51, d(bare) 7.07 -> pass"
+            ]
+          }
+        },
+        "control_1.34.0": {
+          "all_pass": false,
+          "entries": {
+            "A": [
+              "entry 1 PADDING: footer 'PADDING KEYS WIRED 137 = OCT =', d(intended) 3.09, d(bare) 22.57 -> pass",
+              "entry 2 HERA 6 T: footer 'HERA 6 T KEYS WIRED 137 = OCT =', d(intended) 8.3, d(bare) 24.5 -> pass",
+              "entry 3 None: footer 'WAVER* KEYS WIRED 137 = OCT =', d(intended) 3.13, d(bare) None -> pass",
+              "entry 4 ALGO FOUR: footer 'ALGO FOUR KEYS WIRED 137 = OCT =', d(intended) 2.51, d(bare) 7.25 -> pass",
+              "entry 5 juggle: footer 'JUGGLE KEYS WIRED 137 = OCT =', d(intended) 3.28, d(bare) 3.28 -> pass",
+              "entry 6 Expander S w: footer 'EXPANDER S W KEYS WIRED 137 = OCT =', d(intended) 3.34, d(bare) 20.83 -> pass",
+              "entry 7 Oracle V G: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 6.49, d(bare) 2.03 -> FAIL",
+              "entry 8 ALGO FOUR 2: footer 'ALGO FOUR 2* KEYS WIRED 137 = OCT =', d(intended) 3.63, d(bare) 8.7 -> pass"
+            ],
+            "B": [
+              "entry 1 HERA 6 2: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 29.26, d(bare) 2.63 -> FAIL",
+              "entry 2 HERA 6 3: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 32.94, d(bare) 2.61 -> FAIL",
+              "entry 3 IO 4 2: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 12.54, d(bare) 1.26 -> FAIL",
+              "entry 4 : footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 2.06, d(bare) None -> pass",
+              "entry 5 CANVAS 2: footer 'CANVAS 2 KEYS WIRED 137 = OCT =', d(intended) 3.11, d(bare) 3.11 -> pass",
+              "entry 6 EXPANDER S 2: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 22.1, d(bare) 2.12 -> FAIL",
+              "entry 7 TREMOR: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 18.46, d(bare) 1.29 -> FAIL",
+              "entry 8 ALGO FOUR 3: footer 'INIT KEYS WIRED 137 = OCT =', d(intended) 7.27, d(bare) 2.22 -> FAIL"
+            ]
+          }
+        },
+        "b8": "ALGO FOUR 3 before the restart: takes 5.41 / 5.84 / 2.24 dB, median 5.41 > 4 (footer right, d(bare) ~8.5); after the restart median 3.51; host engine: 1.34.1's translation renders = the 1.33 sound (distance 0.0, qual/host-b8-today-translated.wav)"
+      }
+    },
+    "restore": {
+      "result": [
+        "ok   factory region set abb57b: factory region: valid; layout 5 (the firmware reads 5), format 73, version 29, set abb57b, 59205 of 73728 bytes, 12 patches; the firmware tier: version 29, 9 patches; 2",
+        "ok   2 cores, none barred:  passed 471, failed 0; refused jobs 0; jobs done 18406; core 1 stack 2176 B used; longest wait 19 us since the last read",
+        "ok   MASTER above the measurement floor (master_q12 185: -20.35 dB against the reference 1925; the quietest check -80.3 dBFS at least 20 dB over the capture floor -120.0 dBFS / quantization -101.1): 1",
+        "ok   MENU > MIDI 2/4: MPE EXP OFF: MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  G",
+        "ok   MENU > MIDI: TRANSPORT OUT ON: MENU | MIDI 2/4 | ON | TRANSPORT IN | ON | TRANSPORT OUT | 0 MS | CLOCK IN DELAY | OFF | MPE EXP | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  ",
+        "ok   TEMPO GLOBAL 137: MENU | PANEL 1/2 | DIM HIGH | LEDS | ON | KNOB ACCEL | OFF | COUNT-IN | GLOBAL 137 | TEMPO | MIDI | PANEL | SYSTEM | EQ | INFO | GUIDE | ALGO tab  K1-K4 set  GLO/HOME b | MONOLI",
+        "state after: normal",
+        "== 23:45:13 rig candidate done"
+      ],
+      "method": "v1.34.0's package a5171bf0 reinstalled with wt/rel134's tools (factory v29 abb57b), rigsnap.py restore to the snapshot taken first, rig133.py state (TEMPO GLOBAL 137, 2 cores, MPE OFF, TRANSPORT OUT ON); MASTER never set"
+    }
+  },
+  "notes": [
+    "the release/1.34.1 firmware \"generated headers are current\" step is red by design (presets.h v1.34.0 row); the package is built on the probe ref release-1.34.1-pkgprobe",
+    "old formats vs v1.4.1 exit 1 on arm-set, as in 1.34.0's own qualification"
+  ],
+  "owner_checks": {
+    "status": "none: every rig check automated (owner 2026-12-03)"
+  }
+}
