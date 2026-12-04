@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The editor's side of catching up old patches (D-1665..D-1669, patch-update.ts does the work): the status line offers
-// Update instrument on a patch with an older factory instrument, else Convert on a patch that is a factory patch plus
-// presets; Library › Your patches offers Convert per patch. Convert saves the presets (asking a name for new ones),
-// points the saved palettes' sounds and a linked FM-1's palette entries that used the patch at the factory patch,
-// writes the factory patch back to the FM-1 slot that held the patch, and moves the saved patch to the Replaced
-// history: all with one Undo. Never on its own.
+// The editor's side of catching up old patches (D-1665..D-1669, D-1238, patch-update.ts does the work): the status line
+// offers Update instrument on a patch with an older factory instrument, else Update FX drawer on one whose FX drawer is a
+// factory drawer as an older release built it, else Convert on a patch that is a factory patch plus presets; Library ›
+// Your patches offers Convert per patch. Convert saves the presets (asking a name for new ones), points the saved
+// palettes' sounds and a linked FM-1's palette entries that used the patch at the factory patch, writes the factory patch
+// back to the FM-1 slot that held the patch, and moves the saved patch to the Replaced history: all with one Undo. Never
+// on its own.
 import { deviceName } from './bank';
 import type { DeviceLink } from './device';
 import type { Palette } from './palette';
 import type { Patch } from './patch';
-import { convertible, convertKeep, convertText, olderInstruments, updateInstrument, updateLine, type Convertible } from './patch-update';
+import { runningVersion } from './fm1-version';
+import { convertible, convertKeep, convertText, drawerUpdateLine, drawerUpdateRefusal, olderFxDrawers, olderInstruments, updateFxDrawer, updateInstrument, updateLine, type Convertible } from './patch-update';
 import { entryOf, sameBytes, truePresetNames } from './preset-fit';
 import { presetsSaved, sendToFm1 } from './preset-sync';
 import { FM1_PRESETS } from './presets';
@@ -41,12 +43,20 @@ export interface CatchUpPorts {
   refresh(): void;
 }
 
-/** the status line's offer for `p`: Update instrument first (a Convert may follow it), else Convert; null none */
-export function catchUpOffer(p: Patch): { text: string; label: string; kind: 'update' | 'convert' } | null {
+/** the status line's offer for `p`: Update instrument first (it keeps the FX drawer: Update FX drawer may follow), else
+ *  Update FX drawer (a Convert may follow), else Convert; null none */
+export function catchUpOffer(p: Patch): { text: string; label: string; kind: 'update' | 'drawer' | 'convert' } | null {
   const older = olderInstruments(p);
   if (older.length) {
     const names = older.map((o) => `${o.name}${o.fromTag ? ` (${o.fromTag})` : ''}`);
     return { text: `Uses an older ${names.join(', ')}`, label: older.length > 1 ? 'Update instruments' : 'Update instrument', kind: 'update' };
+  }
+  const drawers = olderFxDrawers(p);
+  if (drawers.length) {
+    const names = drawers.map((o) => `${o.label} (${o.release})`);
+    return drawers.length > 1
+      ? { text: `Uses older FX drawers: ${names.join(', ')}`, label: 'Update FX drawers', kind: 'drawer' }
+      : { text: `Uses an older FX drawer: ${names[0]}`, label: 'Update FX drawer', kind: 'drawer' };
   }
   const c = convertible(p);
   return c ? { text: convertText(c), label: 'Convert', kind: 'convert' } : null;
@@ -61,6 +71,21 @@ export function updateOpen(ports: CatchUpPorts): void {
   });
   if (!ok || !lines.length) return ports.say('No instrument to update: its values do not translate to the current version');
   ports.sayUndo(`Updated ${lines.join('; ')}`, () => ports.undo());
+}
+
+/** Update FX drawer on every instrument of the open patch with an older factory FX drawer (D-1238): one undo step, its
+ *  line with Undo. Refused while linked to an FM-1 older than 1.34.1, which would no longer play the presets saved with
+ *  the older drawer. A linked FM-1 gets the change as any structural one (Live), its slot with Store on FM-1 */
+export function drawerOpen(ports: CatchUpPorts): void {
+  const refused = ports.device.connected ? drawerUpdateRefusal(runningVersion(ports.device.info)) : null;
+  if (refused) return ports.say(refused);
+  let lines: string[] = [];
+  const ok = ports.transact(() => {
+    const p = ports.patch();
+    lines = olderFxDrawers(p).flatMap((o) => { const u = updateFxDrawer(p, o.asm); return u ? [drawerUpdateLine(u)] : []; });
+  });
+  if (!ok || !lines.length) return ports.say('No FX drawer to update: it does not become today\'s factory drawer keeping every effect');
+  ports.sayUndo(`Updated ${lines.join('; ')}${ports.device.connected ? ' (Store on FM-1 keeps it in the FM-1\'s slot)' : ''}`, () => ports.undo());
 }
 
 /** Convert the open patch (Q19); the editor then holds the factory patch with the presets */

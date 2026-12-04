@@ -84,7 +84,7 @@ static const struct { uint32_t set; uint64_t has; } RELEASED_SETS[N_RELEASED_SET
     {0xb749a2u, 0x1fffffull},   /* v1.32.0 */
     {0xb9a4a8u, 0x7ffffull},   /* v1.9.1 */
     {0xc72a4au, 0xfffffull},   /* v1.14.0 .. v1.15.0 */
-    {0xc8ed42u, 0x1fffffull},   /* v1.35.0 */
+    {0xc8ed42u, 0x1fffffull},   /* v1.35.0 .. v1.35.1 */
     {0xd23795u, 0xfffffull},   /* v1.16.0 */
     {0xdf0852u, 0x1fffffull},   /* v1.29.0 */
     {0xe86d04u, 0x1fffffull},   /* v1.30.0 .. v1.30.1 */
