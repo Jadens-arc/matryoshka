@@ -206,6 +206,8 @@ export function sysexRefused(e: unknown): string {
 const ACK_TIMEOUT = 700;
 const FLASH_TIMEOUT = 2500; // a flash sector erase and program
 const TRIES = 3;
+/** how long a list (collectList) waits for its next frame: the time the pattern list always gave from its last entry */
+const LIST_GAP = ACK_TIMEOUT * TRIES;
 
 /** what the FM-1 does on its own (#65, #83): a knob or patch button as MIDI CC, the slot it plays now, a step edited or a
  * track muted on its SEQ page (`module`: the module's device index, deviceIndex) */
@@ -617,6 +619,49 @@ export class DeviceLink {
     });
   }
 
+  /**
+   * A list the FM-1 answers with one frame per item (PRESETS, PATS), inside the serial queue: `frame` asks for it, `hook`
+   * sets the handler the frames go to (null: none), `at` reads a frame's index and the list's count (0: an empty list's
+   * one frame). The items, by index. The FM-1 reads its store as it sends them, the longer the fuller it is (PRESETS of
+   * the owner's 57 presets: 0.5 to 1.4 s on the test rig, firmware 1.35.0, 2026-12-04), so the wait runs from the last
+   * frame heard, never for the whole list. While its main loop holds one frame from the editor it drops the next (usb.c:
+   * one frame held), so the ask itself may be lost, or the list cut: one that never starts or stops short is asked again,
+   * TRIES times in all, as `request` asks again (owner 2026-12-04: "Update palette failed: no answer from the FM-1")
+   */
+  private collectList<E>(frame: Uint8Array, hook: (take: ((e: E) => void) | null) => void, at: (e: E) => { index: number; count: number }): Promise<E[]> {
+    return new Promise((resolve, reject) => {
+      let tries = 0, got: E[] = [], have = 0, t = 0;
+      const quiet = (): void => {
+        if (tries < TRIES) return ask();
+        hook(null);
+        reject(new Error('no answer from the FM-1'));
+      };
+      const ask = (): void => {
+        if (!this.out) {
+          hook(null);
+          return reject(new Error('the FM-1 is not connected'));
+        }
+        tries++;
+        got = [];
+        have = 0;
+        t = window.setTimeout(quiet, LIST_GAP);
+        this.out.send(frame);
+      };
+      hook((e) => {
+        const { index, count } = at(e);
+        clearTimeout(t);
+        if (count && got[index] === undefined) {
+          got[index] = e;
+          have++;
+        }
+        if (count && have < count) return void (t = window.setTimeout(quiet, LIST_GAP));
+        hook(null);
+        resolve(count ? got.filter((x) => x !== undefined) : []);
+      });
+      ask();
+    });
+  }
+
   /** HELLO, asked up to `tries` times */
   async hello(tries = TRIES): Promise<Info> {
     this.info = null;
@@ -876,24 +921,12 @@ export class DeviceLink {
   }
 
   /** listPatterns inside the serial queue */
-  private readPatterns(): Promise<StoredPatternEntry[]> {
-    return new Promise<StoredPatternEntry[]>((resolve, reject) => {
-      const got: StoredPatternEntry[] = [];
-      // (a long list takes a while: the time runs from the last entry heard)
-      const late = (): number => window.setTimeout(() => { this.collectingPatterns = null; reject(new Error('no answer from the FM-1')); }, ACK_TIMEOUT * TRIES);
-      let t = late();
-      this.collectingPatterns = (e) => {
-        clearTimeout(t);
-        if (e.entry) got[e.k] = e.entry;
-        const all = got.filter(Boolean);
-        if (e.count && all.length < e.count) return void (t = late());
-        this.collectingPatterns = null;
-        this.stored = new Map(all.map((x) => [x.id, x.hash]));   // (a factory patch links read-only entries on firmware before 1.26 too, #923)
-        this.storedLen = new Map(all.map((x) => [x.id, x.len]));
-        resolve(all);
-      };
-      this.out!.send(patsFrame());
-    });
+  private async readPatterns(): Promise<StoredPatternEntry[]> {
+    const all = (await this.collectList<PatListItem>(patsFrame(), (take) => { this.collectingPatterns = take; }, (e) => ({ index: e.k, count: e.count })))
+      .flatMap((e) => (e.entry ? [e.entry] : []));
+    this.stored = new Map(all.map((x) => [x.id, x.hash]));   // (a factory patch links read-only entries on firmware before 1.26 too, #923)
+    this.storedLen = new Map(all.map((x) => [x.id, x.len]));
+    return all;
   }
 
   /** a stored pattern's payload (PAT_GET, in pieces); null: the FM-1 has no such id */
@@ -1093,19 +1126,8 @@ export class DeviceLink {
    *  by its base structure) is listed under its FXD1 structure, as the editor knows the preset, its DRAWER read for that */
   listPresets(): Promise<DevicePresetEntry[]> {
     return this.serial(async () => {
-      const list = await new Promise<DevicePresetEntry[]>((resolve, reject) => {
-        const got: DevicePresetEntry[] = [];
-        const t = window.setTimeout(() => { this.collecting = null; reject(new Error('no answer from the FM-1')); }, ACK_TIMEOUT * TRIES);
-        this.collecting = (e) => {
-          if (e.count) got[e.index] = e;
-          if (!e.count || got.filter(Boolean).length >= e.count) {
-            clearTimeout(t);
-            this.collecting = null;
-            resolve(got.filter((e) => e && e.structure !== RIG_STRUCTURE));   // (the test rig's mark, #291: not a preset)
-          }
-        };
-        this.out!.send(presetsFrame());
-      });
+      const list = (await this.collectList<DevicePresetEntry>(presetsFrame(), (take) => { this.collecting = take; }, (e) => e))
+        .filter((e) => e.structure !== RIG_STRUCTURE);   // (the test rig's mark, #291: not a preset)
       if (!this.hasPresetsV2) return list;
       this.v2Keys.clear();
       const out: DevicePresetEntry[] = [];
