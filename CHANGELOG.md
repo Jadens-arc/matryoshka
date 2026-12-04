@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.35.1 — 2026-12-04
+
+- **Editor 1.35.1: Update FX drawer brings a sound saved with an older factory FX drawer up to today's drawer, keeping every setting** ([D-1198](docs/ledger/releases.md#D-1198)). This is an editor update only: the FM-1 stays on firmware 1.35.0 with factory sounds version 30, and the firmware the editor offers is still 1.35.0's. Presets saved with the older drawer keep playing after the update on an FM-1 with firmware 1.34.1 or later; while the editor is connected to an FM-1 with older firmware, it asks you to update the FM-1 first.
 - **Update FX drawer: a sound saved with an older factory FX drawer gets today's in one click, keeping every setting** ([D-1238](docs/ledger/patches-and-presets.md#D-1238)). A patch made on 1.32 or 1.33 keeps the FX drawer its factory instrument had then: no Duck at the end, and a Drive without its dc row. Opening such a patch, the status line now says "Uses an older FX drawer: Hera 6 (1.32)" with an **Update FX drawer** button. One click adds what the factory drawer gained since, Duck and the Drive's dc row, both off, so the sound plays exactly as before; every effect keeps its settings, and nothing else in the patch changes, its Output level and Harmonizer included. Undo puts the old drawer back. Library › Your patches marks such patches and has **Update FX drawers in all patches**. With Live on, Store on FM-1 writes the updated sound into the FM-1's slot, and the presets you saved with the older drawer still play there, from its palette entries too. An FM-1 older than 1.34.1 could not play those presets on the new drawer, so while one is linked the editor asks you to update the FM-1 first.
 
 ## 1.35.0 — 2026-12-04
