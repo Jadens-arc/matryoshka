@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Library > Samples (docs/ledger/samples.md D-1607, D-1615): the samples the Sampler plays. "Edit" makes one: open an
 // audio file (or a bundled sample, sample-bank.ts), keep part of it, place its start, loop and release points on the
-// waveform (snapped to a zero crossing so a loop does not click), set its root note, hear it as it was and as the FM-1
-// will store it, then Save keeps it in this browser (the editor's engine plays it) and Send to FM-1 stores it in free slots.
+// waveform (dragged by their handles or put where it is clicked, snapped to a zero crossing so a loop does not click),
+// set its root note, hear it as it was and as the FM-1 will store it, then Save keeps it in this browser (the editor's
+// engine plays it) and Send to FM-1 stores it in free slots.
 // "Samples" lists numbers 1..8 in this browser and on the FM-1: Edit opens one, Copy from FM-1 takes the FM-1's into this
-// browser, Delete removes it from one or the other. sample-edit.ts holds the workings.
+// browser, Delete removes it from one or the other. sample-edit.ts and sample-marks.ts hold the workings.
 import { adpcmDecode, adpcmEncode, HALF_RATE, readSample, SAMPLE_MAX, SAMPLE_RATE } from './adpcm';
 import type { LibrarySection } from './bank';
 import type { DeviceLink } from './device';
@@ -13,6 +14,7 @@ import { slotCount, slotLabel } from './protocol';
 import { BUNDLED_SAMPLES, bundledEdit } from './sample-bank';
 import { costOf, editOf, freeSlots, loadLocalSamples, mixdown, packEdit, parseSlots, resample, saveLocalSamples, snapZero, specOf, toPcm16, type LocalSample, type SampleEdit } from './sample-edit';
 import type { SampleInfo } from './sample-link';
+import { hitMark, keyMove, layoutHandles, MARK_TEXT, MARKS, moveMark, shownMarks, snapMark, snapRadius, TAB_H, TAB_LABEL, TAB_W, type Mark, type MarkPoints } from './sample-marks';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -28,13 +30,9 @@ export interface SamplesEvents {
   setSample(num: number, pieces: Uint8Array[] | null): void;
 }
 
-/** the points the waveform places, in the order of its Place buttons */
-const MARKS = ['from', 'start', 'loopStart', 'loopEnd', 'release', 'to'] as const;
-type Mark = (typeof MARKS)[number];
-const MARK_TEXT: Record<Mark, string> = { from: 'Trim start', start: 'Start', loopStart: 'Loop start', loopEnd: 'Loop end', release: 'Release', to: 'Trim end' };
 const MARK_COLOR: Record<Mark, string> = { from: '#888', start: '#3a3', loopStart: '#27c', loopEnd: '#27c', release: '#e80', to: '#888' };
-/** the points snapped to a zero crossing (the trims cut where they are) */
-const SNAPPED: ReadonlySet<Mark> = new Set(['start', 'loopStart', 'loopEnd', 'release']);
+/** how near (CSS pixels) a pointer finds a point's handle: a mouse, and a finger or a pen */
+const SLOP_MOUSE = 10, SLOP_TOUCH = 20;
 
 /** Library > Samples, built into `root` */
 export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: SamplesEvents): LibrarySection {
@@ -46,6 +44,11 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
   let place: Mark = 'loopStart';
   let ctx: AudioContext | null = null;
   let playing: AudioBufferSourceNode | null = null;
+  /** a point being dragged: by which pointer, the points where it started (Escape and a cancelled touch go back to them),
+   *  and the pointer's x and the point's frame then; `moved` once it has gone past a jitter's width */
+  let drag: { mark: Mark; id: number; base: MarkPoints; x0: number; f0: number; moved: boolean } | null = null;
+  /** the point under the mouse (its handle drawn lit) */
+  let hover: Mark | null = null;
 
   for (const s of local) ev.setSample(s.num, s.pieces);
 
@@ -63,9 +66,10 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
   const loopChk = el('input', { type: 'checkbox', title: 'While the key is held, go back to loop start at loop end' });
   const relChk = el('input', { type: 'checkbox', title: 'When the key is let go, jump to the release point and play to the end' });
   const halfChk = el('input', { type: 'checkbox', title: 'Store it at 11,029 Hz, half the usual rate: twice the seconds a slot and about half the CPU, with nothing above about 5 kHz' });
-  const snapChk = el('input', { type: 'checkbox', checked: true, title: 'Put start, loop and release points where the sound crosses zero, so the loop does not click' });
-  const placeBtns = MARKS.map((m) => el('button', { type: 'button', textContent: MARK_TEXT[m], title: `Click the waveform to put ${MARK_TEXT[m].toLowerCase()} there` }));
-  const canvas = el('canvas', { class: 'sample-wave', width: 900, height: 140, title: 'Click to place the chosen point' });
+  const snapChk = el('input', { type: 'checkbox', checked: true, title: 'Put start, loop and release points where the sound crosses zero, so the loop does not click. Hold Alt (Option) while dragging to do the other' });
+  const placeBtns = MARKS.map((m) => el('button', { type: 'button', textContent: MARK_TEXT[m], title: `Choose ${MARK_TEXT[m].toLowerCase()}: click the waveform to put it there, or drag its handle` }));
+  const canvas = el('canvas', { class: 'sample-wave', width: 900, height: 140, tabIndex: 0, role: 'slider',
+    title: 'Drag a point by its tab or its line. Click elsewhere to put the chosen point there. Arrow keys nudge the chosen point, [ and ] choose another' });
   const pointsEl = el('p', { class: 'muted' });
   const costEl = el('p', { class: 'muted' });
   const playOrig = el('button', { textContent: '▶ Original', title: 'Play the kept part as it is' });
@@ -132,23 +136,27 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     status.textContent = `"${name}": ${(n / SAMPLE_RATE).toFixed(2)} s at ${SAMPLE_RATE} Hz. Trim it and place its points.`;
   };
 
-  /** the points' order kept: from < start <= loopStart < loopEnd <= to, release within */
-  const placeAt = (m: Mark, frame: number): void => {
-    if (!edit) return;
-    let f = Math.max(0, Math.min(edit.pcm.length, Math.round(frame)));
-    if (snapChk.checked && SNAPPED.has(m)) f = snapZero(edit.pcm, f);
-    edit[m] = f;
-    if (m === 'from') edit.start = Math.max(edit.start, f);
-    if (m === 'to') edit.release = Math.min(edit.release, f);
-    if (m === 'loopStart' && edit.loopEnd <= f) edit.loopEnd = Math.min(edit.to, f + 1);
-    if (m === 'loopEnd' && edit.loopStart >= f) edit.loopStart = Math.max(edit.start, f - 1);
-    refresh();
+  /** the waveform's size in CSS pixels (its box without the border; as made when it is not laid out) */
+  const waveSize = (): { W: number; H: number } => ({ W: canvas.clientWidth || 900, H: canvas.clientHeight || 140 });
+  const framesPerPx = (): number => (edit ? edit.pcm.length / waveSize().W : 1);
+  /** point `m` put at `frame` from `base` (as made the edit's points; a drag's: where it started), snapped when `snap`
+   *  says so; the others keep their order (sample-marks.ts moveMark) */
+  const placeAt = (m: Mark, frame: number, snap: boolean, base: MarkPoints | null = edit): void => {
+    if (!edit || !base) return;
+    const f = snap ? snapMark(edit.pcm, m, frame, snapRadius(framesPerPx())) : frame;
+    Object.assign(edit, moveMark(base, edit.pcm.length, m, f));
   };
+  const handles = () => (edit ? layoutHandles(edit, edit.pcm.length, shownMarks(edit), waveSize().W, waveSize().H) : []);
 
   const draw = (): void => {
     const g = canvas.getContext('2d');
     if (!g) return;
-    const W = canvas.width, H = canvas.height;
+    const { W, H } = waveSize(), dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     if (!edit) {
       g.fillStyle = '#888';
@@ -163,7 +171,8 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
       g.fillStyle = 'rgba(34,119,204,0.15)';
       g.fillRect(x(edit.loopStart), 0, x(edit.loopEnd) - x(edit.loopStart), H);
     }
-    g.strokeStyle = getComputedStyle(canvas).color || '#ccc';
+    const ink = getComputedStyle(canvas).color || '#ccc';
+    g.strokeStyle = ink;
     g.beginPath();
     for (let px = 0; px < W; px++) {
       let lo = 0, hi = 0;
@@ -175,17 +184,36 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
       g.lineTo(px + 0.5, H / 2 - (lo / 32768) * (H / 2) + 1);
     }
     g.stroke();
-    for (const m of MARKS) {
-      if ((m === 'loopStart' || m === 'loopEnd') && !edit.loop) continue;
-      if (m === 'release' && !edit.releaseOn) continue;
-      g.strokeStyle = MARK_COLOR[m];
-      g.lineWidth = m === place ? 3 : 1.5;
+    // each shown point's line, then its tab (so no line crosses a tab), the chosen one last (on top); a line on the first
+    // or the last frame is drawn inside the waveform
+    const hs = handles().sort((a, b) => Number(a.mark === place) - Number(b.mark === place));
+    for (const h of hs) {
+      const lw = h.mark === place ? 3 : 1.5;
+      g.strokeStyle = MARK_COLOR[h.mark];
+      g.lineWidth = lw;
       g.beginPath();
-      g.moveTo(x(edit[m]) + 0.5, 0);
-      g.lineTo(x(edit[m]) + 0.5, H);
+      g.moveTo(Math.max(lw / 2, Math.min(W - lw / 2, h.x)), 0);
+      g.lineTo(Math.max(lw / 2, Math.min(W - lw / 2, h.x)), H);
       g.stroke();
-      g.lineWidth = 1;
     }
+    g.font = '600 10px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const h of hs) {
+      const chosen = h.mark === place;
+      g.globalAlpha = chosen || h.mark === hover || h.mark === drag?.mark ? 1 : 0.7;
+      g.fillStyle = MARK_COLOR[h.mark];
+      g.fillRect(h.tabX, h.tabY, TAB_W, TAB_H);
+      g.globalAlpha = 1;
+      if (chosen) {
+        g.strokeStyle = ink;
+        g.lineWidth = 2;
+        g.strokeRect(h.tabX + 1, h.tabY + 1, TAB_W - 2, TAB_H - 2);
+      }
+      g.fillStyle = '#fff';
+      g.fillText(TAB_LABEL[h.mark], h.tabX + TAB_W / 2, h.tabY + TAB_H / 2 + 0.5);
+    }
+    g.lineWidth = 1;
   };
 
   // ---------------------------------------------------------------- hearing it
@@ -306,22 +334,34 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     );
   };
 
-  const refresh = (): void => {
-    stateEl.textContent = !device.connected ? 'not connected' : !device.hasSamples ? 'its firmware has no samples' : busy ? 'working…' : '';
-    listEl.replaceChildren(...Array.from({ length: SAMPLE_MAX }, (_, i) => row(i + 1)));
+  /** what the edit's points show: the Place buttons, the points' and the cost's lines, the waveform (a drag and a nudge
+   *  redraw only these) */
+  const refreshEdit = (): void => {
     placeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(MARKS[i] === place)));
-    for (const b of [playOrig, playComp, stopBtn, saveBtn]) b.disabled = !edit;
-    sendBtn.disabled = !edit || !connected() || !ready();
-    readBtn.disabled = !connected() || !ready();
     if (edit) {
       const s = specOf(edit), c = costOf(s.pcm.length, !!s.half), rate = s.half ? HALF_RATE : SAMPLE_RATE;
       pointsEl.textContent = `Kept ${ms(s.pcm.length, s.half)} · start ${ms(s.start, s.half)} · loop ${edit.loop ? `${ms(s.loopStart, s.half)} to ${ms(s.loopEnd, s.half)}` : 'off'} · release ${edit.releaseOn ? ms(s.release, s.half) : 'off'}`;
       costEl.textContent = `${c.seconds.toFixed(2)} s at ${Math.round(rate)} Hz, compressed to ${(c.bytes / 1024).toFixed(1)} KB: ${c.slots} slot${c.slots === 1 ? '' : 's'} on the FM-1 (about ${s.half ? '0.7' : '0.35'} s a slot)`;
+      canvas.ariaLabel = `${MARK_TEXT[place]} (the chosen point)`;
+      canvas.ariaValueMin = '0';
+      canvas.ariaValueMax = String(edit.pcm.length);
+      canvas.ariaValueNow = String(edit[place]);
+      canvas.ariaValueText = `${MARK_TEXT[place]} at ${ms(edit[place])}`;
     } else {
       pointsEl.textContent = '';
       costEl.textContent = '';
+      canvas.ariaLabel = 'Waveform';
+      canvas.ariaValueText = 'no sample open';
     }
     draw();
+  };
+  const refresh = (): void => {
+    stateEl.textContent = !device.connected ? 'not connected' : !device.hasSamples ? 'its firmware has no samples' : busy ? 'working…' : '';
+    listEl.replaceChildren(...Array.from({ length: SAMPLE_MAX }, (_, i) => row(i + 1)));
+    for (const b of [playOrig, playComp, stopBtn, saveBtn]) b.disabled = !edit;
+    sendBtn.disabled = !edit || !connected() || !ready();
+    readBtn.disabled = !connected() || !ready();
+    refreshEdit();
   };
 
   // ---------------------------------------------------------------- wiring
@@ -343,12 +383,86 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
   };
   for (const c of [numSel, nameIn, rootSel, loopChk, relChk, halfChk]) c.addEventListener('change', () => { fromForm(); suggestSlots(); refresh(); });
   placeBtns.forEach((b, i) => (b.onclick = () => { place = MARKS[i]; refresh(); }));
-  canvas.onclick = (e) => {
-    if (!edit) return;
+
+  // the waveform: a point's tab or line grabbed (within SLOP_* pixels) and dragged; a press anywhere else puts the chosen
+  // point there and drags it on from there. Snapping as the box says, Alt (Option) held the other way
+  const pointerX = (e: PointerEvent): { x: number; y: number } => {
     const r = canvas.getBoundingClientRect();
-    placeAt(place, ((e.clientX - r.left) / r.width) * edit.pcm.length);
-    suggestSlots();
+    return { x: e.clientX - r.left - canvas.clientLeft, y: e.clientY - r.top - canvas.clientTop };
   };
+  const snapOn = (e: PointerEvent): boolean => snapChk.checked !== e.altKey;
+  canvas.onpointerdown = (e) => {
+    if (!edit || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    canvas.focus({ preventScroll: true });
+    const { x, y } = pointerX(e), base = { ...edit };
+    const hit = hitMark(handles(), x, y, e.pointerType === 'mouse' ? SLOP_MOUSE : SLOP_TOUCH, place);
+    if (hit) place = hit;
+    else placeAt(place, x * framesPerPx(), snapOn(e), base);
+    drag = { mark: place, id: e.pointerId, base, x0: x, f0: hit ? edit[place] : x * framesPerPx(), moved: !hit };
+    canvas.setPointerCapture(e.pointerId);
+    hover = null;
+    canvas.style.cursor = 'ew-resize';
+    refreshEdit();
+  };
+  canvas.onpointermove = (e) => {
+    if (!edit) return;
+    const { x, y } = pointerX(e);
+    if (drag) {
+      if (e.pointerId !== drag.id) return;
+      // (a grabbed point stays put until the pointer has gone past a jitter's width, so grabbing one never moves it)
+      if (!drag.moved && Math.abs(x - drag.x0) < (e.pointerType === 'mouse' ? 2 : 5)) return;
+      drag.moved = true;
+      placeAt(drag.mark, drag.f0 + (x - drag.x0) * framesPerPx(), snapOn(e), drag.base);
+      refreshEdit();
+      return;
+    }
+    const h = e.pointerType === 'mouse' ? hitMark(handles(), x, y, SLOP_MOUSE, place) : null;
+    canvas.style.cursor = h ? 'ew-resize' : '';
+    if (h !== hover) {
+      hover = h;
+      draw();
+    }
+  };
+  /** the drag over: its points kept, or (`keep` false: a touch the browser took, Escape) back where it started */
+  const endDrag = (keep: boolean): void => {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    canvas.style.cursor = '';
+    if (canvas.hasPointerCapture(d.id)) canvas.releasePointerCapture(d.id);
+    if (!keep && edit) Object.assign(edit, d.base);
+    suggestSlots();
+    refresh();
+  };
+  canvas.onpointerup = (e) => { if (e.pointerId === drag?.id) endDrag(true); };
+  canvas.onpointercancel = (e) => { if (e.pointerId === drag?.id) endDrag(false); };
+  canvas.onlostpointercapture = (e) => { if (e.pointerId === drag?.id) endDrag(true); };
+  canvas.onpointerleave = () => {
+    if (drag || !hover) return;
+    hover = null;
+    draw();
+  };
+  canvas.onkeydown = (e) => {
+    if (!edit || e.ctrlKey || e.metaKey) return;
+    if (drag) {
+      if (e.key === 'Escape') { e.preventDefault(); endDrag(false); }
+      return;
+    }
+    if (e.key === '[' || e.key === ']') {
+      const shown = shownMarks(edit), i = shown.indexOf(place);
+      place = shown[i < 0 ? 0 : (i + (e.key === ']' ? 1 : shown.length - 1)) % shown.length];
+    } else {
+      const q = keyMove(edit, edit.pcm, place, e, framesPerPx(), snapChk.checked);
+      if (!q) return;
+      Object.assign(edit, q);
+      suggestSlots();
+    }
+    e.preventDefault();
+    refreshEdit();
+  };
+  new ResizeObserver(() => draw()).observe(canvas);
+
   playOrig.onclick = () => edit && play(edit.pcm.subarray(Math.round(edit.from), Math.round(edit.to)));
   playComp.onclick = () => { const p = asStored(); if (p) play(p.pcm, p.rate); };
   stopBtn.onclick = stop;
@@ -361,7 +475,7 @@ export function buildSamplesSection(root: HTMLElement, device: DeviceLink, ev: S
     el('div', { class: 'lib-cols' },
       el('section', { class: 'card lib-col sample-editor', ariaLabel: 'Edit a sample' },
         el('h2', {}, el('span', { class: 'mtag src', textContent: 'SAMPLE' }), 'Edit'),
-        el('p', { class: 'muted', textContent: 'Open an audio file or a bundled sample. Click a point’s button, then the waveform, to place it. The Sampler plays from Start; with the loop on it goes round Loop start to Loop end while the key is held, and with the release on it jumps to Release when the key is let go. The FM-1 stores samples at 22,059 Hz in 4 bits a value (a quarter of 16-bit size), about 0.35 s a slot; at half rate, 11,029 Hz, about 0.7 s a slot, with nothing above about 5 kHz.' }),
+        el('p', { class: 'muted', textContent: 'Open an audio file or a bundled sample. Drag a point by its tab or its line to move it, or click a point’s button, then the waveform, to put it there. The arrow keys nudge the chosen point (with snap on, to the next zero crossing; Shift goes further, Alt one frame), and [ and ] choose another. Hold Alt (Option) while dragging to switch snapping for that drag. The Sampler plays from Start; with the loop on it goes round Loop start to Loop end while the key is held, and with the release on it jumps to Release when the key is let go. The FM-1 stores samples at 22,059 Hz in 4 bits a value (a quarter of 16-bit size), about 0.35 s a slot; at half rate, 11,029 Hz, about 0.7 s a slot, with nothing above about 5 kHz.' }),
         el('div', { class: 'toolbar' }, openBtn, file, bundled, lab('normalize', normalize)),
         canvas,
         el('div', { class: 'toolbar' }, ...placeBtns, lab('snap to zero', snapChk)),
