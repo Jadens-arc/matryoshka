@@ -22,6 +22,11 @@
  *   static void m1_preset_live(uint32_t dev, int begin, const char *name);   PRESET_LIVE (#1545): the editor loads a preset
  *                                                               into device dev (its index in the binary's device list):
  *                                                               begin, its PARAMs, then the end with the preset's name
+ *   static uint32_t m1_preset_load(uint32_t dev, uint32_t key, const char *name);   PRESET_LOAD (feature bit 48, D-1698):
+ *                                                               the stored preset (key, name) into device dev as a PRESET
+ *                                                               turn loads it; S_OK its drawer rebuild waits for its switch,
+ *                                                               S_MISSING not in the device's list, S_LOAD loaded otherwise
+ *                                                               or not at all
  *   static void m1_live(uint32_t paused);                       LIVE: the editor drives the FM-1 (PRESET and program change wait);
  *                                                               paused: its patch is over the budget, so not here (#200)
  *   static uint32_t m1_presets(uint32_t k, uint32_t *structure, char *name, uint32_t *n);   the FM-1's user presets (#195): how
@@ -117,6 +122,12 @@ enum { C_PRESET_LIVE = 0x07 };                              /* #1545 (feature bi
                                                              * device's sound, eng_preset_*; a BYPASS among them switches a drawer
                                                              * effect as always, after the dip point), then u8 0, u8 device, the
                                                              * preset's name (up to 16 bytes; end). No reply */
+enum { C_PRESET_LOAD = 0x0C };                              /* 1.36 (feature bit 48, D-1698): the editor's Live pick of a stored
+                                                             * preset: device u8 (its index in the binary's device list), key
+                                                             * u32, name[16] -> ACK(PRESET_LOAD, 0, S_OK the drawer rebuild
+                                                             * waits for its switch, DRAWER_NOW follows it / S_MISSING not in
+                                                             * the device's list / S_LOAD loaded without a rebuild or not at
+                                                             * all / S_RANGE short); loaded as a PRESET turn loads it */
 enum { C_MASTER_EQ = 0x1B, R_MASTER_EQ = 0x62 };            /* GLO > EQ, the master EQ (#1107, master_eq.h; main.c m1_master_eq):
                                                               * empty reads, LOW, MID, HIGH (half decibels, two's complement)
                                                               * and MID FREQ (an index) set; -> MASTER_EQ status (0 ok, 1 out of
@@ -196,6 +207,7 @@ enum { C_FONT = 0x1F, R_FONT_SUM = 0x68 };                  /* the font area (#6
 #define M1_FEATURES6_SAMPLES 0u
 #endif
 #define M1_FEATURES6 (127u | M1_FEATURES6_SAMPLES)           /* INFO byte 26, feature bits 40..47 (1.34, build/design/v134/fw-contract.md (d)): bit 40 = the preset records v2 (PRESET_PUT2, PRESET_GET2, PRESET_DATA2, PRESET's two more bytes; up to 351 values and sections; pattern and song pointers applied when a preset loads, D-1675..D-1679); bit 41 (1.35) = loading a v2 drawer preset rebuilds the drawer (drawer.c, D-1685); bit 42 = the palette record v2 (an entry's tempo, D-1680); bit 43 (1.35) = EFFECTS / EFFECT, the built-in effects and the effect store (D-1687); bit 44 = preset loads glide and dip and PRESET_LIVE (#1545, D-1695); bit 45 = SAVE on the FM-1 keeps changed devices as presets (Q13, Q12: v2 records with DRAWER / PATTERN sections; PRESET_STORED names them; D-1691, D-1692); bit 46 = the FM-1 names sounds as the editor does (N1-N4 on the footer, the environment and the palette list, the live asterisk; D-1694); bit 47 = stored samples (D-1614: SMP_PUT, SMP_DEL, SMP_INFO, SMP_GET; smp_link.c, the Sampler, format 75) */
+#define M1_FEATURES7 1u                                      /* INFO byte 27, feature bits 48..55 (1.36): bit 48 = PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads itself (D-1698; 1.35.0 has bit 41's drawer rebuild without it) */
 #define M1_INFO_MIDI_OUT 4u                                  /* INFO byte 3 (flags) bit 2: MENU > MIDI OUT is on (with feature bit 8) */
 #define M1_INFO_EDITOR_IGNORE 8u                             /* INFO byte 3 (flags) bit 3: GLO > SYSTEM > EDITOR is at IGNORE, the
                                                               * editor leaves this FM-1 alone (with feature bit 19, #702) */
@@ -302,11 +314,11 @@ static void m1_slot_now(uint32_t slot, const char *name)
  * CRC-32). Byte 25: feature bits 32..39 (M1_FEATURES5; bit 33: every saved patch keeps its patterns 2..64 in the store,
  * #1202; bit 34: SLOT_GET and PAT's kept flag; bit 35: the FX rack and FX drawer presets, #1214; bit 36: format 67 and
  * 8-word ARMS, #1286; bit 38: a user preset takes a same-named factory preset's place, D-1235; bit 39: MUTE / MUTE_NOW
- * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Older firmware ends at byte 19
- * and has its type compiled in. */
+ * carry the drum row mutes, #1510). Byte 26: feature bits 40..47 (M1_FEATURES6, 1.34). Byte 27: feature bits 48..55
+ * (M1_FEATURES7, 1.36). Older firmware ends at byte 19 and has its type compiled in. */
 static void m1_info(void)
 {
-    uint8_t p[27] = { 0 };
+    uint8_t p[28] = { 0 };
     p[0] = M1_VERSION;
     p[1] = ENG_MAX_MODULES;
     p[2] = ENG_MAX_CABLES;
@@ -325,6 +337,7 @@ static void m1_info(void)
     p[14] = M1_FEATURES4;
     p[25] = M1_FEATURES5;                                    /* (feature bits 32..39: m1_pat_info sets bit 33) */
     p[26] = M1_FEATURES6;
+    p[27] = M1_FEATURES7;
     m1_pat_info(p + 14);
     m1_font_info(p + 20);
     m1_reply(R_INFO, p, sizeof p);
@@ -1510,6 +1523,11 @@ static int m1_handle(const uint8_t *f, uint32_t n)
             m1_preset_live(d[1], d[0] != 0, name);
         }
         break;
+    case C_PRESET_LOAD: {                                    /* feature bit 48: device, key, name -> ACK (the enum's comment) */
+        char name[M1_PNAME + 1u];
+        m1_ack(C_PRESET_LOAD, 0, len < 5u + M1_PNAME ? S_RANGE : m1_preset_load(d[0], m1_pkey_get(d + 1, name), name), 0);
+        break;
+    }
     case C_SLOT: {                                           /* the uploaded patch into preset slot n, without loading it */
         uint32_t slot, total, crc, i;
         char name[M1_NAME + 1];

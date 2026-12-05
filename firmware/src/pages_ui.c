@@ -4645,6 +4645,26 @@ static int dp_load(uint32_t d, uint32_t k)
     return 0;
 }
 
+/* PRESET_LOAD (proto.c, feature bit 48, D-1698): the editor's Live pick of the stored preset (key, name) for device dev (its
+ * index in the binary's device list), loaded as a PRESET turn to it loads it (dp_load: a v2 drawer preset whose drawer is
+ * not the device's rebuilds the drawer, the palette's fades; drw_commit tells the editor, DRAWER_NOW). S_OK the rebuild
+ * waits for its switch (drw_key: the one drw_preset made), S_MISSING the device's list has no such entry, S_LOAD it
+ * loaded without a rebuild (refused: the bar says why) or not at all */
+static uint32_t m1_preset_load(uint32_t dev, uint32_t key, const char *name)
+{
+    uint32_t d, n, k;
+    int slot = ps_find(key, name);
+    pages_ensure();
+    d = pages_dev_of(dev);
+    n = dp_list(d);
+    for (k = 0; k < n && (slot < 0 || pr_list[k] != (PR_USER | (uint32_t)slot)); k++)
+        ;
+    if (k == n)
+        return S_MISSING;
+    drw_key = 0;
+    return dp_load(d, k) || drw_key != key ? S_LOAD : S_OK;
+}
+
 /* the palette (#1196, palette.c): the running patch's devices that carry a preset name (pages_ensure first; the namespace
  * of a name read from the binary resolved, dp_remember_names) into out (cap bytes): u8 ndev (0..PAL_DEVS), then per device
  * u8 dev (its index in the device lists, pg_dev[d].bin), u32 LE structure, u32 LE pstructure (the preset's namespace,

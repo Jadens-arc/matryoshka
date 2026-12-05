@@ -4649,6 +4649,81 @@ async function main() {
         await openSynced('Hera 6');
       }
     },
+    // 1.36 (D-1698): under Live, a preset picked in the editor whose drawer chain is not Hera 6's goes to the FM-1 as the
+    // preset, not as the whole patch: its record (PRESET_PUT2; EFFECTS PUT of effects the FM-1 lacks: Hera 6's are built
+    // in), then PRESET_LOAD, and the FM-1 rebuilds the drawer itself with the palette's fades (the transport stopped: at
+    // once). Its DRAWER_NOW confirms the pick: the editor's card holds the variant's chain from the pick on and is not
+    // rebuilt again. A note held through the pick fades out with the old patch at the switch, with no click (an engine
+    // load, as a palette switch: the held note does not carry on); a key after it plays through the new drawer, and a
+    // live edit after it goes out as a PARAM by the rebuilt patch's module index, no upload
+    async drawerPick() {
+      const NAME = 'ZZ PICK';
+      const drawerNow = () => page.evaluate(() => window.__m1test.drawerNow('Hera 6'));
+      const drop = () => page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, true, true), NAME).catch(() => {});
+      await check('drawer pick: Hera 6 opens, synced', await openSynced('Hera 6'));
+      await emu.elapse(300);
+      try {
+        await drop();   // (none left from a run before, in the editor or on the FM-1)
+        const r = await page.evaluate((nm) => window.__m1test.drawerPresetOnFm1('Hera 6', '', nm, 1, false, true), NAME);
+        await check('drawer pick: the variant (its first effect only) is one of the editor\'s presets', !!r && r.values > 0, JSON.stringify(r));
+        if (!r) return;
+        const factory = await drawerNow();
+        await check('drawer pick: Hera 6 plays its factory drawer, another chain than the variant\'s', !!factory && factory.structure !== r.structure, JSON.stringify(factory));
+        const start = await T();
+        await page.evaluate(() => window.__sent.splice(0));
+        let h = null, span = 0, s = start;
+        await emu.key(C4, true);
+        try {
+          await emu.elapse(400);
+          // 100 ms before the pick, its frames and the switch (the act: until DRAWER_NOW confirmed it), 300 ms after
+          h = await heardAround('drawer-pick', 100, 300, async () => {
+            const t0 = await emu.ms();
+            await page.evaluate(() => [...document.querySelectorAll('.preset-name')].find((b) => (b.closest('[data-asm], .asm-card, .card')?.textContent ?? '').includes('Hera 6'))?.click());
+            await page.locator('.ctx-fixed [role="menuitem"]', { hasText: NAME }).first().click({ timeout: 3000 }).catch(() => {});
+            s = (await until(async () => { const x = await T(); return x.drawerPicks > start.drawerPicks && !x.uploadPending ? x : null; }, 8000)) ?? (await T());
+            span = (await emu.ms()) - t0;
+          });
+        } finally {
+          await emu.key(C4, false);
+          await emu.elapse(150);   // (the key up before the next press of it: a press of a key still held is no press)
+        }
+        const sent = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+        const detail = `picks ${s.drawerPicks - start.drawerPicks}, uploads ${s.uploads - start.uploads}${s.uploadPending ? ' (one pending)' : ''}; sent ${[...new Set(sent)].map((c) => c.toString(16)).join(' ')}; status ${s.status}`;
+        await check('drawer pick: it went as PRESET_PUT2 and PRESET_LOAD, confirmed by DRAWER_NOW, and no upload',
+          s.drawerPicks === start.drawerPicks + 1 && s.uploads === start.uploads && !s.uploadPending && sent.includes(0x04) && sent.includes(0x0c) && !sent.includes(0x10) && !sent.includes(0x11), detail);
+        const now = await drawerNow();
+        await check('drawer pick: the editor\'s Hera 6 drawer holds the variant\'s chain', !!now && now.structure === r.structure && JSON.stringify(now.effects) === JSON.stringify(r.effects), JSON.stringify(now));
+        // (a click is a step from one sample to the next: against the settled sound's own before the pick)
+        const settled = h.jump(-span - 100, -span), step = h.jump(-span, 300), before = h.peak(-span - 100, -span), after = h.peak(200, 300);
+        const heard = `before ${before}, settled step ${settled}, largest step across ${step}, lowest ${h.low(-span, 0)} at ${h.lowAt(-span, 0)} ms, after ${after} (${span} ms from the click to DRAWER_NOW)`;
+        await loudCheck('drawer pick: the held note sounds before the pick', before, before > QUIET, heard);
+        await check('drawer pick: the switch fades the old patch out with no click (no sample step 4 times the settled sound\'s)', step <= settled * 4 + 64, heard);
+        await check('drawer pick: the held note ends at the switch (an engine load, as a palette switch)', after <= QUIET, heard);
+        await emu.snap('drawer-pick');
+        const p0 = await emu.notePeak();
+        await loudCheck('drawer pick: a key after it plays through the rebuilt drawer', p0, p0 > 0, `peak ${p0}`);
+        // a live edit by the rebuilt patch's module index: the variant's effect's first row from the editor
+        await page.evaluate(() => window.__sent.splice(0));
+        const edited = await page.evaluate(() => {
+          const p = JSON.parse(window.__m1test.patchJson());
+          const hera = p.assemblies.find((a) => a.label === 'Hera 6');
+          const fx = p.assemblies.find((a) => a.chain && a.params?.length);   // (the rebuilt drawer's effect: it keeps its assembly id, D-1698)
+          const row = fx?.params[0];
+          if (!hera || !row) return null;
+          const m = p.modules.find((x) => x.id === row.module);
+          const v = m.params[row.param] ?? 0;
+          window.__m1test.param(row.module, row.param, v === 0 ? 0.25 : v * 0.5);
+          return { effect: fx.label, module: row.module, param: row.param };
+        });
+        await emu.elapse(400);
+        const s2 = await T(), sent2 = (await page.evaluate(() => window.__sent.splice(0))).map((x) => x[1]);
+        await check('drawer pick: a live edit of the new effect after it goes as PARAM, no upload', !!edited && sent2.includes(0x20) && !sent2.includes(0x10) && s2.uploads === start.uploads && !s2.uploadPending,
+          `${JSON.stringify(edited)}; sent ${[...new Set(sent2)].map((c) => c.toString(16)).join(' ')}; uploads ${s2.uploads - start.uploads}`);
+      } finally {
+        await drop();
+        await openSynced('Hera 6');
+      }
+    },
     // #103, #943, D-970/D-1425: the candidates' switch with Live on. A = Init; Duplicate makes B, heard, and K1..K4 turned
     // down on the FM-1 edit B (Init's ADSR: attack, decay and release to their shortest, the sustain to about a third).
     // Values only: each switch sends PARAM frames and no upload, each stop sounds as it did, and B keeps its edits across

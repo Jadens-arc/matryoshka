@@ -308,11 +308,12 @@ WASM_EXPORT("fm1w_load") int32_t fm1w_load(uint32_t len, uint32_t slot, uint32_t
     return 0;
 }
 
-/* a drawer preset loaded as the FM-1's PRESET turn loads it (dp_load; a drawer of other effects rebuilt, drawer.c), for
- * fm1-drawer-rebuild.test.ts: a v2 payload of nw words put at fm1w_preset_buf stored under (structure, the name at
- * fm1w_preset_name) as PRESET_PUT2 stores it (after a fm1w_load) -> ps_put2's code; then loaded into device dev (its index
- * in the binary's device list): 0 the drawer rebuilt (its switch done at once here), 8 not in the device's list, 3 loaded
- * without a rebuild or not at all. The running patch's bytes: fm1w_patch, fm1w_patch_len of them */
+/* a drawer preset loaded as the editor's Live pick (proto.c PRESET_LOAD, D-1698) loads it, which is as the FM-1's PRESET turn
+ * loads it (dp_load; a drawer of other effects rebuilt, drawer.c), for fm1-drawer-rebuild.test.ts:
+ * a v2 payload of nw words put at fm1w_preset_buf stored under (structure, the name at fm1w_preset_name) as PRESET_PUT2
+ * stores it (after a fm1w_load: the store is set up there) -> ps_put2's code; then loaded into device dev (its index in the
+ * binary's device list) -> its status (proto.c S_*): S_OK the drawer rebuilt (its switch done at once here), S_MISSING not in
+ * the device's list, S_LOAD loaded without a rebuild or not at all. The running patch's bytes: fm1w_patch, fm1w_patch_len */
 static int32_t preset_buf[PS_MAXW];
 static char preset_name[PS_NAME + 1u];
 WASM_EXPORT("fm1w_patch_len") uint32_t fm1w_patch_len(void) { return pv_len; }
@@ -322,20 +323,7 @@ WASM_EXPORT("fm1w_preset_put2") int32_t fm1w_preset_put2(uint32_t structure, uin
 {
     return nw > PS_MAXW ? -3 : ps_put2(structure, preset_name, preset_buf, nw);
 }
-WASM_EXPORT("fm1w_preset_load") uint32_t fm1w_preset_load(uint32_t dev, uint32_t key)
-{
-    int slot = ps_find(key, preset_name);
-    uint32_t d, n, k;
-    pages_ensure();
-    d = pages_dev_of(dev);
-    n = dp_list(d);
-    for (k = 0; k < n && (slot < 0 || pr_list[k] != (PR_USER | (uint32_t)slot)); k++)
-        ;
-    if (k == n)
-        return 8;
-    drw_key = 0;
-    return dp_load(d, k) || drw_key != key ? 3 : 0;
-}
+WASM_EXPORT("fm1w_preset_load") uint32_t fm1w_preset_load(uint32_t dev, uint32_t key) { return m1_preset_load(dev, key, preset_name); }
 
 /* the clock: ms since the page started. Runs the engine for the time gone (at most a tenth of a second) and the loop's
  * bookkeeping and drawing (as fm1_main does each turn) */

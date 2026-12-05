@@ -66,6 +66,16 @@ static void m1_preset_live(uint32_t dev, int begin, const char *name)
     snprintf(live_name, sizeof live_name, "%s", name);
     if (begin) live_begins++; else live_ends++;
 }
+static uint32_t pload_calls, pload_dev, pload_key, pload_rc;
+static char pload_name[17];
+static uint32_t m1_preset_load(uint32_t dev, uint32_t key, const char *name)
+{
+    pload_calls++;
+    pload_dev = dev;
+    pload_key = key;
+    snprintf(pload_name, sizeof pload_name, "%s", name);
+    return pload_rc;
+}
 static int transport_calls;
 static void m1_transport(int run) { (void)run; transport_calls++; }
 static uint32_t focus_calls, focus_dev, focus_page;
@@ -1316,7 +1326,8 @@ int main(int argc, char **argv)
         uint32_t n;
         CHECK(m1_handle(q, sizeof q) == 1 && replies[0][4] == R_INFO);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6);
+        CHECK(n == 28u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[26] == M1_FEATURES6 && p[27] == M1_FEATURES7
+              && (p[27] & 1u));   /* (byte 27, feature bits 48..55, 1.36: bit 48 PRESET_LOAD, D-1698) */
         CHECK(p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4 && p[15] == 64u);
         printf("allocation rule %u advertised with unchanged format range %u..%u\n", p[13], p[7], p[8]);
         {                                                    /* #1196: feature bit 31 (INFO byte 14 bit 7) and PALETTE (0x1E) goes
@@ -1519,6 +1530,27 @@ int main(int argc, char **argv)
         CHECK(m1_handle(q, n) == 1);
         CHECK(live_begins == 1u && live_ends == 1u && nreplies == 0);
     }
+    /* PRESET_LOAD (feature bit 48, D-1698): device, key u32 LE, name[16] reach the hook; ACK(PRESET_LOAD, 0) carries its
+     * status as it is; a frame short of the name is refused (S_RANGE) before the hook */
+    {
+        uint8_t pl[21] = {2, 0x78, 0x56, 0x34, 0x12, 'Z', 'Z', ' ', 'D', 'R', 'A', 'W', 'E', 'R'}, p[8];
+        uint32_t n;
+        nreplies = 0;
+        pload_rc = S_OK;
+        CHECK(send_frame(C_PRESET_LOAD, pl, sizeof pl) == 1 && pload_calls == 1u && pload_dev == 2u && pload_key == 0x12345678u
+              && strcmp(pload_name, "ZZ DRAWER") == 0);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && replies[0][4] == R_ACK && n == 4u && p[0] == C_PRESET_LOAD && p[1] == 0u && p[2] == S_OK);
+        pload_rc = S_MISSING;
+        nreplies = 0;
+        CHECK(send_frame(C_PRESET_LOAD, pl, sizeof pl) == 1 && pload_calls == 2u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[0] == C_PRESET_LOAD && p[2] == S_MISSING);
+        nreplies = 0;
+        CHECK(send_frame(C_PRESET_LOAD, pl, sizeof pl - 1u) == 1 && pload_calls == 2u);
+        n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
+        CHECK(nreplies == 1 && n == 4u && p[0] == C_PRESET_LOAD && p[2] == S_RANGE);
+    }
     /* HELLO: INFO with feature bit 8 (sandbox mode, INFO byte 6) and MENU > MIDI OUT in flag bit 2 */
     {
         uint8_t q[4] = {0x7D, 0x4D, 0x31, C_HELLO}, p[32];
@@ -1526,7 +1558,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4 && replies[0][4] == R_INFO && replies[1][4] == R_TEMPO_NOW);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
+        CHECK(n == 28u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[12] == M1_FEATURES3 && p[13] == ENG_BUFFER_ALLOCATION && p[14] == M1_FEATURES4
               && p[26] == M1_FEATURES6 && (p[26] & 2u) && (p[26] & 8u));   /* (byte 26, feature bits 40..47, 1.34: bit 41
                                                     * the drawer rebuild, bit 43 EFFECTS) */
         CHECK(p[20] == 3u && p[21] == 0x78u && p[22] == 0x56u && p[23] == 0x34u && p[24] == 0x12u);   /* #602: the font area's flags and id */
@@ -1546,7 +1578,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 27u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
+        CHECK(n == 28u && p[7] == ENG_PATCH_COMPAT_VERSION && p[8] == ENG_PATCH_VERSION && p[14] == M1_FEATURES4);
         CHECK(!(p[3] & M1_INFO_MIDI_OUT));
         midi_out_on = 1;
         /* #702: EDITOR at IGNORE is flag bit 3; at ALLOW the bit is clear (as in older firmware) */
@@ -1555,7 +1587,7 @@ int main(int argc, char **argv)
         nreplies = 0;
         CHECK(m1_handle(q, sizeof q) == 1 && nreplies == 4);
         n = m1_unpack7(replies[0] + 5, reply_len[0] - 6u, p, sizeof p);
-        CHECK(n == 27u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
+        CHECK(n == 28u && (p[3] & M1_INFO_EDITOR_IGNORE) && (p[3] & M1_INFO_MIDI_OUT) && p[14] == M1_FEATURES4);
         editor_ignore_on = 0;
         CHECK(p[14] & 4u);                                    /* #915: feature bit 26, the factory region's commands */
         CHECK(p[14] & 8u);                                    /* #1107: feature bit 27, MASTER_EQ */
