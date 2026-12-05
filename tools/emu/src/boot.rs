@@ -67,15 +67,16 @@ fn tier_image() -> Vec<u8> {
     s[s.find('{').unwrap() + 1..s.find('}').unwrap()].split(',').map(|x| x.trim().parse().unwrap()).collect()
 }
 
-/// (name, slot) of an image's patches (firmware/src/factory.c: the count u16 at 20, the directory's offset u32 at 32,
-/// 36 bytes each: name[20], the slot u16 at 30)
+/// (name, slot) of an image's patches (firmware/src/factory.c: the layout u8 at 4, the count u16 at 20, the directory's
+/// offset u32 at 32, 36 bytes each, 40 from layout 6 on (fc_recsz): name[20], the slot u16 at 30)
 fn image_patches(img: &[u8]) -> Vec<(String, u32)> {
     let u16_at = |a: usize| u16::from_le_bytes([img[a], img[a + 1]]) as usize;
     let dir = u32::from_le_bytes(img[32..36].try_into().unwrap()) as usize;
+    let rec = if img[4] >= 6 { 40 } else { 36 };
     (0..u16_at(20))
         .map(|i| {
-            let e = &img[dir + 36 * i..dir + 36 * i + 36];
-            (String::from_utf8_lossy(&e[..20]).trim_end_matches('\0').to_string(), u16_at(dir + 36 * i + 30) as u32)
+            let e = &img[dir + rec * i..dir + rec * i + rec];
+            (String::from_utf8_lossy(&e[..20]).trim_end_matches('\0').to_string(), u16_at(dir + rec * i + 30) as u32)
         })
         .collect()
 }
