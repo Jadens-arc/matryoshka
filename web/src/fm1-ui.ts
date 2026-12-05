@@ -103,7 +103,7 @@ interface Exports {
   /** (absent from a wasm built before D-942's preset names) each position's first preset name: 8 x 16 bytes */
   fm1w_palette_presets?(): number;
   /** (absent from a wasm built before D-1236) the running patch's length; a v2 preset payload stored (PRESET_PUT2's store)
-   *  and loaded into a device as the FM-1's PRESET turn loads it */
+   *  and loaded into a device as PRESET_LOAD (D-1698) and the FM-1's PRESET turn load it */
   fm1w_patch_len?(): number; fm1w_preset_buf?(): number; fm1w_preset_name?(): number;
   fm1w_preset_put2?(structure: number, nw: number): number; fm1w_preset_load?(dev: number, key: number): number;
 }
@@ -180,9 +180,10 @@ export class Fm1Ui {
   }
   focus(device: number, page: number): void { this.x.fm1w_focus(device, page); }
   param(module: number, param: number, value: number): void { this.x.fm1w_param(module, param, value | 0); }
-  /** a drawer preset as the FM-1 takes it (D-1236): the v2 payload `words` stored under `key` and `name` (PRESET_PUT2:
-   *  presetstore.c's code, 0 stored), then loaded into device `dev` as a PRESET turn loads it (0 the drawer rebuilt), and
-   *  the running patch's bytes after it. Null: a wasm without them */
+  /** a drawer preset as the FM-1 takes it (D-1236; the editor's Live pick, D-1698): the v2 payload `words` stored under
+   *  `key` and `name` (PRESET_PUT2: presetstore.c's code, 0 stored), then loaded into device `dev` as PRESET_LOAD and a
+   *  PRESET turn load it (proto.c's status: 0 the drawer rebuilt), and the running patch's bytes after it. Null: a wasm
+   *  without them */
   presetLoad(dev: number, key: string, name: string, words: readonly number[]): { put: number; status: number; bin: Uint8Array } | null {
     const x = this.x;
     if (!x.fm1w_preset_put2 || !x.fm1w_preset_load || !x.fm1w_preset_buf || !x.fm1w_preset_name || !x.fm1w_patch_len) return null;

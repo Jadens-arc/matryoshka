@@ -120,6 +120,11 @@
 //                                                    or out of order, 4 flash, 6 no store, 7 full); 2 DEL structure u32,
 //                                                    force u8: ACK (seq 2: 0 ok, 8 none, 9 a preset names it); 3 GET
 //                                                    structure u32, offset u16: EFFECT op 3
+//   0C PRESET_LOAD  device u8, key u32, name 16 bytes   the editor's Live pick of a stored preset (INFO byte 27 bit 0, D-1698):
+//                                                    device (its index in the binary's device list) loads it as its PRESET
+//                                                    turn does; ACK (0 its drawer rebuild waits for the switch, DRAWER_NOW
+//                                                    follows; 8 not in the device's list; 3 loaded without a rebuild or
+//                                                    not at all; 1 short)
 //   32 TEST_KEY    id u8, down u8                    the device test mode (#291, feature bit 9; the editor never sends it):
 //                                                    a panel key held / let go as a hand would (0..13 the buttons, 14..40 the
 //                                                    keys from F3); ACK (seq = id; 1 = no such key). For 10 s after a test
@@ -262,7 +267,8 @@
 //               them as stored entries), bit2 SLOT_GET and PAT's kept flag (#1202 G8)],
 //               [byte26 features from 1.34 on (Info.features26): bit0 PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2 and the
 //               PRESET extra bytes, bit1 drawer rebuild, bit2 palette tempo, bit3 EFFECTS / EFFECT, bit4 preset smoothing,
-//               bit5 SAVE on the FM-1 keeps presets, bit6 screen names]. Also unasked
+//               bit5 SAVE on the FM-1 keeps presets, bit6 screen names], [byte27 features from 1.36 on (Info.features27):
+//               bit0 PRESET_LOAD]. Also unasked
 //               after a LIVE when MIDI OUT changed since the editor last heard (feature bit 8), and when EDITOR changed after
 //               a HELLO (feature bit 19)
 //   40 ACK      command, seq, status, aux            status 0 ok, 1 bad offset/size, 2 CRC, 3 load error (aux = code),
@@ -575,6 +581,9 @@ export interface Info {
   /** INFO byte 26 (M1_FEATURES6, feature bits 40..47), the feature bits from 1.34 on: FEATURE26_*; 0 from firmware that
    *  sends fewer bytes */
   features26: number;
+  /** INFO byte 27 (M1_FEATURES7, feature bits 48..55), the feature bits from 1.36 on: FEATURE27_*; 0 from firmware that
+   *  sends fewer bytes */
+  features27: number;
 }
 /** INFO byte 26 bit 0 (feature bit 40, 1.34): PRESET_PUT2 / PRESET_GET2 / PRESET_DATA2, preset records v2 of up to 352
  *  words with sections (preset-v2.ts), PRESET's two extra bytes; pattern / song pointers applied on preset load */
@@ -592,6 +601,9 @@ export const FEATURE26_PRESET_SMOOTH = 16;
 export const FEATURE26_FM1_SAVE_PRESETS = 32;
 /** INFO byte 26 bit 6 (feature bit 46): the FM-1 names sounds by their presets (asterisk) */
 export const FEATURE26_SCREEN_NAMES = 64;
+/** INFO byte 27 bit 0 (feature bit 48, 1.36): PRESET_LOAD, the editor's Live pick of a stored drawer preset the FM-1 loads
+ *  itself, rebuilding the drawer (D-1698; 1.35.0 rebuilds drawers, feature bit 41, without it) */
+export const FEATURE27_PRESET_LOAD = 1;
 /** INFO byte 25 bit 0 (#1202 K2, D-1062): a top-level card with a Steps track inside is that track's device (SEQ, the
  *  environment, P-locks, SEL); the editor sends a patch with such a card only to firmware with it (pages.ts holdsTrackCard) */
 export const FEATURE25_TRACK_CARD = 1;
@@ -791,7 +803,7 @@ export function parseInfo(p: Parsed): Info | null {
   if (p.cmd !== CMD.info || p.payload.length < 5) return null;
   const features = (p.payload[5] ?? 0) | ((p.payload[6] ?? 0) << 8) | ((p.payload[12] ?? 0) << 16) | ((p.payload[14] ?? 0) << 24);
   return { version: p.payload[0], maxModules: p.payload[1], maxCables: p.payload[2], flashOk: !!(p.payload[3] & 1), patchLoaded: !!(p.payload[3] & 2), delays: p.payload[4], features,
-    features25: p.payload[25] ?? 0, features26: p.payload[26] ?? 0,
+    features25: p.payload[25] ?? 0, features26: p.payload[26] ?? 0, features27: p.payload[27] ?? 0,
     ...(p.payload.length >= 14 ? { bufferAllocation: p.payload[13] } : {}),
     midiOut: features & FEATURE_SANDBOX ? !!(p.payload[3] & 4) : null,
     editorIgnored: !!(features & FEATURE_EDITOR_SETTING) && !!(p.payload[3] & INFO_EDITOR_IGNORE),
@@ -879,6 +891,12 @@ export function presetPut2Frames(structure: string, name: string, words: readonl
     frame(PRESET_PUT2, [...presetKey(structure, name), k, count, ...u16le(total), ...bytes.slice(k * PRESET2_CHUNK, (k + 1) * PRESET2_CHUNK)]));
 }
 export const presetGet2Frame = (structure: string, name: string, k: number): Uint8Array => frame(PRESET_GET2, [...presetKey(structure, name), k & 0xff]);
+/** the editor's Live pick of the stored preset keyed `key` named `name` into device `device` (its index in the binary's
+ *  device list), loaded there as its PRESET turn loads it (1.36, FEATURE27_PRESET_LOAD, D-1698; firmware/src/proto.c
+ *  C_PRESET_LOAD): ACK (seq 0) 0 the drawer rebuild waits for its switch (DRAWER_NOW follows), 8 not in the device's
+ *  list, 3 loaded without a rebuild or not at all */
+export const PRESET_LOAD = 0x0c;
+export const presetLoadFrame = (device: number, key: string, name: string): Uint8Array => frame(PRESET_LOAD, [device & 0xff, ...presetKey(key, name)]);
 /** one PRESET_DATA2: chunk k of `count`, the record's payload bytes in all (null: the FM-1 has none of that name) and this
  *  chunk's bytes */
 export interface PresetData2 { structure: string; name: string; k: number; count: number; total: number | null; bytes: number[] }

@@ -24,7 +24,8 @@ import { holdsTrackCard } from './pages';
 import './device-shown';   // (what the FM-1 shows, for the device compile pass)
 import { FEATURE5_FORMAT_67, FEATURE5_FX_DRAWERS, FEATURE_FACTORY, FEATURE_FX_PRESETS, FEATURE_MAP, MAP_CMD, mapFrame, parseMapNow, type FactoryInfo, type MapEntry } from './protocol';
 import { FEATURE25_VOICE, FEATURE26_PALETTE_TEMPO, parseVoiceNow, VOICE, voiceFrame } from './protocol';
-import { FEATURE26_PRESET_SMOOTH, presetLiveFrame } from './protocol';
+import { FEATURE26_PRESET_SMOOTH, FEATURE27_PRESET_LOAD, PRESET_LOAD, presetLiveFrame, presetLoadFrame } from './protocol';
+import type { DrawerPickPlan } from './preset-live';
 import { FEATURE_PADS, PADS_CMD, padsClearAllFrame, padsOnFrame, padsReadFrame, padsSetFrame, parsePadsNow, parsePatternOp, PATTERN_OP, type PadMap } from './protocol';
 import { hasPaletteFeature, PAL_STATUS, PALETTE, paletteEntryGetFrame, paletteGetFrame, paletteGoFrame, paletteNameFrame, paletteOrderFrame, palettePutFrame, parsePaletteEntry, parsePaletteNow, type PaletteEntry, type PaletteNow } from './protocol';
 import { FEATURE25_PRESET_OVER_FACTORY, FEATURE25_SLOT_GET, readSlotBinary, SLOT_STORED } from './protocol';
@@ -205,6 +206,7 @@ export function sysexRefused(e: unknown): string {
 }
 const ACK_TIMEOUT = 700;
 const FLASH_TIMEOUT = 2500; // a flash sector erase and program
+const DRAWER_SWITCH_MS = 20000; // a rebuilt drawer switches in on the bar line while the transport runs: 12/8 at 20 BPM is 18 s
 const TRIES = 3;
 /** how long a list (collectList) waits for its next frame: the time the pattern list always gave from its last entry */
 const LIST_GAP = ACK_TIMEOUT * TRIES;
@@ -339,6 +341,8 @@ export class DeviceLink {
   private effectsHeld: Set<number> | null = null;
   /** EFFECTS LIST's answers, one frame each, while effectsOnFm1 waits for them */
   private collectingEffects: ((e: Extract<EffectReply, { op: 0 }>) => void) | null = null;
+  /** while loadDrawerPreset waits for its DRAWER_NOW: whether a DRAWER_NOW is the one it waits for (taken: no event) */
+  private drawerWait: ((e: { device: number; key: string; name: string }) => boolean) | null = null;
   /** PATS's answers, one frame each, while listPatterns waits for them */
   private collectingPatterns: ((e: PatListItem) => void) | null = null;
   /** what the FM-1's pattern store holds (#901): each user entry's payload hash by id, as listPatterns last read it and the
@@ -572,7 +576,11 @@ export class DeviceLink {
         return this.onEvent({ kind: 'link', ...ln });
       }
       const fx = p?.cmd === EFFECT ? parseEffect(p.payload) : null;
-      if (fx?.op === 4) return this.onEvent({ kind: 'drawerNow', device: fx.device, key: fx.key, name: fx.name });
+      if (fx?.op === 4) {
+        const e = { device: fx.device, key: fx.key, name: fx.name };
+        if (this.drawerWait?.(e)) return;   // (the editor's own pick, D-1698: its copy is rebuilt already)
+        return this.onEvent({ kind: 'drawerNow', ...e });
+      }
       if (fx?.op === 0 && this.collectingEffects) return this.collectingEffects(fx);
       const pat = p && this.collectingPatterns ? parsePatEntry(p) : null;
       if (pat && this.collectingPatterns) return this.collectingPatterns(pat);
@@ -1216,6 +1224,56 @@ export class DeviceLink {
   /** the firmware has the built-in effects and the effect store (EFFECTS / EFFECT, INFO byte 26 bit 3, Q17) */
   get hasEffects(): boolean {
     return !!this.info && (this.info.features26 & FEATURE26_EFFECTS) !== 0;
+  }
+
+  /** the FM-1 takes PRESET_LOAD (INFO byte 27 bit 0, 1.36, D-1698): it loads a stored v2 drawer preset as its PRESET turn
+   *  does, rebuilding the drawer (1.35.0 rebuilds drawers, INFO byte 26 bit 1, without it) */
+  get presetLoad(): boolean {
+    return this.connected && !!((this.info?.features27 ?? 0) & FEATURE27_PRESET_LOAD);
+  }
+
+  /** an FX drawer preset of another chain loaded under Live by the FM-1 itself (D-1698): its record written there first
+   *  when the FM-1 has none of that key and name (the effects it lacks with EFFECTS PUT, then PRESET_PUT2, as putPreset
+   *  sends them), then PRESET_LOAD into device `dev` (its index in the binary's device list). True once the FM-1's
+   *  DRAWER_NOW for it says the rebuilt drawer switched in; that message goes no further (the editor's copy is rebuilt
+   *  already). False, the drawer not rebuilt there: no drawer rebuild or v2 records on the FM-1, effects the editor cannot
+   *  name, a record of that name holding other values or a 1.33 FXD1 record of it (neither written over), an effect the
+   *  FM-1 could not take, a load without a rebuild, or no switch within DRAWER_SWITCH_MS */
+  async loadDrawerPreset(dev: number, pick: DrawerPickPlan): Promise<boolean> {
+    const { preset, key, name } = pick, u32 = (s: string): number => parseInt(s, 16) >>> 0;
+    const form = this.presetLoad && this.hasPresetsV2 ? presetV2Form(preset.structure, preset.values, { fx: preset.fx }) : null;
+    const drawer = form?.drawer;
+    if (!form || !drawer || u32(form.key) !== u32(key)) return false;
+    const stored = await this.serial(async () => {
+      const held = await this.readPresetV2(form.key, name);
+      if (held) return held.values.length === preset.values.length && held.values.every((v, i) => Math.abs(v - preset.values[i]) < 1e-4)
+        && held.drawer?.length === drawer.length && held.drawer.every((s, i) => u32(s) === u32(drawer[i]));
+      const want = devicePresetName(name);
+      const twin = await this.request(presetGetFrame(preset.structure, name), (x) => !!x && x.cmd === CMD.presetData && parsePresetData(x)?.name === want);
+      if (parsePresetData(twin)?.values || (this.hasEffects && (await this.sendEffects(drawer, preset.fx)).length)) return false;
+      await this.putPresetV2(form.key, name, form.words);
+      this.v2Keys.set(presetId(preset.structure, name), form.key);
+      return true;
+    }).catch(() => false);
+    if (!stored) return false;
+    let seen = (): void => {};
+    const switched = new Promise<boolean>((resolve) => {
+      const t = window.setTimeout(() => resolve(false), DRAWER_SWITCH_MS);
+      seen = () => { clearTimeout(t); resolve(true); };
+    });
+    this.drawerWait = (e) => {
+      if (e.device !== dev || u32(e.key) !== u32(key) || devicePresetName(e.name) !== name) return false;
+      seen();
+      return true;
+    };
+    try {
+      await this.serial(() => this.ackFor(presetLoadFrame(dev, key, name), PRESET_LOAD, 0, 2 * ACK_TIMEOUT, STATUS_TEXT, 1));
+      return await switched;
+    } catch {
+      return false;
+    } finally {
+      this.drawerWait = null;
+    }
   }
 
   /** the effect structures (as u32) the FM-1 has a definition of, built in or stored: EFFECTS LIST once per connect, then

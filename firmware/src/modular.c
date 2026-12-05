@@ -164,6 +164,7 @@ static uint32_t m1_diag(uint32_t page, uint8_t *out);          /* main.c: the DI
 static void m1_ui_changed(void);                               /* main.c: a live edit changed what the LCD shows */
 static void m1_ui_rows(void);                                  /* main.c: a live parameter changed: the rows */
 static void m1_preset_live(uint32_t dev, int begin, const char *name);   /* pages_ui.c: the editor's PRESET_LIVE (#1545) */
+static uint32_t m1_preset_load(uint32_t dev, uint32_t key, const char *name);   /* pages_ui.c: the editor's PRESET_LOAD (D-1698) */
 static void m1_transport(int run);                             /* main.c: the editor's TRANSPORT command (PLAY) */
 static void m1_focus(uint32_t dev, uint32_t pg);               /* main.c: the editor's FOCUS command (a device page) */
 static void m1_live(uint32_t paused);                          /* live.c: the editor's LIVE command (it drives the FM-1; paused: its patch is a sandbox patch) */

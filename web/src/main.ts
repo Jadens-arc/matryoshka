@@ -8,7 +8,7 @@ import { openMasterEq } from './master-eq';
 import { MPE_MODES, type MpeMode } from './mpe-input';
 import { renderFm1Help } from './controls-help';
 import { ControlsStrip, stripPatch, type StripPatch } from './controls-strip';
-import { addUserPreset, capturePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, userPresets, type Preset } from './device-presets';
+import { addUserPreset, capturePreset, deletePreset, exportPresets, importPresets, MIGRATION_FAILED_TEXT, migrateUserPresets, presetsOf, userPresets, type Preset } from './device-presets';
 import { fm1EntryName, presetEngines, presetsSaved, soundName } from './snapshot-presets';
 import { chipStar, soundLabel } from './sound-names';
 import { factoryRestored, fm1Takes, presetsSaved as syncSaved, sendToFm1, updateOlder, type PresetChange } from './preset-sync';
@@ -124,7 +124,7 @@ import { addableModules, assemblyShelves, openableByValue, openableGroups } from
 import { binaryPage, deviceBudget, editorPage, encodePatch, FORMAT_1_33, kb, linesAdvice, overText, POLY_ROW, POLY_ROW_PARAMS, SANITY_CAPS, SLIM, stutilBytes, toQ16, type BudgetStore } from './patchbin';
 import { WT_BUILTIN } from './wt-custom';
 import { UploadGate } from './upload-gate';
-import { presetLivePlan } from './preset-live';
+import { drawerPickPlan, presetLivePlan } from './preset-live';
 import { ALLOC, deviceView } from './poly';
 import { AboutCard } from './about';
 import { whatsNew } from './whats-new';
@@ -290,9 +290,11 @@ let dirty = false;
 /** patches opened, and which of them the last finished upload sent (the emulator scenarios wait on it, __m1test, #588) */
 let loadsSeen = 0;
 let uploadedLoad = -1;
-/** uploads finished and preset loads sent as PRESET_LIVE (the emulator scenario presetLive counts them, __m1test, #1545) */
+/** uploads finished, preset loads sent as PRESET_LIVE and drawer presets the FM-1 loaded itself (the emulator scenarios
+ *  presetLive and drawerPick count them, __m1test, #1545, D-1698) */
 let uploadsDone = 0;
 let presetLives = 0;
+let drawerPicks = 0;
 /** the encoded patch the FM-1 holds under Live: a structural change that leaves it the same (a comment, the layout) sends
  *  nothing (upload-gate.ts) */
 const uploadGate = new UploadGate();
@@ -338,6 +340,34 @@ function presetLive(p: Patch, g: PresetGlide): boolean {
   if (!at || !device.presetLive(p, at[0], plan.rows, plan.switches, g.name)) return false;
   presetLives++;
   liveEdited();
+  return true;
+}
+/** an FX drawer preset's load under Live that changes its instrument's drawer chain (D-1698): when the FM-1 takes
+ *  PRESET_LOAD (feature bit 48, 1.36), holds the patch from before the load (its layout installed, nothing in flight) and
+ *  its load of the preset's stored copy gives the editor's patch (preset-live.ts drawerPickPlan), the FM-1 gets the effects it
+ *  lacks, the record when it has not got it, then PRESET_LOAD: it rebuilds the drawer with the palette's fades instead of
+ *  taking the whole patch (and its gap). Until its DRAWER_NOW confirms the switch the link counts as busy (live edits wait
+ *  for an upload after it); one it does not confirm goes as the whole patch after all. False: the load goes as a
+ *  structural change */
+function drawerPick(p: Patch, g: PresetGlide): boolean {
+  if (!onEditorPatch || !device.presetLoad || linkBusy() || installedLayout !== deviceLayoutKey(g.before)) return false;
+  const plan = drawerPickPlan(g.before, p, g.asm, g.preset, (x) => device.encodeFor(x));
+  const at = plan && binaryPage(g.before, `a${g.asm}`, 0);
+  if (!plan || !at) return false;
+  const layout = deviceLayoutKey(p);
+  uploading = true;   // (linkBusy: no live edit by the new indices before the FM-1 switched)
+  uploadGate.forget();
+  installedLayout = null;
+  devStatus(`loading preset "${plan.name}" on the FM-1…`);
+  void device.loadDrawerPreset(at[0], plan).then((ok) => {
+    uploading = false;
+    if (!live()) return;
+    if (!ok) return queueUpload();
+    installedLayout = layout;
+    drawerPicks++;
+    devStatus(`preset "${plan.name}" on the FM-1: it rebuilt the FX drawer`);
+    if (dirty) queueUpload();   // (edited while it switched: those edits go with the patch)
+  });
   return true;
 }
 const devStatus = (s: string): void => {
@@ -1180,7 +1210,7 @@ const editor = new Editor($('canvas'), firstPatch, {
     showBudget();
     patternsPane?.refresh();
     if (fromDevice) uploadGate.changedThere();   // (from the FM-1: P-locks set there, #524; it has them, its bytes are not known)
-    else if (live() && !(glide && presetLive(p, glide))) structureChanged();
+    else if (live() && !(glide && (presetLive(p, glide) || drawerPick(p, glide)))) structureChanged();
     if (!fromEmu) queueEmu();
     showLearned();
     showPads();   // (the open kit names the rows)
@@ -5133,7 +5163,7 @@ if (import.meta.env.DEV) {
       playing: editor.playing, deviceRunning: device.running, octave: noteKeys.octave(), focus: editor.focus, patch: editor.patch.name,
       focusName: editor.devices.find((d) => d.key === editor.focus?.device)?.name ?? '',
       syncAsk: syncAsk.open, status: $('dev-status').textContent, armed: [...editor.armedSet],
-      loads: loadsSeen, uploadedLoad, uploads: uploadsDone, presetLives, selected: [...editor.selected], slot: deviceSlot?.slot ?? -1,
+      loads: loadsSeen, uploadedLoad, uploads: uploadsDone, presetLives, drawerPicks, selected: [...editor.selected], slot: deviceSlot?.slot ?? -1,
       uploadPending: linkBusy(),
       // the factory sounds (D-1503, the scenario factoryOffer): the pinned banner's text (null: hidden), FM-1 & MIDI's line and its button
       factory: { banner: factoryBanner.shown ? factoryBanner.text : null, line: $('dev-factory-text').textContent, action: $('dev-factory-btn').hidden ? null : $('dev-factory-btn').textContent, busy: factoryBusy },
@@ -5227,9 +5257,11 @@ if (import.meta.env.DEV) {
     // 1.34 (#1544 Q1/Q1b, scenario drawerRebuild): factory drawer preset `from` of card `label` ('': its first of two
     // effects or more) as a variant whose chain is its first `keep` effects, sent as `as` (PRESET_PUT2 with its DRAWER
     // section; EFFECTS PUT of the effects the FM-1 has not got) and read back (PRESET_GET2); with drop, deleted there
-    // instead. The preset taken, the variant's FXD1 structure and effects' structures, the values the FM-1 holds (-1: not
-    // as sent) and its record's DRAWER length; null: no such preset, or it has no more than `keep` effects
-    drawerPresetOnFm1: async (label: string, from: string, as: string, keep: number, drop = false): Promise<{ from: string; structure: string; effects: string[]; values: number; drawer: number } | null> => {
+    // instead. With here (scenario drawerPick, D-1698), into the editor's own presets instead of the FM-1 (drop: out of
+    // them, and off the FM-1 too). The preset taken, the variant's FXD1 structure and effects' structures, the values the
+    // FM-1 holds (-1: not as sent; here: the values stored) and its record's DRAWER length; null: no such preset, or it
+    // has no more than `keep` effects
+    drawerPresetOnFm1: async (label: string, from: string, as: string, keep: number, drop = false, here = false): Promise<{ from: string; structure: string; effects: string[]; values: number; drawer: number } | null> => {
       const a = (editor.patch.assemblies ?? []).find((x) => x?.label === label);
       const scope = a && drawerScope(editor.patch, a);
       if (!a || !scope) return null;
@@ -5241,11 +5273,17 @@ if (import.meta.env.DEV) {
       const kept = effects.slice(0, keep), structure = drawerPresetStructure(scope.base, kept.map((e) => e.structure));
       const out = { from: pr.name, structure, effects: kept.map((e) => e.structure), values: -1, drawer: 0 };
       if (drop) {
+        if (here && deletePreset(structure, as)) editor.rebuild();
         await device.listPresets();   // (where the FM-1 keys it: its base structure)
         await device.deletePreset(structure, as);
         return out;
       }
       const values = drawerPresetValues(scope.base, split.rows, split.effects.slice(0, keep));
+      if (here) {
+        if (!addUserPreset(structure, as, values)) return null;
+        editor.rebuild();
+        return { ...out, values: values.length, drawer: kept.length };
+      }
       await device.putPreset(structure, as, values, { fx: kept.map((e) => ({ name: e.name, structure: e.structure, def: e.def })) });
       const r = await device.getPresetRecord(structure, as);
       return { ...out, values: r && r.values.length === values.length && r.values.every((v, i) => Math.abs(v - values[i]) < 1e-4) ? r.values.length : -1, drawer: r?.drawer?.length ?? 0 };

@@ -228,8 +228,9 @@ const FRAME_HEAD = 30;
 /** a poly assembly's frame: the settings strip under the header, and the width it needs */
 
 /** a preset's load (#1545): the instrument's assembly and modules (the engines glide its rows and dip its sound for a
- *  stepped one), the preset's name, and the patch before it (main.ts sends a value-only load to a Live FM-1 as rows) */
-export interface PresetGlide { asm: number; members: number[]; name: string; before: Patch }
+ *  stepped one), the preset's name, the preset, and the patch before it (main.ts sends a value-only load to a Live FM-1
+ *  as rows, a drawer preset of another chain as the preset the FM-1 loads itself, D-1698) */
+export interface PresetGlide { asm: number; members: number[]; name: string; preset: Preset; before: Patch }
 
 export interface EditorEvents {
   /** structure changed (modules or cables): the engine needs the whole patch; `glide`: a preset's load (#1545) */
@@ -6372,7 +6373,7 @@ export class Editor {
     const scope = drawerScope(this.patch, a);
     const diff = scope && presetDiff(this.patch, a, pr, scope);
     this.dropNote();
-    this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: pr.name };   // (the engines hide the seam, #1545)
+    this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: pr.name, preset: pr };   // (the engines hide the seam, #1545)
     if (!this.change(() => applyPreset(this.patch, a, pr, true))) return;
     const step = this.history[this.history.length - 1];
     if (missing) this.ev.onError(shortPresetText(engineOf(pr.structure) || a.label, missing, pr.values.length + missing));
@@ -6544,7 +6545,7 @@ export class Editor {
       if (factory) items.push({ text: `Restore factory "${factory.name}"`, run: () => {
         const since = Date.now();
         if (!restoreFactory(stored)) return;
-        this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: factory.name };   // (#1545)
+        this.glideNext = { asm: a.id, members: deviceModules(this.patch, a), name: factory.name, preset: factory };   // (#1545)
         this.change(() => applyPreset(this.patch, a, factory, true));
         this.ev.onFactoryRestored?.(stored, factory, since);
       } });
