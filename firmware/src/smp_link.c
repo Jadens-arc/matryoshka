@@ -13,7 +13,8 @@
  *   SMP_INFO 0x0A  num u8 -> SMP (0x6D): num, whole u8, count u8, root u8, flags u8, name[20], frames, start, loop start,
  *                  loop end, release (u32 each), then the slot of each piece in index order (whole 0: count 0, no slots)
  *   SMP_GET  0x0B  num u8, index u8, offset u16 -> SMP_DATA (0x6E): num, index, offset u16, total u16, then up to 256 bytes
- *                  of the piece's record data from offset (total 0: no such piece)
+ *                  of the piece's record data from offset (total 0: no such piece): the bytes SMP_PUT stored, but the
+ *                  write's uid in bytes 12..15, which smp_put stamped over the editor's 0 (D-1609)
  * The engine reads the pieces in place through the flash's read window (SMP_XIP, D-1605). Before a write or a delete
  * changes a sector of the sample that stands, its table entry is cleared (eng_sample_set with no pieces), so the audio
  * never reads a sector being erased; after, smp_engine sets it again from the store. Needs proto.c (m1_up, m1_up_total, m1_up_got, m1_ack,

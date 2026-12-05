@@ -159,12 +159,13 @@ static void info(uint32_t num)
 
 static uint32_t u32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-/* piece k of sample num read back with SMP_GET, 256 bytes a frame, against the editor's (its uid set by the FM-1; put_or
- * in piece 0's flags) */
+/* piece k of sample num read back with SMP_GET, 256 bytes a frame: every byte as uploaded (put: the editor's piece with
+ * num in byte 0, put_or in piece 0's flags) but the write's uid in bytes 12..15, which the editor sends as 0 and the FM-1
+ * stamps (samplestore.c smp_put, D-1609): nonzero, the uid of the write the piece is from. The only bytes that differ */
 static int read_back(uint32_t num, uint32_t k)
 {
     uint8_t got[M1_PATCH_MAX], want[M1_PATCH_MAX], d[4];
-    uint32_t off = 0, total = 0;
+    uint32_t off = 0, total = 0, uid;
     do {
         d[0] = (uint8_t)num;
         d[1] = (uint8_t)k;
@@ -182,8 +183,15 @@ static int read_back(uint32_t num, uint32_t k)
     memcpy(want, adpcm_pieces[k], adpcm_piece_len[k]);
     if (k == 0u)
         want[16 + 21] |= put_or;
-    return total == adpcm_piece_len[k] && !memcmp(got + 16, want + 16, total - 16u) && got[0] == num
-           && !memcmp(got + 1, want + 1, 11);
+    if (want[12] | want[13] | want[14] | want[15])
+        return 0;
+    uid = smp_uid(smp_piece_slot(num, k));
+    want[0] = (uint8_t)num;
+    want[12] = (uint8_t)uid;
+    want[13] = (uint8_t)(uid >> 8);
+    want[14] = (uint8_t)(uid >> 16);
+    want[15] = (uint8_t)(uid >> 24);
+    return uid && total == adpcm_piece_len[k] && !memcmp(got, want, total);
 }
 
 int main(void)

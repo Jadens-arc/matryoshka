@@ -100,7 +100,9 @@ export async function sendSample(t: SampleTransport, num: number, name: string, 
   }
 }
 
-/** sample `num`'s pieces read back from the FM-1 (`count` of them, SampleInfo.slots.length) */
+/** sample `num`'s pieces read back from the FM-1 (`count` of them, SampleInfo.slots.length): each byte as sent but the
+ *  write ID in bytes 12..15, which packSample leaves 0 and the FM-1 stamps (D-1609). Nothing here reads it, so no
+ *  comparison of pieces may count it: a copy read back is the sample sent (readSample gives the same) */
 export async function readSamplePieces(t: SampleTransport, num: number, count: number): Promise<Uint8Array[]> {
   const pieces: Uint8Array[] = [];
   for (let k = 0; k < count; k++) {

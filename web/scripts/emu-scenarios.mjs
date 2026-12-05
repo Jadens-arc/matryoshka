@@ -3261,10 +3261,12 @@ async function main() {
       await check('speak: silent once the key is let go', after < 30, `peak ${after}`);
       await openSynced('Init');
     },
-    // docs/ledger/samples.md (D-1601, D-1612, D-1614): a stored sample sent from the editor plays through a Sampler on the
-    // FM-1; its slots read back as a sample's (SLOT_INFO 2), not as empty or as a patch, and a patch stored there is
-    // refused (S_USED); SMP_DEL gives the slots back and the Sampler goes silent. (A cut write and FACTORY RESET are
-    // checked on the host, tools/sample_link_test.sh: the emulator has no reboot or menu path for them here)
+    // docs/ledger/samples.md (D-1601, D-1609, D-1612, D-1614): a stored sample sent from the editor plays through a Sampler
+    // on the FM-1; SMP_GET gives each piece back byte for byte as sent but for the write ID the FM-1 stamps into bytes 12..15
+    // of every piece header (samplestore.c smp_put: one nonzero ID, the same in every piece of the write); its slots read
+    // back as a sample's (SLOT_INFO 2), not as empty or as a patch, and a patch stored there is refused (S_USED); SMP_DEL
+    // gives the slots back and the Sampler goes silent. (A cut write and FACTORY RESET are checked on the host,
+    // tools/sample_link_test.sh: the emulator has no reboot or menu path for them here)
     async storedSample() {
       const NUM = 3, NAME = 'T SAMPLER';
       if (!(await page.evaluate(() => window.__m1test.hasSamples()))) {
@@ -3280,10 +3282,18 @@ async function main() {
         const free = bank.filter((s) => !s.used).map((s) => s.slot).slice(-pieces.length);
         if (free.length < pieces.length) return { slots: [], why: `${free.length} empty slots` };
         await t.sendSample(num, 'TONE', pieces.map((p) => Array.from(p)), free);
-        return { slots: free, list: await t.samples() };
+        return { slots: free, list: await t.samples(), pieces: pieces.map((p) => Array.from(p)) };
       }, [NUM]);
       await check('stored sample: SMP_PUT stores a 3-piece sample in the bank\'s last empty slots', sent.slots.length === 3
         && sent.list.some((s) => s.num === NUM && s.whole), JSON.stringify(sent).slice(0, 300));
+      const back = await page.evaluate(([num, count]) => window.__m1test.readSample(num, count), [NUM, sent.slots.length]);
+      // every byte that differs, as piece:offset sent→read; the write ID is the only field the FM-1 writes itself
+      const diff = sent.pieces.flatMap((p, k) => (back[k]?.length === p.length ? p.flatMap((b, i) => (back[k][i] === b ? [] : [`${k}:${i} ${b}→${back[k][i]}`])) : [`${k}: ${p.length} bytes sent, ${back[k]?.length} read`]));
+      const uid = (p) => (p[12] | (p[13] << 8) | (p[14] << 16) | (p[15] << 24)) >>> 0;
+      const stampOnly = back.length === sent.pieces.length && diff.every((d) => /^\d+:1[2-5] /.test(d))
+        && sent.pieces.every((p) => uid(p) === 0) && uid(back[0]) !== 0 && back.every((p) => uid(p) === uid(back[0]));
+      await check('stored sample: SMP_GET reads every piece back as sent, but for the write ID the FM-1 stamps in (bytes 12..15)', stampOnly,
+        `write ID ${back[0] ? uid(back[0]) : '-'}; differing ${diff.length}: ${diff.join(', ').slice(0, 300)}`);
       const read = await page.evaluate(() => window.__m1test.slots());
       const mine = read.filter((s) => sent.slots.includes(s.slot));
       await check('stored sample: its slots read back as a stored sample\'s (SLOT_INFO 2), not empty, not a patch',

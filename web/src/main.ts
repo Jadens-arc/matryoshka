@@ -5317,11 +5317,12 @@ if (import.meta.env.DEV) {
     // firmware wrote holds), a slot's binary as stored (SLOT_GET; null empty)
     slots: async (): Promise<SlotInfo[]> => device.readBank(),
     // the stored samples (docs/ledger/samples.md D-1614): whether the FM-1 keeps them, its list, a sample sent whole into
-    // `slots` (packSample's pieces as byte lists), one deleted
+    // `slots` (packSample's pieces as byte lists), one read back (SMP_GET, as byte lists), one deleted
     hasSamples: (): boolean => device.hasSamples,
     samples: () => device.listSamples(),
     sendSample: (num: number, name: string, pieces: number[][], slots: number[]): Promise<void> =>
       device.sendSample(num, name, pieces.map((p) => Uint8Array.from(p)), slots),
+    readSample: async (num: number, count: number): Promise<number[][]> => (await device.readSample(num, count)).map((p) => Array.from(p)),
     deleteSample: (num: number): Promise<void> => device.deleteSample(num),
     eraseSlot: (slot: number): Promise<void> => device.eraseSlot(slot),
     storeBin: (slot: number, name: string, bytes: number[]): Promise<void> => device.uploadSlotBin(slot, name, Uint8Array.from(bytes)),
